@@ -1,6 +1,8 @@
 /**
- * Executes annotation edits through the engine and keeps the engine in step with the workspace
- * history (viewer-annotations spec §5).
+ * Executes content edits through the engine and keeps the engine in step with the workspace
+ * history (viewer-annotations spec §5): one replay per source, in the order the edits were made,
+ * for every kind in `Workspace.engineEdits` (annotations, text, and any kind the engine's
+ * `applyEngineEditWithResult` applies).
  *
  * Edits are the engine's `EngineEdit` records (packages/engine/src/edits): JSON payloads
  * applied by `applyEngineEditWithResult`, which also computes each edit's inverse (delete for a
@@ -36,19 +38,20 @@
  * answer with another id, `annotationIds` maps original → current and edits are translated on
  * their way to the engine, so the log and the interface keep the original id.
  *
- * **Text edits** (`text.edit`, `text.editParagraph`; spec redaction-and-text-editing §2.5)
- * share the queue, the log and the replay, but have no inverse the engine can apply: PDFium
- * cannot restore a content stream, so their recorded inverse says "replay required"
- * (`isReplayRequired`). Whenever such an edit must be undone (a history move, or reverting a
- * dropped action), the source is reopened from its original bytes (`reopenSource`) and the
- * edits that remain are replayed in order; redo applies the forward edit again. The text-edit
- * core applies a person's edit itself (`text-edit/apply.ts`) inside `runAction` and tells the
- * runner with `noteExecuted`.
+ * **Edits without an inverse** (text edits, `text.edit` and `text.editParagraph`, spec
+ * redaction-and-text-editing §2.5; image removal and replacement; redaction; OCR) share the
+ * queue, the log and the replay, but PDFium cannot restore a content stream, so their recorded
+ * inverse says "replay required" (`isReplayRequired`). Whenever such an edit must be undone (a
+ * history move, or reverting a dropped action), the source is reopened from its original bytes
+ * (`reopenSource`) and the edits that remain, of every kind, are replayed in order; redo
+ * applies the forward edit again. A core that applies a person's edit itself (the text-edit
+ * core, `text-edit/commit.ts`) does it inside `runAction` and tells the runner with
+ * `noteExecuted`. A core whose recorded payload is not what the engine takes (bytes kept
+ * outside the log by id) registers a `registerEditPreparer` for its kind.
  *
  * Ported from the old app's `annotations/edit-runner.ts` without the Lock (not in the new
- * app), stamp images kept by id outside the log (the workspace store has no blob store yet:
- * an image travels inline as base64), and the content edits whose lanes come later (image,
- * redaction, OCR, forms). This runner replays `annotation.*` and text edits.
+ * app) and stamp images kept by id outside the log (the workspace store has no blob store yet:
+ * an image travels inline as base64).
  */
 import type { EngineEdit, SourceId, Workspace } from '@pdf-editor/document-model';
 import type { Annotation, PdfEditor } from '@pdf-editor/engine';
@@ -231,7 +234,7 @@ export interface ExecutedEdit {
 }
 
 /**
- * Executes one annotation edit through the engine. Returns the edit as applied (ids as the log
+ * Executes one edit through the engine. Returns the edit as applied (ids as the log
  * uses them) with its inverse, and the annotation as it now is (creates, updates).
  */
 export async function executeEdit(ctx: EngineContext, edit: EngineEdit): Promise<ExecutedEdit> {
@@ -277,8 +280,10 @@ export function onPagesChanged(listener: PagesListener): () => void {
   };
 }
 
-/** The text edits this runner replays: their undo reopens the source (see the module comment). */
-const TEXT_EDIT_KINDS: ReadonlySet<string> = new Set(['text.edit', 'text.editParagraph']);
+/** Whether `edit` is an annotation edit: it leaves the page's text as it was. */
+function isAnnotationEdit(edit: EngineEdit): boolean {
+  return edit.kind.startsWith('annotation.');
+}
 
 /** Repaints the pages `edits` touched and tells the listeners. */
 function pagesChanged(edits: readonly EngineEdit[]): void {
@@ -287,13 +292,13 @@ function pagesChanged(edits: readonly EngineEdit[]): void {
   for (const edit of edits) {
     const key = `${edit.source}:${edit.pageIndex}`;
     seen.set(key, { source: edit.source, pageIndex: edit.pageIndex });
-    if (TEXT_EDIT_KINDS.has(edit.kind)) texts.add(key);
+    if (!isAnnotationEdit(edit)) texts.add(key);
   }
   if (seen.size === 0) return;
   const pages = [...seen.values()];
   const service = getEngineService();
   for (const page of pages) {
-    // A text edit changed the page's text: read it again (before the revision bump).
+    // A content edit may have changed the page's text: read it again (before the revision bump).
     if (texts.has(`${page.source}:${page.pageIndex}`)) {
       service.invalidatePageText(page.source, page.pageIndex);
     }
@@ -328,11 +333,10 @@ function setApplied(source: SourceId, state: readonly EngineEdit[]): void {
   else applied.set(source, state);
 }
 
-/** The workspace's edits this runner replays (annotations and text), per source, oldest first. */
-function annotationEdits(ws: Workspace): Map<SourceId, EngineEdit[]> {
+/** The workspace's edits, every kind, per source, oldest first. */
+function historyEdits(ws: Workspace): Map<SourceId, EngineEdit[]> {
   const bySource = new Map<SourceId, EngineEdit[]>();
   for (const edit of ws.engineEdits) {
-    if (!edit.kind.startsWith('annotation.') && !TEXT_EDIT_KINDS.has(edit.kind)) continue;
     const list = bySource.get(edit.source);
     if (list) list.push(edit);
     else bySource.set(edit.source, [edit]);
@@ -340,11 +344,29 @@ function annotationEdits(ws: Workspace): Map<SourceId, EngineEdit[]> {
   return bySource;
 }
 
+/** Turns a recorded edit into the edit the engine takes, for one kind (see the module comment). */
+export type EditPreparer = (edit: EngineEdit) => Promise<EngineEdit>;
+
+const preparers = new Map<string, EditPreparer>();
+
+/**
+ * Has the runner pass every replayed edit of `kind` (redo, a replay after a reopen, a restore)
+ * through `prepare` on its way to the engine: an image core inlines the bytes it keeps by id.
+ * Returns a function that removes it.
+ */
+export function registerEditPreparer(kind: string, prepare: EditPreparer): () => void {
+  preparers.set(kind, prepare);
+  return () => {
+    if (preparers.get(kind) === prepare) preparers.delete(kind);
+  };
+}
+
 /** Runs `edit` through the engine; false (after a warning) when the engine refused it. */
 async function tryEdit(ctx: EngineContext, edit: EngineEdit | undefined): Promise<boolean> {
   if (!edit) return false;
   try {
-    await executeEdit(ctx, edit);
+    const prepare = preparers.get(edit.kind);
+    await executeEdit(ctx, prepare ? await prepare(edit) : edit);
     return true;
   } catch (error) {
     console.warn(`Replaying ${edit.kind} ${edit.id} failed`, error);
@@ -354,7 +376,7 @@ async function tryEdit(ctx: EngineContext, edit: EngineEdit | undefined): Promis
 
 /** Whether undoing `edits` needs a reopen: one of them has a replay-required inverse. */
 async function needsReopen(edits: readonly EngineEdit[]): Promise<boolean> {
-  if (!edits.some((edit) => TEXT_EDIT_KINDS.has(edit.kind))) return false;
+  if (edits.every(isAnnotationEdit)) return false;
   const { isReplayRequired } = await import('@pdf-editor/engine/client');
   return edits.some((edit) => edit.inverse === undefined || isReplayRequired(edit.inverse));
 }
@@ -403,7 +425,7 @@ function syncDirtySources(): void {
  */
 async function reconcileNow(ctx: EngineContext): Promise<boolean> {
   const ws = workspaceStore.getState().workspace;
-  const target = annotationEdits(ws);
+  const target = historyEdits(ws);
   const touched: EngineEdit[] = [];
   let failed = false;
   for (const source of new Set([...applied.keys(), ...target.keys()])) {
@@ -428,7 +450,7 @@ async function reconcileNow(ctx: EngineContext): Promise<boolean> {
       common += 1;
     }
     if (await needsReopen(current.slice(common))) {
-      // A text edit must go: reopen the original bytes and replay what remains.
+      // An edit without an inverse must go: reopen the original bytes and replay what remains.
       touched.push(...current);
       const rebuilt = await rebuild(ctx, source, wanted);
       touched.push(...rebuilt.state);
@@ -633,7 +655,7 @@ export class EditsNotAppliedError extends Error {
 }
 
 /**
- * Runs `task` with the engine in step with the workspace and no annotation edit able to run
+ * Runs `task` with the engine in step with the workspace and no engine edit able to run
  * meanwhile: save reads and serializes sources inside it. Rejects with `EditsNotAppliedError`,
  * without running `task`, when the replay failed and the engine does not hold every edit of
  * the workspace. The replay is tried again on every call, so a passing failure heals.
@@ -654,7 +676,7 @@ export function runExclusive<T>(task: () => Promise<T>): Promise<T> {
 }
 
 function sameAsApplied(ws: Workspace): boolean {
-  const target = annotationEdits(ws);
+  const target = historyEdits(ws);
   for (const source of new Set([...applied.keys(), ...target.keys()])) {
     if (ws.sources[source] === undefined) continue;
     const a = applied.get(source) ?? [];
