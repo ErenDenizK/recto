@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import babel from '@rolldown/plugin-babel';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 
 // GitHub Pages serves project sites under `/<repo>/`; CI sets VITE_BASE_PATH accordingly
 // (ADR-0004). Every path-dependent setting must derive from `base`.
@@ -53,15 +53,31 @@ function buildDate(): string {
   return date.toISOString();
 }
 
+const commit = appCommit();
+const date = buildDate();
+
+/**
+ * Writes the build stamp into `<html data-build="<sha> <time>">` (the same value as
+ * `BUILD_STAMP` in src/build.ts), so the deployed preview at `<base>` says which build it is
+ * before any script runs.
+ */
+function buildStamp(): Plugin {
+  return {
+    name: 'recto-build-stamp',
+    transformIndexHtml: (html) => html.replace(/<html\b/, `<html data-build="${commit} ${date}"`),
+  };
+}
+
 export default defineConfig({
   base,
   // Declared in src/env.d.ts; values are JSON so they replace as string literals.
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
-    __APP_COMMIT__: JSON.stringify(appCommit()),
-    __BUILD_DATE__: JSON.stringify(buildDate()),
+    __APP_COMMIT__: JSON.stringify(commit),
+    __BUILD_DATE__: JSON.stringify(date),
   },
   plugins: [
+    buildStamp(),
     react(),
     // React Compiler (ADR-0003), applied through Babel. Rolldown's filter in the preset
     // limits Babel to files that can contain components or hooks.
