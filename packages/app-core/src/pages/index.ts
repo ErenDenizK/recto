@@ -75,10 +75,8 @@ export {
   type PageRefusal,
   type PageRefusalCode,
   type PageResult,
-  type PagesHistoryLabel,
   planPageMove,
   rotatePages,
-  setPagesHistoryWording,
   type SkippedFile,
   stepGap,
 } from './operations';
