@@ -40,6 +40,7 @@ import { documentFingerprint, recallPosition } from '../viewer/navigation';
 import { viewStore } from '../viewer/view-store';
 import { fixtureFile } from '../workspace/test-engine';
 import { resetWorkspace, workspaceStore } from '../workspace/workspace-store';
+import { parseSessionManifest } from './format';
 import { openSession, type Session } from './session';
 import {
   MANIFESTS_STORE,
@@ -294,6 +295,21 @@ describe('the session', { timeout: 40_000 }, () => {
     const print = docA && documentFingerprint(model().workspace, docA);
     expect(print && recallPosition(print)).toEqual({ page: 2 });
     expect(isInFile(model().workspace, a)).toBe(false);
+  });
+
+  it('a tab reorder, made without an undo step, rewrites the manifest', async () => {
+    const first = await load();
+    const [a, b] = (await openFixtures()) as [DocumentId, DocumentId];
+    await first.flush();
+    // Like a tab switch, a reorder replaces the present entry and keeps past, future and label.
+    expect(model().reorderDocuments(b, 0)).toBe(true);
+    await first.flush();
+    const opened = await openSessionStorage({ name: dbName });
+    if (!opened.ok) throw new Error('no storage');
+    const [record] = await opened.storage.manifests();
+    opened.storage.close();
+    expect(record?.view).toBeUndefined();
+    expect(parseSessionManifest(record?.text).documents.map((d) => d.id)).toEqual([b, a]);
   });
 
   it('restores a session kept in a database of version 1, before the view record', async () => {
