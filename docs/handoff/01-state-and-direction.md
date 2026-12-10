@@ -5,7 +5,7 @@ the live state, what the owner said in conversation, and the direction agreed fo
 
 ## 1. Where the product stands
 
-- **It works and is live.** https://erendenizk.github.io/recto/ is deployed from `develop`
+- **It works and is live.** https://erendenizk.github.io/recto/ was last deployed by a manual dispatch of `deploy.yml` on `develop`
   at `d9b8fde9` (2026-11-11), and CI is green on that commit. No branch holds unfinished
   work. The repo moved to `ErenDenizK/recto`; the old `pdf-editor` remote still redirects.
 - **Last cycle (Nov 2026).** The work was for a summer-school application. It shipped:
@@ -21,7 +21,7 @@ the live state, what the owner said in conversation, and the direction agreed fo
 - **Owner-side chores still open.** The owner was given a script to set the repo topics and
   to archive or delete old branches. The session proxy refused those calls.
 - **Scale.** Roughly 185k lines of web UI, 54k in `packages/engine` and 9k in
-  `packages/document-model`, all excluding tests. There are 67k lines of unit tests and 79
+  `packages/document-model`, all excluding tests. There are 67k lines of unit tests and 111
   e2e specs. CI takes about 40 minutes, run on three browsers with shards, tablet and phone
   projects, burn-in and link checks.
 
