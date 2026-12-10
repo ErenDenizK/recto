@@ -391,8 +391,8 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
    * Sources only history references (a closed document undo can bring back) are parked:
    * closed in the engine, bytes kept (PF-18). A parked source the workspace shows again is
    * opened again at once rather than on its first render.
-   * The source's engine edits are not replayed here yet: the markup lane adds that, as the old
-   * app's `annotations/edit-runner.ts` did (`scheduleReconcile`).
+   * The source's engine edits are replayed by `annotations/edit-runner.ts`, not here: a park
+   * makes it forget what the engine holds, and its reconcile reopens the source and applies them.
    */
   const syncParking = (): void => {
     const held = Object.keys(get().files) as SourceId[];

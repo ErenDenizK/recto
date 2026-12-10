@@ -1,0 +1,56 @@
+/* The reader's stage and pages, plain: the design lane dresses them. */
+.viewport {
+  block-size: 100%;
+  inline-size: 100%;
+  overflow: auto;
+  /* Its size is its parent's, never its pages' (a wide zoomed column only scrolls). */
+  contain: strict;
+  /* One finger scrolls natively; the app's own pinch zooms (the browser's is off here). */
+  touch-action: pan-x pan-y;
+  background: light-dark(#e8eaee, #1d1f23);
+  outline: none;
+}
+
+.viewport:focus-visible {
+  outline: 2px solid Highlight;
+  outline-offset: -2px;
+}
+
+/* The scroll extent: a zoom gesture's transform on the layer never changes it. */
+.sizer {
+  position: relative;
+  overflow: clip;
+}
+
+.layer {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+}
+
+/* Paper is white in both themes. */
+.sheet {
+  position: absolute;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.08),
+    0 1px 3px rgb(0 0 0 / 0.16);
+}
+
+.canvas {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.tiles {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.tile {
+  position: absolute;
+  display: block;
+}

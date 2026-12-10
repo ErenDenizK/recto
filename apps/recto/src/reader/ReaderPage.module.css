@@ -1,0 +1,64 @@
+/* The reader's page: plain and tidy until the design lane dresses it. */
+.page {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Temporary controls: the frame lane replaces them. */
+.bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 12px;
+  border-block-end: 1px solid light-dark(#d4d7dd, #34373d);
+}
+
+.zoom {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.stage {
+  position: relative;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+
+.notice {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  translate: -50% -50%;
+  box-sizing: border-box;
+  inline-size: min(28rem, calc(100% - 32px));
+  margin: 0;
+  padding: 16px 20px;
+  border: 1px solid light-dark(#d4d7dd, #34373d);
+  border-radius: 8px;
+  background: Canvas;
+  color: CanvasText;
+  line-height: 1.4;
+}
+
+.notice p {
+  margin: 0 0 12px;
+}
+
+.title {
+  margin: 0 0 8px;
+  font-size: 1.125rem;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-block-start: 12px;
+}

@@ -1,0 +1,630 @@
+/**
+ * Executes annotation edits through the engine and keeps the engine in step with the workspace
+ * history (viewer-annotations spec §5).
+ *
+ * Edits are the engine's `EngineEdit` records (packages/engine/src/edits): JSON payloads
+ * applied by `applyEngineEditWithResult`, which also computes each edit's inverse (delete for a
+ * create, create-with-the-same-/NM for a delete, the previous annotation for an update). The
+ * engine's edit helpers are imported lazily, from its light client entry.
+ *
+ * The workspace history is a stack of model snapshots and `Workspace.engineEdits` lists the
+ * content edits of each snapshot, but the PDFium document has exactly one state. This module
+ * tracks which edits the engine has executed per source (`applied`) and, whenever the
+ * workspace's edits differ (undo, redo, jump, closing a document), replays the difference: the
+ * inverses of the edits only the engine has (newest first), then the edits only the workspace
+ * has.
+ *
+ * **Closing and reopening** (PF-18). A closed document's source is parked by the workspace
+ * store: its engine document is gone, and with it every edit applied to it, so the runner
+ * forgets what it applied there. When undo shows the document again, the runner reopens the
+ * source (`ensureOpen`) and replays its edits from the original bytes. Two things start that
+ * replay: the workspace's edits changing (the undo brings the source's edits back), and the
+ * park itself when it lands after the undo (a close undone at once: the source is parked while
+ * it is shown again).
+ *
+ * Every engine mutation runs in one serial queue, so a user action (read the current
+ * annotation, change it, commit one history entry) never interleaves with a replay.
+ *
+ * When a replay fails, the engine holds a prefix of the workspace's edits. User actions still
+ * run (the next one tries the replay again), but `runExclusive` (save) refuses to run its task
+ * on such an engine: it rejects with `EditsNotAppliedError` instead, so a save never writes
+ * bytes that lack edits the history shows. Failures are reported to `onEditFailure` listeners;
+ * the app words them.
+ *
+ * Ids: the edit log records annotation ids as first created (the /NM the person saw). The
+ * PDFium adapter writes a requested /NM, so a redone create keeps its id. Should an engine
+ * answer with another id, `annotationIds` maps original → current and edits are translated on
+ * their way to the engine, so the log and the interface keep the original id.
+ *
+ * Ported from the old app's `annotations/edit-runner.ts` without the Lock (not in the new
+ * app), stamp images kept by id outside the log (the workspace store has no blob store yet:
+ * an image travels inline as base64), and the content edits that share the old queue (text,
+ * image, redaction, OCR, forms: their lanes add them, with the reopen-and-replay undo that
+ * text edits need). This runner replays `annotation.*` edits only.
+ */
+import type { EngineEdit, SourceId, Workspace } from '@pdf-editor/document-model';
+import type { Annotation, PdfEditor } from '@pdf-editor/engine';
+
+import { type EngineService, getEngineService } from '../engine';
+import { workspaceStore } from '../workspace/workspace-store';
+import { type RectFix, rotatedRectFix } from './engine-quirks';
+
+/** The annotation id an edit addresses (create / update payload id, delete id). */
+export function editAnnotationId(edit: EngineEdit): string | undefined {
+  const payload = edit.payload as
+    | { annotation?: { id?: unknown }; annotationId?: unknown }
+    | null
+    | undefined;
+  const id = payload?.annotation?.id ?? payload?.annotationId;
+  return typeof id === 'string' ? id : undefined;
+}
+
+/** The edit (and its inverse) with annotation ids rewritten by `map`. */
+function mapIds(edit: EngineEdit, map: (id: string) => string): EngineEdit {
+  const payload = edit.payload as
+    | { annotation?: { id?: unknown }; annotationId?: unknown }
+    | null
+    | undefined;
+  let next: unknown = payload;
+  if (payload && typeof payload.annotation?.id === 'string') {
+    const id = map(payload.annotation.id);
+    if (id !== payload.annotation.id)
+      next = { ...payload, annotation: { ...payload.annotation, id } };
+  } else if (payload && typeof payload.annotationId === 'string') {
+    const id = map(payload.annotationId);
+    if (id !== payload.annotationId) next = { ...payload, annotationId: id };
+  }
+  const inverse = edit.inverse ? mapIds(edit.inverse, map) : undefined;
+  if (next === payload && inverse === edit.inverse) return edit;
+  return { ...edit, payload: next, ...(inverse ? { inverse } : {}) };
+}
+
+/** Original id ↔ current engine id, per source (identity while the engine keeps ids). */
+export class AnnotationIdMap {
+  private readonly toEngine = new Map<string, string>();
+  private readonly toOriginal = new Map<string, string>();
+
+  private key(source: SourceId, id: string): string {
+    return `${source}\u0000${id}`;
+  }
+
+  /** The id the engine currently knows for an original id. */
+  engineId(source: SourceId, original: string): string {
+    return this.toEngine.get(this.key(source, original)) ?? original;
+  }
+
+  /** The original id of an engine id (the id the interface and the edit log use). */
+  originalId(source: SourceId, engine: string): string {
+    return this.toOriginal.get(this.key(source, engine)) ?? engine;
+  }
+
+  /** Records that the annotation first created as `original` now has `engine` as its id. */
+  set(source: SourceId, original: string, engine: string): void {
+    const previous = this.toEngine.get(this.key(source, original));
+    if (previous !== undefined) this.toOriginal.delete(this.key(source, previous));
+    if (original === engine) {
+      this.toEngine.delete(this.key(source, original));
+      return;
+    }
+    this.toEngine.set(this.key(source, original), engine);
+    this.toOriginal.set(this.key(source, engine), original);
+  }
+
+  /** Number of remapped ids (diagnostics and tests). */
+  get size(): number {
+    return this.toEngine.size;
+  }
+
+  /** Drops the ids of one source. */
+  forgetSource(source: SourceId): void {
+    const prefix = `${source}\u0000`;
+    for (const map of [this.toEngine, this.toOriginal]) {
+      for (const key of [...map.keys()]) if (key.startsWith(prefix)) map.delete(key);
+    }
+  }
+
+  clear(): void {
+    this.toEngine.clear();
+    this.toOriginal.clear();
+  }
+}
+
+export const annotationIds = new AnnotationIdMap();
+
+// ---------------------------------------------------------------------------
+// Failures, for the app to word
+// ---------------------------------------------------------------------------
+
+/**
+ * `action`: a person's action failed part-way and was taken back; `replay`: the engine could
+ * not be brought to the history (an undo, redo or reopen did not apply).
+ */
+export type EditFailure = 'action' | 'replay';
+
+const failureListeners = new Set<(failure: EditFailure) => void>();
+
+/** Called when an edit fails (see `EditFailure`); returns an unsubscribe function. */
+export function onEditFailure(listener: (failure: EditFailure) => void): () => void {
+  failureListeners.add(listener);
+  return () => {
+    failureListeners.delete(listener);
+  };
+}
+
+function reportFailure(failure: EditFailure): void {
+  for (const listener of failureListeners) listener(failure);
+}
+
+// ---------------------------------------------------------------------------
+// Engine access with the page facts the mapping needs
+// ---------------------------------------------------------------------------
+
+function quarterTurns(source: SourceId, pageIndex: number): number {
+  const rotation = workspaceStore.getState().workspace.sources[source]?.pages[pageIndex]?.rotation;
+  return ((rotation ?? 0) / 90) & 3;
+}
+
+/** The engine's annotation as the interface sees it: original id, rect corrected if needed. */
+function toUi(source: SourceId, a: Annotation, fix: RectFix): Annotation {
+  const turns = quarterTurns(source, a.pageIndex);
+  const rect = turns === 0 ? a.rect : fix(a.rect, turns);
+  const id = annotationIds.originalId(source, a.id);
+  return rect === a.rect && id === a.id ? a : { ...a, id, rect };
+}
+
+export interface EngineContext {
+  readonly editor: PdfEditor;
+  readonly fix: RectFix;
+}
+
+let context: { readonly service: EngineService; readonly ready: Promise<EngineContext> } | null =
+  null;
+
+/** The editor plus probed quirks; created once per engine service (and worker). */
+export function engineContext(): Promise<EngineContext> {
+  const service = getEngineService();
+  watch(service);
+  if (context?.service !== service) {
+    const ready = (async () => {
+      const editor = await service.editor();
+      return { editor, fix: await rotatedRectFix(editor) };
+    })();
+    const current = { service, ready };
+    context = current;
+    ready.catch(() => {
+      if (context === current) context = null;
+    });
+  }
+  return context.ready;
+}
+
+/** Annotations of one source page, with original ids. */
+export async function readAnnotations(
+  source: SourceId,
+  pageIndex: number,
+  ctx?: EngineContext,
+): Promise<readonly Annotation[]> {
+  const { editor, fix } = ctx ?? (await engineContext());
+  const list = await editor.listAnnotations(source, pageIndex);
+  return list.map((a) => toUi(source, a, fix));
+}
+
+// ---------------------------------------------------------------------------
+// Executing edits
+// ---------------------------------------------------------------------------
+
+/** Edits executed by the running action (reverted if it fails or is dropped). */
+let executedDuringAction: EngineEdit[] | undefined;
+
+/** Result of executing an edit: the edit to record (with its inverse) and the annotation. */
+export interface ExecutedEdit {
+  readonly recorded: EngineEdit;
+  readonly annotation?: Annotation;
+}
+
+/**
+ * Executes one annotation edit through the engine. Returns the edit as applied (ids as the log
+ * uses them) with its inverse, and the annotation as it now is (creates, updates).
+ */
+export async function executeEdit(ctx: EngineContext, edit: EngineEdit): Promise<ExecutedEdit> {
+  const { applyEngineEditWithResult } = await import('@pdf-editor/engine/client');
+  const source = edit.source;
+  const toEngine = (id: string) => annotationIds.engineId(source, id);
+  const result = await applyEngineEditWithResult(ctx.editor, mapIds(edit, toEngine));
+  const wanted = editAnnotationId(edit);
+  if (edit.kind === 'annotation.create' && result.annotation) {
+    // A create without an id takes the engine's; one with an id keeps it (or is mapped).
+    annotationIds.set(source, wanted ?? result.annotation.id, result.annotation.id);
+  }
+  const toOriginal = (id: string) => annotationIds.originalId(source, id);
+  const recorded: EngineEdit = {
+    ...mapIds(result.applied, toOriginal),
+    inverse: mapIds(result.inverse, toOriginal),
+  };
+  executedDuringAction?.push(recorded);
+  return {
+    recorded,
+    ...(result.annotation ? { annotation: toUi(source, result.annotation, ctx.fix) } : {}),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Page change notifications
+// ---------------------------------------------------------------------------
+
+/** A page of a source. */
+export interface SourcePage {
+  readonly source: SourceId;
+  readonly pageIndex: number;
+}
+
+type PagesListener = (pages: readonly SourcePage[]) => void;
+const pageListeners = new Set<PagesListener>();
+
+/** Called after engine edits changed pages (created, replayed or undone). */
+export function onPagesChanged(listener: PagesListener): () => void {
+  pageListeners.add(listener);
+  return () => {
+    pageListeners.delete(listener);
+  };
+}
+
+/** Repaints the pages `edits` touched and tells the listeners. */
+function pagesChanged(edits: readonly EngineEdit[]): void {
+  const seen = new Map<string, SourcePage>();
+  for (const edit of edits) {
+    seen.set(`${edit.source}:${edit.pageIndex}`, {
+      source: edit.source,
+      pageIndex: edit.pageIndex,
+    });
+  }
+  if (seen.size === 0) return;
+  const pages = [...seen.values()];
+  const service = getEngineService();
+  for (const page of pages) service.invalidatePage(page.source, page.pageIndex);
+  for (const listener of pageListeners) listener(pages);
+}
+
+// ---------------------------------------------------------------------------
+// Queue and reconciliation
+// ---------------------------------------------------------------------------
+
+let queue: Promise<unknown> = Promise.resolve();
+
+/** Runs `task` after every engine mutation queued before it. */
+function enqueue<T>(task: () => Promise<T>): Promise<T> {
+  const run = queue.then(task, task);
+  queue = run.catch(() => undefined);
+  return run;
+}
+
+/** Edits the engine has executed, per source, oldest first. */
+const applied = new Map<SourceId, readonly EngineEdit[]>();
+
+/**
+ * Records what the engine now holds for `source`, unless the source was parked while the work
+ * that produced `state` awaited (PF-18): the engine document is gone, so nothing is applied to
+ * it, and the next replay starts from the original bytes.
+ */
+function setApplied(source: SourceId, state: readonly EngineEdit[]): void {
+  if (getEngineService().isParked(source)) applied.delete(source);
+  else applied.set(source, state);
+}
+
+/** The workspace's annotation edits per source, oldest first. */
+function annotationEdits(ws: Workspace): Map<SourceId, EngineEdit[]> {
+  const bySource = new Map<SourceId, EngineEdit[]>();
+  for (const edit of ws.engineEdits) {
+    if (!edit.kind.startsWith('annotation.')) continue;
+    const list = bySource.get(edit.source);
+    if (list) list.push(edit);
+    else bySource.set(edit.source, [edit]);
+  }
+  return bySource;
+}
+
+/** Runs `edit` through the engine; false (after a warning) when the engine refused it. */
+async function tryEdit(ctx: EngineContext, edit: EngineEdit | undefined): Promise<boolean> {
+  if (!edit) return false;
+  try {
+    await executeEdit(ctx, edit);
+    return true;
+  } catch (error) {
+    console.warn(`Replaying ${edit.kind} ${edit.id} failed`, error);
+    return false;
+  }
+}
+
+/** Keeps the store's `dirtySources` equal to the sources the engine holds edits for. */
+function syncDirtySources(): void {
+  const dirty = new Set<SourceId>();
+  for (const [source, edits] of applied) if (edits.length > 0) dirty.add(source);
+  const current = workspaceStore.getState().dirtySources;
+  if (current.size === dirty.size && [...dirty].every((id) => current.has(id))) return;
+  workspaceStore.setState({ dirtySources: dirty });
+}
+
+/**
+ * Brings the engine to the workspace's edits (see the module comment). When the engine refuses
+ * a step, `applied` records exactly what it did apply and the failure is reported; the next
+ * action, history move or save tries again. Resolves to whether the engine now holds exactly
+ * the workspace's edits for every source of the workspace (false after a refused step, or when
+ * the history moved while the replay ran).
+ */
+async function reconcileNow(ctx: EngineContext): Promise<boolean> {
+  const ws = workspaceStore.getState().workspace;
+  const target = annotationEdits(ws);
+  const touched: EngineEdit[] = [];
+  let failed = false;
+  for (const source of new Set([...applied.keys(), ...target.keys()])) {
+    // A source out of the workspace (its document closed) keeps its engine state: undo may
+    // bring it back, and then nothing needs replaying.
+    if (ws.sources[source] === undefined) continue;
+    // A parked source (its document closed, PF-18) opens again from its original bytes.
+    const reopened = await getEngineService().ensureOpen(source);
+    if (!reopened.ok) {
+      console.warn(`Reopening ${source} failed`, reopened.error);
+      failed = true;
+      continue;
+    }
+    const current = applied.get(source) ?? [];
+    const wanted = target.get(source) ?? [];
+    let common = 0;
+    while (
+      common < current.length &&
+      common < wanted.length &&
+      current[common]?.id === wanted[common]?.id
+    ) {
+      common += 1;
+    }
+    let state: readonly EngineEdit[] = current;
+    let ok = true;
+    for (let i = current.length - 1; i >= common && ok; i--) {
+      const edit = current[i] as EngineEdit;
+      touched.push(edit);
+      ok = await tryEdit(ctx, edit.inverse);
+      if (ok) state = current.slice(0, i);
+    }
+    for (let i = common; i < wanted.length && ok; i++) {
+      const edit = wanted[i] as EngineEdit;
+      touched.push(edit);
+      ok = await tryEdit(ctx, edit);
+      if (ok) state = wanted.slice(0, i + 1);
+    }
+    if (!ok && !getEngineService().isParked(source)) failed = true;
+    setApplied(source, state);
+  }
+  syncDirtySources();
+  pagesChanged(touched);
+  if (failed) {
+    reportFailure('replay');
+    return false;
+  }
+  return sameAsApplied(workspaceStore.getState().workspace);
+}
+
+let reconcileQueued = false;
+
+/** Schedules a replay after the queued work (coalesces bursts of history moves). */
+export function scheduleReconcile(): Promise<void> {
+  if (reconcileQueued) return queue.then(() => undefined);
+  reconcileQueued = true;
+  return enqueue(async () => {
+    reconcileQueued = false;
+    await reconcileNow(await engineContext());
+  });
+}
+
+/** Resolves once every queued engine edit and replay has finished (tests, save). */
+export function whenIdle(): Promise<void> {
+  return queue.then(() => undefined);
+}
+
+let committing = false;
+
+export interface ActionResult<T> {
+  /** Edits the engine has executed, in order. */
+  readonly edits: readonly EngineEdit[];
+  readonly label: string;
+  readonly coalesceKey?: string;
+  /** Replaces the history's 800 ms coalescing window (a pen burst decides on joining itself). */
+  readonly coalesceWindowMs?: number;
+  readonly value: T;
+}
+
+/** Merges consecutive updates of one annotation (coalesced drags and sliders). */
+export function mergeUpdates(previous: EngineEdit, next: EngineEdit): EngineEdit | undefined {
+  if (
+    previous.kind !== 'annotation.update' ||
+    next.kind !== 'annotation.update' ||
+    previous.source !== next.source ||
+    editAnnotationId(previous) !== editAnnotationId(next) ||
+    previous.inverse === undefined
+  ) {
+    return undefined;
+  }
+  return { ...next, inverse: previous.inverse };
+}
+
+function mergeWith(previous: EngineEdit, edit: EngineEdit): EngineEdit[] {
+  const merged = mergeUpdates(previous, edit);
+  return merged ? [merged] : [previous, edit];
+}
+
+/** Identity of the history position (not of the present snapshot, which tab changes replace). */
+function historyPosition(): string {
+  const { history } = workspaceStore.getState();
+  return `${history.past.length}:${history.future.length}:${history.present.at}:${history.present.label}`;
+}
+
+/** Undoes executed edits (newest first) and reports the pages they touched. */
+async function revert(ctx: EngineContext, edits: readonly EngineEdit[]): Promise<void> {
+  for (const edit of [...edits].reverse()) await tryEdit(ctx, edit.inverse);
+  pagesChanged(edits);
+}
+
+/**
+ * Runs a person's action in the queue: the engine first catches up with the history, then
+ * `action` executes its edits through the engine (`executeEdit`) and returns them; they are
+ * committed as one history entry. The edits are reverted in the engine, and nothing is
+ * committed, when the action throws (the error is passed on and reported as `action`), when
+ * the commit fails, or when the history moved while the action ran (an undo during a drag):
+ * committing then would land on the wrong history. Resolves to the action's value, or undefined
+ * when nothing was committed.
+ */
+export function runAction<T>(
+  action: (ctx: EngineContext) => Promise<ActionResult<T> | undefined>,
+): Promise<T | undefined> {
+  return enqueue(async () => {
+    const ctx = await engineContext();
+    await reconcileNow(ctx);
+    const position = historyPosition();
+    const executed: EngineEdit[] = [];
+    executedDuringAction = executed;
+    let result: ActionResult<T> | undefined;
+    try {
+      result = await action(ctx);
+    } catch (error) {
+      executedDuringAction = undefined;
+      await revert(ctx, executed);
+      reportFailure('action');
+      throw error;
+    } finally {
+      executedDuringAction = undefined;
+    }
+    if (!result || result.edits.length === 0 || historyPosition() !== position) {
+      if (executed.length > 0) await revert(ctx, executed);
+      return undefined;
+    }
+    let mergedFrom: EngineEdit | undefined;
+    committing = true;
+    let ok: boolean;
+    try {
+      ok = workspaceStore.getState().applyEngineEdit(result.edits, result.label, {
+        ...(result.coalesceKey === undefined ? {} : { coalesceKey: result.coalesceKey }),
+        ...(result.coalesceWindowMs === undefined
+          ? {}
+          : { coalesceWindowMs: result.coalesceWindowMs }),
+        merge: (previous, next) => {
+          const merged = mergeUpdates(previous, next);
+          if (merged) mergedFrom = previous;
+          return merged;
+        },
+      });
+    } finally {
+      committing = false;
+    }
+    if (!ok) {
+      await revert(ctx, executed);
+      return undefined;
+    }
+    // Record what the engine now has. A merged update replaces the edit it merged with when
+    // that edit is the engine's last one (the state is the same either way).
+    for (const edit of result.edits) {
+      const list = applied.get(edit.source) ?? [];
+      const last = list[list.length - 1];
+      const final =
+        mergedFrom !== undefined && last?.id === mergedFrom.id
+          ? [...list.slice(0, -1), ...mergeWith(mergedFrom, edit)]
+          : [...list, edit];
+      setApplied(edit.source, final);
+    }
+    syncDirtySources();
+    pagesChanged(result.edits);
+    if (!sameAsApplied(workspaceStore.getState().workspace)) void scheduleReconcile();
+    return result.value;
+  });
+}
+
+/** The engine could not be brought to the workspace's edits: an exclusive task did not run. */
+export class EditsNotAppliedError extends Error {
+  override readonly name = 'EditsNotAppliedError';
+
+  constructor() {
+    super('The engine does not hold every edit of the history');
+  }
+}
+
+/**
+ * Runs `task` with the engine in step with the workspace and no annotation edit able to run
+ * meanwhile: save reads and serializes sources inside it. Rejects with `EditsNotAppliedError`,
+ * without running `task`, when the replay failed and the engine does not hold every edit of
+ * the workspace. The replay is tried again on every call, so a passing failure heals.
+ */
+export function runExclusive<T>(task: () => Promise<T>): Promise<T> {
+  return enqueue(async () => {
+    const ctx = await engineContext();
+    // A history move while the replay ran leaves the engine behind without any failure: catch
+    // up (bounded); a refused step fails at once.
+    for (let attempt = 0; ; attempt++) {
+      const edits = workspaceStore.getState().workspace.engineEdits;
+      if (await reconcileNow(ctx)) break;
+      const moved = workspaceStore.getState().workspace.engineEdits !== edits;
+      if (!moved || attempt >= 2) throw new EditsNotAppliedError();
+    }
+    return task();
+  });
+}
+
+function sameAsApplied(ws: Workspace): boolean {
+  const target = annotationEdits(ws);
+  for (const source of new Set([...applied.keys(), ...target.keys()])) {
+    if (ws.sources[source] === undefined) continue;
+    const a = applied.get(source) ?? [];
+    const b = target.get(source) ?? [];
+    if (a.length !== b.length || a.some((edit, i) => edit.id !== b[i]?.id)) return false;
+  }
+  return true;
+}
+
+/** Forgets a source whose engine document is gone: its edit state and id map. */
+function forgetSource(source: SourceId): void {
+  applied.delete(source);
+  annotationIds.forgetSource(source);
+  syncDirtySources();
+  // Parked while the workspace shows it (a close undone before the park landed): reopen it and
+  // replay its edits now, as an undo that lands after the park does.
+  if (!sameAsApplied(workspaceStore.getState().workspace)) void scheduleReconcile();
+}
+
+let subscribed = false;
+const watched = new WeakSet<EngineService>();
+
+/**
+ * Follows the history and the engine from the first use on: undo, redo, history jumps and
+ * closing documents change the workspace's edits; a closed or parked source loses its engine
+ * document; an ended worker takes the editor proxy with it.
+ */
+function watch(service: EngineService): void {
+  if (!subscribed) {
+    subscribed = true;
+    workspaceStore.subscribe((state, previous) => {
+      if (committing || state.workspace.engineEdits === previous.workspace.engineEdits) return;
+      if (!sameAsApplied(state.workspace)) void scheduleReconcile();
+    });
+  }
+  if (watched.has(service)) return;
+  watched.add(service);
+  service.onSourceClosed(forgetSource);
+  service.onSourceParked(forgetSource);
+  service.onWorkerEnded(() => {
+    if (context?.service === service) context = null;
+  });
+}
+
+/** Ids of the edits the engine holds for a source (diagnostics and tests). */
+export function appliedEditIds(source: SourceId): string[] {
+  return (applied.get(source) ?? []).map((edit) => edit.id);
+}
+
+/** The edits the engine holds for a source, oldest first, as recorded. */
+export function appliedEdits(source: SourceId): readonly EngineEdit[] {
+  return applied.get(source) ?? [];
+}
+
+/** Tests: forget everything the engine was told (after `resetWorkspace`). */
+export function resetEditRunner(): void {
+  applied.clear();
+  annotationIds.clear();
+  context = null;
+}
