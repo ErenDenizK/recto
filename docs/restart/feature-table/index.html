@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Recto: hangi özellikler gelsin?</title>
+<meta name="claude:search" content="A feature decision table for Recto, a browser-only PDF editor being restarted with a simpler UI. Each row is a feature with three choices (core, later, drop) and a pre-selected recommendation. The page keeps the choices on the device and gives a copyable result listing only the changes.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<style>
+  :root {
+    --bg: #fbfaf8;
+    --ink: #1b1b1d;
+    --muted: #57575c;
+    --line: #d9d7d2;
+    --soft: #f0eee9;
+    --focus: #1d5fd1;
+    --sel-bg: #1b1b1d;
+    --sel-ink: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151517;
+      --ink: #ececee;
+      --muted: #a5a5ab;
+      --line: #3a3a3f;
+      --soft: #212124;
+      --focus: #7fb0ff;
+      --sel-bg: #ececee;
+      --sel-ink: #151517;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.4 -apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  }
+  main {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 20px 16px calc(32px + env(safe-area-inset-bottom));
+  }
+  h1 { font-size: 24px; line-height: 1.2; margin: 8px 0 8px; letter-spacing: -0.01em; }
+  .lead { margin: 0 0 12px; color: var(--muted); }
+  .counts {
+    position: sticky; top: 0; z-index: 2;
+    margin: 0 -16px; padding: 10px 16px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+    font-weight: 600; font-variant-numeric: tabular-nums;
+  }
+  h2 {
+    font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em;
+    color: var(--muted); margin: 28px 0 0; padding-bottom: 6px;
+    border-bottom: 1px solid var(--line);
+  }
+  .row { padding: 14px 0 16px; border-bottom: 1px solid var(--line); }
+  .name { font-weight: 600; font-size: 17px; }
+  .en { font-weight: 400; font-size: 13px; color: var(--muted); }
+  .desc { margin: 2px 0 6px; color: var(--muted); font-size: 15px; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+  .tag {
+    font-size: 12px; line-height: 1; padding: 4px 7px; border-radius: 6px;
+    border: 1px solid var(--line); color: var(--muted);
+  }
+  .tag.changed { border-color: var(--ink); color: var(--ink); font-weight: 600; }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .opt { position: relative; }
+  .opt input {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    margin: 0; opacity: 0; cursor: pointer;
+  }
+  .opt span {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    min-height: 48px; padding: 4px 6px;
+    border: 1px solid var(--line); border-radius: 10px;
+    font-size: 15px; font-weight: 500; text-align: center;
+    background: var(--bg);
+  }
+  .opt small { font-size: 11px; font-weight: 500; line-height: 1.1; margin-top: 2px; }
+  .opt input:checked + span {
+    background: var(--sel-bg); color: var(--sel-ink); border-color: var(--sel-bg); font-weight: 600;
+  }
+  .opt input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
+  @media (hover: hover) {
+    .opt input:not(:checked):hover + span { background: var(--soft); }
+  }
+  .result { margin-top: 32px; }
+  .result label { display: block; font-weight: 600; margin-bottom: 6px; }
+  textarea {
+    display: block; width: 100%; min-height: 96px; resize: vertical;
+    padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--soft); color: var(--ink);
+    font: 15px/1.45 -apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  }
+  textarea:focus-visible, button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  button {
+    margin-top: 10px; min-height: 48px; padding: 0 22px;
+    border: 0; border-radius: 10px;
+    background: var(--sel-bg); color: var(--sel-ink);
+    font: 600 16px/1 -apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+    cursor: pointer;
+  }
+  @media (min-width: 720px) {
+    main { padding-top: 40px; }
+    h1 { font-size: 30px; }
+    .row {
+      display: grid; grid-template-columns: 1fr 330px; column-gap: 24px; align-items: center;
+    }
+    .counts { margin: 0; padding: 10px 0; }
+    .tags { margin-bottom: 0; }
+    .opt span { font-size: 14px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Recto: hangi özellikler gelsin?</h1>
+  <p class="lead">Önerim işaretli geldi; değiştirmek istediğine dokun, sonra en alttaki metni bana gönder.</p>
+  <p class="counts" id="counts" aria-live="polite"></p>
+  <div id="table"></div>
+  <section class="result">
+    <label for="out">Sonuç</label>
+    <textarea id="out" readonly rows="3"></textarea>
+    <button type="button" id="copy">Kopyala</button>
+  </section>
+</main>
+<script>
+(function () {
+  var C = 'core', L = 'later', X = 'drop';
+  var LABEL = { core: 'Çekirdek', later: 'Sonra', drop: 'Çıkar' };
+  var W = { S: 'küçük', M: 'orta', L: 'büyük' };
+  // [id, name, english term or '', line, weight, experimental, recommendation]
+  var GROUPS = [
+    ['Aç ve oku', [
+      ['open', 'PDF açma', '', 'Dosya seç ya da sürükle; şifreli ve bozuk PDF de açılır.', 'S', 0, C],
+      ['recents', 'Son açılanlar ve örnek PDF', '', 'Son dosyalara tek dokunuşla dön; denemek için örnek dosya.', 'S', 0, C],
+      ['read', 'Okuma ve yakınlaştırma', '', 'Kesintisiz kaydırma, yakınlaştırma, sayfaya git, odak modu.', 'L', 0, C],
+      ['select', 'Metin seçme ve kopyalama', '', 'Sayfadaki metni seç, kopyala.', 'M', 0, C],
+      ['find', 'Bulma', 'find', 'Belgede ara, bulunanlar vurgulu, sırayla gez.', 'M', 0, C],
+      ['outline', 'İçindekiler ve bağlantılar', 'outline', 'Yer imleriyle gezin ve düzenle; bağlantılar çalışır.', 'S', 0, C]
+    ]],
+    ['Sayfalar', [
+      ['grid', 'Sayfa ızgarası', '', 'Tüm sayfalar bir arada; seç, sürükleyip sırala.', 'L', 0, C],
+      ['pageops', 'Sayfa işlemleri', '', 'Döndür, sil, çoğalt, ayrı dosyaya al; boş sayfa ya da dosya ekle.', 'M', 0, C],
+      ['merge', 'Birleştirme ve sekmeler', '', 'Birkaç PDF\'i sekmelerde aç, sayfaları taşıyıp birleştir.', 'M', 0, C],
+      ['split', 'Böl, harmanla, kırp, boyutlandır', '', 'Aralığa göre böl, çift taraflı taramayı diz, kenar kırp, sayfa boyutu değiştir.', 'M', 0, L]
+    ]],
+    ['İşaretleme', [
+      ['pen', 'Kalem ve silgi', '', 'Serbest çizim, kayıtlı kalem ayarları, çizgi silgisi.', 'L', 0, C],
+      ['highlight', 'Vurgulayıcı ve metin işaretleri', '', 'Metni vurgula, altını ya da üstünü çiz.', 'M', 0, C],
+      ['shapes', 'Şekiller', '', 'Dikdörtgen, elips, çizgi, ok.', 'M', 0, C],
+      ['textbox', 'Metin kutusu ve not', '', 'Sayfaya yazı ekle ya da yapışkan not bırak.', 'M', 0, C],
+      ['props', 'Seçme ve özellikler', '', 'İşarete dokun; renk, kalınlık, saydamlık değiştir ya da sil.', 'M', 0, C],
+      ['comments', 'Yorumlar paneli', '', 'Tüm notlar ve işaretler sayfa sayfa tek listede.', 'M', 0, L],
+      ['stamps', 'Damga ve görsel ekleme', '', 'Hazır damgalar; sayfaya resim koy, resmi taşı ya da değiştir.', 'M', 0, L],
+      ['lasso', 'Kement', 'lasso', 'Kaybolan: çizimi çevirip seçme, taşıma, döndürme, yeniden boyama.', 'M', 0, X]
+    ]],
+    ['Metin ve formlar', [
+      ['textedit', 'Metin düzenleme', 'edit text', 'PDF\'teki mevcut yazıyı yerinde değiştir.', 'L', 0, L],
+      ['formfill', 'Form doldurma', '', 'Form alanlarını doldur; kayıtlı bilgilerinle otomatik doldur.', 'M', 0, L],
+      ['formcreate', 'Form oluşturma', '', 'Kaybolan: PDF\'e yeni form alanı ekleme ve sekme sırası.', 'M', 0, X]
+    ]],
+    ['İmza ve güvenlik', [
+      ['sign', 'İmza (doldur ve imzala)', '', 'İmzayı çiz, yaz ya da yükle; kaydet, sayfaya koy.', 'M', 0, L],
+      ['certsign', 'Sertifikalı imza', 'digital signature', 'Kaybolan: .p12 sertifikayla imzalama ve dosyadaki imzaları doğrulama.', 'M', 0, X],
+      ['redact', 'Karartma', 'redaction', 'Seçilen yazıyı ve alanı gerçekten siler, dosyayı denetler.', 'L', 0, L],
+      ['password', 'Parola koruması', '', 'PDF\'e parola koy ya da kaldır.', 'S', 0, L],
+      ['docinfo', 'Belge bilgisi ve üst veri', 'metadata', 'Başlık, yazar gibi bilgileri gör, düzenle, temizle.', 'M', 0, L],
+      ['privacy', 'Gizlilik ve çevrimdışı', '', 'Hiçbir şey cihazdan çıkmaz; kurulur, internetsiz çalışır.', 'S', 0, C]
+    ]],
+    ['Kaydet ve dışa aktar', [
+      ['save', 'Kaydet, kopya kaydet, yazdır', '', 'Aynı dosyaya ya da PDF kopya olarak kaydet; yazdır.', 'L', 0, C],
+      ['copyopts', 'Küçültme, düzleştirme, resim ya da metin', '', 'Kopyayı küçült, işaretleri göm; resim ya da metin olarak al.', 'M', 0, L],
+      ['pagenum', 'Sayfa numarası ve filigran', '', 'Sayfalara numara ya da yazı/resim filigranı ekle.', 'M', 0, L],
+      ['bates', 'Bates ve üst/alt bilgi', '', 'Kaybolan: hukuki Bates numarası ve şablonlu üst/alt bilgi.', 'M', 0, X]
+    ]],
+    ['Dönüştürme ve toplu işler', [
+      ['img2pdf', 'Resimlerden PDF', '', 'Fotoğrafları ve resimleri tek PDF yap.', 'M', 0, L],
+      ['txt2pdf', 'Metin ve Markdown\'dan PDF', '', 'Kaybolan: .txt ve .md dosyasını PDF\'e çevirme.', 'M', 0, X],
+      ['office', 'Word, Excel, PowerPoint\'ten PDF', '', 'Kaybolan: Office dosyasını cihazda PDF\'e çevirme (yarım prototip).', 'L', 1, X],
+      ['scan', 'Kamerayla tarama', '', 'Kaybolan: kâğıdı kamerayla çekip düzeltilmiş PDF yapma.', 'M', 1, X],
+      ['batch', 'Toplu işlem ve tarifler', 'batch', 'Kaybolan: aynı adımları birçok dosyaya tek seferde uygulama.', 'L', 0, X],
+      ['compare', 'Karşılaştırma', 'compare', 'Kaybolan: iki PDF\'i yan yana koyup farkları görme.', 'L', 0, X],
+      ['ocr', 'Metin tanıma', 'OCR', 'Kaybolan: taranmış sayfaları aranabilir ve seçilebilir yapma.', 'L', 0, X]
+    ]],
+    ['Uygulama ve telefon', [
+      ['undo', 'Geri al, geçmiş, otomatik kayıt', '', 'Sınırsız geri al; sekme kapansa da iş kaldığı yerden döner.', 'M', 0, C],
+      ['settings', 'Ayarlar: dil ve görünüm', '', 'Türkçe/İngilizce ve görünüm ayarları; başka ayar yok.', 'M', 0, C],
+      ['keys', 'Klavye kısayolları', '', 'Sık işler klavyeden; ? ile kısayol listesi.', 'S', 0, C],
+      ['palette', 'Komut paleti', 'command palette', 'Cmd+K ile her komutu adıyla bul ve çalıştır.', 'S', 0, L],
+      ['phone', 'Telefon sürümü', '', 'Telefona özel okuma, sayfa düzeni, kalem, imza, metin.', 'L', 0, L],
+      ['labs', 'Labs denemeleri', '', 'Kaybolan: kenar haritası, sayfa şeridi, akan metin görünümü, paragraf çerçevesi.', 'M', 1, X],
+      ['glass', 'Cam efekti ve kapaklı kütüphane', '', 'Kaybolan: eski görünümün cam yüzeyleri ve kapaklı ana ekran.', 'L', 0, X]
+    ]]
+  ];
+
+  var KEY = 'recto-feature-choices-v1';
+  var saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { saved = {}; }
+
+  var rows = [];
+  var table = document.getElementById('table');
+  var counts = document.getElementById('counts');
+  var out = document.getElementById('out');
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+
+  GROUPS.forEach(function (g, gi) {
+    var section = el('section');
+    var h = el('h2', null, g[0]);
+    h.id = 'g' + gi;
+    section.setAttribute('aria-labelledby', h.id);
+    section.appendChild(h);
+    g[1].forEach(function (f) {
+      var r = { id: f[0], name: f[1], rec: f[6], choice: f[6] };
+      if (saved[r.id] && LABEL[saved[r.id]]) r.choice = saved[r.id];
+      var fs = el('div', 'row');
+      fs.setAttribute('role', 'radiogroup');
+      fs.setAttribute('aria-labelledby', 'n-' + r.id);
+      var lg = el('div', 'head');
+      var nm = el('span', 'name', f[1]);
+      nm.id = 'n-' + r.id;
+      lg.appendChild(nm);
+      if (f[2]) { lg.appendChild(document.createTextNode(' ')); lg.appendChild(el('span', 'en', '(' + f[2] + ')')); }
+      var text = el('div', 'text');
+      text.appendChild(lg);
+      text.appendChild(el('p', 'desc', f[3]));
+      var tags = el('div', 'tags');
+      tags.appendChild(el('span', 'tag', W[f[4]]));
+      if (f[5]) tags.appendChild(el('span', 'tag', 'deneysel'));
+      r.changedTag = el('span', 'tag changed', 'değişti');
+      tags.appendChild(r.changedTag);
+      text.appendChild(tags);
+      fs.appendChild(text);
+      var seg = el('div', 'seg');
+      [C, L, X].forEach(function (v) {
+        var lab = el('label', 'opt');
+        var inp = document.createElement('input');
+        inp.type = 'radio';
+        inp.name = 'f-' + r.id;
+        inp.value = v;
+        inp.checked = r.choice === v;
+        inp.addEventListener('change', function () {
+          if (inp.checked) { r.choice = v; update(true); }
+        });
+        var sp = el('span');
+        sp.appendChild(document.createTextNode(LABEL[v]));
+        if (v === r.rec) sp.appendChild(el('small', null, 'öneri'));
+        lab.appendChild(inp);
+        lab.appendChild(sp);
+        seg.appendChild(lab);
+      });
+      fs.appendChild(seg);
+      section.appendChild(fs);
+      rows.push(r);
+    });
+    table.appendChild(section);
+  });
+
+  function update(store) {
+    var n = { core: 0, later: 0, drop: 0 };
+    var diff = [];
+    var keep = {};
+    rows.forEach(function (r) {
+      n[r.choice]++;
+      var changed = r.choice !== r.rec;
+      r.changedTag.hidden = !changed;
+      if (changed) { diff.push(r.name + ': ' + LABEL[r.choice]); keep[r.id] = r.choice; }
+    });
+    counts.textContent = 'Çekirdek ' + n.core + ' · Sonra ' + n.later + ' · Çıkar ' + n.drop;
+    out.value = diff.length ? diff.join('; ') : 'Öneriyle aynı';
+    if (store) {
+      try { localStorage.setItem(KEY, JSON.stringify(keep)); } catch (e) { /* page works without storage */ }
+    }
+  }
+  update(false);
+
+  var btn = document.getElementById('copy');
+  var timer;
+  function done(label) {
+    btn.textContent = label;
+    clearTimeout(timer);
+    timer = setTimeout(function () { btn.textContent = 'Kopyala'; }, 2000);
+  }
+  function selectByHand() {
+    out.focus();
+    out.select();
+    try { out.setSelectionRange(0, out.value.length); } catch (e) {}
+    done('Seçildi, elle kopyala');
+  }
+  btn.addEventListener('click', function () {
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('no clipboard');
+      navigator.clipboard.writeText(out.value).then(function () { done('Kopyalandı'); }, selectByHand);
+    } catch (e) {
+      selectByHand();
+    }
+  });
+})();
+</script>
+</body>
+</html>

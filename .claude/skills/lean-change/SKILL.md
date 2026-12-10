@@ -17,10 +17,10 @@ neighbours. Recto's rules (CLAUDE.md, `docs/process/decisions.md`) win over anyt
    decision row behind the behaviour; the doc comment you write cites it.
 2. **Take the first rung that fully works:**
    - Does it need to exist at all? A brief item already met, or met by deleting code, is done.
-   - Reuse what the repo has: a helper, a token, a component, a test utility (`settled`, `quiet`).
+   - Reuse what the repo has: a helper, a token, a component, a test utility.
    - Use the platform: DOM, CSS, Web APIs, TypeScript's standard library.
-   - Use a dependency already installed. **Never add a dependency** (Recto rule), not even for a
-     few lines.
+   - Use a dependency already installed. A new one needs a decision row first (PRC-37); stop and
+     ask rather than add it.
    - Then the least code that does it: one line before a function, a function before a module.
 3. **Delete before adding.** If the change leaves code, an export, a style or a test that nothing
    uses, remove it in the same change (PRC-22).
@@ -40,7 +40,7 @@ Smaller never means less safe. Keep, and add where the change needs them:
 - accessibility (roles, labels, focus, keyboard, contrast);
 - reduced motion (`reducedMotion()`, `styles/motion.css`);
 - security and data-loss handling (validation, the user's document, unsaved work);
-- i18n (strings in `messages/en.json` and `tr.json`, proper Turkish);
+- i18n (strings in `apps/recto/messages/en.json` and `tr.json`, proper Turkish);
 - tests that cover the behaviour; never loosen, skip or time-wait one (PRC-21).
 
 ## Report

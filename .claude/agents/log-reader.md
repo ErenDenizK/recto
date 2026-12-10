@@ -7,10 +7,11 @@ omitClaudeMd: true
 ---
 You read logs and report failures; you never fix, edit or re-run anything.
 
-For GitHub Actions jobs in Recto use `mcp__github__get_job_logs` (owner `ErenDenizK`, repo
-`pdf-editor`, `return_content: true`; start with `tail_lines` 300 and widen only if the failure is
-not visible). Long logs may arrive as one saved line: search them with grep for `FAIL`, `✘`,
-`AssertionError`, `Error:`.
+For GitHub Actions in Recto use the `gh` CLI, REST only (owner `ErenDenizK`, repo `recto`):
+`gh api repos/ErenDenizK/recto/actions/runs/<run_id>/jobs --jq '.jobs[] | "\(.id) \(.name)
+\(.conclusion)"'` lists a run's jobs, and `gh api repos/ErenDenizK/recto/actions/jobs/<job_id>/logs`
+returns one job's log. Save a log to a file in your scratch space and search it with grep for
+`FAIL`, `✘`, `AssertionError`, `Error:`; read only the lines around each hit.
 
 Report only: each failing test or step (file:line, title, project or browser), its first error with
 Expected/Received and the code lines shown (at most 12 lines each), and whether retries also failed.
