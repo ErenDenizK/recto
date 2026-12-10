@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { STORAGE_PREFIX } from '../index';
 import {
+  forgetPositions,
   goToPageIndex,
   hasCustomLabels,
   navigationBase,
@@ -133,6 +134,17 @@ describe('remembered position', () => {
     for (let i = 0; i < 60; i++) rememberPosition(`doc-${i}`, i, 10 + i);
     expect(recallPosition('abc')).toBeUndefined();
     expect(recallPosition('doc-59')).toBe(59);
+  });
+
+  it('forgets every remembered page at once', () => {
+    rememberPosition('abc', 4, 1);
+    rememberPosition('def', 2, 2);
+    forgetPositions();
+    expect(localStorage.getItem(KEY)).toBeNull();
+    expect(recallPosition('abc')).toBeUndefined();
+    expect(recallPosition('def')).toBeUndefined();
+    forgetPositions();
+    expect(localStorage.getItem(KEY)).toBeNull();
   });
 
   it('survives garbage in storage', () => {

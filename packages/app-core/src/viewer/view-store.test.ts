@@ -63,4 +63,22 @@ describe('the page state', () => {
     view.setNavTarget(null);
     expect(viewStore.getState()).toBe(before);
   });
+
+  it('resets the page, the range in view and the target, and keeps zoom and layout', () => {
+    const view = viewStore.getState();
+    view.setZoom(2);
+    view.setLayout('two-up');
+    view.setCurrentPage(7);
+    view.setVisibleRange(6, 9);
+    view.setNavTarget(8);
+    view.resetView();
+    expect(viewStore.getState()).toMatchObject({
+      currentPage: 0,
+      visibleRange: { first: 0, last: 0 },
+      navTarget: null,
+      zoom: 2,
+      fitMode: null,
+      layout: 'two-up',
+    });
+  });
 });

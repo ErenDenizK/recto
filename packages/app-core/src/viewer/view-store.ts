@@ -108,6 +108,12 @@ export interface ViewState {
     options?: { readonly reveal?: Rect; readonly motion?: ScrollMotion },
   ) => void;
   setNavTarget: (index: number | null) => void;
+  /**
+   * Back to the first page with nothing in view and nothing in flight, for a document that
+   * closes or is replaced (the old app reset these three as it opened the next one). Zoom, fit,
+   * layout and the last scroll request's serial stay.
+   */
+  resetView: () => void;
 }
 
 /**
@@ -148,6 +154,7 @@ export const viewStore = createStore<ViewState>()((set) => ({
       },
     })),
   setNavTarget: (navTarget) => set((s) => (s.navTarget === navTarget ? s : { navTarget })),
+  resetView: () => set({ currentPage: 0, visibleRange: { first: 0, last: 0 }, navTarget: null }),
 }));
 
 /** The type of `viewStore`, for an app's binding (`useStore(viewStore, selector)`). */

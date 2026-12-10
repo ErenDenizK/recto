@@ -8,7 +8,7 @@ import { effectiveLabel, type VirtualDocument, type Workspace } from '@pdf-edito
 
 import { STORAGE_PREFIX } from '../index';
 import { documentReader } from './reader';
-import { readJson, writeJson } from './safe-storage';
+import { readJson, removeKey, writeJson } from './safe-storage';
 import { type ScrollMotion, viewStore } from './view-store';
 
 // ---------------------------------------------------------------------------
@@ -179,4 +179,9 @@ export function rememberPosition(fingerprint: string, page: number, now = Date.n
     .sort((a, b) => b[1].at - a[1].at)
     .slice(0, MAX_POSITIONS);
   writeJson(POSITIONS_KEY, Object.fromEntries(kept));
+}
+
+/** Forgets every remembered page (the person clears what the app keeps about their files). */
+export function forgetPositions(): void {
+  removeKey(POSITIONS_KEY);
 }

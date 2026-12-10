@@ -13,6 +13,15 @@ export function readJson(key: string): unknown {
   }
 }
 
+/** Removes `key`; an unavailable storage has nothing to remove. */
+export function removeKey(key: string): void {
+  try {
+    globalThis.localStorage?.removeItem(key);
+  } catch {
+    // Unavailable storage holds nothing of ours.
+  }
+}
+
 export function writeJson(key: string, value: unknown): void {
   try {
     globalThis.localStorage?.setItem(key, JSON.stringify(value));
