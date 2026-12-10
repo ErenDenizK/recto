@@ -210,6 +210,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-99](decisions/design.md) | Logo is the word "recto" in the app's typeface; Funnel leads; deeper sky blue; light first; old brand rows void | In force; typeface and blue pending | 2026-12-10 |
 | [DSN-100](decisions/design.md) | Rejected where stated: texture on glass, long intros, about pages, template READMEs, ornate or machine-made text | In force | 2026-12-10 |
 | [DSN-101](decisions/design.md) | Side rail layout; rail docks left or bottom, movable; modes are an icon pill at the top; one proportion system for all pieces | In force | 2026-12-10 |
+| [DSN-102](decisions/design.md) | Frame approved: side rail with glass as in the second look; glass and solid pieces calibrated by eye; atmosphere shown as options | In force | 2026-12-10 |
 
 ## Motion
 
@@ -457,6 +458,7 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PRC-39](decisions/process.md) | Owner decides taste, lead technique; one maker per lane; owner sees changes first; HQ, heartbeats, metrics retired | In force | 2026-12-10 |
 | [PRC-40](decisions/process.md) | The restart's working system: `docs/restart/working.md`, the `maker` agent, old operating docs kept as record | In force | 2026-12-10 |
 | [PRC-41](decisions/process.md) | Every push to `develop` deploys; old app at the root, new app under `next/` with a build stamp; media by hand | In force | 2026-12-10 |
+| [PRC-42](decisions/process.md) | The budget is the lead's within reason: tier and parallelism raised where it pays; working rules unchanged | In force | 2026-12-10 |
 
 ## Foundations (ADR titles)
 
