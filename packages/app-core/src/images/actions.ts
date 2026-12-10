@@ -1,0 +1,289 @@
+/**
+ * What a person does to the images of a page, each one history entry that undo and redo
+ * replay and that survives closing and reopening the document within the session:
+ *
+ * - an image object (`kind: 'object'`) is moved or resized (`image.transform`, its own
+ *   rotation and skew kept), given new pixels in its place (`image.replace`) or removed
+ *   (`image.remove`): an ordinary entry of `Workspace.engineEdits`, executed in the edit
+ *   runner's queue and replayed by it with every other kind of edit, in the order made
+ *   (`annotations/edit-runner.ts`). A transform undoes by its inverse; a removal or a
+ *   replacement has none PDFium can apply, so its undo reopens the source and replays the rest;
+ * - a picture (`kind: 'stamp'`, `placement.ts`) is added, moved, resized, replaced or removed as
+ *   an annotation, through the annotation core's actions.
+ *
+ * A replacement's pixels are recorded in the edit itself (base64, as the engine takes them), as
+ * a picture's are in its `annotation.create`: the history and the session keep them with the
+ * entry and drop them with it, so a reload restores and replays the edit like any other. At
+ * most `IMAGE_MAX_EMBED_BYTES` an image (`prepare.ts`); each session write carries them (PF-27).
+ *
+ * Every function resolves to the image as it now is (absent after a removal), or to a refusal
+ * code; a refused change changed nothing. Never rejects.
+ *
+ * Ported from apps/web `image-objects/actions.ts` (transform, delete, replace with the retry
+ * through the browser's decoder) and the picture placement of `annotations/AnnotationLayer.tsx`.
+ * The selection store, the live-region announcements and Extract (Later) stay behind.
+ */
+import type { EngineEdit, Rect } from '@pdf-editor/document-model';
+import type { LocatedImage } from '@pdf-editor/engine';
+import {
+  applyEngineEditWithResult,
+  imageEditFailureReason,
+  imageRefJson,
+  imageReplacementJson,
+} from '@pdf-editor/engine/client';
+
+import {
+  createAnnotations,
+  deleteAnnotations,
+  replaceWithShape,
+  updateAnnotations,
+} from '../annotations/actions';
+import type { PageTarget } from '../annotations/annotation-store';
+import { noteExecuted, readAnnotations, runAction } from '../annotations/edit-runner';
+import { workspaceStore } from '../workspace/workspace-store';
+import { isPictureStamp, objectImage, type PageImage, stampImage } from './page-images';
+import {
+  imageStampDraft,
+  type ImagePlacement,
+  naturalImageSize,
+  placedImageRect,
+} from './placement';
+import { type ImageDecoder, type ImageRefusal, type PreparedImage, prepareImage } from './prepare';
+
+export type ImageOutcome =
+  | { readonly ok: true; readonly image?: PageImage }
+  | { readonly ok: false; readonly refusal: ImageRefusal };
+
+/** What an image-object history entry records, for the app to word ("Move image"). */
+export interface ImageLabel {
+  readonly action: 'move' | 'resize' | 'replace' | 'delete';
+  /** 1-based page position in the active document. */
+  readonly page: number;
+}
+
+/** Until the app gives its words: a stable code, e.g. `image:move:3`. */
+const codeWording = (label: ImageLabel) => `image:${label.action}:${String(label.page)}`;
+
+let wording: (label: ImageLabel) => string = codeWording;
+
+/**
+ * Sets how image-object history entries are worded (the app's translated messages); null goes
+ * back to the codes. A picture's entries are annotation entries (`setAnnotationWording`, the
+ * mark `stamp`).
+ */
+export function setImageWording(words: ((label: ImageLabel) => string) | null): void {
+  wording = words ?? codeWording;
+}
+
+const refused = (refusal: ImageRefusal): ImageOutcome => ({ ok: false, refusal });
+
+/** Whether `rect` changes the size of `bounds` (else it moves the image). */
+function resizes(bounds: Rect, rect: Rect): boolean {
+  return Math.abs(rect.width - bounds.width) > 0.01 || Math.abs(rect.height - bounds.height) > 0.01;
+}
+
+/** The picture `id` on the page as the engine lists it now. */
+async function pictureNow(target: PageTarget, id: string): Promise<PageImage | undefined> {
+  const listed = (await readAnnotations(target.source, target.pageIndex)).find((a) => a.id === id);
+  return listed?.kind === 'stamp' && isPictureStamp(listed) ? stampImage(listed) : undefined;
+}
+
+/** A refusal from an annotation action that threw (the runner has taken it back). */
+function annotationRefusal(error: unknown): ImageRefusal {
+  console.warn('Picture edit refused', error);
+  return (error as { code?: unknown } | null)?.code === 'unsupported'
+    ? 'unsupported-format'
+    : 'not-editable';
+}
+
+/** The refusal an engine failure of an image-object edit means (`ImageEditFailure`). */
+function refusalOf(error: unknown): ImageRefusal {
+  switch (imageEditFailureReason(error)) {
+    case 'stale-image':
+      return 'stale';
+    case 'invalid-replacement':
+      return 'unsupported-format';
+    default:
+      return 'not-editable';
+  }
+}
+
+/**
+ * Makes an image-object edit of `kind` on the page of `target` as one history entry labelled
+ * `label`, in the edit runner's queue (`runAction`, after the engine caught up with the
+ * history). The engine verifies a page before it writes it, so a refused edit changed nothing.
+ * When the history moved while the edit ran (an undo meanwhile), the runner takes it back.
+ */
+async function commitImageEdit(
+  kind: 'image.transform' | 'image.remove' | 'image.replace',
+  target: PageTarget,
+  image: LocatedImage,
+  details: Record<string, unknown>,
+  label: string,
+): Promise<ImageOutcome> {
+  const edit: EngineEdit = {
+    id: globalThis.crypto.randomUUID(),
+    source: target.source,
+    pageIndex: target.pageIndex,
+    kind,
+    payload: { image: imageRefJson(image), ...details },
+  };
+  let refusal: ImageRefusal = 'interrupted';
+  let now: LocatedImage | undefined;
+  try {
+    const committed = await runAction(async (ctx) => {
+      const done = await applyEngineEditWithResult(ctx.editor, edit).catch((error: unknown) => {
+        console.warn(`Image edit ${kind} refused`, error);
+        refusal = refusalOf(error);
+        return undefined;
+      });
+      if (!done) return undefined;
+      const recorded: EngineEdit = { ...done.applied, inverse: done.inverse };
+      noteExecuted(recorded);
+      now = done.image?.image;
+      return { edits: [recorded], label, value: true };
+    });
+    if (committed !== true) return refused(refusal);
+  } catch (error) {
+    console.warn(`Image edit ${kind} failed`, error);
+    return refused('not-editable');
+  }
+  return { ok: true, ...(now ? { image: objectImage(now) } : {}) };
+}
+
+/**
+ * Moves or resizes `image` so that its bounds fill `rect` (unrotated user space, e.g. the
+ * selection box through `cssBoxToUser`). An image object keeps its own rotation and skew
+ * (`matrixForRect`); a picture's /Rect becomes `rect`.
+ */
+export async function transformImage(
+  target: PageTarget,
+  image: PageImage,
+  rect: Rect,
+): Promise<ImageOutcome> {
+  const action = resizes(image.bounds, rect) ? 'resize' : 'move';
+  if (image.kind === 'object') {
+    const label = wording({ action, page: target.position });
+    return commitImageEdit('image.transform', target, image.image, { rect }, label);
+  }
+  if (image.stamp.flags?.locked) return refused('not-editable');
+  try {
+    const updated = await updateAnnotations(
+      target,
+      [image.stamp.id],
+      (a) => ({ ...a, rect: { ...rect } }),
+      { action },
+    );
+    const stamp = updated?.[0];
+    if (stamp?.kind !== 'stamp') return refused('stale');
+    return { ok: true, image: stampImage(stamp) };
+  } catch (error) {
+    return refused(annotationRefusal(error));
+  }
+}
+
+/** Removes `image` from the page. */
+export async function deleteImage(target: PageTarget, image: PageImage): Promise<ImageOutcome> {
+  if (image.kind === 'object') {
+    const label = wording({ action: 'delete', page: target.position });
+    return commitImageEdit('image.remove', target, image.image, {}, label);
+  }
+  if (image.stamp.flags?.locked) return refused('not-editable');
+  try {
+    const count = await deleteAnnotations(target, [image.stamp.id]);
+    return count === 1 ? { ok: true } : refused('stale');
+  } catch (error) {
+    return refused(annotationRefusal(error));
+  }
+}
+
+function replaceObject(
+  target: PageTarget,
+  image: Extract<PageImage, { kind: 'object' }>,
+  prepared: PreparedImage,
+): Promise<ImageOutcome> {
+  const { format, bytes } = prepared;
+  const replacement = imageReplacementJson(format === 'jpeg' ? { jpeg: bytes } : { png: bytes });
+  const label = wording({ action: 'replace', page: target.position });
+  return commitImageEdit('image.replace', target, image.image, { replacement }, label);
+}
+
+/**
+ * Gives `image` the pixels of `file` (PNG, JPEG, or any image the decoder reads), in its place:
+ * an object keeps its matrix, a picture its /Rect, so new pixels of another aspect fill the
+ * same box.
+ */
+export async function replaceImage(
+  target: PageTarget,
+  image: PageImage,
+  file: Blob | Uint8Array,
+  decode?: ImageDecoder,
+): Promise<ImageOutcome> {
+  const use = image.kind === 'object' ? 'replace' : 'add';
+  const prepared = await prepareImage(file, use, decode ? { decode } : {});
+  if (!prepared.ok) return prepared;
+  if (image.kind === 'object') {
+    const first = await replaceObject(target, image, prepared.image);
+    // A PNG PDFium's decoder refuses (16-bit, unusual chunks): through the browser's decoder.
+    if (first.ok || first.refusal !== 'unsupported-format' || prepared.image.format !== 'png') {
+      return first;
+    }
+    const again = await prepareImage(file, use, { reencode: true, ...(decode ? { decode } : {}) });
+    return again.ok ? replaceObject(target, image, again.image) : first;
+  }
+  if (image.stamp.flags?.locked) return refused('not-editable');
+  const { stamp } = image;
+  const draft = {
+    ...imageStampDraft(stamp.pageIndex, stamp.rect, blobOf(prepared.image)),
+    id: stamp.id,
+  };
+  try {
+    const id = await replaceWithShape(
+      target,
+      stamp.id,
+      draft,
+      'stamp',
+      `image-replace:${globalThis.crypto.randomUUID()}`,
+    );
+    if (id === undefined) return refused('stale');
+    const now = await pictureNow(target, id);
+    return { ok: true, ...(now ? { image: now } : {}) };
+  } catch (error) {
+    return refused(annotationRefusal(error));
+  }
+}
+
+function blobOf(image: PreparedImage): Blob {
+  return new Blob([image.bytes.slice()], { type: `image/${image.format}` });
+}
+
+/**
+ * Adds the picture in `file` to the page: centred on a tap at its natural size, or in a drag's
+ * box (`ImagePlacement`, user space), upright to the viewer on a turned page.
+ */
+export async function addImage(
+  target: PageTarget,
+  file: Blob | Uint8Array,
+  placed: ImagePlacement,
+  decode?: ImageDecoder,
+): Promise<ImageOutcome> {
+  const prepared = await prepareImage(file, 'add', decode ? { decode } : {});
+  if (!prepared.ok) return prepared;
+  const { image } = prepared;
+  const page = workspaceStore.getState().workspace.sources[target.source]?.pages[target.pageIndex];
+  const rect = placedImageRect(
+    naturalImageSize(image.width, image.height),
+    page?.rotation ?? 0,
+    placed,
+  );
+  try {
+    const created = await createAnnotations(target, [
+      imageStampDraft(target.pageIndex, rect, blobOf(image)),
+    ]);
+    const stamp = created?.[0];
+    if (stamp?.kind !== 'stamp') return refused('interrupted');
+    return { ok: true, image: stampImage(stamp) };
+  } catch (error) {
+    return refused(annotationRefusal(error));
+  }
+}

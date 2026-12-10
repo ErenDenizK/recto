@@ -6,7 +6,8 @@
  * placed as an Ink annotation, not as a picture of its strokes, so it stays sharp at every
  * zoom and in every reader (roadmap phase 5). Its pressure becomes the ink's widths, and the
  * engine draws their filled outline (`/PdfEditorInkWidths`, ADR-0018). Typed and image
- * signatures are Stamp annotations with a PNG or JPEG appearance, as before.
+ * signatures are pictures: the image core's Stamp with a PNG or JPEG appearance
+ * (`images/placement.ts`), as before.
  *
  * - **Size.** A tap places a signature at its natural size: a drawn one at one point per pad
  *   unit, an image at two pixels per point; at most 180 pt wide and at least 24, its aspect
@@ -21,6 +22,7 @@
 import type { Rect, Rotation } from '@pdf-editor/document-model';
 import type { InkAnnotation, NewAnnotation, StampAnnotation } from '@pdf-editor/engine';
 
+import { imageStampDraft } from '../images/placement';
 import type { SignatureInk, StrokePoint } from './signature-ink';
 import { smoothPoints } from './smooth-ink';
 import { typedSignatureImage } from './typed-signature';
@@ -227,14 +229,7 @@ export function placeSignature(
   placed: SignaturePlacement,
 ): NewAnnotation {
   const rect = placedSignatureRect(naturalSignatureSize(appearance), page.rotation, placed);
-  if (appearance.kind === 'image') {
-    return {
-      kind: 'stamp',
-      pageIndex: page.pageIndex,
-      rect: { x: q(rect.x), y: q(rect.y), width: q(rect.width), height: q(rect.height) },
-      imageBlob: appearance.blob,
-    };
-  }
+  if (appearance.kind === 'image') return imageStampDraft(page.pageIndex, rect, appearance.blob);
   const odd = page.rotation === 90 || page.rotation === 270;
   const scale = (odd ? rect.height : rect.width) / appearance.width;
   const paths = appearance.strokes.map((stroke) =>
