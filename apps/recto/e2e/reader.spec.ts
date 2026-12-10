@@ -1,0 +1,243 @@
+/**
+ * The reader at `#reader` against the built app: the sample and dropped files open and paint
+ * with the real engine; a long file mounts only the pages near the viewport; a zoom re-renders
+ * at zoom × device pixel ratio about the point under the cursor; the page and zoom come back
+ * after a reload; damaged, foreign and locked files show their states.
+ *
+ * Two tests only measure (frame intervals while scrolling, time to the first sharp page) and
+ * report their numbers as annotations: baselines, not gates.
+ */
+import { readFileSync } from 'node:fs';
+
+import { expect, type Page, test } from '@playwright/test';
+
+const FIXTURES = new URL('../../../test/fixtures/', import.meta.url);
+
+const viewport = (page: Page) => page.locator('[data-reader-viewport]');
+const pageCanvas = (page: Page, index: number) =>
+  page.locator(`[data-page-index="${index}"] canvas[data-layer="page"]`);
+
+/** Drops a file on the window, as a drag from the desktop would. */
+async function drop(page: Page, name: string, bytes: Buffer, type = 'application/pdf') {
+  await page.evaluate(
+    ({ name, data, type }) => {
+      const binary = atob(data);
+      const array = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([array], name, { type }));
+      document.body.dispatchEvent(
+        new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }),
+      );
+    },
+    { name, data: bytes.toString('base64'), type },
+  );
+}
+
+const fixture = (name: string) => readFileSync(new URL(name, FIXTURES));
+
+async function openSample(page: Page, index = 0) {
+  await page.getByRole('button', { name: 'Open the sample' }).click();
+  await expect(pageCanvas(page, index)).toHaveAttribute('data-state', 'rendered', {
+    timeout: 30_000,
+  });
+}
+
+/** Non-white pixels of a page canvas. */
+const inked = (page: Page, index: number) =>
+  pageCanvas(page, index).evaluate((canvas: HTMLCanvasElement) => {
+    const context = canvas.getContext('2d');
+    if (!context || canvas.width === 0) return 0;
+    const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i]! < 240 || data[i + 1]! < 240 || data[i + 2]! < 240) count += 1;
+    }
+    return count;
+  });
+
+const zoomOf = async (page: Page) => Number(await viewport(page).getAttribute('data-zoom'));
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('./#reader');
+  await page.evaluate(() => localStorage.clear());
+});
+
+test('opens the sample and paints its first page with the engine', async ({ page }) => {
+  const problems: string[] = [];
+  page.on('pageerror', (error) => problems.push(error.message));
+  await openSample(page);
+  expect(await inked(page, 0)).toBeGreaterThan(10_000);
+  await expect(viewport(page)).toHaveAttribute('data-fit', 'width');
+  expect(problems).toEqual([]);
+});
+
+test('a long file mounts only the pages near the viewport and paints the last one', async ({
+  page,
+}) => {
+  await drop(page, 'many-pages.pdf', fixture('many-pages.pdf'));
+  await expect(pageCanvas(page, 0)).toHaveAttribute('data-state', 'rendered');
+  expect(await inked(page, 0)).toBeGreaterThan(100);
+  await viewport(page).evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect(pageCanvas(page, 399)).toHaveAttribute('data-state', 'rendered');
+  expect(await inked(page, 399)).toBeGreaterThan(100);
+  // The first page gave its canvas back; only a handful of the 400 hold one.
+  await expect(pageCanvas(page, 0)).toHaveCount(0);
+  expect(await page.locator('canvas[data-layer="page"]').count()).toBeLessThan(12);
+});
+
+test('zooming in re-renders at zoom × device pixel ratio about the cursor', async ({ page }) => {
+  await openSample(page);
+  const canvas = pageCanvas(page, 0);
+  const before = await zoomOf(page);
+
+  // Mod and "+": one step up the ladder, about the viewport's centre.
+  await page.keyboard.press('Control+Equal');
+  await expect.poll(() => zoomOf(page)).toBeGreaterThan(before);
+  const zoom = await zoomOf(page);
+  const dpr = await page.evaluate(() => window.devicePixelRatio);
+  // The sample is A4: 595.28 pt wide, 96/72 CSS px a point at 100%.
+  const expected = Math.round(595.28 * (96 / 72) * zoom * dpr);
+  await expect(canvas).toHaveAttribute('data-state', 'rendered');
+  await expect.poll(() => canvas.evaluate((c: HTMLCanvasElement) => c.width)).toBe(expected);
+
+  // Mod and the wheel: one notch about the cursor keeps the point under it in place.
+  const box = await viewport(page).boundingBox();
+  if (!box) throw new Error('no viewport');
+  const at = { x: box.x + box.width * 0.3, y: box.y + box.height * 0.4 };
+  const pointOnPage = () =>
+    page.evaluate(({ x, y }) => {
+      const sheet = document.querySelector('[data-page-index="0"]');
+      const rect = sheet?.getBoundingClientRect();
+      return rect ? { x: (x - rect.left) / rect.width, y: (y - rect.top) / rect.height } : null;
+    }, at);
+  const under = await pointOnPage();
+  await page.mouse.move(at.x, at.y);
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up('Control');
+  await expect.poll(() => zoomOf(page)).toBeGreaterThan(zoom);
+  await expect(page.locator('[data-reader-viewport] > div > div')).not.toHaveAttribute(
+    'style',
+    /transform/,
+  );
+  const after = await pointOnPage();
+  expect(after?.x).toBeCloseTo(under?.x ?? 0, 2);
+  expect(after?.y).toBeCloseTo(under?.y ?? 0, 2);
+});
+
+test('the same page and zoom come back when the file is opened again', async ({ page }) => {
+  await openSample(page);
+  await page.keyboard.press('Control+Equal');
+  await expect(viewport(page)).toHaveAttribute('data-fit', 'none');
+  const zoom = await zoomOf(page);
+  // The third page (index 2) to the top of the viewport; indices are 0-based.
+  await viewport(page).evaluate((el) => {
+    const second = el.querySelector<HTMLElement>('[data-page-index="1"]');
+    if (second) el.scrollTop = second.offsetTop + second.offsetHeight + 16;
+  });
+  await expect(viewport(page)).toHaveAttribute('data-current-page', '2');
+
+  await page.reload();
+  // Back on index 2: wait for the page in view, not the first one.
+  await openSample(page, 2);
+  await expect(viewport(page)).toHaveAttribute('data-current-page', '2');
+  expect(await zoomOf(page)).toBeCloseTo(zoom, 6);
+});
+
+test('a damaged file and a file that is not a PDF say so', async ({ page }) => {
+  await drop(page, 'broken.pdf', Buffer.from('%PDF-1.7\n1 0 obj << /Type /Catalog'));
+  await expect(page.getByRole('alert')).toHaveText(
+    'broken.pdf could not be opened: the file is damaged.',
+  );
+  await drop(page, 'notes.txt', Buffer.from('Just some notes'), 'text/plain');
+  await expect(page.getByRole('alert')).toHaveText(
+    'notes.txt is not a PDF. Recto opens PDF files only.',
+  );
+});
+
+test('a locked file asks for its password, refuses a wrong one and opens', async ({ page }) => {
+  await drop(page, 'encrypted-aes-128.pdf', fixture('encrypted-aes-128.pdf'));
+  const form = page.getByRole('form', { name: 'Password required' });
+  await expect(form).toBeVisible();
+  await form.getByLabel('Password').fill('wrong');
+  await form.getByRole('button', { name: 'Open' }).click();
+  await expect(form.getByRole('alert')).toHaveText(
+    'That password did not open the file. Try again.',
+  );
+  await form.getByLabel('Password').fill('user');
+  await form.getByRole('button', { name: 'Open' }).click();
+  await expect(pageCanvas(page, 0)).toHaveAttribute('data-state', 'rendered');
+  await expect(form).toHaveCount(0);
+});
+
+test('baseline: time from opening the sample to its first sharp page', async ({ page }) => {
+  await page.evaluate(() => {
+    const marks: Record<string, number> = {};
+    (window as unknown as { __marks: Record<string, number> }).__marks = marks;
+    document.addEventListener(
+      'click',
+      () => {
+        marks.click ??= performance.now();
+      },
+      true,
+    );
+    new MutationObserver(() => {
+      const canvas = document.querySelector('[data-page-index="0"] canvas[data-layer="page"]');
+      if (canvas?.getAttribute('data-state') === 'rendered') marks.sharp ??= performance.now();
+    }).observe(document.body, { subtree: true, attributes: true, childList: true });
+  });
+  await openSample(page);
+  const ms = await page.evaluate(() => {
+    const { click, sharp } = (window as unknown as { __marks: Record<string, number> }).__marks;
+    return (sharp ?? Number.NaN) - (click ?? Number.NaN);
+  });
+  test.info().annotations.push({ type: 'first sharp page (ms)', description: ms.toFixed(0) });
+  console.log(`first sharp page: ${ms.toFixed(0)} ms`);
+  expect(ms).toBeGreaterThan(0);
+});
+
+test('baseline: frame intervals while scrolling through 30 pages', async ({ page }) => {
+  await drop(page, 'many-pages.pdf', fixture('many-pages.pdf'));
+  await expect(pageCanvas(page, 0)).toHaveAttribute('data-state', 'rendered');
+  const result = await viewport(page).evaluate(async (el) => {
+    const pitch =
+      (el.querySelector<HTMLElement>('[data-page-index="1"]')?.offsetTop ?? 0) -
+      (el.querySelector<HTMLElement>('[data-page-index="0"]')?.offsetTop ?? 0);
+    const distance = pitch * 30;
+    const step = 40;
+    const intervals: number[] = [];
+    let blank = 0;
+    let last = performance.now();
+    for (let moved = 0; moved < distance; moved += step) {
+      el.scrollTop += step;
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const now = performance.now();
+      intervals.push(now - last);
+      last = now;
+      const top = el.getBoundingClientRect().top;
+      const bottom = top + el.clientHeight;
+      for (const canvas of el.querySelectorAll('canvas[data-layer="page"]')) {
+        const box = canvas.getBoundingClientRect();
+        if (
+          box.bottom > top &&
+          box.top < bottom &&
+          canvas.getAttribute('data-state') === 'placeholder'
+        ) {
+          blank += 1;
+          break;
+        }
+      }
+    }
+    intervals.sort((a, b) => a - b);
+    return {
+      frames: intervals.length,
+      median: intervals[Math.floor(intervals.length / 2)] ?? 0,
+      worst: intervals[intervals.length - 1] ?? 0,
+      blank,
+    };
+  });
+  const text = `${result.frames} frames, median ${result.median.toFixed(1)} ms, worst ${result.worst.toFixed(1)} ms, frames with a blank page in view ${result.blank}`;
+  test.info().annotations.push({ type: 'scroll through 30 pages', description: text });
+  console.log(`scroll: ${text}`);
+  expect(result.frames).toBeGreaterThan(30);
+});
