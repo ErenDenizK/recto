@@ -1,5 +1,8 @@
 # Lessons
 
+> Superseded for the restart (PRC-40, 2026-12-10): kept as the record of the October 2026
+> operating system. The rules in force are in `docs/restart/working.md`.
+
 Every send-back, red CI caused by our change, owner rejection or lead correction becomes a row here the same day, so a failure is turned into a rule once and not paid for twice. A row names what failed, who caught it, what it cost, the root cause, the prevention and where the prevention is encoded (a brief template line, a spec template, a checklist, a test, a hook). Status is `open` until the prevention is encoded and in force, then `applied`.
 
 The lead reads the open lessons before writing a brief and checks recurrence weekly: a lesson whose symptom returns is re-opened and its prevention moved to a hook or a test. Run data is in `agent-metrics.md`; the standing brief rules are `brief-template.md`.

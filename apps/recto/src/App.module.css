@@ -1,0 +1,7 @@
+/* The skeleton's screen: one block, centred. */
+.page {
+  min-block-size: 100dvh;
+  display: grid;
+  place-content: center;
+  text-align: center;
+}

@@ -1,5 +1,8 @@
 # Agent metrics
 
+> Superseded for the restart (PRC-40, 2026-12-10): kept as the record of the October 2026
+> operating system. The rules in force are in `docs/restart/working.md`.
+
 One row per agent lane, from R21 (`model-routing.md`). R21–R22 ran every lane with the judge and every
 log read with the reader; they are the baseline the builder lanes are compared with.
 

@@ -1,0 +1,35 @@
+{
+  "name": "@pdf-editor/recto",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The new web application, built beside the frozen apps/web.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "i18n": "paraglide-js compile --project ./project.inlang --outdir ./src/i18n/paraglide --strategy baseLocale --no-emit-readme --emit-ts-declarations --silent",
+    "typecheck": "pnpm i18n && tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
+    "test": "vitest run",
+    "test:e2e": "playwright test --project=chromium"
+  },
+  "dependencies": {
+    "@embedpdf/pdfium": "2.15.1",
+    "@pdf-editor/app-core": "workspace:*",
+    "@pdf-editor/engine": "workspace:*",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  },
+  "devDependencies": {
+    "@babel/core": "^8.0.6",
+    "@inlang/paraglide-js": "^2.25.4",
+    "@inlang/plugin-message-format": "^4.4.4",
+    "@rolldown/plugin-babel": "^0.2.4",
+    "@testing-library/react": "^16.3.3",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.1",
+    "babel-plugin-react-compiler": "^1.0.0"
+  }
+}

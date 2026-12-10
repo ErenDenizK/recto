@@ -182,7 +182,12 @@ const nodeFiles = [
   // The Office package pinning script and Vite plugin (ADR-0035), likewise.
   'packages/engine/office/*.ts',
   'apps/web/e2e/**/*.ts',
+  'apps/recto/e2e/**/*.ts',
 ];
+
+const appCoreMessage =
+  'packages/app-core is UI-free: no React, no React bindings of Zustand (use zustand/vanilla), ' +
+  'no CSS and no i18n; the app (apps/recto) brings those.';
 
 export default defineConfig(
   globalIgnores([
@@ -198,6 +203,7 @@ export default defineConfig(
     '.changeset/',
     // Compiled i18n messages (Paraglide), regenerated from apps/web/messages.
     'apps/web/src/i18n/paraglide/',
+    'apps/recto/src/i18n/paraglide/',
     // The maker's family kit, copied unchanged from the portfolio repo (docs/family/README.md §7).
     'docs/family/kit/',
     // The Office conversion package, fetched from npm by packages/engine/office/fetch.ts.
@@ -269,7 +275,12 @@ export default defineConfig(
   // Tests: `noUncheckedIndexedAccess` makes `items[0]!` the clearest way to state an
   // expectation that a failing test would surface anyway.
   {
-    files: ['**/*.test.{ts,tsx}', '**/__tests__/**/*.{ts,tsx}', 'apps/web/e2e/**/*.ts'],
+    files: [
+      '**/*.test.{ts,tsx}',
+      '**/__tests__/**/*.{ts,tsx}',
+      'apps/web/e2e/**/*.ts',
+      'apps/recto/e2e/**/*.ts',
+    ],
     rules: {
       '@typescript-eslint/no-non-null-assertion': 'off',
     },
@@ -313,6 +324,43 @@ export default defineConfig(
     },
     rules: {
       'no-restricted-globals': ['error', ...restrictedPlatformGlobals],
+    },
+  },
+
+  // The new app's core: UI-free, run in the browser main thread and in dedicated workers.
+  {
+    files: ['packages/app-core/**/*.ts'],
+    ignores: nodeFiles,
+    languageOptions: {
+      globals: { ...globals.browser, ...globals.worker },
+    },
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: 'react', message: appCoreMessage },
+            { name: 'react-dom', message: appCoreMessage },
+            { name: 'zustand', message: appCoreMessage },
+          ],
+          patterns: [
+            { group: ['react/*', 'react-dom/*', '@inlang/*', '*.css'], message: appCoreMessage },
+          ],
+        },
+      ],
+    },
+  },
+
+  // The new application: React (with the React Compiler) and accessibility.
+  {
+    files: ['apps/recto/**/*.{ts,tsx}'],
+    ignores: nodeFiles,
+    extends: [reactHooks.configs.flat['recommended-latest'], jsxA11y.flatConfigs.recommended],
+    languageOptions: {
+      globals: globals.browser,
+    },
+    rules: {
+      'react-hooks/exhaustive-deps': 'error',
     },
   },
 
