@@ -473,11 +473,16 @@ function measureOpening(): Row[] {
     `${f(brand.x)}, ${f(brand.y)}, ${f(brand.h)}`,
     near(brand.x, 16) && near(brand.y, 16) && near(brand.h, T),
   );
+  // With recents the card is CARD_W wide; with the sample alone, as wide as its row (whole u).
+  const recents = stageEl.querySelectorAll('[data-row="recent"]').length;
+  const sampleName = stageEl.querySelector('[data-row="sample"] span');
+  const whole = !sampleName || sampleName.scrollWidth <= sampleName.clientWidth;
   add(
-    'card: 560 wide, centred',
-    `560, ${W / 2}`,
+    recents > 0 ? 'card: 560 wide, centred' : 'card: as wide as the sample row, centred',
+    recents > 0 ? `560, ${W / 2}` : `< 560, on u, name whole, ${W / 2}`,
     `${f(card.w)}, ${f(card.x + card.w / 2)}`,
-    near(card.w, 560) && near(card.x + card.w / 2, W / 2, 0.5),
+    (recents > 0 ? near(card.w, 560) : card.w < 560 && near(card.w % 4, 0) && whole) &&
+      near(card.x + card.w / 2, W / 2, 0.5),
   );
   const rows2 = [...stageEl.querySelectorAll('[data-card] [data-row]')].map(R);
   add(
@@ -502,7 +507,8 @@ test('the opening screen shows the wordmark, one action and the sample, no recen
 }) => {
   await start(page);
   await expect(page.getByRole('heading', { level: 1, name: 'recto' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Open a PDF' })).toBeFocused();
+  // Nothing takes focus at start: no ring shows before a key is pressed.
+  await expect(page.getByRole('button', { name: 'Open a PDF' })).not.toBeFocused();
   await expect(page.getByRole('heading', { name: 'Recent files' })).toHaveCount(0);
   await expect(page.getByText('You can also drop a PDF onto this window')).toBeVisible();
   await expect(page.getByText('Stays on this device')).toBeVisible();
@@ -610,8 +616,12 @@ test('closing returns to the opening screen, the file in Recents; it reopens whe
 
   await page.locator('[data-piece="cluster"] [aria-haspopup="menu"]').click();
   await page.getByRole('menuitem', { name: 'Close document' }).click();
+  // Back from a close, the main action holds the focus the document held.
   await expect(page.getByRole('button', { name: 'Open a PDF' })).toBeFocused();
   await expect(page.getByRole('heading', { name: 'Recent files' })).toBeVisible();
+  expect(await page.locator('[data-card]').evaluate((el) => el.getBoundingClientRect().width)).toBe(
+    560,
+  );
   const recent = page.locator('[data-row="recent"]');
   await expect(recent).toHaveCount(1);
   await expect(recent).toContainText('Long report');
@@ -684,13 +694,34 @@ test('damaged, foreign and locked files show dressed states, reachable from the 
   await drop(page, 'locked.pdf', fixture('encrypted-aes-128.pdf'));
   const form = page.getByRole('form', { name: 'Password required' });
   await expect(form).toBeVisible();
+  await expect(form).toContainText('locked.pdf is password-protected.');
+  // One primary at a time: behind the card "Open a PDF" is quiet, where and as large as it was.
+  const open = page.getByRole('button', { name: 'Open a PDF' });
+  await expect(open).toHaveAttribute('data-quiet', '');
+  expect(await open.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(
+    'rgba(0, 0, 0, 0)',
+  );
+  // The buttons are at least two controls wide ("Open" is short).
+  const narrowest = await form
+    .getByRole('button')
+    .evaluateAll((els) => Math.min(...els.map((el) => el.getBoundingClientRect().width)));
+  expect(narrowest).toBeGreaterThanOrEqual(2 * 40 + 4);
   const field = form.getByLabel('Password');
   await expect(field).toBeFocused();
   await page.keyboard.type('wrong');
   await page.keyboard.press('Enter');
-  await expect(form.getByRole('alert')).toHaveText(
+  // A wrong password is the field's error: under it and tied to it.
+  const error = form.getByRole('alert');
+  await expect(error).toHaveText('That password did not open the file. Try again.');
+  await expect(field).toHaveAttribute('aria-invalid', 'true');
+  await expect(field).toHaveAccessibleDescription(
     'That password did not open the file. Try again.',
   );
+  const under = await error.evaluate(
+    (el, input) => el.getBoundingClientRect().top >= (input?.getBoundingClientRect().bottom ?? 0),
+    await field.elementHandle(),
+  );
+  expect(under).toBe(true);
   await field.fill('user');
   await page.keyboard.press('Tab');
   // One file waits: its card cancels; it skips only when more wait behind it.
@@ -753,14 +784,37 @@ test("the engine's own failure is not called a damaged file, and trying again wo
   // The engine cannot start: its module does not load.
   await page.route('**/*.wasm', (route) => route.abort());
   await drop(page, 'Long report.pdf', fixture('many-pages.pdf'));
-  await expect(page.locator('[data-notice]')).toHaveAttribute('data-notice', 'engine');
+  const line = page.locator('[data-notice]');
+  await expect(line).toHaveAttribute('data-notice', 'engine');
   await expect(page.getByRole('alert')).toHaveText(
-    'The file could not be opened: the problem is on our side, not in the file. Try again.',
+    'The file could not be opened. The problem is on our side, not in the file.',
   );
+  // The line takes the drop hint's place, 16 under the card.
+  await expect(page.locator('[data-hint]')).toHaveCount(0);
+  const gap = await page.evaluate(() => {
+    const card = document.querySelector('[data-card]')?.getBoundingClientRect();
+    const notice = document.querySelector('[data-notice]')?.getBoundingClientRect();
+    return (notice?.top ?? 0) - (card?.bottom ?? 0);
+  });
+  expect(gap).toBe(16);
+  // Trying again opens the same file without choosing it again.
   await page.unroute('**/*.wasm');
-  await drop(page, 'Long report.pdf', fixture('many-pages.pdf'));
+  await line.getByRole('button', { name: 'Try again' }).click();
   await sharp(page);
   await expect(page.locator('[data-title]')).toHaveText('Long report');
+});
+
+test('the sample that did not load is tried again from its line', async ({ page }) => {
+  await start(page);
+  await page.route('**/sample/*.pdf', (route) => route.abort());
+  await page.getByRole('button', { name: 'Open the sample' }).click();
+  const line = page.locator('[data-notice]');
+  await expect(line).toHaveAttribute('data-notice', 'sample');
+  await expect(page.getByRole('alert')).toHaveText('The sample could not be loaded.');
+  await page.unroute('**/sample/*.pdf');
+  await line.getByRole('button', { name: 'Try again' }).click();
+  await sharp(page);
+  await expect(page.locator('[data-title]')).not.toHaveText('');
 });
 
 test('a locked file among several skips; alone it cancels', async ({ page }) => {
@@ -796,6 +850,7 @@ test('Export hands back the unchanged file', async ({ page }) => {
 test('Tab goes through the controls in visual order; Mod+O opens the picker', async ({ page }) => {
   await start(page);
   // The opening screen: the one action at the top right, then the card from top to bottom.
+  await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Open a PDF' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Open the sample' })).toBeFocused();
@@ -809,8 +864,10 @@ test('Tab goes through the controls in visual order; Mod+O opens the picker', as
   });
   await sharp(page);
   // The reader holds focus after an open (its pages scroll from the keyboard); then the frame
-  // from left to right along the top, then the page pill at the bottom right.
+  // from left to right along the top, then the page pill at the bottom right. It draws no ring:
+  // a ring round the whole window marks nothing.
   await expect(viewport(page)).toBeFocused();
+  expect(await viewport(page).evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
   const order: string[] = [];
   for (let i = 0; i < 4; i++) {
     await page.keyboard.press('Tab');

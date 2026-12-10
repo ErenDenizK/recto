@@ -13,8 +13,11 @@ export type OpenFailure =
   | { readonly kind: 'broken'; readonly name: string }
   | { readonly kind: 'not-pdf'; readonly name: string }
   | { readonly kind: 'sample' }
-  /** The engine itself failed (it did not start, or broke): our side, not the file (DSN-105). */
-  | { readonly kind: 'engine' };
+  /**
+   * The engine itself failed (it did not start, or broke): our side, not the file (DSN-105).
+   * The file it failed on, to try again with; none when it was the sample.
+   */
+  | { readonly kind: 'engine'; readonly file: File | undefined };
 
 /** PDFium finds the header within the first 1024 bytes (it repairs junk before it). */
 const HEADER_REACH = 1024;
@@ -37,7 +40,7 @@ export async function failureOf(
   error: EngineFailure,
 ): Promise<OpenFailure | undefined> {
   if (error.code === 'password-cancelled') return undefined;
-  if (error.code === 'internal') return { kind: 'engine' };
+  if (error.code === 'internal') return { kind: 'engine', file };
   if (error.code === 'corrupt' || error.code === 'read-failed') {
     try {
       const head = new Uint8Array(await file.slice(0, HEADER_REACH + HEADER.length).arrayBuffer());
@@ -80,6 +83,6 @@ export async function openTheSample(): Promise<OpenFailure | undefined> {
   const opened = await openSample(sampleUrl(), getLocale());
   if (opened.ok) return undefined;
   if (opened.reason === 'open-failed' && opened.error.code === 'internal')
-    return { kind: 'engine' };
+    return { kind: 'engine', file: undefined };
   return { kind: 'sample' };
 }

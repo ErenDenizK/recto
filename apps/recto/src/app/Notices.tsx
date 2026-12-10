@@ -43,15 +43,18 @@ interface NoticeLineProps {
   readonly notice: Notice;
   /** Its top: 16 under the opening card; undefined while reading (16 above the bottom edge). */
   readonly top: number | undefined;
+  /** Tries the same open again (the engine's failure, the sample's): a quiet action before close. */
+  readonly onRetry: (() => void) | undefined;
   readonly onDismiss: () => void;
 }
 
-export function NoticeLine({ notice, top, onDismiss }: NoticeLineProps) {
+export function NoticeLine({ notice, top, onRetry, onDismiss }: NoticeLineProps) {
   const { sys: s } = useStage();
   return (
     <div
       className={styles.line}
       data-notice={notice.kind}
+      data-retry={onRetry === undefined ? undefined : ''}
       style={{
         left: snap((s.W - CARD_W) / 2),
         width: CARD_W,
@@ -63,6 +66,11 @@ export function NoticeLine({ notice, top, onDismiss }: NoticeLineProps) {
       <p className={styles.lineText} role="alert">
         {noticeText(notice)}
       </p>
+      {onRetry === undefined ? null : (
+        <button type="button" className={styles.lineAction} onClick={onRetry}>
+          {m.notice_retry()}
+        </button>
+      )}
       <button
         type="button"
         className={styles.dismiss}
@@ -122,23 +130,29 @@ export function PasswordCard({ request, waiting }: PasswordCardProps) {
         {m.reader_password_title()}
       </h2>
       <p className={styles.formText}>{m.reader_password_description({ name: request.fileName })}</p>
-      {request.incorrect ? (
-        <p className={styles.formError} role="alert">
-          <IconInfo />
-          {m.reader_password_incorrect()}
-        </p>
-      ) : null}
-      <label className={styles.field}>
-        <span className={styles.fieldLabel}>{m.reader_password_label()}</span>
+      <div className={styles.field}>
+        <label className={styles.fieldLabel} htmlFor="password-field">
+          {m.reader_password_label()}
+        </label>
         <input
           ref={input}
+          id="password-field"
           className={styles.input}
           type="password"
           autoComplete="off"
           value={password}
+          aria-invalid={request.incorrect || undefined}
+          aria-describedby={request.incorrect ? 'password-error' : undefined}
           onChange={(event) => setPassword(event.target.value)}
         />
-      </label>
+        {/* A wrong password is the field's error: under it, and tied to it. */}
+        {request.incorrect ? (
+          <p id="password-error" className={styles.formError} role="alert">
+            <IconInfo />
+            {m.reader_password_incorrect()}
+          </p>
+        ) : null}
+      </div>
       <div className={styles.actions}>
         <button
           type="button"

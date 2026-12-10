@@ -24,8 +24,10 @@
 .reader :global([data-reader-viewport]) {
   background: none;
 }
+/* The pages hold the keyboard's focus so the arrows scroll them, but they fill the window: a ring
+   round all of it marks nothing, so none is drawn. */
 .reader :global([data-reader-viewport]:focus-visible) {
-  outline-color: var(--accent-mid);
+  outline: none;
 }
 .reader :global([data-page-index]) {
   box-shadow: var(--shadow-paper);
@@ -176,24 +178,43 @@
 @media (hover: hover) and (pointer: fine) {
   button.row:hover,
   .dismiss:hover,
+  .lineAction:hover,
   .quiet:hover {
     background: var(--hover);
   }
 }
 .row:focus-visible,
 .dismiss:focus-visible,
+.lineAction:focus-visible,
 .quiet:focus-visible,
 .input:focus-visible {
   outline: 2px solid var(--accent-mid);
   outline-offset: 2px;
 }
 
-/* A state in one line: an icon, what happened, a close control; T tall at one line. */
+/* A state in one line: an icon, what happened, a quiet retry where trying again can help, a close
+   control; T tall at one line. */
 .line {
   display: grid;
   grid-template-columns: var(--C) minmax(0, 1fr) var(--C);
   align-items: center;
   padding: var(--pad);
+}
+.line[data-retry] {
+  grid-template-columns: var(--C) minmax(0, 1fr) auto var(--C);
+}
+.lineAction {
+  height: var(--C);
+  margin: 0 var(--gap-in) 0 0;
+  padding: 0 16px;
+  border: 0;
+  border-radius: calc(var(--C) / 2);
+  background: none;
+  color: var(--ink);
+  font: var(--type-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 .line > svg {
   justify-self: center;
@@ -227,8 +248,8 @@
 }
 .formTitle {
   margin: 0;
-  font: var(--type-brand);
-  letter-spacing: var(--type-brand-tracking);
+  font: var(--type-ui);
+  font-weight: 600;
 }
 .formText {
   margin: 0;
@@ -265,6 +286,10 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--gap-out);
+}
+/* At least two controls wide, so a short word ("Aç") does not read as a circle. */
+.actions > * {
+  min-width: calc(2 * var(--C) + var(--gap-in));
 }
 .quiet {
   height: var(--T);

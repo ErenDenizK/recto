@@ -29,10 +29,10 @@ test('a damaged PDF, a file that is not one, and a skipped password', async () =
   });
 });
 
-test("the engine's own failure is ours, not the file's", async () => {
+test("the engine's own failure is ours, not the file's, and keeps the file to try again", async () => {
   const good = new File([bytes('%PDF-1.7\n')], 'report.pdf');
   const notes = new File([bytes('Just some notes')], 'notes.pdf');
   const internal = { code: 'internal', message: 'the worker did not start' } as const;
-  expect(await failureOf(good, internal)).toEqual({ kind: 'engine' });
-  expect(await failureOf(notes, internal)).toEqual({ kind: 'engine' });
+  expect(await failureOf(good, internal)).toEqual({ kind: 'engine', file: good });
+  expect(await failureOf(notes, internal)).toEqual({ kind: 'engine', file: notes });
 });

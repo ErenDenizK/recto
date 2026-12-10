@@ -11,11 +11,13 @@
 
 :root,
 [data-theme='day'] {
-  /* The "Öğle" blues: the stage's ground, ink and its quieter second, the one accent. */
+  /* The "Öğle" blues: the stage's ground, ink and its quieter second, the one accent. A disabled
+     control's ink (--ink-off) keeps 3:1 against the glass's floor (GLS-31). */
   --ground: #dbe9fb;
   --outer: #f1f5fb;
   --ink: #0b1a2e;
   --ink-2: #44566e;
+  --ink-off: #727c8d;
   --accent: #1f5fc4;
   --accent-mid: #4a8fe0;
   --on-accent: #ffffff;
@@ -39,8 +41,9 @@
   --shadow-piece: 0 4px 16px -6px rgba(11, 26, 46, 0.2);
   --shadow-paper: 0 12px 32px -14px rgba(11, 26, 46, 0.3);
   /* The glass: tint over what shows through and its cover (the grown menu's denser), the
-     backdrop's saturation and brightness, the tone the legibility floor mixes towards, the rim
-     light, the press light's whiteness. */
+     backdrop's saturation and brightness, the tone the legibility floor mixes towards (over a
+     body with labels it holds 4.5:1 for --ink and --ink-2, 3:1 for --ink-off, GLS-31; --solid
+     keeps the same), the rim light, the press light's whiteness. */
   --glass-tint: #f6f9fe;
   --glass-tint-alpha: 0.36;
   --glass-menu-alpha: 0.7;
@@ -63,6 +66,7 @@
   --outer: #060d18;
   --ink: #e6edf7;
   --ink-2: #a3b4cc;
+  --ink-off: #8c9bb2;
   --accent: #1f5fc4;
   --accent-mid: #4a8fe0;
   --on-accent: #ffffff;

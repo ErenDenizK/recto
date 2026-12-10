@@ -12,7 +12,7 @@ import { reducedMotion, spring } from '@pdf-editor/app-core/motion';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 
 import { Fade, FROST, MENU, menuShape, shapeOf, smooth, Spring, type Tone } from '../../glass';
-import { CTL, DIV, GAP_OUT, menu, MENU_W, PAD, type Rect, run } from '../system';
+import { CTL, DIV, GAP_OUT, menu, MENU_W, type Rect, run } from '../system';
 import { Divider, InMenu } from './Divider';
 import { IconButton } from './IconButton';
 import styles from './pieces.module.css';
@@ -175,15 +175,6 @@ class MenuMotion {
         : `inset(${Math.max(0, now.cy - now.hh - g.rect.y).toFixed(2)}px ${Math.max(0, g.rect.x + g.rect.w - (now.cx + now.hw)).toFixed(2)}px ${Math.max(0, g.rect.y + g.rect.h - (now.cy + now.hh)).toFixed(2)}px ${Math.max(0, now.cx - now.hw - g.rect.x).toFixed(2)}px round ${now.r.toFixed(2)}px)`;
     }
     const frost = smooth(MENU.frostFrom, MENU.frostTo, this.grow.x);
-    const inks = g.rows
-      .filter((r) => r.len > 1)
-      .map((r) => ({
-        cx: g.rect.x + g.rect.w / 2,
-        cy: g.rect.y + r.at + r.len / 2,
-        hw: (g.rect.w - 2 * PAD) / 2 - 8,
-        hh: 11,
-        alpha: content,
-      }));
     return {
       shape: {
         ...now,
@@ -194,7 +185,7 @@ class MenuMotion {
         sigma: FROST.sigma + (FROST.sigmaMenu - FROST.sigma) * frost,
         tintAlpha: tone.tintAlpha + (tone.menuAlpha - tone.tintAlpha) * frost,
       },
-      inks,
+      ink: content,
       light: [0, 0, 0, 0],
       alpha: reduced ? this.fade.x : undefined,
     };

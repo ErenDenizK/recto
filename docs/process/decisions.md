@@ -276,7 +276,8 @@ Full rows: [`decisions/glass.md`](decisions/glass.md).
 | [GLS-27](decisions/glass.md) | The light theme's hover is a soft ink wash (lead's call, R22 brief C-7; owner: "a dark shade could work; I never use… | Superseded by PRD-42 (no light theme) | 2026-10-17 |
 | [GLS-28](decisions/glass.md) | New app's glass: own WebGL glass with the reference's rules and behaviours, not its library; ships if the owner agrees | In force; the owner agreed to ship glass (GLS-29) | 2026-12-10 |
 | [GLS-29](decisions/glass.md) | Glass is in, on floating controls only; solid fallback with the same shapes | In force | 2026-12-10 |
-| [GLS-30](decisions/glass.md) | Glass engine: GlassLayer.draw(groups, pages, tone, dpr), ground as a source; solid when no WebGL2, lost or asked | In force | 2026-12-10 |
+| [GLS-30](decisions/glass.md) | Glass engine: GlassLayer.draw(groups, pages, tone, dpr), ground as a source; solid when no WebGL2, lost or asked | In force; its floor under label areas changed by GLS-31 | 2026-12-10 |
+| [GLS-31](decisions/glass.md) | Legibility floor over the whole body: 4.5:1 for text, 3:1 for disabled ink, light and night; solid too | In force | 2026-12-10 |
 
 ## Ink
 

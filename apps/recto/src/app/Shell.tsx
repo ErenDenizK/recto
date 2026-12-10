@@ -38,7 +38,7 @@ import { Reader, readerCanvases } from '../reader';
 import { type OpenFailure, openFiles, openTheSample } from '../reader/open';
 import { useStore } from '../reader/use-store';
 import { type Notice, NoticeLine, PasswordCard } from './Notices';
-import { Opening, openingBottom, openingCard } from './Opening';
+import { Opening, openingCard, underCard } from './Opening';
 import { ReadingFrame } from './ReadingFrame';
 import { useSize, useTheme, useWindowSize } from './screen';
 import styles from './shell.module.css';
@@ -59,6 +59,8 @@ export function Shell() {
   const asked = useStore(passwordStore, (state) => state.queue.length);
   const recents = useStore(recentsStore, (state) => state.entries);
   const [notice, setNotice] = useState<Notice | undefined>(undefined);
+  // Whether the opening screen came back from a close (its main action then takes focus).
+  const [returned, setReturned] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [exporting, setExporting] = useState(false);
   const doc = ws.activeDocument === undefined ? undefined : ws.documents[ws.activeDocument];
@@ -87,7 +89,17 @@ export function Shell() {
     });
   };
   const close = () => {
-    if (ws.activeDocument !== undefined) workspaceStore.getState().closeDocument(ws.activeDocument);
+    if (ws.activeDocument === undefined) return;
+    setReturned(true);
+    workspaceStore.getState().closeDocument(ws.activeDocument);
+  };
+  // Tries the same open again, without the person choosing it again: the file the engine failed
+  // on, or the sample.
+  const retry = (failure: Notice) => {
+    setNotice(undefined);
+    if (failure.kind === 'engine' && failure.file !== undefined) {
+      void openFiles([failure.file]).then(report);
+    } else void openTheSample().then(report);
   };
   const exportCopy = () => {
     if (doc === undefined) return;
@@ -173,7 +185,10 @@ export function Shell() {
     notice === undefined ? null : (
       <NoticeLine
         notice={notice}
-        top={doc === undefined ? openingBottom(card) + EDGE : undefined}
+        top={doc === undefined ? underCard(card) : undefined}
+        onRetry={
+          notice.kind === 'engine' || notice.kind === 'sample' ? () => retry(notice) : undefined
+        }
         onDismiss={() => setNotice(undefined)}
       />
     );
@@ -195,6 +210,8 @@ export function Shell() {
           <Opening
             recents={recents}
             covered={request !== undefined}
+            noticed={notice !== undefined}
+            returned={returned}
             onOpen={pick}
             onSample={sample}
             onRecent={reopen}

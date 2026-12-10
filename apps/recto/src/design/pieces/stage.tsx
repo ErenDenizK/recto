@@ -27,7 +27,6 @@ import {
   GlassLayer,
   type GlassMode,
   type GlassShape,
-  type Ink,
   meltGroup,
   OPTICS,
   type PageSource,
@@ -50,7 +49,8 @@ import styles from './pieces.module.css';
 /** One piece's glass this frame. */
 export interface GlassPart {
   shape: GlassShape;
-  inks: Ink[];
+  /** How much it carries labels now, 0–1 (its content's opacity): the floor holds this much. */
+  ink: number;
   /** Press light: centre, radius, whiteness (0: none). */
   light: [number, number, number, number];
   /** A bud melts into its group's first shape with the softer BUD neck. */
@@ -355,7 +355,7 @@ class FrameLoop {
         solo.push({
           key: e.name,
           shapes: [part.shape],
-          inks: part.inks,
+          ink: part.ink,
           light: part.light,
           alpha: part.alpha,
         });
@@ -381,7 +381,7 @@ class FrameLoop {
       groups.push({
         key,
         shapes: glass,
-        inks: parts.flatMap((p) => p.inks),
+        ink: Math.max(...parts.map((p) => p.ink)),
         light: parts.find((p) => p.light[3] > 0)?.light ?? [0, 0, 0, 0],
         alpha: 1,
       });

@@ -56,6 +56,7 @@ const COLOURS = [
   'outer',
   'ink',
   'ink-2',
+  'ink-off',
   'accent',
   'accent-mid',
   'on-accent',

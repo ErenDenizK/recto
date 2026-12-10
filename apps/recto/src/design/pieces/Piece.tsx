@@ -30,7 +30,6 @@ import {
   FROST,
   flyoutShape,
   fromOmega,
-  type Ink,
   LIGHT,
   type Shape,
   shapeOf,
@@ -42,7 +41,7 @@ import {
   type Tone,
 } from '../../glass';
 import { reducedMotion, spring } from '@pdf-editor/app-core/motion';
-import { type Dock, type Item, PAD, type Rect, run, type Side, type Sys } from '../system';
+import { type Dock, type Item, PAD, type Rect, run, type Side } from '../system';
 import styles from './pieces.module.css';
 import { type GlassPart, useGlassEntry, useStage } from './stage';
 
@@ -125,9 +124,9 @@ export function Piece(props: PieceProps) {
     part: (tone: Tone) => motion.partLive(tone),
   }));
 
-  // The frame loop reads the piece as it is now: its element, fills, props and system.
+  // The frame loop reads the piece as it is now: its element, fills and props.
   useLayoutEffect(() => {
-    motion.sync(elRef.current, puckRefs.current, props, sys);
+    motion.sync(elRef.current, puckRefs.current, props);
   });
 
   // A new rect (or a new size of the system) is sprung to; the first is jumped to.
@@ -274,17 +273,11 @@ class PieceMotion {
     el: HTMLElement | null;
     pucks: (HTMLSpanElement | null)[];
     props: PieceProps;
-    sys: Sys;
   } | null = null;
 
   /** The piece as rendered last: what the frame loop steps and draws. */
-  sync(
-    el: HTMLElement | null,
-    pucks: (HTMLSpanElement | null)[],
-    props: PieceProps,
-    sys: Sys,
-  ): void {
-    this.live = { el, pucks, props, sys };
+  sync(el: HTMLElement | null, pucks: (HTMLSpanElement | null)[], props: PieceProps): void {
+    this.live = { el, pucks, props };
   }
 
   /** Whether the piece grows out of a rail (a bud lets light in but does not swell). */
@@ -299,7 +292,7 @@ class PieceMotion {
 
   partLive(tone: Tone): GlassPart | null {
     const l = this.live;
-    return l ? this.part(tone, l.props, l.sys, l.el) : null;
+    return l ? this.part(tone, l.props, l.el) : null;
   }
 
   setRest(r: Rect, spec: SpringSpec): void {
@@ -455,7 +448,7 @@ class PieceMotion {
     return { cx: this.cx.x, cy: this.cy.x, hw, hh, r: Math.min(hw, hh) };
   }
 
-  part(tone: Tone, props: PieceProps, sys: Sys, el: HTMLElement | null): GlassPart | null {
+  part(tone: Tone, props: PieceProps, el: HTMLElement | null): GlassPart | null {
     const now = this.shapeNow(props);
     const reduced = reducedMotion();
     if (props.bud && el) {
@@ -469,7 +462,6 @@ class PieceMotion {
     }
     if (!now || (this.hasPresence && this.presence.x === 0)) return null;
     const content = props.bud ? (reduced ? this.budFade.x : smooth(0.75, 1, this.bud.x)) : 1;
-    const inks = inksOf(sys, props, this.rest, now, content);
     let light: [number, number, number, number] = [0, 0, 0, 0];
     if (this.light.x > 0.001) {
       const radius = Math.min(
@@ -493,7 +485,7 @@ class PieceMotion {
         sigma: FROST.sigma,
         tintAlpha: tone.tintAlpha,
       },
-      inks,
+      ink: content,
       light,
       bud: props.bud !== undefined,
       alpha: props.bud && reduced ? this.budFade.x : this.hasPresence ? this.presence.x : undefined,
@@ -513,26 +505,4 @@ function clipTo(rest: Rect, s: Shape): string {
   return `inset(${px(s.cy - s.hh - rest.y)} ${px(rest.x + rest.w - (s.cx + s.hw))} ${px(
     rest.y + rest.h - (s.cy + s.hh),
   )} ${px(s.cx - s.hw - rest.x)} round ${s.r.toFixed(2)}px)`;
-}
-
-/**
- * Label areas (icons, capsule text) of the piece's items, scaled with its shape now: where the
- * legibility floor holds. An icon's area is 24 square; a capsule's its text line.
- */
-function inksOf(sys: Sys, props: PieceProps, rest: Rect, now: Shape, alpha: number): Ink[] {
-  const vertical = props.vertical ?? false;
-  const sx = now.hw / Math.max(rest.w / 2, 1e-3);
-  const sy = now.hh / Math.max(rest.h / 2, 1e-3);
-  const out: Ink[] = [];
-  run(sys, props.items).forEach((r, i) => {
-    const it = props.items[i];
-    if (!it || it.kind === 'div') return;
-    const along = r.at + r.len / 2 - (vertical ? rest.h : rest.w) / 2;
-    const dx = vertical ? 0 : along;
-    const dy = vertical ? along : 0;
-    const hw = it.kind === 'ctl' ? 12 : r.len / 2 - 8;
-    const hh = it.kind === 'ctl' ? 12 : 11;
-    out.push({ cx: now.cx + dx * sx, cy: now.cy + dy * sy, hw: hw * sx, hh: hh * sy, alpha });
-  });
-  return out;
 }
