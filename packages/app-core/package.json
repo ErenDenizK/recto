@@ -1,0 +1,20 @@
+{
+  "name": "@pdf-editor/app-core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The new app's UI-free core: document, engine and storage logic. No React, no CSS.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
+    "test": "vitest run",
+    "build": "echo 'source package; built by the consuming app'"
+  }
+}

@@ -1,6 +1,8 @@
-# Link checker configuration (lychee), used by the `docs` job in .github/workflows/ci.yml
+# Link checker configuration (lychee), used by the `docs` job in .github/workflows/pr.yml
 # (docs/specs/presentation.md §8 "Links"). Inputs are given on the command line there.
-# Written for lychee 0.24 (the version pinned in ci.yml); keys change between versions.
+# Written for lychee 0.24 (the version pinned in pr.yml); keys change between versions.
+# README.md is not an input for now: the owner is rewriting it by hand, and it still links to
+# the removed about page and to the old workflow file. Add it back when the new README lands.
 
 # Retries and a generous timeout: research snapshots link to many slow sites.
 max_retries = 3

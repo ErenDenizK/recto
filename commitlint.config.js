@@ -18,6 +18,8 @@ export default {
         'ci',
         'deps',
         'fixtures',
+        'recto',
+        'core',
       ],
     ],
   },

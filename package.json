@@ -11,11 +11,12 @@
     "pnpm": ">=10"
   },
   "scripts": {
-    "dev": "pnpm --filter @pdf-editor/web dev",
+    "dev": "pnpm --filter @pdf-editor/recto dev",
+    "dev:web": "pnpm --filter @pdf-editor/web dev",
     "build": "pnpm -r --workspace-concurrency=1 build",
     "preview": "pnpm --filter @pdf-editor/web preview",
     "typecheck": "pnpm -r typecheck",
-    "lint": "pnpm --filter @pdf-editor/web i18n && eslint . --max-warnings=0",
+    "lint": "pnpm -r --if-present i18n && eslint . --max-warnings=0",
     "format": "biome format --write .",
     "format:check": "biome format .",
     "test": "pnpm -r test",

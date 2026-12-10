@@ -5,6 +5,19 @@ Zustand, Base UI, CSS modules over `apps/web/src/styles/tokens.css`, PDFium in a
 Paraglide i18n (EN/TR). Desktop and tablet get the full app and come first; phones get the
 compact edition, editable since EDN-7 (pen, highlight, text, edit text, signature; ADR-0034).
 
+## The restart (2026-12)
+
+- `apps/web` is frozen: nobody edits it except to keep it building. New work goes in
+  `apps/recto` (the new app) and `packages/app-core` (its UI-free core: no React, CSS or i18n).
+- The old design rules, the gates (repo-gates skill, design-critic agent, colour audit, bundle
+  budgets) and "never add dependencies" apply to `apps/web` only.
+- New app: `pnpm dev`; unit tests `pnpm --filter @pdf-editor/recto --filter
+  @pdf-editor/app-core --workspace-concurrency=1 test`; smoke `pnpm --filter @pdf-editor/recto
+  build`, then `cd apps/recto && E2E_SKIP_BUILD=1 E2E_PORT=<port> pnpm test:e2e --trace off`.
+  The old app: `pnpm dev:web`.
+- CI: pull requests and develop run `pr.yml` ("checks"; require its `ok`); `legacy-web.yml`
+  (the old suite) and `matrix.yml` (Firefox, WebKit, tablet) run on main and by hand.
+
 ## Where things live (apps/web/src)
 
 - `shell/frame/`: top strip, title menu, page pill, DockBand, free rect (`--free-*` vars).

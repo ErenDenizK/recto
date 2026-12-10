@@ -1,0 +1,341 @@
+# Pull-request checks: the new app (apps/recto) and its core (packages/app-core) on every run,
+# the shared packages, the frozen app (apps/web) and the docs only when a change touches them.
+# Actions are pinned to major tags here; Renovate (helpers:pinGitHubActionDigests) rewrites
+# them to commit digests with the tag kept as a comment.
+name: checks
+
+on:
+  pull_request:
+  push:
+    branches: [develop]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Which areas the change touches. A pull request's checkout is its merge commit, and a push
+  # to develop is a merge commit too (PRC-17), so the first parent is the base either way.
+  changes:
+    name: Changed areas
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      recto: ${{ steps.areas.outputs.recto }}
+      core: ${{ steps.areas.outputs.core }}
+      engine: ${{ steps.areas.outputs.engine }}
+      model: ${{ steps.areas.outputs.model }}
+      web: ${{ steps.areas.outputs.web }}
+      docs: ${{ steps.areas.outputs.docs }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Changed areas
+        id: areas
+        run: |
+          set -euo pipefail
+          recto=false core=false engine=false model=false web=false docs=false
+          everything() { recto=true core=true engine=true model=true web=true; }
+          if ! files=$(git diff --name-only HEAD^1 HEAD); then
+            echo 'No parent to compare with: every area runs.'
+            everything
+            docs=true
+            files=''
+          fi
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            case "$file" in
+              package.json | pnpm-workspace.yaml | pnpm-lock.yaml | tsconfig.base.json | \
+                eslint.config.js | biome.json | .nvmrc | tooling/*) everything ;;
+            esac
+            case "$file" in
+              apps/recto/* | .github/workflows/pr.yml) recto=true ;;
+              packages/app-core/*) core=true ;;
+              packages/engine/*) engine=true ;;
+              packages/document-model/*) model=true ;;
+              apps/web/*) web=true ;;
+            esac
+            case "$file" in
+              docs/* | *.md | tools/copy-check/* | lychee.toml) docs=true ;;
+              */*) ;;
+              *) recto=true ;; # Any other root file is configuration.
+            esac
+          done <<< "$files"
+          {
+            echo "recto=$recto"
+            echo "core=$core"
+            echo "engine=$engine"
+            echo "model=$model"
+            echo "web=$web"
+            echo "docs=$docs"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  # Format everything; lint and typecheck the new app and core, and the other workspaces only
+  # when they changed (the whole repository's lint takes minutes).
+  static:
+    name: Format, lint, typecheck
+    needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The Playwright image tag must match @playwright/test in package.json (Renovate groups
+    # both). --ipc=host and --init follow Playwright's Docker guide.
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --user 1001 --ipc=host --init
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6 # version read from "packageManager"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Format
+        run: pnpm format:check
+
+      - name: Compile messages
+        run: pnpm -r --if-present i18n
+
+      - name: Lint
+        env:
+          ENGINE: ${{ needs.changes.outputs.engine }}
+          MODEL: ${{ needs.changes.outputs.model }}
+          WEB: ${{ needs.changes.outputs.web }}
+        run: |
+          paths='apps/recto packages/app-core tooling eslint.config.js commitlint.config.js'
+          if [ "$ENGINE" = true ]; then paths="$paths packages/engine"; fi
+          if [ "$MODEL" = true ]; then paths="$paths packages/document-model"; fi
+          if [ "$WEB" = true ]; then paths="$paths apps/web"; fi
+          # Word-split on purpose: the paths above have no spaces.
+          pnpm exec eslint --max-warnings=0 $paths
+
+      - name: Typecheck (recto, app-core)
+        run: pnpm --filter @pdf-editor/recto --filter @pdf-editor/app-core typecheck
+
+      - name: Typecheck (document-model)
+        if: needs.changes.outputs.model == 'true'
+        run: pnpm --filter @pdf-editor/document-model typecheck
+
+      - name: Typecheck (engine)
+        if: needs.changes.outputs.engine == 'true'
+        run: pnpm --filter @pdf-editor/engine typecheck
+
+      - name: Typecheck (web)
+        if: needs.changes.outputs.web == 'true'
+        run: pnpm --filter @pdf-editor/web typecheck
+
+  unit:
+    name: Unit tests
+    needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --user 1001 --ipc=host --init
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # One package at a time: each starts its own browser.
+      - name: Unit tests (recto, app-core)
+        run: >-
+          pnpm --filter @pdf-editor/recto --filter @pdf-editor/app-core
+          --workspace-concurrency=1 test
+
+      - name: Unit tests (document-model)
+        if: needs.changes.outputs.model == 'true'
+        run: pnpm --filter @pdf-editor/document-model test
+
+  build-smoke:
+    name: Build and smoke (Chromium)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --user 1001 --ipc=host --init
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm --filter @pdf-editor/recto build
+
+      - name: Smoke
+        run: pnpm --filter @pdf-editor/recto test:e2e --trace off
+        env:
+          E2E_SKIP_BUILD: '1'
+
+      # Downloadable preview of this commit's build.
+      - name: Upload build
+        uses: actions/upload-artifact@v7
+        with:
+          name: recto-dist
+          path: apps/recto/dist
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-recto-smoke
+          path: |
+            apps/recto/playwright-report
+            apps/recto/test-results
+          retention-days: 14
+
+  # The engine's suite in Chromium (its OCR tests in Firefox and WebKit run in matrix.yml).
+  engine:
+    name: Engine tests
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --user 1001 --ipc=host --init
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Engine tests
+        run: pnpm --filter @pdf-editor/engine test
+
+  # The frozen app stays buildable when the code it shares changes. Without
+  # RECTO_OFFICE_REQUIRED the build does not need the Office package (PRC-26).
+  web-build:
+    name: Legacy web builds
+    needs: changes
+    if: >-
+      needs.changes.outputs.engine == 'true' ||
+      needs.changes.outputs.model == 'true' ||
+      needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --user 1001 --ipc=host --init
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm --filter @pdf-editor/web typecheck
+
+      - name: Build
+        run: pnpm --filter @pdf-editor/web build
+
+  # Public copy and links (docs/specs/presentation.md §1.3, §8 "Links"). A plain runner: no
+  # browsers.
+  docs:
+    name: Copy and links
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # Banned words, phrases and structures, exclamation marks and emoji (presentation spec
+      # §1.3, brand plan §7) in README.md, .github/release-notes.md and the
+      # message catalogs in EN and TR; and the source bans under apps/web/src (no inline or
+      # background PNGs in CSS, quality-bar Q-12; no native colour or range inputs outside
+      # ui/, 10-ink §7). No dependencies, so no install.
+      - name: Copy check
+        run: node --experimental-strip-types --no-warnings=ExperimentalWarning tools/copy-check/check.ts
+
+      - name: Decisions index
+        run: node --experimental-strip-types --no-warnings=ExperimentalWarning tools/qa/decisions-index.ts
+
+      # lychee's configuration (lychee.toml) is written for this version. The research
+      # snapshots are dated and cite hundreds of third-party pages that rot by design, so
+      # they are checked offline (local files and anchors); the public documents online.
+      - name: Links in the documentation
+        uses: lycheeverse/lychee-action@v2
+        with:
+          lycheeVersion: v0.24.2
+          fail: true
+          args: >-
+            --config lychee.toml --no-progress
+            CONTRIBUTING.md SECURITY.md
+            'docs/*.md' 'docs/adr/*.md' 'docs/specs/*.md' 'docs/design/*.md' 'docs/qa/*.md'
+
+      - name: Local links in the research snapshots
+        uses: lycheeverse/lychee-action@v2
+        with:
+          lycheeVersion: v0.24.2
+          fail: true
+          args: >-
+            --config lychee.toml --no-progress --offline
+            'docs/research/*.md'
+
+  # The one check to require: fails when any job above failed or was cancelled; a job skipped
+  # because its area did not change passes.
+  ok:
+    name: ok
+    if: always()
+    needs: [changes, static, unit, build-smoke, engine, web-build, docs]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success | skipped) ;;
+              *) exit 1 ;;
+            esac
+          done
