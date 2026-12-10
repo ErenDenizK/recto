@@ -133,16 +133,6 @@ function memoryHandle(name: string): WritableFileHandle & { bytes: Uint8Array<Ar
 
 const replace = { confirmReplace: () => Promise.resolve(true), pickerDescription: 'PDF' };
 
-/**
- * The edit runner's two. No content edit runs in these tests, so the engine holds what the
- * history shows; the annotations core passes its `runExclusive` and applied edits.
- */
-const runner = {
-  appliedEdits: (source: SourceId) =>
-    model().workspace.engineEdits.filter((e) => e.source === source),
-  exclusive: <T>(task: () => Promise<T>) => task(),
-};
-
 /** Opens `bytes` in the engine and reads the page rotations, then closes it. */
 async function reopened(bytes: Uint8Array): Promise<number[]> {
   const service = getEngineService();
@@ -352,7 +342,7 @@ describe('the session', { timeout: 40_000 }, () => {
     expect(second.shouldWarnBeforeUnload()).toBe(true);
     const handle = memoryHandle('simple-text.pdf');
     rememberDocumentHandle(doc, handle);
-    expect(await saveDocument(doc, replace, { deps: runner })).toMatchObject({
+    expect(await saveDocument(doc, replace, {})).toMatchObject({
       kind: 'saved',
       route: 'in-place',
     });
@@ -433,7 +423,7 @@ describe('the session', { timeout: 40_000 }, () => {
       };
     };
     const refused = await saveDocument(doc, replace, {
-      deps: { ...runner, assembler: truncating },
+      deps: { assembler: truncating },
     });
     expect(refused).toMatchObject({ kind: 'failed', code: 'unverified' });
     expect(refused.kind === 'failed' ? refused.problems : []).not.toEqual([]);
@@ -441,7 +431,7 @@ describe('the session', { timeout: 40_000 }, () => {
     expect(isInFile(model().workspace, doc)).toBe(false);
 
     // The real save: written, read back, verified; the dirty flag clears.
-    expect(await saveDocument(doc, replace, { deps: runner })).toMatchObject({
+    expect(await saveDocument(doc, replace, {})).toMatchObject({
       kind: 'saved',
       route: 'in-place',
     });

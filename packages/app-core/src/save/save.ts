@@ -39,7 +39,6 @@ import { recentHandle, recentsStore, storedHandlesReadable } from '../files/rece
 import { workspaceStore } from '../workspace/workspace-store';
 import {
   defaultExportDependencies,
-  type EditRunnerDependencies,
   type ExportDependencies,
   type ExportFailureCode,
   type ExportProgress,
@@ -362,11 +361,8 @@ export interface SaveQuestions {
 export interface SaveRunOptions {
   readonly signal?: AbortSignal;
   readonly onProgress?: (percent: number) => void;
-  /**
-   * The export's dependencies: the edit runner's `appliedEdits` and `runExclusive` always (a
-   * save waits for queued edits and reads what the engine holds), the rest to replace defaults.
-   */
-  readonly deps: EditRunnerDependencies & Partial<ExportDependencies>;
+  /** Parts of the export's dependencies to replace (`defaultExportDependencies`; tests). */
+  readonly deps?: Partial<ExportDependencies>;
 }
 
 export type SaveFailureCode = ExportFailureCode | WriteFailureCode;
@@ -410,7 +406,7 @@ export function saveNameFor(
 export async function saveDocument(
   id: DocumentId,
   questions: SaveQuestions,
-  options: SaveRunOptions,
+  options: SaveRunOptions = {},
 ): Promise<SaveOutcome> {
   const ws = workspaceStore.getState().workspace;
   const doc = ws.documents[id];
@@ -484,7 +480,7 @@ async function runSave(
 export async function saveCopy(
   id: DocumentId,
   questions: Pick<SaveQuestions, 'pickerDescription'>,
-  options: SaveRunOptions & { readonly name?: string },
+  options: SaveRunOptions & { readonly name?: string } = {},
 ): Promise<SaveOutcome> {
   const doc = workspaceStore.getState().workspace.documents[id];
   let name = copyName(doc?.title ?? '', options.name);

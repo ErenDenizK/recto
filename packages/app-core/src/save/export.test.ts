@@ -34,12 +34,15 @@ import ownerOnlyUrl from '../../../../test/fixtures/encrypted-owner-only-aes-256
 import pageLabelsUrl from '../../../../test/fixtures/page-labels.pdf?url';
 import rotatedUrl from '../../../../test/fixtures/rotated-pages.pdf?url';
 import simpleUrl from '../../../../test/fixtures/simple-text.pdf?url';
+import { appliedEdits, runExclusive } from '../annotations/edit-runner';
 import {
+  defaultExportDependencies,
   type ExportDependencies,
   type ExportProgress,
   needsEngineSave,
   prepareExport,
 } from './export';
+import { bootSaveTestEngine } from './test-engine';
 
 const fetchBytes = async (url: string) => (await fetch(url)).arrayBuffer();
 const assembler = new PdfLibAssembler();
@@ -395,5 +398,14 @@ describe('prepareExport', () => {
       expect(result.value.verification).toEqual({ ok: true, problems: [] });
       expect(await annotationsOf(result.value.bytes, 'dirty-out')).toHaveLength(2);
     });
+  });
+});
+
+describe('the default dependencies', () => {
+  it('wait for and read the edit runner, so no caller can leave it out', () => {
+    bootSaveTestEngine();
+    const deps = defaultExportDependencies();
+    expect(deps.exclusive).toBe(runExclusive);
+    expect(deps.appliedEdits).toBe(appliedEdits);
   });
 });
