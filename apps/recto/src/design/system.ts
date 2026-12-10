@@ -24,6 +24,8 @@ export const HAIR = 1;
 export const ICON = 20;
 export const SWATCH = 20;
 export const MENU_W = 240;
+/** The opening screen's card and the cards of the reader's states (DSN-102, DSN-105). */
+export const CARD_W = 560;
 export const TIP_H = 28;
 /** A text capsule is its text plus this much a side (the page pill's two readouts). */
 export const CAP_SIDE = 12;
@@ -79,6 +81,7 @@ export function cssVars(s: Sys): Record<string, string> {
     '--icon': `${ICON}px`,
     '--swatch': `${SWATCH}px`,
     '--menu-w': `${MENU_W}px`,
+    '--card-w': `${CARD_W}px`,
     '--tip-h': `${TIP_H}px`,
     '--cap-side': `${CAP_SIDE}px`,
     '--button-side': `${BUTTON_SIDE}px`,

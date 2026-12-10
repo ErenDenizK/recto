@@ -82,7 +82,7 @@ interface StageApi {
   /** Asks for a frame (a state changed that the springs do not know about). */
   readonly wake: () => void;
   readonly register: (entry: GlassEntry) => () => void;
-  readonly registerPage: (page: () => PageSource | null) => () => void;
+  readonly registerPage: (page: () => PageSources) => () => void;
 }
 
 const StageContext = createContext<StageApi | null>(null);
@@ -99,8 +99,11 @@ export function useGlassEntry(entry: GlassEntry): void {
   useEffect(() => register(entry), [register, entry]);
 }
 
-/** Registers a page canvas the glass refracts. `read` returns it as it is now. */
-export function usePageSource(read: () => PageSource | null): void {
+/** What a page source gives the glass each frame: one canvas, several (a reader's), or none. */
+export type PageSources = PageSource | readonly PageSource[] | null;
+
+/** Registers page canvases the glass refracts. `read` returns them as they are now. */
+export function usePageSource(read: () => PageSources): void {
   const { registerPage } = useStage();
   useEffect(() => registerPage(read), [registerPage, read]);
 }
@@ -258,7 +261,7 @@ class FrameLoop {
   scale = 1;
   lastShapes: Record<string, Shape> = {};
   private readonly entries = new Set<GlassEntry>();
-  private readonly pages = new Set<() => PageSource | null>();
+  private readonly pages = new Set<() => PageSources>();
   private raf = 0;
   private last = 0;
   private dirty = true;
@@ -274,7 +277,7 @@ class FrameLoop {
     };
   };
 
-  registerPage = (page: () => PageSource | null): (() => void) => {
+  registerPage = (page: () => PageSources): (() => void) => {
     this.pages.add(page);
     this.wake();
     return () => {
@@ -387,7 +390,8 @@ class FrameLoop {
     const pages: PageSource[] = [];
     for (const read of this.pages) {
       const p = read();
-      if (p) pages.push(p);
+      if (Array.isArray(p)) pages.push(...(p as readonly PageSource[]));
+      else if (p) pages.push(p as PageSource);
     }
     layer.draw(groups, pages, tone, (globalThis.devicePixelRatio || 1) * Math.max(this.scale, 0.5));
   }

@@ -1,0 +1,284 @@
+/*
+ * The app's screen (DSN-105): the stage fills the window; the opening card, the state cards and
+ * the plain parts of the frame. Sizes are the stage's custom properties (system.ts `cssVars`),
+ * colours the tokens (tokens.css), the shadow the one recipe (--shadow-piece).
+ */
+.app {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+/* The stage is the window: no corner and no hairline of its own (those frame it on #system). */
+.app :global([data-stage]) {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* The reader on the stage: it shows the stage's ground and the paper's shadow (the reader is
+   plain; the frame dresses it here). */
+.reader {
+  position: absolute;
+  inset: 0;
+}
+.reader :global([data-reader-viewport]) {
+  background: none;
+}
+.reader :global([data-reader-viewport]:focus-visible) {
+  outline-color: var(--accent-mid);
+}
+.reader :global([data-page-index]) {
+  box-shadow: var(--shadow-paper);
+}
+
+/* The wordmark, and while reading a divider and the document's name, T tall, 16 from the edges. */
+.brand {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+.wordmark {
+  flex: none;
+  margin: 0;
+  font: var(--type-brand);
+  letter-spacing: var(--type-brand-tracking);
+}
+/* The name: cut with an ellipsis where the brand block ends (8 before the mode pill). C tall,
+   so its tooltip sits where the pieces' tooltips do. */
+.title {
+  box-sizing: border-box;
+  min-width: 0;
+  height: var(--C);
+  margin: 0;
+  padding-block: calc((var(--C) - 20px) / 2);
+  overflow: hidden;
+  font: var(--type-ui);
+  text-overflow: ellipsis;
+}
+.placed {
+  position: absolute;
+}
+
+/* Cards: the opening card and the password card. */
+.card,
+.line,
+.form {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: calc(var(--T) / 2);
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--hair),
+    var(--shadow-piece);
+  color: var(--ink);
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-in);
+  padding: var(--pad);
+}
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-in);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.divider {
+  flex: none;
+  height: 1px;
+  margin: 0 calc(12px - var(--pad));
+  background: var(--hair);
+}
+
+/* A row: an icon in a C-wide column, the name, and its pages and day. */
+.row {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: var(--C) minmax(0, 1fr) auto;
+  align-items: center;
+  width: 100%;
+  height: var(--C);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--C) / 2);
+  background: none;
+  color: var(--ink);
+  font: var(--type-ui);
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.row > svg {
+  justify-self: center;
+}
+.caption {
+  color: var(--ink-2);
+  cursor: default;
+}
+.name {
+  overflow: hidden;
+  padding-right: 16px;
+  text-overflow: ellipsis;
+}
+.meta {
+  display: flex;
+  gap: 24px;
+  padding-right: 16px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.meta > span:last-child {
+  min-width: 88px;
+  text-align: end;
+}
+@media (hover: hover) and (pointer: fine) {
+  button.row:hover,
+  .dismiss:hover,
+  .quiet:hover {
+    background: var(--hover);
+  }
+}
+.row:focus-visible,
+.dismiss:focus-visible,
+.quiet:focus-visible,
+.input:focus-visible {
+  outline: 2px solid var(--accent-mid);
+  outline-offset: 2px;
+}
+
+/* A state in one line: an icon, what happened, a close control; T tall at one line. */
+.line {
+  display: grid;
+  grid-template-columns: var(--C) minmax(0, 1fr) var(--C);
+  align-items: center;
+  padding: var(--pad);
+}
+.line > svg {
+  justify-self: center;
+  color: var(--ink-2);
+}
+.lineText {
+  margin: 0;
+  padding: calc((var(--C) - 20px) / 2) 0;
+}
+.dismiss {
+  display: grid;
+  place-items: center;
+  width: var(--C);
+  height: var(--C);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The password card: its padding is half a piece, so the content sits concentric with its corner. */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: calc(var(--T) / 2);
+}
+.formTitle {
+  margin: 0;
+  font: var(--type-brand);
+  letter-spacing: var(--type-brand-tracking);
+}
+.formText {
+  margin: 0;
+  color: var(--ink-2);
+}
+.formError {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.field {
+  display: grid;
+  gap: 8px;
+}
+.fieldLabel {
+  font: var(--type-small);
+  color: var(--ink-2);
+}
+.input {
+  box-sizing: border-box;
+  height: var(--C);
+  padding: 0 16px;
+  border: 0;
+  border-radius: calc(var(--C) / 2);
+  background: var(--ground);
+  box-shadow: inset 0 0 0 1px var(--hair);
+  color: var(--ink);
+  font: var(--type-ui);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--gap-out);
+}
+.quiet {
+  height: var(--T);
+  padding: 0 var(--button-side);
+  border: 0;
+  border-radius: calc(var(--T) / 2);
+  background: none;
+  color: var(--ink);
+  font: var(--type-ui);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* While files are dragged over the window: where they will open (the prototype's drop mark). */
+.app .drop {
+  position: absolute;
+  inset: var(--edge);
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent-mid);
+  border-radius: calc(var(--T) / 2);
+  color: var(--puck-ink);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur) var(--ease);
+}
+.app .drop[data-dropping] {
+  opacity: 1;
+}
+
+/* Said to screen readers only. */
+.app .status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .card,
+  .line,
+  .form {
+    border: 1px solid CanvasText;
+  }
+}

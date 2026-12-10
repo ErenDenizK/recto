@@ -1,5 +1,5 @@
 /**
- * The reader at `#reader` against the built app: the sample and dropped files open and paint
+ * The reader at the root against the built app: the sample and dropped files open and paint
  * with the real engine; a long file mounts only the pages near the viewport; a zoom re-renders
  * at zoom × device pixel ratio about the point under the cursor; the page and zoom come back
  * after a reload; damaged, foreign and locked files show their states.
@@ -58,8 +58,10 @@ const inked = (page: Page, index: number) =>
 const zoomOf = async (page: Page) => Number(await viewport(page).getAttribute('data-zoom'));
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('./#reader');
+  await page.goto('./');
   await page.evaluate(() => localStorage.clear());
+  // The opening screen is up, so a drop has a window listener to land on.
+  await page.getByRole('button', { name: 'Open the sample' }).waitFor();
 });
 
 test('opens the sample and paints its first page with the engine', async ({ page }) => {

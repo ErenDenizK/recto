@@ -1,0 +1,123 @@
+/**
+ * The opening screen, as the approved prototype builds it (DSN-102, DSN-105): the wordmark at the
+ * top left, the one primary action ("Open a PDF") at the top right where Export stands while
+ * reading, and a card in the middle with the recent files and the sample. The card is CARD_W
+ * wide, rows C tall inside 4 of padding and 4 apart, a divider in a 4 + 1 + 4 slot, centred on
+ * the stage half a piece above the middle. No recent files: the card holds the sample alone.
+ * The prototype's drop hint and "on this device" line are not here (DSN-105).
+ */
+import type { RecentEntry } from '@pdf-editor/app-core/files';
+import { useEffect, useRef, useState } from 'react';
+
+import {
+  Button,
+  buttonLength,
+  CARD_W,
+  ctls,
+  CTL,
+  DIV,
+  EDGE,
+  IconFile,
+  IconSample,
+  type Rect,
+  runLength,
+  snap,
+  type Sys,
+  textWidth,
+  useStage,
+} from '../design';
+import { getLocale, m } from '../i18n';
+import styles from './shell.module.css';
+import { documentName, openedText, pagesText } from './words';
+
+/** The prototype shows four recent files. */
+export const RECENTS_SHOWN = 4;
+
+interface OpeningProps {
+  readonly recents: readonly RecentEntry[];
+  /** A state card stands where the opening card would. */
+  readonly covered: boolean;
+  readonly onOpen: () => void;
+  readonly onSample: () => void;
+  readonly onRecent: (entry: RecentEntry) => void;
+}
+
+/** The opening card's rect for this many recent files (the state line sits 16 under it). */
+export function openingCard(s: Sys, recents: number): Rect {
+  const shown = Math.min(recents, RECENTS_SHOWN);
+  const items = shown > 0 ? [CTL, ...ctls(shown), DIV, CTL] : [CTL];
+  const h = runLength(s, items);
+  return { x: snap((s.W - CARD_W) / 2), y: snap((s.H - h) / 2 - s.T / 2), w: CARD_W, h };
+}
+
+export function Opening({ recents, covered, onOpen, onSample, onRecent }: OpeningProps) {
+  const { sys: s } = useStage();
+  const open = useRef<HTMLButtonElement>(null);
+  // The one main action takes focus when the screen arrives (at start and after a close).
+  useEffect(() => open.current?.focus({ preventScroll: true }), []);
+
+  const shown = recents.slice(0, RECENTS_SHOWN);
+  const card = openingCard(s, shown.length);
+  const openW = buttonLength(textWidth(m.reader_open()));
+  // "Today" and "Yesterday" are as of when the screen arrived (it mounts anew after a close).
+  const [now] = useState(() => Date.now());
+  const locale = getLocale();
+
+  return (
+    <>
+      <div className={styles.brand} data-brand="" style={{ left: EDGE, top: EDGE, height: s.T }}>
+        <h1 className={styles.wordmark} data-wordmark="">
+          {m.wordmark()}
+        </h1>
+      </div>
+      <Button
+        ref={open}
+        className={styles.placed}
+        style={{ left: s.W - EDGE - openW, top: EDGE, width: openW }}
+        onClick={onOpen}
+      >
+        {m.reader_open()}
+      </Button>
+      {covered ? null : (
+        <div
+          className={styles.card}
+          data-card=""
+          style={{ left: card.x, top: card.y, width: card.w, height: card.h }}
+        >
+          {shown.length > 0 ? (
+            <>
+              <h2 className={`${styles.row} ${styles.caption}`} id="recents-title">
+                <span />
+                <span className={styles.name}>{m.recents_title()}</span>
+              </h2>
+              <ul className={styles.list} aria-labelledby="recents-title">
+                {shown.map((entry) => (
+                  <li key={entry.id}>
+                    <button
+                      type="button"
+                      className={styles.row}
+                      data-row="recent"
+                      onClick={() => onRecent(entry)}
+                    >
+                      <IconFile />
+                      <span className={styles.name}>{documentName(entry.name)}</span>
+                      <span className={styles.meta}>
+                        <span>{entry.pages === undefined ? '' : pagesText(entry.pages)}</span>
+                        <span>{openedText(entry.openedAt, now, locale)}</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <span className={styles.divider} aria-hidden="true" />
+            </>
+          ) : null}
+          <button type="button" className={styles.row} data-row="sample" onClick={onSample}>
+            <IconSample />
+            <span className={styles.name}>{m.reader_open_sample()}</span>
+          </button>
+        </div>
+      )}
+    </>
+  );
+}

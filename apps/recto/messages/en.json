@@ -1,7 +1,6 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
   "wordmark": "recto",
-  "building_here": "The new Recto is being built here.",
   "mode_label": "Mode",
   "mode_read": "Read",
   "mode_mark": "Mark up",
@@ -58,7 +57,6 @@
   "reader_open": "Open a PDF",
   "reader_open_sample": "Open the sample",
   "reader_file_type": "PDF documents",
-  "reader_drop_hint": "Open a PDF, or drop one anywhere on this window.",
   "reader_opening": "Opening the file.",
   "reader_password_title": "Password required",
   "reader_password_description": "{name} is protected. Enter its password to open it. The password stays on this device.",
@@ -71,5 +69,13 @@
   "reader_failed_sample": "The sample could not be loaded. Try again.",
   "reader_pages": "Pages of {title}",
   "reader_page": "Page {number} of {count}",
-  "reader_zoom": "{percent}%"
+  "recents_title": "Recent files",
+  "recent_pages_one": "1 page",
+  "recent_pages": "{count} pages",
+  "recent_today": "Today {time}",
+  "recent_yesterday": "Yesterday",
+  "recent_missing": "{name} could not be found. It may have been moved or deleted.",
+  "drop_release": "Release to open",
+  "export_failed": "{name} could not be exported. Try again.",
+  "notice_close": "Close"
 }

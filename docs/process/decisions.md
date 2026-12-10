@@ -213,6 +213,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-102](decisions/design.md) | Frame approved: side rail with glass as in the second look; glass and solid pieces calibrated by eye; atmosphere shown as options | In force | 2026-12-10 |
 | [DSN-103](decisions/design.md) | New app's tokens in tokens.css, measures in system.ts; one shadow for glass and solid; Funnel self-hosted | In force | 2026-12-10 |
 | [DSN-104](decisions/design.md) | The pieces: React components on Base UI, shown at #system; flyout placed by system.ts, not a Base UI popover | In force | 2026-12-10 |
+| [DSN-105](decisions/design.md) | First screen and reading frame at the root as the prototype; unbuilt modes and find disabled, never faked | In force | 2026-12-10 |
 
 ## Motion
 

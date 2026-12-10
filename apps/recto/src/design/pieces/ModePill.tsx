@@ -1,6 +1,7 @@
 /**
  * The mode pill: the three modes (read, mark up, pages) as icons in one piece at the top
- * (DSN-101 item 2). One is selected; its fill slides to the next one chosen.
+ * (DSN-101 item 2). One is selected; its fill slides to the next one chosen. A mode not built
+ * yet is shown disabled, its name still in its tooltip (DSN-105).
  */
 import type { ReactNode } from 'react';
 
@@ -12,6 +13,7 @@ export interface Mode<T extends string> {
   readonly value: T;
   readonly label: string;
   readonly icon: ReactNode;
+  readonly disabled?: boolean;
 }
 
 interface ModePillProps<T extends string> {
@@ -43,6 +45,7 @@ export function ModePill<T extends string>({
           key={m.value}
           label={m.label}
           selected={m.value === value}
+          disabled={m.disabled}
           onClick={() => onChange(m.value)}
         >
           {m.icon}

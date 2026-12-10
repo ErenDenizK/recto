@@ -1,7 +1,6 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
   "wordmark": "recto",
-  "building_here": "Yeni Recto burada kuruluyor.",
   "mode_label": "Mod",
   "mode_read": "Oku",
   "mode_mark": "İşaretle",
@@ -58,7 +57,6 @@
   "reader_open": "PDF aç",
   "reader_open_sample": "Örnek belgeyi aç",
   "reader_file_type": "PDF belgeleri",
-  "reader_drop_hint": "Bir PDF açın ya da bu pencerenin herhangi bir yerine bırakın.",
   "reader_opening": "Dosya açılıyor.",
   "reader_password_title": "Parola gerekli",
   "reader_password_description": "{name} parola korumalı. Açmak için parolasını girin. Parola bu cihazdan çıkmaz.",
@@ -71,5 +69,13 @@
   "reader_failed_sample": "Örnek belge yüklenemedi. Tekrar deneyin.",
   "reader_pages": "{title} sayfaları",
   "reader_page": "Sayfa {number} / {count}",
-  "reader_zoom": "%{percent}"
+  "recents_title": "Son açılanlar",
+  "recent_pages_one": "1 sayfa",
+  "recent_pages": "{count} sayfa",
+  "recent_today": "Bugün {time}",
+  "recent_yesterday": "Dün",
+  "recent_missing": "{name} bulunamadı. Taşınmış ya da silinmiş olabilir.",
+  "drop_release": "Bırakınca açılır",
+  "export_failed": "{name} dışa aktarılamadı. Tekrar deneyin.",
+  "notice_close": "Kapat"
 }

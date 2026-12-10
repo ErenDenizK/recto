@@ -15,6 +15,9 @@
  *   width is the starting zoom; the limits are the core's (`MIN_ZOOM`, `MAX_ZOOM`).
  * - **Remembered.** The page (app-core's navigation) and the zoom (`zoom-memory.ts`) are kept per
  *   document fingerprint and come back when the file is opened again.
+ * - **Inset.** The frame floats pieces over the top and bottom edges; `insetY` keeps that much
+ *   room above the first page and below the last (DSN-105), so at either end no page sits under
+ *   them. Fit page fits between the insets.
  */
 import { RENDER_PRIORITY } from '@pdf-editor/app-core/engine';
 import { attachPinch, attachWheelZoom } from '@pdf-editor/app-core/motion';
@@ -60,8 +63,24 @@ const REMEMBER_DELAY_MS = 600;
 
 const clampZoom = (zoom: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
 
+/** Room above the first page and below the last, CSS px: `layout.ts`'s `PAD_Y` by default. */
+interface ReaderProps {
+  readonly insetY?: number;
+}
+
+/** The column laid out by `layout.ts`, moved down so its ends keep `insetY` of room. */
+function insetColumn(layout: ColumnLayout, insetY: number): ColumnLayout {
+  const extra = insetY - PAD_Y;
+  if (extra === 0) return layout;
+  return {
+    boxes: layout.boxes.map((box) => ({ ...box, top: box.top + extra })),
+    width: layout.width,
+    height: layout.height + 2 * extra,
+  };
+}
+
 /** The reader of the workspace's active document; nothing while no document is open. */
-export function Reader() {
+export function Reader({ insetY = PAD_Y }: ReaderProps) {
   const ws = useStore(workspaceStore, (s) => s.workspace);
   // The viewer's overlays read the open document through app-core's reader.
   useEffect(() => {
@@ -69,7 +88,7 @@ export function Reader() {
   }, []);
   const doc = activeDocument(ws);
   if (doc === undefined) return null;
-  return <DocumentColumn key={doc.id} ws={ws} doc={doc} />;
+  return <DocumentColumn key={doc.id} ws={ws} doc={doc} insetY={insetY} />;
 }
 
 /** A point kept in place across a zoom change: a page anchor shown at a viewport position. */
@@ -85,7 +104,15 @@ interface Ranges {
 
 const NO_RANGES: Ranges = { mounted: { first: 0, last: -1 }, visible: { first: 0, last: -1 } };
 
-function DocumentColumn({ ws, doc }: { readonly ws: Workspace; readonly doc: VirtualDocument }) {
+function DocumentColumn({
+  ws,
+  doc,
+  insetY,
+}: {
+  readonly ws: Workspace;
+  readonly doc: VirtualDocument;
+  readonly insetY: number;
+}) {
   const zoom = useStore(viewStore, (s) => s.zoom);
   const fitMode = useStore(viewStore, (s) => s.fitMode);
   const currentPage = useStore(viewStore, (s) => s.currentPage);
@@ -97,18 +124,18 @@ function DocumentColumn({ ws, doc }: { readonly ws: Workspace; readonly doc: Vir
 
   const geometry = useMemo(() => doc.pages.map((page) => pageGeometry(ws, page)), [ws, doc]);
   const sizes = useMemo(() => geometry.map((page) => page.size), [geometry]);
-  const fits = fitZooms(sizes, size.width, size.height);
+  const fits = fitZooms(sizes, size.width, size.height - 2 * (insetY - PAD_Y));
   const shownZoom = fitMode === 'width' ? fits.width : fitMode === 'page' ? fits.page : zoom;
   const layout = useMemo(
-    () => layoutColumn(sizes, shownZoom, dpr, size.width),
-    [sizes, shownZoom, dpr, size.width],
+    () => insetColumn(layoutColumn(sizes, shownZoom, dpr, size.width), insetY),
+    [sizes, shownZoom, dpr, size.width, insetY],
   );
   const fingerprint = documentFingerprint(ws, doc);
 
   // What the event handlers and the zoom controller read: this render's values.
-  const live = useRef({ layout, sizes, size, dpr, shownZoom, fits });
+  const live = useRef({ layout, sizes, size, dpr, shownZoom, fits, insetY });
   useLayoutEffect(() => {
-    live.current = { layout, sizes, size, dpr, shownZoom, fits };
+    live.current = { layout, sizes, size, dpr, shownZoom, fits, insetY };
   });
 
   /** The point a zoom change keeps in place; else the viewport's centre (`centre`). */
@@ -225,7 +252,7 @@ function DocumentColumn({ ws, doc }: { readonly ws: Workspace; readonly doc: Vir
     if (back !== null && fitMode === back.fit && (back.fit !== null || zoom === back.zoom)) {
       restore.current = null;
       const box = layout.boxes[back.page];
-      el.scrollTop = box === undefined ? 0 : box.top - PAD_Y;
+      el.scrollTop = box === undefined ? 0 : box.top - insetY;
       el.scrollLeft = Math.max(0, (layout.width - el.clientWidth) / 2);
       applied.current = layout;
       sync();
@@ -320,7 +347,7 @@ function DocumentColumn({ ws, doc }: { readonly ws: Workspace; readonly doc: Vir
       },
       landing: (to, p, at) => {
         const { layout: now, sizes: pages, dpr: ratio, size: box } = live.current;
-        const next = layoutColumn(pages, to, ratio, box.width);
+        const next = insetColumn(layoutColumn(pages, to, ratio, box.width), live.current.insetY);
         const point = pointOf(next, anchorAt(now, p));
         const target = scrollToShow(next, point, toViewport(at), box);
         return { x: point.x - target.left + el.scrollLeft, y: point.y - target.top + el.scrollTop };

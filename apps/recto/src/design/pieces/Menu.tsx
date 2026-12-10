@@ -32,11 +32,17 @@ interface MenuProps {
   piece: Rect;
   pieceName: string;
   opener: Rect;
+  /** Told when it opens and closes: the piece puts a selection fill under the opener. */
+  onOpenChange?: (open: boolean) => void;
 }
 
-export function Menu({ label, icon, rows, piece, pieceName, opener }: MenuProps) {
+export function Menu({ label, icon, rows, piece, pieceName, opener, onOpenChange }: MenuProps) {
   const { sys, stage, wake } = useStage();
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    onOpenChange?.(next);
+  };
   const popupRef = useRef<HTMLDivElement>(null);
   const items = rows.map((r) => (r === 'divider' ? DIV : CTL));
   const rect = menu(sys, piece, items);
