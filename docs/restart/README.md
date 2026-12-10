@@ -68,7 +68,7 @@ builds on it does not have to rediscover it:
 - PRC-41: every push to `develop` deploys; the new app is previewed under `next/`.
 - DSN-102: the frame is approved; glass and solid pieces calibrated by eye; atmosphere shown as
   options.
-- PRC-42: until Saturday 2026-12-12 19:00 the budget is the lead's, within reason; the pieces
+- PRC-42: until Saturday 2026-12-12 07:00 the budget is the lead's, within reason; the pieces
   must work together, so each wave of lanes is joined and proven before the next.
 - PRC-40: the working system in [working.md](working.md); the old operating documents are a
   record and are not followed.

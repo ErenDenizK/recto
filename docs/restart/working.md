@@ -107,7 +107,7 @@ cause nobody has found after one honest attempt.
 
 ### 7. Budget
 
-- **What:** until Saturday 2026-12-12 19:00 (Istanbul) the budget is the lead's, within reason
+- **What:** until Saturday 2026-12-12 07:00 (Istanbul) the budget is the lead's, within reason
   (owner, 2026-12-10, PRC-42). The lead may raise an agent's tier or run more lanes in parallel
   where that gives a better or faster result, and starts nothing that is not needed. After that
   time: one or two agents at a time, unless the owner says otherwise.
