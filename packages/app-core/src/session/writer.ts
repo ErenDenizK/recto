@@ -1,0 +1,269 @@
+/**
+ * The session writer: keeps every open document on this device, so a reload, a crash or a
+ * killed tab loses nothing. Ported from the old app's `session/writer.ts` without kept records,
+ * retention and blobs (closed documents in Recents, image pages and stamps are not in this
+ * outcome).
+ *
+ * - **When.** Within 2 s of a change: a change starts a short debounce (`debounceMs`) that never
+ *   pushes the write past `maxWaitMs` after the first unwritten change. The session also flushes
+ *   at once when the page is hidden or left, where a phone may kill it. Both delays are options,
+ *   so a test passes its own rather than waiting.
+ * - **What.** The tab's manifest (`build`) and, in the same transaction, the bytes of each
+ *   source it names that are not stored yet (asked of the store each time, so a Forget
+ *   everything in another tab is noticed), the manifests this one replaces (`retire`) and the
+ *   removal of sources nothing names. The transaction lands whole or not at all.
+ * - **Failure.** A refused write leaves the stored state as it was, reports `quota` or `failed`
+ *   in the status and is tried again with the next change or flush.
+ * - **Forget everything** (`clearAll`) deletes every session of every tab and is final: writes
+ *   and clears run in one queue, so a write that began before it has finished when it runs, and
+ *   nothing queued before it is written after it. The writer then holds the current state as
+ *   written: only a new change is kept again.
+ *
+ * `persist()` is asked once, at the first manifest with a changed document, and never awaited:
+ * Firefox resolves it only once its permission prompt is answered.
+ */
+import type { SourceId } from '@pdf-editor/document-model';
+
+import type { SessionManifest } from './format';
+import { failureOf, type SessionStorage, type StorageFailureCode } from './storage';
+
+/** Debounce after a change, and the most a write may wait ("within 2 s"). */
+export const SNAPSHOT_DEBOUNCE_MS = 700;
+export const SNAPSHOT_MAX_WAIT_MS = 1800;
+
+export interface WriterDeps {
+  readonly storage: SessionStorage;
+  readonly tabId: string;
+  /** The manifest of the stores' state now, or undefined when no document is open. */
+  readonly build: (savedAt: number) => SessionManifest | undefined;
+  /** A source's bytes as opened (the engine keeps them while any history entry needs them). */
+  readonly sourceBytes: (id: SourceId) => Promise<Blob | undefined>;
+  readonly now?: () => number;
+  /** Asked once: whether the browser keeps this origin's storage persistently. */
+  readonly persist?: () => Promise<boolean>;
+  /** Status for the app after every change of it. */
+  readonly onStatus?: (status: WriterStatus) => void;
+  readonly debounceMs?: number;
+  readonly maxWaitMs?: number;
+}
+
+export interface WriterStatus {
+  /** A change to the documents is not on the device yet. */
+  readonly unsaved: boolean;
+  /** When the last write landed, or null before any. */
+  readonly savedAt: number | null;
+  /** Why the last write did not land, or null when it did. */
+  readonly writeFailed: StorageFailureCode | null;
+  /** The browser's answer to `persist()`, null before it is asked or answers. */
+  readonly persisted: boolean | null;
+  /** Nothing waits to be written: no change since the last write, none queued or running. */
+  readonly idle: boolean;
+}
+
+export class SnapshotWriter {
+  private readonly deps: WriterDeps;
+  private readonly now: () => number;
+  private queue: Promise<unknown> = Promise.resolve();
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private firstPendingAt: number | undefined;
+  /** Manifests the next write deletes in its transaction (sessions restored into this tab). */
+  private retiring = new Set<string>();
+  private unsaved = false;
+  /** Something changed since the last write was queued. */
+  private dirty = false;
+  /** Queued or running tasks (writes, clears). */
+  private running = 0;
+  private savedAt: number | null = null;
+  private writeFailed: StorageFailureCode | null = null;
+  private persisted: boolean | null = null;
+  private persistAsked = false;
+  /** Whether this tab has a manifest on the device (deleted when the last document closes). */
+  private hasManifest = false;
+  private stopped = false;
+
+  constructor(deps: WriterDeps) {
+    this.deps = deps;
+    this.now = deps.now ?? Date.now;
+  }
+
+  /** A change to the documents is not on the device yet (the `beforeunload` rule). */
+  get pending(): boolean {
+    return this.unsaved;
+  }
+
+  /** A change to keep: `content` (history) counts for the `beforeunload` rule, `view` not. */
+  noteChange(kind: 'content' | 'view'): void {
+    if (this.stopped) return;
+    const wasIdle = this.idle;
+    this.dirty = true;
+    if (kind === 'content') this.unsaved = true;
+    if (wasIdle || kind === 'content') this.report();
+    const now = this.now();
+    this.firstPendingAt ??= now;
+    const maxWait = this.deps.maxWaitMs ?? SNAPSHOT_MAX_WAIT_MS;
+    const delay = Math.max(
+      0,
+      Math.min(this.deps.debounceMs ?? SNAPSHOT_DEBOUNCE_MS, this.firstPendingAt + maxWait - now),
+    );
+    if (this.timer !== undefined) clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      void this.flush();
+    }, delay);
+  }
+
+  /**
+   * Deletes the manifests of `tabIds` in the next write's transaction, so a session restored
+   * into this tab goes only once this tab's own manifest holds its documents.
+   */
+  retire(tabIds: readonly string[]): void {
+    for (const id of tabIds) if (id !== this.deps.tabId) this.retiring.add(id);
+  }
+
+  /**
+   * Writes now (after anything queued) when something changed since the last write.
+   * Resolves when written; never rejects.
+   */
+  flush(): Promise<void> {
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    this.firstPendingAt = undefined;
+    if (!this.dirty) return this.whenIdle();
+    this.dirty = false;
+    return this.enqueue(() => this.write());
+  }
+
+  /** Resolves once every queued write and clear has finished. */
+  whenIdle(): Promise<void> {
+    return this.queue.then(() => undefined);
+  }
+
+  /**
+   * Deletes every session of every tab (Forget everything). Final: nothing queued before it is
+   * written after it. Resolves to whether the storage could be cleared.
+   */
+  clearAll(): Promise<boolean> {
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    this.firstPendingAt = undefined;
+    this.dirty = false;
+    this.retiring.clear();
+    return this.enqueue(async () => {
+      let ok = true;
+      try {
+        await this.deps.storage.clear();
+      } catch (error) {
+        console.warn('Forgetting the kept sessions failed', error);
+        ok = false;
+      }
+      this.hasManifest = false;
+      this.unsaved = false;
+      this.writeFailed = null;
+      this.report();
+      return ok;
+    });
+  }
+
+  /** Stops writing (the session closing, tests). */
+  stop(): void {
+    this.stopped = true;
+    if (this.timer !== undefined) clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+
+  /** Nothing waits to be written (see `WriterStatus.idle`). */
+  get idle(): boolean {
+    return !this.dirty && this.timer === undefined && this.running === 0;
+  }
+
+  /** Runs `task` in the write queue (discarding another session runs here too). */
+  enqueue<T>(task: () => Promise<T>): Promise<T> {
+    this.running += 1;
+    const done = async (): Promise<T> => {
+      try {
+        return await task();
+      } finally {
+        this.running -= 1;
+        if (this.running === 0) this.report();
+      }
+    };
+    const run = this.queue.then(done, done);
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  private report(): void {
+    this.deps.onStatus?.({
+      unsaved: this.unsaved,
+      savedAt: this.savedAt,
+      writeFailed: this.writeFailed,
+      persisted: this.persisted,
+      idle: this.idle,
+    });
+  }
+
+  private async write(): Promise<void> {
+    if (this.stopped) return;
+    const { storage, tabId } = this.deps;
+    const startedUnsaved = this.unsaved;
+    const retiring = [...this.retiring];
+    // A change after this point marks the state unsaved again.
+    this.unsaved = false;
+    try {
+      const manifest = this.deps.build(this.now());
+      if (manifest === undefined) {
+        if (this.hasManifest || retiring.length > 0) {
+          await storage.commit({ remove: [...(this.hasManifest ? [tabId] : []), ...retiring] });
+        }
+        this.hasManifest = false;
+      } else {
+        const stored = await storage.storedSources();
+        const sources: { id: SourceId; blob: Blob }[] = [];
+        for (const facts of manifest.sources) {
+          if (stored.has(facts.id)) continue;
+          const blob = await this.deps.sourceBytes(facts.id);
+          if (blob === undefined) throw new Error(`The bytes of ${facts.id} are not available`);
+          sources.push({ id: facts.id, blob });
+        }
+        await storage.commit({
+          put: {
+            tabId,
+            text: JSON.stringify(manifest),
+            sources: manifest.sources.map((s) => s.id),
+          },
+          remove: retiring,
+          sources,
+        });
+        this.hasManifest = true;
+        // At the first change, never awaited: Firefox answers persist() only once the person
+        // answers its permission prompt, which may be never.
+        if (manifest.documents.some((d) => d.changed)) this.askPersistence();
+      }
+      for (const id of retiring) this.retiring.delete(id);
+      this.savedAt = this.now();
+      this.writeFailed = null;
+    } catch (error) {
+      console.warn('Keeping the documents on this device failed', error);
+      this.writeFailed = failureOf(error).code;
+      this.unsaved ||= startedUnsaved;
+      // Tried again with the next change, or the next flush.
+      this.dirty = true;
+    }
+    this.report();
+  }
+
+  /** Asks for persistent storage once; the answer arrives whenever the browser gives it. */
+  private askPersistence(): void {
+    if (this.persistAsked || !this.deps.persist) return;
+    this.persistAsked = true;
+    const answer = (persisted: boolean) => {
+      this.persisted = persisted;
+      this.report();
+    };
+    this.deps.persist().then(answer, () => answer(false));
+  }
+}
