@@ -107,11 +107,16 @@ cause nobody has found after one honest attempt.
 
 ### 7. Budget
 
-- **What:** the usage week resets on Saturday 07:00 Istanbul time. The owner sets the mode; the
-  lead states it when it changes.
-  - Open window (through Saturday 2026-12-12 07:00): no fixed cap on lanes that rule 3 allows.
-    Still one outcome per agent, and no agent without a brief.
-  - Default afterwards: one or two agents at a time; the lead does small things itself.
+- **What:** until Saturday 2026-12-12 07:00 (Istanbul) the budget is the lead's, within reason
+  (owner, 2026-12-10, PRC-42). The lead may raise an agent's tier or run more lanes in parallel
+  where that gives a better or faster result, and starts nothing that is not needed. After that
+  time: one or two agents at a time, unless the owner says otherwise.
+  - Still one outcome per agent, and no agent without a brief.
+  - About six agents at once: more than that on one machine disturbs test timing.
+  - The lanes of a wave are joined in one build and proven together (one run through the app,
+    from opening a file to saving it) before the next wave builds on them. The owner's
+    condition for the budget is that every piece works in harmony with the others.
+  - The usage week resets on Saturday 07:00 Istanbul time; the ledger is read then.
 - **Why:** a burst spends a week's budget in a day. The cheap way to spend less is fewer
   hand-overs and fewer re-dos, not a lower tier.
 - **Where:** all agents the lead starts.
