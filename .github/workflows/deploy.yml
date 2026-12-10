@@ -4,8 +4,8 @@
 # Actions are pinned to major tags here; Renovate (helpers:pinGitHubActionDigests) rewrites
 # them to commit digests with the tag kept as a comment.
 #
-# Branches: every push to `develop` deploys (the restart's preview, CLAUDE.md: deploys run
-# from it); a dispatch deploys the branch it is run on.
+# Branches: every push to `develop` deploys (the restart's preview, PRC-41, which supersedes
+# ADR-0017 §7's "public site from main only"); a dispatch deploys the branch it is run on.
 #
 # Two apps on one origin: the old app's service worker has scope <base>, so it also controls
 # <base>next/, but its navigation fallback answers only <base> and <base>index.html
