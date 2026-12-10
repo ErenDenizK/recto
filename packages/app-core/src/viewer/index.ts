@@ -13,10 +13,6 @@
  * - `read-controller.ts`: the Read view's handle, paint notifications and render deferral.
  * - `hit-order.ts`: what a press on the page means, and the pointer rules.
  */
-// These modules measure and animate elements: they take the DOM's types, which the package's
-// ES-only lib leaves out (the app's own lib has them).
-/// <reference lib="dom" />
-/// <reference lib="dom.iterable" />
 export {
   type CopyPulseOptions,
   COPY_PULSE,
@@ -97,6 +93,7 @@ export {
 export {
   documentFingerprint,
   documentLabels,
+  forgetPositions,
   type GoToTarget,
   goToPageIndex,
   hasCustomLabels,

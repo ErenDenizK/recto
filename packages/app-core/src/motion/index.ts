@@ -16,10 +16,6 @@
  *   script asks (§7.5–§7.6, A-9).
  * - `gesture/`: the gesture core (recognisers, the arena, the DOM wiring).
  */
-// These modules measure and animate elements: they take the DOM's types, which the package's
-// ES-only lib leaves out (the app's own lib has them).
-/// <reference lib="dom" />
-/// <reference lib="dom.iterable" />
 export {
   type AnimateOptions,
   animate,
