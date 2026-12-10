@@ -10,11 +10,23 @@
     ".": {
       "types": "./src/index.ts",
       "import": "./src/index.ts"
+    },
+    "./viewer": {
+      "types": "./src/viewer/index.ts",
+      "import": "./src/viewer/index.ts"
+    },
+    "./motion": {
+      "types": "./src/motion/index.ts",
+      "import": "./src/motion/index.ts"
     }
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "test": "vitest run",
     "build": "echo 'source package; built by the consuming app'"
+  },
+  "dependencies": {
+    "@pdf-editor/document-model": "workspace:*",
+    "zustand": "^5.0.15"
   }
 }
