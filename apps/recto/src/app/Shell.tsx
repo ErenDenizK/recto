@@ -38,7 +38,7 @@ import { Reader, readerCanvases } from '../reader';
 import { type OpenFailure, openFiles, openTheSample } from '../reader/open';
 import { useStore } from '../reader/use-store';
 import { type Notice, NoticeLine, PasswordCard } from './Notices';
-import { Opening, openingCard } from './Opening';
+import { Opening, openingBottom, openingCard } from './Opening';
 import { ReadingFrame } from './ReadingFrame';
 import { useSize, useTheme, useWindowSize } from './screen';
 import styles from './shell.module.css';
@@ -54,8 +54,9 @@ export function Shell() {
   const { w, h } = useWindowSize();
   const s = makeSys(size, { w, h });
   const ws = useStore(workspaceStore, (state) => state.workspace);
-  const opening = useStore(workspaceStore, (state) => state.opening > 0);
+  const opening = useStore(workspaceStore, (state) => state.opening);
   const request = useStore(passwordStore, (state) => state.queue[0]);
+  const asked = useStore(passwordStore, (state) => state.queue.length);
   const recents = useStore(recentsStore, (state) => state.entries);
   const [notice, setNotice] = useState<Notice | undefined>(undefined);
   const [dragging, setDragging] = useState(false);
@@ -172,7 +173,7 @@ export function Shell() {
     notice === undefined ? null : (
       <NoticeLine
         notice={notice}
-        top={doc === undefined ? card.y + card.h + EDGE : undefined}
+        top={doc === undefined ? openingBottom(card) + EDGE : undefined}
         onDismiss={() => setNotice(undefined)}
       />
     );
@@ -208,12 +209,16 @@ export function Shell() {
             onClose={close}
           />
         )}
-        {request === undefined ? line : <PasswordCard key={request.id} request={request} />}
+        {request === undefined ? (
+          line
+        ) : (
+          <PasswordCard key={request.id} request={request} waiting={opening > 1 || asked > 1} />
+        )}
         <div className={styles.drop} data-dropping={dragging || undefined} aria-hidden="true">
           <span>{m.drop_release()}</span>
         </div>
         <p className={styles.status} role="status">
-          {opening && request === undefined ? m.reader_opening() : ''}
+          {opening > 0 && request === undefined ? m.reader_opening() : ''}
         </p>
       </Stage>
     </div>

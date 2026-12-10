@@ -8,7 +8,9 @@
  * Motion (GLS-30): a new rect is reached on a spring (the rail's dock on the slower `dock`
  * spring); a press swells it and lets light in; selection fills ("pucks") slide between
  * controls; a piece with `bud` grows out of its rail when opened and melts back when closed.
- * Under reduced motion every spring jumps and a bud fades instead.
+ * A piece given `present` fades its body in and out with it while its content stays (the name
+ * block, plain on the ground until a page is beneath it, DSN-105). Under reduced motion every
+ * spring jumps and a bud fades instead.
  */
 import { Toolbar } from '@base-ui/react/toolbar';
 import {
@@ -95,6 +97,11 @@ interface PieceProps {
   settle?: 'slide' | 'dock';
   /** Grows out of a rail (a flyout). */
   bud?: PieceBud;
+  /**
+   * Whether its body shows; its content shows either way. The body fades in and out, the first
+   * value is taken as it is. Leave it out for a piece that always shows.
+   */
+  present?: boolean | undefined;
   /** Shows the pressed state at rest: for the system page's state sheet only. */
   preview?: 'pressed' | undefined;
   id?: string;
@@ -149,6 +156,13 @@ export function Piece(props: PieceProps) {
     wake();
   }, [motion, budOpen, wake]);
 
+  const present = props.present;
+  useLayoutEffect(() => {
+    if (present === undefined) return;
+    motion.setPresent(present);
+    wake();
+  }, [motion, present, wake]);
+
   useLayoutEffect(() => {
     motion.setPreview(props.preview === 'pressed');
     wake();
@@ -177,6 +191,7 @@ export function Piece(props: PieceProps) {
     if (!el) return;
     const down = (e: PointerEvent) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (motion.absent()) return;
       const [px, py] = toStage(e.clientX, e.clientY);
       motion.press(px, py, !motion.budding());
       wake();
@@ -212,6 +227,7 @@ export function Piece(props: PieceProps) {
         data-piece={props.name}
         data-vertical={vertical || undefined}
         data-glass-mode={mode}
+        data-present={present === undefined ? undefined : String(present)}
         inert={closedBud || undefined}
         onPointerDown={props.onPointerDown}
         onKeyDown={props.onKeyDown}
@@ -251,6 +267,8 @@ class PieceMotion {
   private readonly bud = new Spring(0, fromOmega(SPRINGS.budOut));
   private readonly budFade = new Fade();
   private hasBud = false;
+  private readonly presence = new Fade();
+  private hasPresence = false;
 
   private live: {
     el: HTMLElement | null;
@@ -298,6 +316,19 @@ class PieceMotion {
       else if (!this.held || s === this.hw || s === this.hh) s.to(v, spec);
     }
     this.laid = true;
+  }
+
+  setPresent(on: boolean): void {
+    if (!this.hasPresence) {
+      this.hasPresence = true;
+      this.presence.x = on ? 1 : 0;
+    }
+    this.presence.target = on ? 1 : 0;
+  }
+
+  /** Its body is gone (or going): a press does not swell it. */
+  absent(): boolean {
+    return this.hasPresence && this.presence.target === 0;
   }
 
   hold(cx: number, cy: number): void {
@@ -375,6 +406,7 @@ class PieceMotion {
     }
     for (const p of this.pucks) if (p.at.step(dt)) moving = true;
     if (this.budFade.step(dt)) moving = true;
+    if (this.presence.step(dt)) moving = true;
     if (!el) return moving;
     const vertical = props.vertical ?? false;
     if (this.hasBud) {
@@ -435,7 +467,7 @@ class PieceMotion {
         el.style.clipPath = settledShape(now, this.rest) ? '' : clipTo(this.rest, now);
       }
     }
-    if (!now) return null;
+    if (!now || (this.hasPresence && this.presence.x === 0)) return null;
     const content = props.bud ? (reduced ? this.budFade.x : smooth(0.75, 1, this.bud.x)) : 1;
     const inks = inksOf(sys, props, this.rest, now, content);
     let light: [number, number, number, number] = [0, 0, 0, 0];
@@ -464,7 +496,7 @@ class PieceMotion {
       inks,
       light,
       bud: props.bud !== undefined,
-      alpha: props.bud && reduced ? this.budFade.x : undefined,
+      alpha: props.bud && reduced ? this.budFade.x : this.hasPresence ? this.presence.x : undefined,
     };
   }
 }

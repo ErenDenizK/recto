@@ -4,7 +4,8 @@
  * reading, and a card in the middle with the recent files and the sample. The card is CARD_W
  * wide, rows C tall inside 4 of padding and 4 apart, a divider in a 4 + 1 + 4 slot, centred on
  * the stage half a piece above the middle. No recent files: the card holds the sample alone.
- * The prototype's drop hint and "on this device" line are not here (DSN-105).
+ * Under the card, 16 below, the hint that a drop on the window opens a file (the shell's drop
+ * does); at the bottom right, T tall and 16 from the edges, "stays on this device".
  */
 import type { RecentEntry } from '@pdf-editor/app-core/files';
 import { useEffect, useRef, useState } from 'react';
@@ -18,6 +19,7 @@ import {
   DIV,
   EDGE,
   IconFile,
+  IconLock,
   IconSample,
   type Rect,
   runLength,
@@ -42,7 +44,15 @@ interface OpeningProps {
   readonly onRecent: (entry: RecentEntry) => void;
 }
 
-/** The opening card's rect for this many recent files (the state line sits 16 under it). */
+/** The drop hint's line height, under the card. */
+const HINT_H = 20;
+
+/** Where the opening screen's middle ends: the hint's bottom (a state line sits 16 under it). */
+export function openingBottom(card: Rect): number {
+  return card.y + card.h + EDGE + HINT_H;
+}
+
+/** The opening card's rect for this many recent files. */
 export function openingCard(s: Sys, recents: number): Rect {
   const shown = Math.min(recents, RECENTS_SHOWN);
   const items = shown > 0 ? [CTL, ...ctls(shown), DIV, CTL] : [CTL];
@@ -118,6 +128,23 @@ export function Opening({ recents, covered, onOpen, onSample, onRecent }: Openin
           </button>
         </div>
       )}
+      {covered ? null : (
+        <p
+          className={styles.hint}
+          data-hint=""
+          style={{ left: card.x, top: card.y + card.h + EDGE, width: card.w, height: HINT_H }}
+        >
+          {m.drop_hint()}
+        </p>
+      )}
+      <p
+        className={styles.device}
+        data-device=""
+        style={{ right: EDGE, bottom: EDGE, height: s.T }}
+      >
+        <IconLock />
+        {m.on_device()}
+      </p>
     </>
   );
 }

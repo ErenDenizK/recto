@@ -2,8 +2,10 @@
  * Open and read (DSN-105), against the built app at its root: the opening screen, the sample and
  * dropped files opening into the reading frame, the page and zoom pill following the reader, the
  * frame measured against the proportion system at desktop and tablet size, closing back to the
- * opening screen with the file in Recents, reopening it where it was left, the dressed states,
- * the solid fallback without WebGL, Export handing the file back, and the Tab order.
+ * opening screen with the file in Recents, reopening it where it was left, the name block turning
+ * into a piece when a page is beneath it, the dressed states (the engine's own failure apart from
+ * a damaged file), the solid fallback without WebGL, Export handing the file back, and the Tab
+ * order.
  *
  * The measuring is the system page's (`system-page.spec.ts`), on the app's own stage: every
  * check is a row, printed, and the count of rows is reported at the end.
@@ -66,20 +68,32 @@ async function settled(page: Page): Promise<void> {
   });
 }
 
-/** Drops a file on the window, as a drag from the desktop would. */
-async function drop(page: Page, name: string, bytes: Buffer, type = 'application/pdf') {
+/** Drops files on the window, as a drag from the desktop would. */
+async function dropAll(
+  page: Page,
+  files: readonly { name: string; bytes: Buffer; type?: string }[],
+): Promise<void> {
   await page.evaluate(
-    ({ name, data, type }) => {
-      const array = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    (files) => {
       const transfer = new DataTransfer();
-      transfer.items.add(new File([array], name, { type }));
+      for (const { name, data, type } of files) {
+        const array = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+        transfer.items.add(new File([array], name, { type }));
+      }
       document.body.dispatchEvent(
         new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }),
       );
     },
-    { name, data: bytes.toString('base64'), type },
+    files.map((f) => ({
+      name: f.name,
+      data: f.bytes.toString('base64'),
+      type: f.type ?? 'application/pdf',
+    })),
   );
 }
+
+const drop = (page: Page, name: string, bytes: Buffer, type = 'application/pdf') =>
+  dropAll(page, [{ name, bytes, type }]);
 
 async function sharp(page: Page, index = 0): Promise<void> {
   await expect(pageCanvas(page, index)).toHaveAttribute('data-state', 'rendered', {
@@ -98,6 +112,28 @@ async function scrollToPage(page: Page, index: number): Promise<void> {
     const found = sheet();
     if (found) el.scrollTop = found.offsetTop - 40;
   }, index);
+}
+
+const brandPiece = (page: Page) => page.locator('[data-piece="brand"]');
+
+/** Zooms in until a page is as wide as the name block's reach, then scrolls one under it. */
+async function underTheName(page: Page): Promise<void> {
+  const reach = async () =>
+    page.evaluate(() => {
+      const brand = document.querySelector('[data-piece="brand"]')?.getBoundingClientRect();
+      const sheet = document.querySelector('[data-page-index]')?.getBoundingClientRect();
+      return (brand?.right ?? 0) - (sheet?.left ?? 0);
+    });
+  await viewport(page).focus();
+  while ((await reach()) <= 0) {
+    const before = await zoomOf(page);
+    await page.keyboard.press('Control+Equal');
+    await expect.poll(() => zoomOf(page)).toBeGreaterThan(before);
+  }
+  await viewport(page).evaluate((el) => {
+    el.scrollTop += el.clientHeight / 2;
+  });
+  await expect(brandPiece(page)).toHaveAttribute('data-present', 'true');
 }
 
 const zoomOf = async (page: Page) => Number(await viewport(page).getAttribute('data-zoom'));
@@ -149,9 +185,12 @@ function measureFrame(): Row[] {
     if (!el) throw new Error(`missing ${sel}`);
     return el;
   };
+  // A piece without its body (the name block on the ground) is measured as the plain block.
   const pieces: Record<string, HTMLElement> = {};
   for (const el of stageEl.querySelectorAll<HTMLElement>('[data-piece]')) {
-    if (vis(el) && el.dataset.piece) pieces[el.dataset.piece] = el;
+    if (vis(el) && el.dataset.piece && el.dataset.present !== 'false') {
+      pieces[el.dataset.piece] = el;
+    }
   }
   const P: Record<string, Box> = Object.fromEntries(
     Object.entries(pieces).map(([k, el]) => [k, R(el)]),
@@ -161,12 +200,21 @@ function measureFrame(): Row[] {
   const pill = P.pill as Box;
   const button = one('[data-button]');
   const exp = R(button);
-  const brand = R(one('[data-brand]'));
+  const brandEl = one('[data-piece="brand"]');
+  const brand = R(brandEl);
+  const brandPiece = brandEl.dataset.present === 'true';
   const W = st.width;
   const H = st.height;
+  const ids = ['mode', 'cluster', 'pill', ...(brandPiece ? ['brand'] : [])];
+  add(
+    'brand: a piece while a page is beneath it',
+    'as measured',
+    brandPiece ? 'piece' : 'plain',
+    true,
+  );
 
   // Pieces: T thick, radius T/2; the solid button the same height and shadow.
-  for (const id of ['mode', 'cluster', 'pill']) {
+  for (const id of ids) {
     const p = P[id];
     const el = pieces[id];
     if (!p || !el) {
@@ -191,6 +239,18 @@ function measureFrame(): Row[] {
     near(cluster.h, exp.h) && near(cluster.y, exp.y),
   );
   add('brand block: height = T', T, f(brand.h), near(brand.h, T));
+  if (!brandPiece) {
+    // On the ground it is the prototype's block: padding 4, 12 apart.
+    const word = R(one('[data-wordmark]'));
+    const hair = R(one('[data-piece="brand"] [data-divider]'));
+    const name = R(one('[data-title]'));
+    add(
+      'brand plain: wordmark at 20, divider and name 12 apart',
+      '20, 12, 12',
+      `${f(word.x)}, ${f(hair.x - word.r)}, ${f(name.x - hair.r)}`,
+      near(word.x, 20) && near(hair.x - word.r, 12) && near(name.x - hair.r, 12),
+    );
+  }
 
   // Controls: C by C, circles; selection fills circles of C on their control; icons 20 centred.
   const ctls = [...stageEl.querySelectorAll('[data-piece] [data-control]')].filter(vis);
@@ -240,12 +300,16 @@ function measureFrame(): Row[] {
   );
 
   // Inside pieces: padding 4, items 4 apart, centred across.
-  for (const id of ['mode', 'cluster', 'pill']) {
+  for (const id of ids) {
     const pr = P[id];
     const el = pieces[id];
     if (!pr || !el) continue;
     const items = [...el.children]
-      .filter((c) => c.matches('[data-control], [data-divider], [data-cap]') && vis(c))
+      .filter(
+        (c) =>
+          c.matches('[data-control], [data-divider], [data-cap], [data-wordmark], [data-title]') &&
+          vis(c),
+      )
       .map((c) => R(c))
       .sort((a, b) => a.x - b.x);
     const gaps = items.map((it, i) => it.x - (i === 0 ? pr.x : (items[i - 1] as Box).r));
@@ -382,7 +446,21 @@ function measureOpening(): Row[] {
   const button = one('[data-button]');
   const brand = one('[data-brand]');
   const card = one('[data-card]');
+  const hint = one('[data-hint]');
+  const device = one('[data-device]');
   add('open button: height T', T, f(button.h), near(button.h, T));
+  add(
+    'drop hint: 16 under the card, centred on it',
+    `16, ${f(card.x + card.w / 2)}`,
+    `${f(hint.y - (card.y + card.h))}, ${f(hint.x + hint.w / 2)}`,
+    near(hint.y - (card.y + card.h), 16) && near(hint.x + hint.w / 2, card.x + card.w / 2, 0.5),
+  );
+  add(
+    'stays on this device: right 16, bottom 16, height T',
+    `16, 16, ${T}`,
+    `${f(W - device.r)}, ${f(st.height - (device.y + device.h))}, ${f(device.h)}`,
+    near(W - device.r, 16) && near(st.height - (device.y + device.h), 16) && near(device.h, T),
+  );
   add(
     'open button: top 16, right 16',
     '16, 16',
@@ -426,6 +504,8 @@ test('the opening screen shows the wordmark, one action and the sample, no recen
   await expect(page.getByRole('heading', { level: 1, name: 'recto' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open a PDF' })).toBeFocused();
   await expect(page.getByRole('heading', { name: 'Recent files' })).toHaveCount(0);
+  await expect(page.getByText('You can also drop a PDF onto this window')).toBeVisible();
+  await expect(page.getByText('Stays on this device')).toBeVisible();
   await settled(page);
   const rows = await page.evaluate(measureOpening);
   report('opening, 1440 × 900', rows);
@@ -445,7 +525,10 @@ for (const size of ['pointer', 'touch'] as const) {
       await expect(title).not.toHaveText('');
       await expect(title).not.toHaveText(/\.pdf$/);
       await expect(pill(page).first()).toHaveText(/^1 \/ \d+$/);
-      await expect(pill(page).nth(1)).toHaveText(percent(await zoomOf(page)));
+      // A fresh document whose pages fit the window starts at 100 % (DSN-105).
+      expect(await zoomOf(page)).toBe(1);
+      await expect(viewport(page)).toHaveAttribute('data-fit', 'none');
+      await expect(pill(page).nth(1)).toHaveText(percent(1));
       // The first page starts below the top bar: the frame's top clearance at scroll top.
       const top = await page
         .locator('[data-page-index="0"]')
@@ -469,6 +552,13 @@ for (const size of ['pointer', 'touch'] as const) {
       await expect(page.getByRole('menuitem')).toHaveText(['Close document']);
       await page.keyboard.press('Escape');
       await expect(page.locator('[data-piece="menu"]')).toHaveCount(0);
+
+      // A page beneath the name block makes it a piece, measured as the others.
+      await underTheName(page);
+      await settled(page);
+      const pieceRows = await page.evaluate(measureFrame);
+      report(`reading with a page under the name, ${size}`, pieceRows);
+      expect(pieceRows.filter((r) => !r[3])).toEqual([]);
     });
   });
 }
@@ -554,7 +644,7 @@ test('a long name ends in an ellipsis before the mode pill and shows whole in a 
   const fit = await title.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
   expect(fit.scroll).toBeGreaterThan(fit.client);
   const gap = await page.evaluate(() => {
-    const brand = document.querySelector('[data-brand]')?.getBoundingClientRect();
+    const brand = document.querySelector('[data-piece="brand"]')?.getBoundingClientRect();
     const mode = document.querySelector('[data-piece="mode"]')?.getBoundingClientRect();
     return (mode?.left ?? 0) - (brand?.right ?? 0);
   });
@@ -603,11 +693,90 @@ test('damaged, foreign and locked files show dressed states, reachable from the 
   );
   await field.fill('user');
   await page.keyboard.press('Tab');
-  await expect(form.getByRole('button', { name: 'Skip' })).toBeFocused();
+  // One file waits: its card cancels; it skips only when more wait behind it.
+  await expect(form.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(form.getByRole('button', { name: 'Open' })).toBeFocused();
   await page.keyboard.press('Enter');
   await sharp(page);
+  await expect(form).toHaveCount(0);
+});
+
+test('a window narrower than the page at 100 % starts at fit width', async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 820 });
+  await start(page);
+  await page.getByRole('button', { name: 'Open the sample' }).click();
+  await sharp(page);
+  await expect(viewport(page)).toHaveAttribute('data-fit', 'width');
+  expect(await zoomOf(page)).toBeLessThan(1);
+});
+
+test('the name block becomes a piece by moving, never by a jump', async ({ page }) => {
+  await page.setViewportSize(VIEWPORT.touch);
+  await start(page);
+  await page.getByRole('button', { name: 'Open the sample' }).click();
+  await sharp(page);
+  await expect(brandPiece(page)).toHaveAttribute('data-present', 'false');
+  await settled(page);
+  // Where the name's text starts, frame by frame, from the scroll that puts a page under it.
+  const track = await page.evaluate(async () => {
+    const name = document.querySelector('[data-title]');
+    const el = document.querySelector<HTMLElement>('[data-reader-viewport]');
+    if (!name || !el) throw new Error('no reader');
+    const text = document.createRange();
+    text.selectNodeContents(name);
+    const xs = [text.getBoundingClientRect().left];
+    el.scrollTop += el.clientHeight / 2;
+    const until = performance.now() + 600;
+    while (performance.now() < until) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      xs.push(text.getBoundingClientRect().left);
+    }
+    return xs;
+  });
+  await expect(brandPiece(page)).toHaveAttribute('data-present', 'true');
+  const first = track[0] ?? 0;
+  const last = track[track.length - 1] ?? 0;
+  const steps = track.slice(1).map((x, i) => Math.abs(x - (track[i] ?? x)));
+  const between = new Set(track.filter((x) => x !== first && x !== last).map((x) => x.toFixed(1)));
+  // As a piece the text moves in by the capsules' sides (about 20); it gets there over several
+  // frames, none of which carries the whole way.
+  expect(last - first).toBeGreaterThan(16);
+  expect(between.size).toBeGreaterThan(1);
+  expect(Math.max(...steps)).toBeLessThan((last - first) * 0.75);
+});
+
+test("the engine's own failure is not called a damaged file, and trying again works", async ({
+  page,
+}) => {
+  await start(page);
+  // The engine cannot start: its module does not load.
+  await page.route('**/*.wasm', (route) => route.abort());
+  await drop(page, 'Long report.pdf', fixture('many-pages.pdf'));
+  await expect(page.locator('[data-notice]')).toHaveAttribute('data-notice', 'engine');
+  await expect(page.getByRole('alert')).toHaveText(
+    'The file could not be opened: the problem is on our side, not in the file. Try again.',
+  );
+  await page.unroute('**/*.wasm');
+  await drop(page, 'Long report.pdf', fixture('many-pages.pdf'));
+  await sharp(page);
+  await expect(page.locator('[data-title]')).toHaveText('Long report');
+});
+
+test('a locked file among several skips; alone it cancels', async ({ page }) => {
+  await start(page);
+  const locked = fixture('encrypted-aes-128.pdf');
+  await dropAll(page, [
+    { name: 'first.pdf', bytes: locked },
+    { name: 'second.pdf', bytes: locked },
+  ]);
+  const form = page.getByRole('form', { name: 'Password required' });
+  await expect(form).toContainText('first.pdf');
+  await expect(form.getByRole('button', { name: 'Skip' })).toBeVisible();
+  await form.getByRole('button', { name: 'Skip' }).click();
+  await expect(form).toContainText('second.pdf');
+  await expect(form.getByRole('button', { name: 'Cancel' })).toBeVisible();
+  await form.getByRole('button', { name: 'Cancel' }).click();
   await expect(form).toHaveCount(0);
 });
 

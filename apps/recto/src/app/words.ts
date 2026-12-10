@@ -3,7 +3,7 @@
  * `.pdf`, a recent file's pages and when it was opened, the room the document's name has
  * before the mode pill, and the step the page pill's zoom takes on a tap.
  */
-import { EDGE, GAP_OUT } from '../design';
+import { EDGE, GAP_OUT, MENU_W } from '../design';
 import { type Locale, m } from '../i18n';
 
 /** A file's name as the frame shows it: without `.pdf` (the workspace titles documents so). */
@@ -11,12 +11,16 @@ export function documentName(fileName: string): string {
   return fileName.replace(/\.pdf$/i, '').trim() || fileName;
 }
 
+/** The widest the name block grows on a wide window: two menus' width (DSN-105). */
+export const BRAND_MAX = 2 * MENU_W;
+
 /**
- * The widest the brand block (wordmark, divider, name) may be at the top left: it ends 8
- * before the mode pill, as pieces sit 8 apart, so a long name is cut with an ellipsis there.
+ * The widest the brand block (wordmark, divider, name) may be at the top left: `BRAND_MAX`, and
+ * never closer than 8 to the mode pill, as pieces sit 8 apart. A longer name is cut with an
+ * ellipsis there, plain or as a piece.
  */
 export function brandRoom(modeX: number): number {
-  return modeX - GAP_OUT - EDGE;
+  return Math.min(BRAND_MAX, modeX - GAP_OUT - EDGE);
 }
 
 /** "12 pages". */

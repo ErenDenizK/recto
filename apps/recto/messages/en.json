@@ -63,10 +63,12 @@
   "reader_password_label": "Password",
   "reader_password_open": "Open",
   "reader_password_skip": "Skip",
+  "reader_password_cancel": "Cancel",
   "reader_password_incorrect": "That password did not open the file. Try again.",
   "reader_failed_broken": "{name} could not be opened: the file is damaged.",
   "reader_failed_not_pdf": "{name} is not a PDF. Recto opens PDF files only.",
   "reader_failed_sample": "The sample could not be loaded. Try again.",
+  "reader_failed_engine": "The file could not be opened: the problem is on our side, not in the file. Try again.",
   "reader_pages": "Pages of {title}",
   "reader_page": "Page {number} of {count}",
   "recents_title": "Recent files",
@@ -76,6 +78,8 @@
   "recent_yesterday": "Yesterday",
   "recent_missing": "{name} could not be found. It may have been moved or deleted.",
   "drop_release": "Release to open",
+  "drop_hint": "You can also drop a PDF onto this window",
+  "on_device": "Stays on this device",
   "export_failed": "{name} could not be exported. Try again.",
   "notice_close": "Close"
 }

@@ -1,6 +1,8 @@
 /**
  * The reading frame (DSN-101, DSN-102, DSN-105): the approved frame's pieces over the reader.
- * The wordmark and the document's name at the top left, the mode pill centred at the top, find
+ * The wordmark and the document's name at the top left, plain on the ground as the prototype
+ * has them until a page is beneath their box, then a glass piece like the others (its body
+ * fades in and out; the name is cut at `brandRoom`). The mode pill centred at the top, find
  * and more with the solid Export at the top right, the page and zoom pill at the bottom right.
  * Glass registers with the stage as the pieces mount; the reader's canvases are its backdrop.
  *
@@ -9,12 +11,14 @@
  * what works: Close document. The page pill's zoom steps as the prototype's does (`nextPillZoom`).
  */
 import { MAX_ZOOM, viewStore } from '@pdf-editor/app-core/viewer';
-import { useState } from 'react';
+import { type CSSProperties, useEffect, useState } from 'react';
 
 import {
   Button,
   buttonLength,
+  capLength,
   ctls,
+  DIV,
   Divider,
   frame,
   IconButton,
@@ -24,12 +28,15 @@ import {
   IconPages,
   IconRead,
   IconSearch,
+  type Item,
   itemRect,
   Menu,
   ModePill,
   PagePill,
   pagePillItems,
   Piece,
+  type Rect,
+  runLength,
   textWidth,
   Tooltip,
   useStage,
@@ -40,6 +47,67 @@ import styles from './shell.module.css';
 import { brandRoom, nextPillZoom } from './words';
 
 const CLUSTER_ITEMS = ctls(2);
+
+let probe: HTMLSpanElement | null = null;
+
+/** The wordmark's width as it is set (`--type-brand`), for its capsule. */
+function wordmarkWidth(text: string): number {
+  if (!probe) {
+    probe = document.createElement('span');
+    probe.setAttribute('aria-hidden', 'true');
+    probe.style.cssText =
+      'position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap;font:var(--type-brand);letter-spacing:var(--type-brand-tracking)';
+    document.body.append(probe);
+  }
+  probe.textContent = text;
+  return probe.getBoundingClientRect().width;
+}
+
+/**
+ * Whether a page of the reader lies under `rect` (stage px): checked once a frame at most, as
+ * the reader scrolls, zooms, mounts pages or the window changes size.
+ */
+function usePageBeneath(rect: Rect): boolean {
+  const { stage, toStage } = useStage();
+  const [beneath, setBeneath] = useState(false);
+  const { x, y, w, h } = rect;
+  useEffect(() => {
+    const root = stage.current;
+    if (!root) return;
+    let raf = 0;
+    const check = () => {
+      raf = 0;
+      let hit = false;
+      for (const page of root.querySelectorAll<HTMLElement>('[data-page-index]')) {
+        const r = page.getBoundingClientRect();
+        const [left, top] = toStage(r.left, r.top);
+        const [right, bottom] = toStage(r.right, r.bottom);
+        if (left < x + w && right > x && top < y + h && bottom > y) {
+          hit = true;
+          break;
+        }
+      }
+      setBeneath(hit);
+    };
+    const soon = () => {
+      if (raf === 0) raf = requestAnimationFrame(check);
+    };
+    soon();
+    const pages = new MutationObserver(soon);
+    pages.observe(root, { childList: true, subtree: true });
+    const unsubscribe = viewStore.subscribe(soon);
+    window.addEventListener('scroll', soon, { capture: true, passive: true });
+    window.addEventListener('resize', soon);
+    return () => {
+      cancelAnimationFrame(raf);
+      pages.disconnect();
+      unsubscribe();
+      window.removeEventListener('scroll', soon, { capture: true });
+      window.removeEventListener('resize', soon);
+    };
+  }, [stage, toStage, x, y, w, h]);
+  return beneath;
+}
 
 const percent = (zoom: number) =>
   new Intl.NumberFormat(getLocale(), { style: 'percent', maximumFractionDigits: 0 }).format(zoom);
@@ -75,28 +143,33 @@ export function ReadingFrame({
     buttonW: buttonLength(textWidth(m.export())),
   });
 
+  // The brand piece: the wordmark's capsule, the divider, and the name's capsule, as long as
+  // the name or as `brandRoom` leaves it.
+  const wordCap = capLength(wordmarkWidth(m.wordmark()));
+  const word: Item = { kind: 'cap', len: wordCap };
+  const nameRoom = brandRoom(f.mode.x) - runLength(s, [word, DIV, { kind: 'cap', len: 0 }]);
+  const nameCap = Math.max(0, Math.min(capLength(textWidth(title)), nameRoom));
+  const brandItems: Item[] = [word, DIV, { kind: 'cap', len: nameCap }];
+  const brand = { ...f.brand, w: runLength(s, brandItems) };
+  const beneath = usePageBeneath(brand);
+
   return (
     <>
-      <div
-        className={styles.brand}
-        data-brand=""
-        style={{
-          left: f.brand.x,
-          top: f.brand.y,
-          height: f.brand.h,
-          maxWidth: brandRoom(f.mode.x),
-        }}
-      >
-        <span className={styles.wordmark} data-wordmark="">
+      <Piece name="brand" label={title} rect={brand} items={brandItems} present={beneath}>
+        <span
+          className={`${styles.wordmark} ${styles.brandWord}`}
+          data-wordmark=""
+          style={{ '--cap': `${wordCap}px` } as CSSProperties}
+        >
           {m.wordmark()}
         </span>
         <Divider />
         <Tooltip label={title} side="bottom">
-          <h1 className={styles.title} data-title="">
+          <h1 className={`${styles.title} ${styles.brandName}`} data-title="">
             {title}
           </h1>
         </Tooltip>
-      </div>
+      </Piece>
 
       <ModePill
         label={m.mode_label()}

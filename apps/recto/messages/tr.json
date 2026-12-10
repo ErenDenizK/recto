@@ -63,10 +63,12 @@
   "reader_password_label": "Parola",
   "reader_password_open": "Aç",
   "reader_password_skip": "Atla",
+  "reader_password_cancel": "Vazgeç",
   "reader_password_incorrect": "Bu parola dosyayı açmadı. Tekrar deneyin.",
   "reader_failed_broken": "{name} açılamadı: dosya hasarlı.",
   "reader_failed_not_pdf": "{name} bir PDF değil. Recto yalnızca PDF dosyalarını açar.",
   "reader_failed_sample": "Örnek belge yüklenemedi. Tekrar deneyin.",
+  "reader_failed_engine": "Dosya açılamadı: sorun dosyada değil, bizde. Tekrar deneyin.",
   "reader_pages": "{title} sayfaları",
   "reader_page": "Sayfa {number} / {count}",
   "recents_title": "Son açılanlar",
@@ -76,6 +78,8 @@
   "recent_yesterday": "Dün",
   "recent_missing": "{name} bulunamadı. Taşınmış ya da silinmiş olabilir.",
   "drop_release": "Bırakınca açılır",
+  "drop_hint": "Bir PDF’i bu pencereye bırakarak da açabilirsiniz",
+  "on_device": "Bu cihazda kalır",
   "export_failed": "{name} dışa aktarılamadı. Tekrar deneyin.",
   "notice_close": "Kapat"
 }

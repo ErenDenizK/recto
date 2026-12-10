@@ -69,7 +69,9 @@ test('opens the sample and paints its first page with the engine', async ({ page
   page.on('pageerror', (error) => problems.push(error.message));
   await openSample(page);
   expect(await inked(page, 0)).toBeGreaterThan(10_000);
-  await expect(viewport(page)).toHaveAttribute('data-fit', 'width');
+  // Its pages fit the window at 100 %, so it starts there (DSN-105).
+  await expect(viewport(page)).toHaveAttribute('data-fit', 'none');
+  expect(await zoomOf(page)).toBe(1);
   expect(problems).toEqual([]);
 });
 
@@ -102,7 +104,18 @@ test('zooming in re-renders at zoom × device pixel ratio about the cursor', asy
   await expect(canvas).toHaveAttribute('data-state', 'rendered');
   await expect.poll(() => canvas.evaluate((c: HTMLCanvasElement) => c.width)).toBe(expected);
 
-  // Mod and the wheel: one notch about the cursor keeps the point under it in place.
+  // Mod and the wheel: one notch about the cursor keeps the point under it in place. A page
+  // narrower than the window stays centred, so first zoom until it is wider: then both axes hold.
+  const wider = () =>
+    viewport(page).evaluate((el) => {
+      const sheet = el.querySelector('[data-page-index="0"]');
+      return (sheet?.getBoundingClientRect().width ?? 0) > el.clientWidth;
+    });
+  while (!(await wider())) {
+    const was = await zoomOf(page);
+    await page.keyboard.press('Control+Equal');
+    await expect.poll(() => zoomOf(page)).toBeGreaterThan(was);
+  }
   const box = await viewport(page).boundingBox();
   if (!box) throw new Error('no viewport');
   const at = { x: box.x + box.width * 0.3, y: box.y + box.height * 0.4 };
@@ -113,11 +126,12 @@ test('zooming in re-renders at zoom × device pixel ratio about the cursor', asy
       return rect ? { x: (x - rect.left) / rect.width, y: (y - rect.top) / rect.height } : null;
     }, at);
   const under = await pointOnPage();
+  const stepped = await zoomOf(page);
   await page.mouse.move(at.x, at.y);
   await page.keyboard.down('Control');
   await page.mouse.wheel(0, -100);
   await page.keyboard.up('Control');
-  await expect.poll(() => zoomOf(page)).toBeGreaterThan(zoom);
+  await expect.poll(() => zoomOf(page)).toBeGreaterThan(stepped);
   await expect(page.locator('[data-reader-viewport] > div > div')).not.toHaveAttribute(
     'style',
     /transform/,
@@ -135,7 +149,7 @@ test('the same page and zoom come back when the file is opened again', async ({ 
   // The third page (index 2) to the top of the viewport; indices are 0-based.
   await viewport(page).evaluate((el) => {
     const second = el.querySelector<HTMLElement>('[data-page-index="1"]');
-    if (second) el.scrollTop = second.offsetTop + second.offsetHeight + 16;
+    if (second) el.scrollTop = second.offsetTop + second.offsetHeight + 40;
   });
   await expect(viewport(page)).toHaveAttribute('data-current-page', '2');
 

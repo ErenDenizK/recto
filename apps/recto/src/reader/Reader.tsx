@@ -11,8 +11,9 @@
  * - **Zoom.** Pinch, the trackpad pinch and Mod+wheel go through app-core's zoom controller: the
  *   column is scaled by `transform` while the gesture runs (nothing lays out), and the zoom is
  *   committed once at rest with the point under the fingers or the cursor kept where it showed.
- *   Mod with `+`, `-` and `0` steps the zoom about the viewport's centre (`0`: fit width). Fit
- *   width is the starting zoom; the limits are the core's (`MIN_ZOOM`, `MAX_ZOOM`).
+ *   Mod with `+`, `-` and `0` steps the zoom about the viewport's centre (`0`: fit width). A
+ *   document starts at 100 %, or fit width where its pages are wider than the viewport
+ *   (`startFit`, DSN-105); the limits are the core's (`MIN_ZOOM`, `MAX_ZOOM`).
  * - **Remembered.** The page and the zoom are kept per document fingerprint (app-core's
  *   navigation) and come back when the file is opened again.
  * - **Inset.** The frame floats pieces over the top and bottom edges; `insetY` keeps that much
@@ -58,6 +59,7 @@ import {
   pagesInBand,
   pointOf,
   scrollToShow,
+  startFit,
 } from './layout';
 import { PageSheet } from './PageSheet';
 import styles from './Reader.module.css';
@@ -225,14 +227,15 @@ function DocumentColumn({
     };
   }, []);
 
-  // A document arrives (this column is keyed by it): its remembered zoom and page, else fit width
-  // from the first page.
+  // A document arrives (this column is keyed by it): its remembered zoom and page, else 100 % from
+  // the first page (fit width where a page at 100 % is wider than the viewport, DSN-105).
   useLayoutEffect(() => {
     const remembered = fingerprint === undefined ? undefined : recallPosition(fingerprint);
     const zoomed = remembered?.zoom;
     const page = remembered?.page;
-    const fit = zoomed === undefined ? 'width' : zoomed.fit;
-    const at = clampZoom(zoomed?.zoom ?? viewStore.getState().zoom);
+    const fit =
+      zoomed === undefined ? startFit(sizes, viewportRef.current?.clientWidth ?? 0) : zoomed.fit;
+    const at = clampZoom(zoomed?.zoom ?? 1);
     viewStore.setState({ fitMode: fit, zoom: at });
     viewStore.getState().resetView();
     restore.current = { page: Math.min(page ?? 0, doc.pages.length - 1), fit, zoom: at };

@@ -23,8 +23,16 @@ test('a damaged PDF, a file that is not one, and a skipped password', async () =
     await failureOf(damaged, { code: 'password-cancelled', message: 'skipped' }),
   ).toBeUndefined();
   // Any other failure of a file with a header is a damaged file.
-  expect(await failureOf(damaged, { code: 'internal', message: 'x' })).toEqual({
+  expect(await failureOf(damaged, { code: 'unsupported', message: 'x' })).toEqual({
     kind: 'broken',
     name: 'report.pdf',
   });
+});
+
+test("the engine's own failure is ours, not the file's", async () => {
+  const good = new File([bytes('%PDF-1.7\n')], 'report.pdf');
+  const notes = new File([bytes('Just some notes')], 'notes.pdf');
+  const internal = { code: 'internal', message: 'the worker did not start' } as const;
+  expect(await failureOf(good, internal)).toEqual({ kind: 'engine' });
+  expect(await failureOf(notes, internal)).toEqual({ kind: 'engine' });
 });

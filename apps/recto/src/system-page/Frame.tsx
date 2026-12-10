@@ -81,6 +81,8 @@ export function FrameStage({ size, night }: { size: Size; night: boolean }) {
   const [colour, setColour] = useState(2);
   const [width, setWidth] = useState(1);
   const [zoom, setZoom] = useState(0);
+  // The open menu's opener carries a fill, as in the app's frame.
+  const [menuOpen, setMenuOpen] = useState(false);
   const flyoutId = useId();
 
   const pillItems = pagePillItems(`${PAGES} / ${PAGES}`, percent(1.5));
@@ -159,7 +161,13 @@ export function FrameStage({ size, night }: { size: Size; night: boolean }) {
         ]}
       />
 
-      <Piece name="cluster" label={m.document_label()} rect={f.cluster} items={CLUSTER_ITEMS}>
+      <Piece
+        name="cluster"
+        label={m.document_label()}
+        rect={f.cluster}
+        items={CLUSTER_ITEMS}
+        selected={[menuOpen ? 1 : null]}
+      >
         <IconButton label={m.find()}>
           <IconSearch />
         </IconButton>
@@ -176,6 +184,7 @@ export function FrameStage({ size, night }: { size: Size; night: boolean }) {
             'divider',
             { label: m.menu_close(), icon: <IconClose /> },
           ]}
+          onOpenChange={setMenuOpen}
         />
       </Piece>
 

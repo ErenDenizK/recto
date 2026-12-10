@@ -48,6 +48,37 @@
   font: var(--type-brand);
   letter-spacing: var(--type-brand-tracking);
 }
+/* While reading, the brand block is a piece (`data-piece='brand'`) whose body shows only while a
+   page is beneath it (DSN-105). Without its body it reads as the plain block above: padding 4,
+   12 apart. With it, the wordmark and the name are capsules (12 a side, the wordmark's
+   capsule `--cap` long) 4 from the divider, as in any piece. Both ways move together. */
+.brandWord,
+.brandName {
+  padding-inline: 12px;
+  transition:
+    padding var(--dur) var(--ease),
+    min-width var(--dur) var(--ease);
+}
+.brandName {
+  flex: 1 1 auto;
+}
+.brandWord {
+  display: flex;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: var(--cap);
+}
+.brandWord + :global([data-divider]) {
+  transition: margin var(--dur) var(--ease);
+}
+:global([data-present='false']) > .brandWord,
+:global([data-present='false']) > .brandName {
+  min-width: 0;
+  padding-inline: 0;
+}
+:global([data-present='false']) > .brandWord + :global([data-divider]) {
+  margin-inline: calc(12px - var(--gap-in));
+}
 /* The name: cut with an ellipsis where the brand block ends (8 before the mode pill). C tall,
    so its tooltip sits where the pieces' tooltips do. */
 .title {
@@ -59,6 +90,7 @@
   overflow: hidden;
   font: var(--type-ui);
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .placed {
   position: absolute;
@@ -281,4 +313,24 @@
   .form {
     border: 1px solid CanvasText;
   }
+}
+
+/* The opening screen's quiet lines: the drop hint under the card, "stays on this device" at the
+   bottom right. Secondary ink, the interface's type, as the prototype. */
+.hint,
+.device {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  color: var(--ink-2);
+  font: var(--type-ui);
+}
+.hint {
+  text-align: center;
+}
+.device {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px;
 }

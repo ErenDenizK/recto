@@ -2,7 +2,15 @@
 import { expect, test } from 'vitest';
 
 import { EDGE, frame, ctls, sys } from '../design';
-import { brandRoom, documentName, nextPillZoom, openedText, pagesText, PILL_ZOOMS } from './words';
+import {
+  BRAND_MAX,
+  brandRoom,
+  documentName,
+  nextPillZoom,
+  openedText,
+  pagesText,
+  PILL_ZOOMS,
+} from './words';
 
 test('a file is named without its .pdf, whatever its case', () => {
   expect(documentName('Hizmet Sözleşmesi 2026.pdf')).toBe('Hizmet Sözleşmesi 2026');
@@ -11,11 +19,14 @@ test('a file is named without its .pdf, whatever its case', () => {
   expect(documentName('.pdf')).toBe('.pdf');
 });
 
-test('the name ends 8 before the mode pill at both sizes', () => {
+test('the name block is at most two menus wide, and ends 8 before the mode pill if that is nearer', () => {
+  const parts = { mode: ctls(3), cluster: ctls(2), pagePill: ctls(1), buttonW: 108 };
   for (const size of ['pointer', 'touch'] as const) {
-    const s = sys(size);
-    const f = frame(s, { mode: ctls(3), cluster: ctls(2), pagePill: ctls(1), buttonW: 108 });
-    expect(EDGE + brandRoom(f.mode.x)).toBe(f.mode.x - 8);
+    const f = frame(sys(size), parts);
+    expect(brandRoom(f.mode.x)).toBe(BRAND_MAX);
+    expect(EDGE + brandRoom(f.mode.x)).toBeLessThanOrEqual(f.mode.x - 8);
+    const narrow = frame(sys(size, { w: 900, h: 700 }), parts);
+    expect(EDGE + brandRoom(narrow.mode.x)).toBe(narrow.mode.x - 8);
   }
 });
 

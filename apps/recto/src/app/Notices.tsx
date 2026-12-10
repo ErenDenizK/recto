@@ -30,6 +30,8 @@ export function noticeText(notice: Notice): string {
       return m.reader_failed_not_pdf({ name: notice.name });
     case 'sample':
       return m.reader_failed_sample();
+    case 'engine':
+      return m.reader_failed_engine();
     case 'missing':
       return m.recent_missing({ name: notice.name });
     case 'export':
@@ -74,7 +76,13 @@ export function NoticeLine({ notice, top, onDismiss }: NoticeLineProps) {
 }
 
 /** The password card: centred where the opening card stands. */
-export function PasswordCard({ request }: { readonly request: PasswordRequest }) {
+interface PasswordCardProps {
+  readonly request: PasswordRequest;
+  /** More files wait behind this one: its second action skips it ("Skip"), else "Cancel". */
+  readonly waiting: boolean;
+}
+
+export function PasswordCard({ request, waiting }: PasswordCardProps) {
   const { sys: s } = useStage();
   const [password, setPassword] = useState('');
   const input = useRef<HTMLInputElement>(null);
@@ -137,7 +145,7 @@ export function PasswordCard({ request }: { readonly request: PasswordRequest })
           className={styles.quiet}
           onClick={() => answerPassword(request.id, null)}
         >
-          {m.reader_password_skip()}
+          {waiting ? m.reader_password_skip() : m.reader_password_cancel()}
         </button>
         <Button type="submit">{m.reader_password_open()}</Button>
       </div>

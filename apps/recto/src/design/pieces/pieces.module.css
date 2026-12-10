@@ -70,6 +70,17 @@
     inset 0 0 0 1px var(--hair),
     var(--shadow-piece);
 }
+/* A piece whose body comes and goes (`present`): solid, it fades as the glass does. */
+.piece[data-present] {
+  transition:
+    background-color var(--dur) linear,
+    box-shadow var(--dur) linear,
+    border-color var(--dur) linear;
+}
+.stage[data-glass='solid'] .piece[data-present='false'] {
+  background-color: transparent;
+  box-shadow: none;
+}
 
 /* The selection fill: a circle of C under the selected control, sliding along the axis. */
 .puck {
@@ -260,5 +271,8 @@
   .stage[data-glass='solid'] .piece,
   .stage[data-glass='solid'] .menu {
     border: 1px solid CanvasText;
+  }
+  .stage[data-glass='solid'] .piece[data-present='false'] {
+    border-color: transparent;
   }
 }

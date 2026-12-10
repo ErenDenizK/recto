@@ -12,7 +12,9 @@ import { getLocale } from '../i18n';
 export type OpenFailure =
   | { readonly kind: 'broken'; readonly name: string }
   | { readonly kind: 'not-pdf'; readonly name: string }
-  | { readonly kind: 'sample' };
+  | { readonly kind: 'sample' }
+  /** The engine itself failed (it did not start, or broke): our side, not the file (DSN-105). */
+  | { readonly kind: 'engine' };
 
 /** PDFium finds the header within the first 1024 bytes (it repairs junk before it). */
 const HEADER_REACH = 1024;
@@ -26,13 +28,16 @@ export function hasPdfHeader(bytes: Uint8Array): boolean {
 
 /**
  * What the person is told about a file that did not open: a skipped password is no failure
- * (they chose it); a file without a PDF header is "not a PDF"; anything else, a damaged file.
+ * (they chose it); the engine's own failure (`internal`: its worker or wasm did not start, or it
+ * broke) is ours, not the file's; a file without a PDF header is "not a PDF"; anything else, a
+ * damaged file.
  */
 export async function failureOf(
   file: File,
   error: EngineFailure,
 ): Promise<OpenFailure | undefined> {
   if (error.code === 'password-cancelled') return undefined;
+  if (error.code === 'internal') return { kind: 'engine' };
   if (error.code === 'corrupt' || error.code === 'read-failed') {
     try {
       const head = new Uint8Array(await file.slice(0, HEADER_REACH + HEADER.length).arrayBuffer());
@@ -74,5 +79,7 @@ export function sampleUrl(): string {
 export async function openTheSample(): Promise<OpenFailure | undefined> {
   const opened = await openSample(sampleUrl(), getLocale());
   if (opened.ok) return undefined;
+  if (opened.reason === 'open-failed' && opened.error.code === 'internal')
+    return { kind: 'engine' };
   return { kind: 'sample' };
 }
