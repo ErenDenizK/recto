@@ -7,7 +7,7 @@ import type { Rect } from '@pdf-editor/document-model';
 import type { Glyph, TextRun } from '@pdf-editor/engine';
 import { describe, expect, it } from 'vitest';
 
-import type { PageFrame } from '../engine/page-geometry';
+import type { PageFrame } from '../viewer/geometry';
 import {
   extendToWords,
   glyphHit,

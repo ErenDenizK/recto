@@ -11,9 +11,11 @@
  * Colours come from the one palette (craft spec §6, `palette.ts`). A preset's name ("Blue
  * pen", "Pen 3") is the interface's message, from `paletteId` and the preset's place.
  */
+import { createStore, type StoreApi } from 'zustand/vanilla';
+
 import { STORAGE_PREFIX } from '../index';
+import { readJson, removeKey, writeJson } from '../viewer/safe-storage';
 import { INK, INKS, type PaletteColor, TINT, TINTS } from './palette';
-import { createStore, readJson, removeKey, type StoreApi, writeJson } from './store';
 
 /** Per device, with its own version (spec §9). */
 export const PEN_PRESETS_STORAGE_KEY = `${STORAGE_PREFIX}ui:pen-presets:v2`;

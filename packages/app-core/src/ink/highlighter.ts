@@ -24,7 +24,7 @@
 import type { Rect } from '@pdf-editor/document-model';
 import type { NewAnnotation, TextRun } from '@pdf-editor/engine';
 
-import type { PageFrame } from '../engine/page-geometry';
+import type { PageFrame } from '../viewer/geometry';
 import { cssPointToUser, inkDraft, type InkStyle, roundRect } from './commit';
 import { boundsOf, distanceToPolyline, finishInkStroke, type Point, snapAngle } from './ink';
 import { type GlyphRef, quadsForGlyphs, type TextLine, textLines } from './quads';

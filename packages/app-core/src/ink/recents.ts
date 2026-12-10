@@ -13,8 +13,10 @@
  *   `#RRGGBB` are dropped. Another tab's change arrives through the window's `storage` event,
  *   which the interface forwards to `reload`.
  */
+import { createStore, type StoreApi } from 'zustand/vanilla';
+
 import { STORAGE_PREFIX } from '../index';
-import { createStore, readJson, removeKey, type StoreApi, writeJson } from './store';
+import { readJson, removeKey, writeJson } from '../viewer/safe-storage';
 
 export const INK_RECENTS_STORAGE_KEY = `${STORAGE_PREFIX}ui:ink-recents:v1`;
 /** Recent colours the strip shows per tool (the current colour left out). */

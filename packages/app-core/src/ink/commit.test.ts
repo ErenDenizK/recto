@@ -5,7 +5,7 @@
 import type { ShapeAnnotation } from '@pdf-editor/engine';
 import { describe, expect, it } from 'vitest';
 
-import type { PageFrame } from '../engine/page-geometry';
+import type { PageFrame } from '../viewer/geometry';
 import { shapeDraft } from './commit';
 import type { ShapeGeometry, ShapeKind } from './shapes';
 

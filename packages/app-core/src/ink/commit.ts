@@ -2,7 +2,7 @@
  * What a finished stroke commits (spec §6.6, §9; ADR-0018): the annotation the engine's
  * `PdfEditor.createAnnotation` takes, in PDF user space. The stroke arrives in CSS pixels of
  * the displayed page (`InkStrokeInput`) and goes through the page's frame
- * (`engine/page-geometry.ts`, the one place where rotation and the CropBox origin apply).
+ * (`viewer/geometry.ts`, the one place where rotation and the CropBox origin apply).
  *
  * - **Ink** (`inkCommit`, `inkAnnotation`): `finishInkStroke` (dedupe 0.5 pt, Catmull-Rom,
  *   Douglas–Peucker 0.3 pt, outline within 0.1 pt) with the widths resampled to the points it
@@ -21,7 +21,7 @@
 import type { Rect } from '@pdf-editor/document-model';
 import type { NewAnnotation } from '@pdf-editor/engine';
 
-import { displayRectToUser, type PageFrame, userRectToCss } from '../engine/page-geometry';
+import { displayRectToUser, type PageFrame, userRectToCss } from '../viewer/geometry';
 import { boundsOf, finishInkStroke, type Point, snapAngle } from './ink';
 import { axisAligned, outline } from './shape-outline';
 import type { ShapeGeometry, ShapeKind } from './shapes';

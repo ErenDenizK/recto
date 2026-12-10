@@ -10,8 +10,10 @@
  *
  * Persisted under `INPUT_POLICY_STORAGE_KEY`, validated field by field.
  */
+import { createStore, type StoreApi } from 'zustand/vanilla';
+
 import { STORAGE_PREFIX } from '../index';
-import { createStore, readJson, removeKey, type StoreApi, writeJson } from './store';
+import { readJson, removeKey, writeJson } from '../viewer/safe-storage';
 
 export const INPUT_POLICY_STORAGE_KEY = `${STORAGE_PREFIX}input-policy:v1`;
 

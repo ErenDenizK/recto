@@ -1,18 +1,14 @@
-/// <reference types="vite/client" />
 /**
  * The ink core on the real engine (PDFium in its worker, through the engine bridge): a pen
  * stroke run through `InkStroke` and committed with `inkAnnotation` is created on a fixture
  * page and read back with its path and widths; a Highlighter stroke along the page's text,
  * snapped with the engine's own glyph boxes, is created as a Highlight.
  */
-import PdfiumWorker from '@pdf-editor/engine/pdfium.worker?worker';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import simpleTextUrl from '../../../../test/fixtures/simple-text.pdf?url';
-// The engine package's own wasm: app-core does not depend on `@embedpdf/pdfium` itself.
-import wasmUrl from '../../../engine/node_modules/@embedpdf/pdfium/dist/pdfium.wasm?url';
-import { configureEngine, getEngineService } from '../engine';
-import type { PageFrame } from '../engine/page-geometry';
+import { getEngineService } from '../engine';
+import type { PageFrame } from '../viewer/geometry';
+import { bootTestEngine, fixtureFile } from '../workspace/test-engine';
 import { inkAnnotation, userToCss } from './commit';
 import { highlighterAnnotation, highlighterPath, snapHighlighter } from './highlighter';
 import { createPenSession } from './ink-input';
@@ -22,18 +18,13 @@ const service = () => getEngineService();
 let source: Awaited<ReturnType<typeof open>>;
 
 async function open() {
-  const bytes = await (await fetch(simpleTextUrl)).arrayBuffer();
-  const file = new File([bytes], 'simple-text.pdf', { type: 'application/pdf' });
-  const opened = await service().open(file);
+  const opened = await service().open(await fixtureFile('simple-text.pdf'));
   if (!opened.ok) throw new Error(`open failed: ${opened.error.code}`);
   return opened.value;
 }
 
 beforeAll(async () => {
-  configureEngine({
-    pdfiumWorker: () => new PdfiumWorker({ name: 'ink test pdfium' }),
-    pdfiumWasmUrl: wasmUrl,
-  });
+  bootTestEngine();
   source = await open();
 });
 

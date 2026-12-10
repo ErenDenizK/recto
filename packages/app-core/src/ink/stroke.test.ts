@@ -11,7 +11,7 @@
 import { inkOutlineOps } from '@pdf-editor/engine/ink-outline';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import type { PageFrame } from '../engine/page-geometry';
+import type { PageFrame } from '../viewer/geometry';
 import { inkAnnotation } from './commit';
 import { finishInkStroke } from './ink';
 import { createPenSession, type InkInputContext } from './ink-input';

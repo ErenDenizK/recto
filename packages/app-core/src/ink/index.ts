@@ -60,6 +60,6 @@ export {
   type ShapeKind,
 } from './shapes';
 export * from './split';
-export type { StoreApi } from './store';
+export type { StoreApi } from 'zustand/vanilla';
 export * from './straighten';
 export * from './stroke';

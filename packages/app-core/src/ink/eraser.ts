@@ -29,13 +29,14 @@
  */
 import type { Rect } from '@pdf-editor/document-model';
 import type { Annotation, InkAnnotation } from '@pdf-editor/engine';
+import { createStore, type StoreApi } from 'zustand/vanilla';
 
-import type { PageFrame } from '../engine/page-geometry';
+import type { PageFrame } from '../viewer/geometry';
 import { STORAGE_PREFIX } from '../index';
+import { readJson, removeKey, writeJson } from '../viewer/safe-storage';
 import { cssPointToUser } from './commit';
 import type { Point } from './ink';
 import { alignedWidths, removeInkPaths } from './split';
-import { createStore, readJson, removeKey, type StoreApi, writeJson } from './store';
 
 /**
  * What the eraser takes (craft spec §5.6): whole strokes, or only the parts of pen strokes
