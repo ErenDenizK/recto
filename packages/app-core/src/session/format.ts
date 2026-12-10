@@ -10,7 +10,7 @@
  *
  * The history is validated by the model package when restored (`deserializeHistoryTail`);
  * everything else here is checked field by field when read, and a manifest that fails is
- * listed as damaged, never silently dropped.
+ * listed as damaged, never silently dropped. One of a later format is listed as newer.
  */
 import type { DocumentId, SerializedHistoryV1, SourceId } from '@pdf-editor/document-model';
 
@@ -54,6 +54,14 @@ export interface SessionManifest {
 /** Thrown for a manifest that cannot be read; it is listed as damaged, not dropped. */
 export class SnapshotFormatError extends Error {
   override readonly name = 'SnapshotFormatError';
+}
+
+/**
+ * Thrown for a manifest a newer version of the app wrote (a format above `SESSION_FORMAT`): it
+ * is not damaged, this build cannot read it. It is listed apart and never offered to discard.
+ */
+export class NewerFormatError extends Error {
+  override readonly name = 'NewerFormatError';
 }
 
 type Obj = Readonly<Record<string, unknown>>;
@@ -127,6 +135,9 @@ function readSourceFacts(value: unknown, path: string): SourceFacts {
 /** Reads a session manifest (JSON text or value); the history is checked on restore. */
 export function parseSessionManifest(input: unknown): SessionManifest {
   const root = obj(typeof input === 'string' ? parseJson(input) : input, '$');
+  if (typeof root.format === 'number' && root.format > SESSION_FORMAT) {
+    throw new NewerFormatError(`$.format: ${String(root.format)} is newer than ${SESSION_FORMAT}`);
+  }
   if (root.format !== SESSION_FORMAT) fail('$.format', String(SESSION_FORMAT));
   return {
     format: SESSION_FORMAT,

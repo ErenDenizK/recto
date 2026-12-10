@@ -95,6 +95,9 @@ function deps(
     engine,
     assembler: () => Promise.resolve(assembler),
     workspace: () => ws,
+    // The engine holds what the history shows (no edit runner here).
+    appliedEdits: (source) => ws.engineEdits.filter((e) => e.source === source),
+    exclusive: (task) => task(),
     ...(dirty ? { dirtySources: () => dirty } : {}),
   };
 }

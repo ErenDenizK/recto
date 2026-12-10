@@ -120,21 +120,28 @@ export interface ExportDependencies {
   /** Sources with engine edits not (or not yet) in `workspace.engineEdits`. */
   readonly dirtySources?: () => ReadonlySet<SourceId>;
   /**
-   * The edits the engine holds for a source: the annotations lane's `appliedEdits`
-   * (`@pdf-editor/app-core/annotations`). Without it the workspace's edits are taken as held.
+   * The edits the engine holds for a source, from the annotations core's edit runner. Required:
+   * the check reads the engine, so it cannot catch an edit the engine has not applied yet, and
+   * the saved mark would then clear for a state the file does not hold.
    */
-  readonly appliedEdits?: (source: SourceId) => readonly EngineEdit[];
+  readonly appliedEdits: (source: SourceId) => readonly EngineEdit[];
   /**
    * Runs the export once queued engine edits have finished, with no edit able to run until it
-   * is done: the annotations lane's `runExclusive`. Without it the export runs at once.
+   * is done: the annotations core's `runExclusive`. Required, for the same reason.
    */
-  readonly exclusive?: <T>(task: () => Promise<T>) => Promise<T>;
+  readonly exclusive: <T>(task: () => Promise<T>) => Promise<T>;
   /** The source whose own bytes are the document (`asOpenedSource`); without it, step 5 is off. */
   readonly asOpened?: (ws: Workspace, documentId: DocumentId) => SourceId | undefined;
 }
 
-/** What a save uses unless the caller gives its own; the annotations lane's two come from it. */
-export function defaultExportDependencies(): ExportDependencies {
+/** What only the edit runner can give: the caller passes them (`ExportDependencies`). */
+export type EditRunnerDependencies = Pick<ExportDependencies, 'appliedEdits' | 'exclusive'>;
+
+/** What a save uses unless the caller gives its own, without the edit runner's two. */
+export function defaultExportDependencies(): Omit<
+  ExportDependencies,
+  keyof EditRunnerDependencies
+> {
   const engine = getEngineService();
   return {
     engine,
@@ -228,10 +235,9 @@ function sameContentEdits(a: readonly EngineEdit[], b: readonly EngineEdit[]): b
 /** Builds and verifies the bytes of document `documentId`. Never rejects. */
 export async function prepareExport(
   documentId: DocumentId,
-  options: ExportOptions = {},
-  deps: ExportDependencies = defaultExportDependencies(),
+  options: ExportOptions,
+  deps: ExportDependencies,
 ): Promise<ExportResult> {
-  if (!deps.exclusive) return prepareExportNow(documentId, options, deps);
   try {
     return await deps.exclusive(() => prepareExportNow(documentId, options, deps));
   } catch (error) {
@@ -260,7 +266,7 @@ async function prepareExportNow(
     const modelEdits = (source: SourceId) => ws.engineEdits.filter((e) => e.source === source);
     const held = new Map<SourceId, readonly EngineEdit[]>();
     for (const source of plan.sources) {
-      const edits = deps.appliedEdits ? deps.appliedEdits(source) : modelEdits(source);
+      const edits = deps.appliedEdits(source);
       if (!sameContentEdits(edits, modelEdits(source))) {
         return failed('edits-not-applied', 'The engine does not hold the edits the history shows');
       }
@@ -411,7 +417,7 @@ function fileAsItIs(
   if (source === undefined) return undefined;
   // Encrypted and repaired files are rewritten (step 2); so is a source with engine edits.
   if (needsEngineSave(ws, source, deps.dirtySources?.())) return undefined;
-  if ((deps.appliedEdits?.(source).length ?? 0) > 0) return undefined;
+  if (deps.appliedEdits(source).length > 0) return undefined;
   return source;
 }
 

@@ -222,51 +222,42 @@ export function fileFactsOf(id: DocumentId): FileFacts {
 }
 
 /**
- * A restored document takes back the file facts its snapshot kept. Its mark follows: a file
- * written over holds the saved changes, not these bytes, so the mark the restore's first look
- * gave a pristine document goes; a document that is no file's has none; and a pristine copy of
- * its origin whose file was not written over is in its file, even when the first look could
- * not tell (restored beside a combine of its pages, it shared its source with another
- * document).
+ * A restored document takes back the file facts its snapshot kept, and its dirty flag as the
+ * snapshot said (`changed`, the old app's `ChangeTracker.adopt`). The flag is never derived
+ * again here: a document whose pages are as opened may still hold changes its file does not
+ * (outline, labels, metadata), so the mark the restore's first look gave it goes when the
+ * snapshot says changed. One kept without changes is in its file as it is now (as opened, or
+ * saved since), even when the first look could not tell (restored beside a combine of its
+ * pages, it shared its source with another document).
  */
 export function adoptFileFacts(
   id: DocumentId,
   facts: FileFacts,
+  changed: boolean,
   state: WorkspaceState = captureState(),
 ): void {
   seen.add(id);
   if (facts.writtenOver) writtenOver.add(id);
   else writtenOver.delete(id);
-  const asOpened = facts.writtenOver ? undefined : asOpenedMark(state, id, facts.origin);
-  if (facts.origin === null) openedAs.delete(id);
+  if (changed || facts.origin === null) openedAs.delete(id);
+  const doc = state.workspace.documents[id];
   savedStore.setState((s) => {
     const { [id]: _origin, ...otherOrigins } = s.origins;
     const { [id]: _mark, ...otherMarks } = s.marks;
-    const marks = facts.writtenOver || facts.origin === null ? otherMarks : s.marks;
+    const mark: SavedMark | undefined =
+      changed || doc === undefined
+        ? undefined
+        : {
+            entryAt: state.entryAt,
+            document: doc,
+            edits: editSignature(state.workspace, doc),
+            handleKept: false,
+          };
     return {
       origins: facts.origin === null ? otherOrigins : { ...s.origins, [id]: facts.origin },
-      marks:
-        asOpened !== undefined && marks[id] === undefined ? { ...marks, [id]: asOpened } : marks,
+      marks: mark === undefined ? otherMarks : { ...otherMarks, [id]: mark },
     };
   });
-}
-
-/** The "as opened" mark for document `id` when it is a pristine copy of its origin. */
-function asOpenedMark(
-  state: WorkspaceState,
-  id: DocumentId,
-  origin: SourceId | null,
-): SavedMark | undefined {
-  const doc = state.workspace.documents[id];
-  const first = doc?.pages[0]?.ref;
-  if (origin === null || doc === undefined || first?.kind !== 'source') return undefined;
-  if (first.source !== origin || !isPristineDocument(state.workspace, doc)) return undefined;
-  return {
-    entryAt: state.entryAt,
-    document: doc,
-    edits: editSignature(state.workspace, doc),
-    handleKept: false,
-  };
 }
 
 /**

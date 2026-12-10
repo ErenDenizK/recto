@@ -14,6 +14,7 @@ import {
   type PageId,
   renameDocument,
   rotatePages,
+  setMetadata,
   type SourceId,
   splitDocument,
   type Workspace,
@@ -222,7 +223,7 @@ describe('saved mark', () => {
     expect(isInFile(copied, copyId)).toBe(false);
   });
 
-  it('a restored document takes back its file facts', () => {
+  it('a restored document takes back its file facts and its dirty flag', () => {
     const opened = withSource(createWorkspace(), 'report.pdf');
     const id = only(opened);
     const source = Object.keys(opened.sources)[0] as SourceId;
@@ -235,16 +236,35 @@ describe('saved mark', () => {
     resetSavedMarks();
     observeDocuments(opened, 1);
     expect(isInFile(opened, id)).toBe(true);
-    adoptFileFacts(id, { origin: source, writtenOver: true }, { workspace: opened, entryAt: 1 });
-    // The file holds the saved changes, not the opened bytes.
-    expect(isInFile(opened, id)).toBe(false);
+    adoptFileFacts(id, { origin: source, writtenOver: true }, false, {
+      workspace: opened,
+      entryAt: 1,
+    });
+    // Saved since it was opened, and kept without changes: in its file.
+    expect(isInFile(opened, id)).toBe(true);
     expect(fileFactsOf(id).writtenOver).toBe(true);
 
+    // Pages as opened but its metadata changed: the first look says pristine, the kept flag
+    // says changed, and the flag wins.
+    const edited = setMetadata(opened, id, { subject: 'Changed' });
+    resetSavedMarks();
+    observeDocuments(edited, 1);
+    expect(isInFile(edited, id)).toBe(true);
+    adoptFileFacts(id, { origin: source, writtenOver: false }, true, {
+      workspace: edited,
+      entryAt: 1,
+    });
+    expect(isInFile(edited, id)).toBe(false);
+    expect(asOpenedSource(edited, id)).toBeUndefined();
+
     // A copy of pages another document showed kept no origin: it restores alone and pristine,
-    // and still is no file's, so nothing of it is in a file.
+    // and still is no file's.
     resetSavedMarks();
     observeDocuments(opened, 1);
-    adoptFileFacts(id, { origin: null, writtenOver: false }, { workspace: opened, entryAt: 1 });
+    adoptFileFacts(id, { origin: null, writtenOver: false }, true, {
+      workspace: opened,
+      entryAt: 1,
+    });
     expect(originOf(opened, id)).toBeUndefined();
     expect(isInFile(opened, id)).toBe(false);
     expect(asOpenedSource(opened, id)).toBeUndefined();
@@ -252,7 +272,10 @@ describe('saved mark', () => {
     // The file, as opened, never written over: in its file, as before the reload.
     resetSavedMarks();
     observeDocuments(opened, 1);
-    adoptFileFacts(id, { origin: source, writtenOver: false }, { workspace: opened, entryAt: 1 });
+    adoptFileFacts(id, { origin: source, writtenOver: false }, false, {
+      workspace: opened,
+      entryAt: 1,
+    });
     expect(originOf(opened, id)).toBe(source);
     expect(isInFile(opened, id)).toBe(true);
   });
@@ -281,9 +304,9 @@ describe('saved mark', () => {
     observeDocuments(rotated, 1);
     expect(isInFile(rotated, a)).toBe(false);
     const state = { workspace: rotated, entryAt: 1 };
-    adoptFileFacts(a, facts.a, state);
-    adoptFileFacts(b, facts.b, state);
-    adoptFileFacts(made, { origin: null, writtenOver: false }, state);
+    adoptFileFacts(a, facts.a, false, state);
+    adoptFileFacts(b, facts.b, false, state);
+    adoptFileFacts(made, { origin: null, writtenOver: false }, true, state);
     expect(isInFile(rotated, a)).toBe(true);
     expect(isInFile(rotated, b)).toBe(true);
     expect(isInFile(rotated, made)).toBe(false);
@@ -291,7 +314,7 @@ describe('saved mark', () => {
     resetSavedMarks();
     const changed = rotatePages(rotated, [firstPage(two, a)], 90);
     observeDocuments(changed, 1);
-    adoptFileFacts(a, facts.a, { workspace: changed, entryAt: 1 });
+    adoptFileFacts(a, facts.a, true, { workspace: changed, entryAt: 1 });
     expect(isInFile(changed, a)).toBe(false);
   });
 

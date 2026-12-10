@@ -49,12 +49,15 @@ export interface StoredManifest {
 
 /** One transaction's work (`commit`). */
 export interface SessionChange {
-  /** The manifest to write, with the sources it names (each must be stored after this). */
-  readonly put?: {
+  /**
+   * Manifests to write, each with the sources it names (each must be stored after this): this
+   * tab's, and what is left of a session partly restored into it.
+   */
+  readonly put?: readonly {
     readonly tabId: string;
     readonly text: string;
     readonly sources: readonly SourceId[];
-  };
+  }[];
   /** Manifests to delete (a discarded session, one restored into this tab). */
   readonly remove?: readonly string[];
   /** Source bytes not stored yet. */
@@ -152,8 +155,8 @@ function sessionStorageOver(connect: () => Promise<IDBDatabase>): SessionStorage
           sources.put({ blob: source.blob, size: source.blob.size }, source.id);
         }
         for (const tabId of change.remove ?? []) manifests.delete(tabId);
-        const put = change.put;
-        if (put !== undefined) {
+        const puts = change.put ?? [];
+        for (const put of puts) {
           const record: StoredManifest = { tabId: put.tabId, text: put.text, sources: put.sources };
           manifests.put(record, put.tabId);
         }
@@ -171,7 +174,7 @@ function sessionStorageOver(connect: () => Promise<IDBDatabase>): SessionStorage
           const keys = sources.getAllKeys();
           keys.onsuccess = () => {
             const stored = new Set(keys.result.map(String));
-            missing = put?.sources.find((s) => !stored.has(s));
+            missing = puts.flatMap((p) => p.sources).find((s) => !stored.has(s));
             if (missing !== undefined) {
               tx.abort();
               return;

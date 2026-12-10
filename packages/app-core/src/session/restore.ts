@@ -14,7 +14,9 @@
  *   the engine to the restored engine edits (the annotations lane's `scheduleReconcile`).
  * - A source whose bytes are missing or do not open (a password prompt skipped) fails only the
  *   documents that show it: the others come back without the history tail (an undo step could
- *   otherwise bring back a page that cannot render), and the failed names are returned.
+ *   otherwise bring back a page that cannot render), and the failed names are returned. What is
+ *   left of the session (`remainder`) holds only the documents that may open on another try,
+ *   never one that came back; one whose bytes are gone can never come back and is not kept.
  */
 import {
   closeDocument,
@@ -24,14 +26,20 @@ import {
   type History,
   removeSourceIfUnreferenced,
   type SourceId,
+  serializeHistoryTail,
   type Workspace,
 } from '@pdf-editor/document-model';
 
-import { adoptFileFacts, captureState, markSaved } from '../save/saved-marks';
+import { adoptFileFacts, captureState } from '../save/saved-marks';
 import { viewStore } from '../viewer/view-store';
 import { documentFingerprint, rememberPosition } from '../viewer/navigation';
 import { documentSources, workspaceStore } from '../workspace/workspace-store';
-import { parseSessionManifest, type SessionManifest, type SourceFacts } from './format';
+import {
+  NewerFormatError,
+  parseSessionManifest,
+  type SessionManifest,
+  type SourceFacts,
+} from './format';
 import type { SessionStorage } from './storage';
 
 /** A session the person can restore or discard. */
@@ -52,6 +60,8 @@ export interface SessionList {
   readonly sessions: readonly KeptSession[];
   /** Tab ids of manifests that could not be read: they can only be discarded. */
   readonly damaged: readonly string[];
+  /** Tab ids of manifests a newer version of the app kept: shown, never offered to discard. */
+  readonly newer: readonly string[];
 }
 
 /** The manifests no live tab holds, as read (see the module comment for the order). */
@@ -59,21 +69,22 @@ export async function readKeptManifests(
   storage: SessionStorage,
   live: ReadonlySet<string>,
   previous?: string,
-): Promise<{ manifests: SessionManifest[]; damaged: string[] }> {
+): Promise<{ manifests: SessionManifest[]; damaged: string[]; newer: string[] }> {
   const manifests: SessionManifest[] = [];
   const damaged: string[] = [];
+  const newer: string[] = [];
   for (const record of await storage.manifests()) {
     if (live.has(record.tabId)) continue;
     try {
       manifests.push(parseSessionManifest(record.text));
-    } catch {
-      damaged.push(record.tabId);
+    } catch (error) {
+      (error instanceof NewerFormatError ? newer : damaged).push(record.tabId);
     }
   }
   manifests.sort(
     (a, b) => Number(b.tabId === previous) - Number(a.tabId === previous) || b.savedAt - a.savedAt,
   );
-  return { manifests, damaged };
+  return { manifests, damaged, newer };
 }
 
 /** The sessions to offer: those no live tab holds, this tab's previous one first. */
@@ -82,7 +93,7 @@ export async function listSessions(
   live: ReadonlySet<string>,
   previous?: string,
 ): Promise<SessionList> {
-  const { manifests, damaged } = await readKeptManifests(storage, live, previous);
+  const { manifests, damaged, newer } = await readKeptManifests(storage, live, previous);
   return {
     sessions: manifests.map((m) => ({
       tabId: m.tabId,
@@ -96,6 +107,7 @@ export async function listSessions(
       })),
     })),
     damaged,
+    newer,
   };
 }
 
@@ -151,19 +163,45 @@ async function readSources(
 function withoutFailed(
   ws: Workspace,
   failed: ReadonlySet<SourceId>,
-): { workspace: Workspace; dropped: string[] } {
+): { workspace: Workspace; dropped: string[]; droppedIds: DocumentId[] } {
   let next = ws;
   const dropped: string[] = [];
+  const droppedIds: DocumentId[] = [];
   for (const id of ws.documentOrder) {
     const doc = ws.documents[id];
     if (doc === undefined || !documentSources(doc).some((s) => failed.has(s))) continue;
     dropped.push(doc.title);
+    droppedIds.push(id);
     next = closeDocument(next, id);
   }
   for (const source of failed) {
     if (next.sources[source] !== undefined) next = removeSourceIfUnreferenced(next, source);
   }
-  return { workspace: next, dropped };
+  return { workspace: next, dropped, droppedIds };
+}
+
+/**
+ * What is left of `manifest` once some of its documents came back: only `ids`, as its present
+ * workspace holds them, without the history tail. Undefined when nothing is left.
+ */
+function remainderOf(
+  manifest: SessionManifest,
+  history: History,
+  ids: readonly DocumentId[],
+): SessionManifest | undefined {
+  if (ids.length === 0) return undefined;
+  const keep = new Set<string>(ids);
+  let ws = history.present.workspace;
+  for (const id of ws.documentOrder) if (!keep.has(id)) ws = closeDocument(ws, id);
+  for (const source of Object.keys(ws.sources) as SourceId[]) {
+    ws = removeSourceIfUnreferenced(ws, source);
+  }
+  return {
+    ...manifest,
+    history: serializeHistoryTail(createHistory(ws, history.present.label, history.present.at), 0),
+    documents: manifest.documents.filter((d) => keep.has(d.id)),
+    sources: manifest.sources.filter((s) => ws.sources[s.id] !== undefined),
+  };
 }
 
 /** Puts each document back on its page, and the active one in view. */
@@ -172,9 +210,8 @@ function applyPlaces(ws: Workspace, manifest: SessionManifest): void {
   for (const place of manifest.documents) {
     const doc = ws.documents[place.id];
     if (doc === undefined) continue;
-    adoptFileFacts(place.id, { origin: place.origin, writtenOver: place.writtenOver }, state);
-    // Its file held everything when it was kept (opened, or saved since): it still does.
-    if (!place.changed) markSaved(place.id, { handleKept: false }, state);
+    const facts = { origin: place.origin, writtenOver: place.writtenOver };
+    adoptFileFacts(place.id, facts, place.changed, state);
     // The page view returns to the remembered page when it shows the document.
     const fingerprint = documentFingerprint(ws, doc);
     if (fingerprint !== undefined) rememberPosition(fingerprint, place.page);
@@ -191,27 +228,32 @@ export async function restoreSession(
   storage: SessionStorage,
   manifest: SessionManifest,
   options: RestoreOptions = {},
-): Promise<RestoreOutcome> {
+): Promise<{ readonly outcome: RestoreOutcome; readonly remainder?: SessionManifest }> {
   if (workspaceStore.getState().workspace.documentOrder.length > 0) {
-    return { ok: false, code: 'not-empty', failed: [] };
+    return { outcome: { ok: false, code: 'not-empty', failed: [] } };
   }
   let history: History;
   try {
     history = deserializeHistoryTail(manifest.history);
   } catch (error) {
     console.warn('The kept session could not be read', error);
-    return { ok: false, code: 'damaged', failed: manifest.documents.map((d) => d.title) };
+    return {
+      outcome: { ok: false, code: 'damaged', failed: manifest.documents.map((d) => d.title) },
+    };
   }
   const needed = new Set<string>();
   for (const entry of [...history.past, history.present, ...history.future]) {
     for (const id of Object.keys(entry.workspace.sources)) needed.add(id);
   }
   const store = workspaceStore.getState();
+  let remainder: SessionManifest | undefined;
   const outcome = await store.withLease(async (lease): Promise<RestoreOutcome> => {
     const read = await readSources(
       storage,
       manifest.sources.filter((s) => needed.has(s.id)),
     );
+    // Bytes gone for good: the documents that show them can never come back.
+    const missing = new Set(read.failed);
     const failed = read.failed;
     if (read.files.length > 0) {
       const { loaded } = await store.loadSources(read.files, lease, { sourceIds: read.ids });
@@ -224,6 +266,12 @@ export async function restoreSession(
       const result = withoutFailed(history.present.workspace, failed);
       dropped = result.dropped;
       restored = createHistory(result.workspace, history.present.label, Date.now());
+      // The others did not open now (a password prompt skipped): they wait for another try.
+      const retry = result.droppedIds.filter((id) => {
+        const doc = history.present.workspace.documents[id];
+        return doc !== undefined && !documentSources(doc).some((s) => missing.has(s));
+      });
+      remainder = remainderOf(manifest, history, retry);
     }
     const ws = restored.present.workspace;
     if (ws.documentOrder.length === 0)
@@ -248,5 +296,5 @@ export async function restoreSession(
       console.warn('Replaying the restored edits failed', error);
     }
   }
-  return outcome;
+  return outcome.ok && remainder !== undefined ? { outcome, remainder } : { outcome };
 }

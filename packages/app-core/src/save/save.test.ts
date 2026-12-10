@@ -55,6 +55,14 @@ vi.mock(import('./export'), async (importOriginal) => ({
   ),
 }));
 
+/** The edit runner's two, as the annotations core will pass them. */
+const run = {
+  deps: {
+    appliedEdits: () => [],
+    exclusive: <T>(task: () => Promise<T>) => task(),
+  },
+};
+
 const ENV: SaveEnvironment = {
   inFile: false,
   handle: false,
@@ -335,7 +343,7 @@ describe('saveDocument', () => {
     rememberDocumentHandle(id, handle);
     expect(inFile()).toBe(true);
     const ask = questions();
-    expect(await saveDocument(id, ask)).toEqual({ kind: 'nothing-new', name: 'report.pdf' });
+    expect(await saveDocument(id, ask, run)).toEqual({ kind: 'nothing-new', name: 'report.pdf' });
     expect(ask.asked).toEqual([]);
     expect([...handle.bytes]).toEqual([1, 2, 3]);
   });
@@ -347,7 +355,9 @@ describe('saveDocument', () => {
     expect(inFile()).toBe(false);
 
     const ask = questions();
-    expect(await saveDocument(id, ask)).toMatchObject({ kind: 'saved', route: 'in-place' });
+    expect(await saveDocument(id, ask, run)).toMatchObject({ kind: 'saved', route: 'in-place' });
+    // The build got the edit runner's two: it waits for queued edits and reads the engine's.
+    expect(vi.mocked(prepareExport).mock.calls[0]?.[2]).toMatchObject(run.deps);
     expect(ask.asked).toEqual(['report.pdf']);
     expect(handle.prompts).toBe(1);
     expect([...handle.bytes]).toEqual([...written]);
@@ -357,7 +367,7 @@ describe('saveDocument', () => {
     // The second save over the same file this session: no question, no prompt.
     rotateFirstPage(id);
     handle.bytes = new Uint8Array([9]);
-    await saveDocument(id, ask);
+    await saveDocument(id, ask, run);
     expect(ask.asked).toEqual(['report.pdf']);
     expect(handle.prompts).toBe(1);
     expect([...handle.bytes]).toEqual([...written]);
@@ -368,7 +378,7 @@ describe('saveDocument', () => {
     const handle = stubHandle();
     rememberDocumentHandle(id, handle);
     rotateFirstPage(id);
-    expect(await saveDocument(id, questions(false))).toEqual({ kind: 'cancelled' });
+    expect(await saveDocument(id, questions(false), run)).toEqual({ kind: 'cancelled' });
     expect([...handle.bytes]).toEqual([1, 2, 3]);
     expect(handle.prompts).toBe(0);
     expect(inFile()).toBe(false);
@@ -380,7 +390,7 @@ describe('saveDocument', () => {
     handle.corrupt = true;
     rememberDocumentHandle(id, handle);
     rotateFirstPage(id);
-    expect(await saveDocument(id, questions())).toEqual({
+    expect(await saveDocument(id, questions(), run)).toEqual({
       kind: 'failed',
       code: 'mismatch',
       name: 'report.pdf',
@@ -405,7 +415,7 @@ describe('saveDocument', () => {
         } as never,
       });
     });
-    expect(await saveDocument(id, questions())).toMatchObject({ kind: 'saved' });
+    expect(await saveDocument(id, questions(), run)).toMatchObject({ kind: 'saved' });
     expect(inFile()).toBe(false);
     workspaceStore.getState().undo();
     expect(inFile()).toBe(true);
@@ -430,7 +440,7 @@ describe('saveDocument', () => {
     const picker = vi.fn(() => Promise.resolve(picked));
     const restore = withSavePicker(picker);
     try {
-      expect(await saveDocument(part, questions())).toMatchObject({
+      expect(await saveDocument(part, questions(), run)).toMatchObject({
         kind: 'saved',
         route: 'picker',
         name: 'report (1 of 2).pdf',
@@ -452,7 +462,7 @@ describe('saveDocument', () => {
     });
     try {
       rotateFirstPage(id);
-      expect(await saveDocument(id, questions())).toEqual({
+      expect(await saveDocument(id, questions(), run)).toEqual({
         kind: 'failed',
         code: 'unverified',
         name: 'report.pdf',
@@ -470,7 +480,7 @@ describe('saveDocument', () => {
     const restore = withSavePicker(() => Promise.reject(new DOMException('closed', 'AbortError')));
     try {
       rotateFirstPage(id);
-      expect(await saveDocument(id, questions())).toEqual({ kind: 'cancelled' });
+      expect(await saveDocument(id, questions(), run)).toEqual({ kind: 'cancelled' });
     } finally {
       restore();
     }
@@ -485,7 +495,7 @@ describe('saveDocument', () => {
       .mockImplementation(() => undefined);
     try {
       rotateFirstPage(id);
-      expect(await saveDocument(id, questions())).toMatchObject({
+      expect(await saveDocument(id, questions(), run)).toMatchObject({
         kind: 'saved',
         route: 'download',
         name: 'report.pdf',
@@ -529,11 +539,11 @@ describe('saveCopy', () => {
     const restore = withSavePicker(picker);
     try {
       expect(
-        await saveCopy(id, { pickerDescription: 'PDF document' }, { name: 'signed copy' }),
+        await saveCopy(id, { pickerDescription: 'PDF document' }, { ...run, name: 'signed copy' }),
       ).toMatchObject({ kind: 'saved', route: 'picker', name: 'signed copy.pdf' });
       // Closing the picker writes nothing.
       const closed = withSavePicker(() => Promise.reject(new DOMException('closed', 'AbortError')));
-      expect(await saveCopy(id, { pickerDescription: 'PDF document' })).toEqual({
+      expect(await saveCopy(id, { pickerDescription: 'PDF document' }, run)).toEqual({
         kind: 'cancelled',
       });
       closed();

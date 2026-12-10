@@ -286,6 +286,29 @@ describe('SnapshotWriter', () => {
     expect(await manifest()).toBeDefined();
   });
 
+  it('Forget everything stays final when the write before it fails', async () => {
+    const { ws } = open(['a.pdf']);
+    const h = harness(createHistory(ws, 'Open', 0));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let refuse: (error: Error) => void = () => undefined;
+    const commit = vi
+      .spyOn(storage, 'commit')
+      .mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (refuse = reject)));
+    // A write is running when Forget everything is pressed; then the write is refused.
+    h.writer.noteChange('content');
+    const writing = h.writer.flush();
+    await vi.waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
+    const cleared = h.writer.clearAll();
+    refuse(Object.assign(new Error('full'), { name: 'QuotaExceededError' }));
+    await writing;
+    expect(await cleared).toBe(true);
+    // The tab is hidden: nothing to write, nothing written back.
+    await h.writer.flush();
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(h.writer.pending).toBe(false);
+    expect(await storage.usage()).toEqual({ bytes: 0, sources: 0, manifests: 0 });
+  });
+
   it('reports a refused write with its code and tries again with the next flush', async () => {
     const { ws } = open(['a.pdf']);
     const status: (string | null)[] = [];

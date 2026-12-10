@@ -60,14 +60,28 @@ export interface WriterStatus {
   readonly idle: boolean;
 }
 
+/** A manifest as the store keeps it. */
+function record(manifest: SessionManifest) {
+  return {
+    tabId: manifest.tabId,
+    text: JSON.stringify(manifest),
+    sources: manifest.sources.map((s) => s.id),
+  };
+}
+
 export class SnapshotWriter {
   private readonly deps: WriterDeps;
   private readonly now: () => number;
   private queue: Promise<unknown> = Promise.resolve();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private firstPendingAt: number | undefined;
-  /** Manifests the next write deletes in its transaction (sessions restored into this tab). */
-  private retiring = new Set<string>();
+  /**
+   * Manifests the next write replaces in its transaction (sessions restored into this tab):
+   * deleted, or replaced by what is left of them (`retire`).
+   */
+  private retiring = new Map<string, SessionManifest | undefined>();
+  /** Changes noted so far: a Forget everything keeps one noted after it was asked. */
+  private changes = 0;
   private unsaved = false;
   /** Something changed since the last write was queued. */
   private dirty = false;
@@ -95,6 +109,7 @@ export class SnapshotWriter {
   noteChange(kind: 'content' | 'view'): void {
     if (this.stopped) return;
     const wasIdle = this.idle;
+    this.changes += 1;
     this.dirty = true;
     if (kind === 'content') this.unsaved = true;
     if (wasIdle || kind === 'content') this.report();
@@ -113,11 +128,13 @@ export class SnapshotWriter {
   }
 
   /**
-   * Deletes the manifests of `tabIds` in the next write's transaction, so a session restored
-   * into this tab goes only once this tab's own manifest holds its documents.
+   * Deletes the manifest of `tabId` in the next write's transaction, so a session restored into
+   * this tab goes only once this tab's own manifest holds its documents; or, with `remainder`,
+   * replaces it by what is left of it (its documents that did not come back), so it never
+   * lists a document twice.
    */
-  retire(tabIds: readonly string[]): void {
-    for (const id of tabIds) if (id !== this.deps.tabId) this.retiring.add(id);
+  retire(tabId: string, remainder?: SessionManifest): void {
+    if (tabId !== this.deps.tabId) this.retiring.set(tabId, remainder);
   }
 
   /**
@@ -152,6 +169,7 @@ export class SnapshotWriter {
     this.firstPendingAt = undefined;
     this.dirty = false;
     this.retiring.clear();
+    const asked = this.changes;
     return this.enqueue(async () => {
       let ok = true;
       try {
@@ -161,7 +179,12 @@ export class SnapshotWriter {
         ok = false;
       }
       this.hasManifest = false;
-      this.unsaved = false;
+      // A write that ran before the clear and failed asked to be tried again: that would write
+      // back what was just forgotten. Only a change noted after Forget everything is kept.
+      if (this.changes === asked) {
+        this.dirty = false;
+        this.unsaved = false;
+      }
       this.writeFailed = null;
       this.report();
       return ok;
@@ -211,13 +234,18 @@ export class SnapshotWriter {
     const { storage, tabId } = this.deps;
     const startedUnsaved = this.unsaved;
     const retiring = [...this.retiring];
+    const removed = retiring.flatMap(([id, rest]) => (rest === undefined ? [id] : []));
+    const kept = retiring.flatMap(([, rest]) => (rest === undefined ? [] : [record(rest)]));
     // A change after this point marks the state unsaved again.
     this.unsaved = false;
     try {
       const manifest = this.deps.build(this.now());
       if (manifest === undefined) {
         if (this.hasManifest || retiring.length > 0) {
-          await storage.commit({ remove: [...(this.hasManifest ? [tabId] : []), ...retiring] });
+          await storage.commit({
+            remove: [...(this.hasManifest ? [tabId] : []), ...removed],
+            put: kept,
+          });
         }
         this.hasManifest = false;
       } else {
@@ -229,21 +257,13 @@ export class SnapshotWriter {
           if (blob === undefined) throw new Error(`The bytes of ${facts.id} are not available`);
           sources.push({ id: facts.id, blob });
         }
-        await storage.commit({
-          put: {
-            tabId,
-            text: JSON.stringify(manifest),
-            sources: manifest.sources.map((s) => s.id),
-          },
-          remove: retiring,
-          sources,
-        });
+        await storage.commit({ put: [record(manifest), ...kept], remove: removed, sources });
         this.hasManifest = true;
         // At the first change, never awaited: Firefox answers persist() only once the person
         // answers its permission prompt, which may be never.
         if (manifest.documents.some((d) => d.changed)) this.askPersistence();
       }
-      for (const id of retiring) this.retiring.delete(id);
+      for (const [id] of retiring) this.retiring.delete(id);
       this.savedAt = this.now();
       this.writeFailed = null;
     } catch (error) {

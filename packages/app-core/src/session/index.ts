@@ -2,6 +2,7 @@
 // listing what a reload or a crash left, restoring or discarding it, and forgetting it all.
 export {
   type DocumentPlace,
+  NewerFormatError,
   parseSessionManifest,
   SESSION_FORMAT,
   type SessionManifest,

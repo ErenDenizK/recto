@@ -61,6 +61,8 @@ export type SessionRestoreOutcome =
   | RestoreOutcome
   /** No kept session has this id (discarded meanwhile), or nothing is kept here. */
   | { readonly ok: false; readonly code: 'missing'; readonly failed: readonly string[] }
+  /** Kept by a newer version of the app: this one cannot read it (`SessionList.newer`). */
+  | { readonly ok: false; readonly code: 'newer'; readonly failed: readonly string[] }
   /** Another tab is restoring or discarding it right now. */
   | { readonly ok: false; readonly code: 'taken'; readonly failed: readonly string[] };
 
@@ -155,7 +157,7 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
     return {
       tabId,
       status,
-      list: () => Promise.resolve({ sessions: [], damaged: [] }),
+      list: () => Promise.resolve({ sessions: [], damaged: [], newer: [] }),
       restore: () => Promise.resolve({ ok: false, code: 'missing', failed: [] }),
       discard: () => Promise.resolve(false),
       forgetEverything: () => Promise.resolve(true),
@@ -247,18 +249,21 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
     restore: async (id, restoreOptions) => {
       const result = await withClaim(id, async (release) => {
         try {
-          const { manifests, damaged } = await readKeptManifests(storage, new Set(), previous);
-          const manifest = manifests.find((m) => m.tabId === id);
+          const kept = await readKeptManifests(storage, new Set(), previous);
+          const manifest = kept.manifests.find((m) => m.tabId === id);
           if (manifest === undefined) {
             await release();
-            return damaged.includes(id)
-              ? ({ ok: false, code: 'damaged', failed: [] } as const)
-              : ({ ok: false, code: 'missing', failed: [] } as const);
+            const code = kept.damaged.includes(id)
+              ? 'damaged'
+              : kept.newer.includes(id)
+                ? 'newer'
+                : 'missing';
+            return { ok: false, code, failed: [] } as const;
           }
-          const outcome = await restoreSession(storage, manifest, restoreOptions);
-          // Its manifest goes in the same write that keeps its documents under this tab. One
-          // that left documents out stays, so their work is not lost: it can be discarded.
-          if (outcome.ok && outcome.failed.length === 0) active.retire([id]);
+          const { outcome, remainder } = await restoreSession(storage, manifest, restoreOptions);
+          // Its manifest goes in the same write that keeps its documents under this tab, or is
+          // replaced there by what is left of it: the documents that may open on another try.
+          if (outcome.ok) active.retire(id, remainder);
           if (outcome.ok) {
             active.noteChange('content');
             await active.flush();

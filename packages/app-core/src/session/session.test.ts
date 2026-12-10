@@ -12,6 +12,7 @@ import {
   type DocumentId,
   rotatePages,
   serializeHistoryTail,
+  setMetadata,
   type SourceId,
 } from '@pdf-editor/document-model';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -131,6 +132,16 @@ function memoryHandle(name: string): WritableFileHandle & { bytes: Uint8Array<Ar
 }
 
 const replace = { confirmReplace: () => Promise.resolve(true), pickerDescription: 'PDF' };
+
+/**
+ * The edit runner's two. No content edit runs in these tests, so the engine holds what the
+ * history shows; the annotations core passes its `runExclusive` and applied edits.
+ */
+const runner = {
+  appliedEdits: (source: SourceId) =>
+    model().workspace.engineEdits.filter((e) => e.source === source),
+  exclusive: <T>(task: () => Promise<T>) => task(),
+};
 
 /** Opens `bytes` in the engine and reads the page rotations, then closes it. */
 async function reopened(bytes: Uint8Array): Promise<number[]> {
@@ -284,9 +295,9 @@ describe('the session', { timeout: 40_000 }, () => {
       withHistory: false,
     });
     expect(model().history.past).toHaveLength(0);
-    // Its manifest stays, so the work of the document left out is not lost.
+    // Its bytes are gone, so it can never come back: the old manifest goes with the write.
     await second.flush();
-    expect((await second.list()).sessions.map((s) => s.tabId)).toEqual([first.tabId]);
+    expect((await second.list()).sessions).toEqual([]);
   });
 
   it('lists a damaged session so it can be discarded, and restores none of it', async () => {
@@ -300,17 +311,99 @@ describe('the session', { timeout: 40_000 }, () => {
     const broken = JSON.parse(record.text) as { history: { present: number } };
     broken.history.present = 99;
     await opened.storage.commit({
-      put: { tabId: record.tabId, text: JSON.stringify(broken), sources: record.sources as never },
+      put: [
+        { tabId: record.tabId, text: JSON.stringify(broken), sources: record.sources as never },
+      ],
     });
-    await opened.storage.commit({ put: { tabId: 'cut-short', text: '{"format":1,', sources: [] } });
+    await opened.storage.commit({
+      put: [{ tabId: 'cut-short', text: '{"format":1,', sources: [] }],
+    });
     opened.storage.close();
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    expect((await second.list()).damaged).toEqual(['cut-short']);
+    // A manifest a newer app wrote is not damaged: listed apart, and not restored here.
+    const later = JSON.stringify({ format: 2, tabId: 'later', savedAt: 1 });
+    const again = await openSessionStorage({ name: dbName });
+    if (!again.ok) throw new Error('no storage');
+    await again.storage.commit({ put: [{ tabId: 'later', text: later, sources: [] }] });
+    again.storage.close();
+    expect(await second.list()).toMatchObject({ damaged: ['cut-short'], newer: ['later'] });
+    expect(await second.restore('later')).toMatchObject({ ok: false, code: 'newer' });
     expect(await second.restore(first.tabId)).toMatchObject({ ok: false, code: 'damaged' });
     expect(await second.restore('cut-short')).toMatchObject({ ok: false, code: 'damaged' });
     expect(model().workspace.documentOrder).toEqual([]);
     expect(await second.discard('cut-short')).toBe(true);
     expect((await second.list()).damaged).toEqual([]);
+  });
+
+  it('a restored document whose change left its pages as opened stays unsaved, and saves', async () => {
+    const first = await load();
+    const { opened } = await model().openFiles([await fixtureFile('simple-text.pdf')]);
+    const doc = opened[0]?.documentId as DocumentId;
+    model().applyOperation(
+      (ws) => setMetadata(ws, doc, { subject: 'Kept across a reload' }),
+      'Subject',
+    );
+    expect(isInFile(model().workspace, doc)).toBe(false);
+    const second = await reload(first);
+    expect((await second.list()).sessions[0]?.documents[0]).toMatchObject({ changed: true });
+    expect(await second.restore(first.tabId)).toMatchObject({ ok: true, restored: [doc] });
+    // Its pages are as opened, but the kept flag says changed: still unsaved.
+    expect(isInFile(model().workspace, doc)).toBe(false);
+    expect(second.shouldWarnBeforeUnload()).toBe(true);
+    const handle = memoryHandle('simple-text.pdf');
+    rememberDocumentHandle(doc, handle);
+    expect(await saveDocument(doc, replace, { deps: runner })).toMatchObject({
+      kind: 'saved',
+      route: 'in-place',
+    });
+    const service = getEngineService();
+    const saved = await service.open(new File([handle.bytes.slice()], 'saved.pdf'));
+    if (!saved.ok) throw new Error(saved.error.message);
+    expect(saved.value.document.metadata).toMatchObject({ subject: 'Kept across a reload' });
+    await service.close(saved.value.id);
+    expect(isInFile(model().workspace, doc)).toBe(true);
+  });
+
+  it('a partly restored session keeps only the documents that did not come back', async () => {
+    const service = getEngineService();
+    service.setPasswordPrompt(() => Promise.resolve('user'));
+    try {
+      const first = await load();
+      const { opened } = await model().openFiles([
+        await fixtureFile('simple-text.pdf'),
+        await fixtureFile('encrypted-aes-256.pdf', 'locked.pdf'),
+      ]);
+      const [plain, locked] = opened.map((o) => o.documentId) as [DocumentId, DocumentId];
+      const second = await reload(first);
+      // The person skips the password this time.
+      service.setPasswordPrompt(() => Promise.resolve(null));
+      expect(await second.restore(first.tabId)).toEqual({
+        ok: true,
+        restored: [plain],
+        failed: ['locked'],
+        withHistory: false,
+      });
+      const third = await reload(second);
+      const listed = await third.list();
+      // No document is listed twice: the old session keeps only the one that did not come back.
+      const ids = listed.sessions.flatMap((s) => s.documents.map((d) => d.id));
+      expect([...ids].sort()).toEqual([plain, locked].sort());
+      expect(
+        listed.sessions.find((s) => s.tabId === first.tabId)?.documents.map((d) => d.id),
+      ).toEqual([locked]);
+      // Another try with the password: only that document comes back, and its session goes.
+      service.setPasswordPrompt(() => Promise.resolve('user'));
+      expect(await third.restore(first.tabId)).toEqual({
+        ok: true,
+        restored: [locked],
+        failed: [],
+        withHistory: false,
+      });
+      await third.flush();
+      expect((await third.list()).sessions.map((s) => s.tabId)).toEqual([second.tabId]);
+    } finally {
+      service.setPasswordPrompt(undefined);
+    }
   });
 
   it('saves the restored document as a verified PDF that carries the change', async () => {
@@ -339,14 +432,19 @@ describe('the session', { timeout: 40_000 }, () => {
         },
       };
     };
-    const refused = await saveDocument(doc, replace, { deps: { assembler: truncating } });
+    const refused = await saveDocument(doc, replace, {
+      deps: { ...runner, assembler: truncating },
+    });
     expect(refused).toMatchObject({ kind: 'failed', code: 'unverified' });
     expect(refused.kind === 'failed' ? refused.problems : []).not.toEqual([]);
     expect(handle.bytes.byteLength).toBe(0);
     expect(isInFile(model().workspace, doc)).toBe(false);
 
     // The real save: written, read back, verified; the dirty flag clears.
-    expect(await saveDocument(doc, replace)).toMatchObject({ kind: 'saved', route: 'in-place' });
+    expect(await saveDocument(doc, replace, { deps: runner })).toMatchObject({
+      kind: 'saved',
+      route: 'in-place',
+    });
     const rotations = await reopened(handle.bytes);
     expect(rotations).toHaveLength(pages);
     expect(rotations[0]).toBe(90);
@@ -451,8 +549,8 @@ describe('which tab lists which session', () => {
     const opened = await openSessionStorage({ name: `${SESSION_DB_NAME}-tabs-${Date.now()}` });
     if (!opened.ok) throw new Error('no storage');
     const storage = opened.storage;
-    await storage.commit({ put: { tabId: 'tab-b', text: manifest('tab-b', 1), sources: [] } });
-    await storage.commit({ put: { tabId: 'tab-a', text: manifest('tab-a', 2), sources: [] } });
+    await storage.commit({ put: [{ tabId: 'tab-b', text: manifest('tab-b', 1), sources: [] }] });
+    await storage.commit({ put: [{ tabId: 'tab-a', text: manifest('tab-a', 2), sources: [] }] });
     const ids = (list: Awaited<ReturnType<typeof listSessions>>) =>
       list.sessions.map((s) => s.tabId);
     // Tab B reloads: its previous id comes first.
@@ -464,6 +562,21 @@ describe('which tab lists which session', () => {
     expect(ids(await listSessions(storage, new Set(['tab-new'])))).toEqual(['tab-a', 'tab-b']);
     // A session another open tab holds is never listed.
     expect(ids(await listSessions(storage, new Set(['tab-a', 'tab-c'])))).toEqual(['tab-b']);
+    // A later format is newer, not damaged; only an unreadable one is damaged.
+    await storage.commit({
+      put: [
+        {
+          tabId: 'tab-later',
+          text: JSON.stringify({ format: 2, tabId: 'tab-later' }),
+          sources: [],
+        },
+        { tabId: 'tab-cut', text: '{"format":1,"tab', sources: [] },
+      ],
+    });
+    expect(await listSessions(storage, new Set())).toMatchObject({
+      damaged: ['tab-cut'],
+      newer: ['tab-later'],
+    });
     await storage.clear();
     storage.close();
   });

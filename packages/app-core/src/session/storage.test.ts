@@ -28,11 +28,9 @@ async function store(name = `${SESSION_DB_NAME}-test-${opened.length}-${Date.now
 }
 
 const src = (id: string) => id as SourceId;
-const put = (tabId: string, sources: string[]) => ({
-  tabId,
-  text: JSON.stringify({ tabId, sources }),
-  sources: sources.map(src),
-});
+const put = (tabId: string, sources: string[]) => [
+  { tabId, text: JSON.stringify({ tabId, sources }), sources: sources.map(src) },
+];
 
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -61,7 +59,7 @@ describe('the session store', () => {
     expect(await (await storage.readSource(src('s1')))?.text()).toBe('%PDF-1.7 a');
     expect(await storage.readSource(src('missing'))).toBeUndefined();
     expect([...(await storage.storedSources())]).toEqual(['s1']);
-    await storage.commit({ put: { ...put('tab-a', ['s1']), text: '{"v":2}' } });
+    await storage.commit({ put: [{ tabId: 'tab-a', text: '{"v":2}', sources: [src('s1')] }] });
     const manifests = await storage.manifests();
     expect(manifests.map((m) => [m.tabId, m.text])).toEqual([['tab-a', '{"v":2}']]);
     const usage = await storage.usage();
