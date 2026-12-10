@@ -1,22 +1,30 @@
 # Deploys the site to GitHub Pages (ADR-0004, ADR-0016): the frozen old app (apps/web) at the
-# site root, the new app (apps/recto) under next/, and the README media and social preview
-# under media/ (docs/specs/presentation.md §2.6).
+# site root, the new app (apps/recto) under next/, one unmerged lane's new app under preview/,
+# and the README media and social preview under media/ (docs/specs/presentation.md §2.6).
 # Actions are pinned to major tags here; Renovate (helpers:pinGitHubActionDigests) rewrites
 # them to commit digests with the tag kept as a comment.
 #
 # Branches: every push to `develop` deploys (the restart's preview, PRC-41, which supersedes
-# ADR-0017 §7's "public site from main only"); a dispatch deploys the branch it is run on.
+# ADR-0017 §7's "public site from main only"), and so do a push to `preview` and a dispatch.
+# Whatever started the run, the root and next/ are built from `develop`.
+#
+# The preview slot (PRC-43): the lead pushes the head of one unmerged visible lane to the
+# branch `preview`. When that branch exists, its new app is built too and served under
+# preview/, stamped with its own commit and `<html data-slot="preview">`. A failed preview
+# build only warns: the site then ships without preview/. A push runs the deploy.yml of the
+# pushed commit, so a lane reaches the slot only if it contains this file's `preview` trigger.
 #
 # Two apps on one origin: the old app's service worker has scope <base>, so it also controls
-# <base>next/, but its navigation fallback answers only <base> and <base>index.html
-# (apps/web/vite.config.ts, navigateFallbackAllowlist, there since its first build). A
-# navigation to next/ therefore always reaches the network and gets the new app's own page.
-# The new app registers no service worker yet. Proof: tools/dev/preview-sw-check.js.
+# <base>next/ and <base>preview/, but its navigation fallback answers only <base> and
+# <base>index.html (apps/web/vite.config.ts, navigateFallbackAllowlist, there since its first
+# build). A navigation to next/ or preview/ therefore always reaches the network and gets the
+# new app's own page. The new app registers no service worker yet. Proof:
+# tools/dev/preview-sw-check.js.
 name: Deploy
 
 on:
   push:
-    branches: [develop]
+    branches: [develop, preview]
   workflow_dispatch:
 
 permissions:
@@ -35,7 +43,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      # `develop`, never the ref that started the run: a push to `preview` must not change
+      # what the root and next/ serve.
       - uses: actions/checkout@v7
+        with:
+          ref: develop
 
       - uses: pnpm/action-setup@v6 # version read from "packageManager"
 
@@ -62,9 +74,10 @@ jobs:
 
       # Project sites live under /<repository>/. With a custom domain (repository variable
       # CUSTOM_DOMAIN), the site is served from the domain root instead. Every workspace but
-      # the new app, which is built next under its own base.
+      # the new app, which is built next under its own base. Both apps stamp the build with
+      # GITHUB_SHA, the commit that started the run; each is given the commit it is built from.
       - name: Build
-        run: pnpm -r --workspace-concurrency=1 --filter '!@pdf-editor/recto' build
+        run: GITHUB_SHA="$(git rev-parse HEAD)" pnpm -r --workspace-concurrency=1 --filter '!@pdf-editor/recto' build
         env:
           VITE_BASE_PATH: ${{ vars.CUSTOM_DOMAIN && '/' || format('/{0}/', github.event.repository.name) }}
           # A deploy never ships without the package (assets.ts fails instead of skipping).
@@ -73,7 +86,7 @@ jobs:
       # The new app at <base>next/. Its page carries the build stamp
       # (`<html data-build="<sha> <time>">`, apps/recto/src/build.ts).
       - name: Build new app
-        run: pnpm --filter @pdf-editor/recto build
+        run: GITHUB_SHA="$(git rev-parse HEAD)" pnpm --filter @pdf-editor/recto build
         env:
           VITE_BASE_PATH: ${{ vars.CUSTOM_DOMAIN && '/next/' || format('/{0}/next/', github.event.repository.name) }}
 
@@ -82,6 +95,76 @@ jobs:
           set -euo pipefail
           test ! -e apps/web/dist/next
           cp -R apps/recto/dist apps/web/dist/next
+
+      # The preview slot (PRC-43): the new app of the branch `preview`, when it exists, at
+      # <base>preview/. Any of these steps may fail without stopping the deploy of `develop`;
+      # the last one then warns and the site ships without preview/.
+      - name: Find preview branch
+        id: preview
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          if git ls-remote --exit-code origin refs/heads/preview > /dev/null; then
+            echo 'exists=true' >> "$GITHUB_OUTPUT"
+          else
+            code=$?
+            # 2: no such branch, so today's deploy. Anything else is a failure.
+            [ "$code" = 2 ] || exit "$code"
+            echo 'exists=false' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out preview
+        id: preview-checkout
+        if: ${{ steps.preview.outputs.exists == 'true' }}
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          ref: preview
+          path: preview-src
+
+      - name: Install preview
+        id: preview-install
+        if: ${{ steps.preview-checkout.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        working-directory: preview-src
+        run: pnpm install --frozen-lockfile
+
+      # Stamped with the preview commit; the base marks it `<html data-slot="preview">`
+      # (apps/recto/vite.config.ts).
+      - name: Build preview
+        id: preview-build
+        if: ${{ steps.preview-install.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        working-directory: preview-src
+        run: GITHUB_SHA="$(git rev-parse HEAD)" pnpm --filter @pdf-editor/recto build
+        env:
+          VITE_BASE_PATH: ${{ vars.CUSTOM_DOMAIN && '/preview/' || format('/{0}/preview/', github.event.repository.name) }}
+
+      - name: Add preview under preview/
+        id: preview-add
+        if: ${{ steps.preview-build.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          test ! -e apps/web/dist/preview
+          cp -R preview-src/apps/recto/dist apps/web/dist/preview
+
+      - name: Warn about preview
+        if: ${{ steps.preview.outcome == 'failure' || (steps.preview.outputs.exists == 'true' && steps.preview-add.outcome != 'success') }}
+        env:
+          OUTCOMES: >-
+            Find preview branch=${{ steps.preview.outcome }};
+            Check out preview=${{ steps.preview-checkout.outcome }};
+            Install preview=${{ steps.preview-install.outcome }};
+            Build preview=${{ steps.preview-build.outcome }};
+            Add preview under preview/=${{ steps.preview-add.outcome }}
+        run: |
+          set -euo pipefail
+          rm -rf apps/web/dist/preview
+          failed=$(tr ';' '\n' <<< "$OUTCOMES" | sed -n 's/^ *\(.*\)=\(failure\|cancelled\)$/\1/p' | head -n 1)
+          echo "::warning title=Preview not deployed::The step \"${failed:-unknown}\" failed, so this deploy ships without preview/."
 
       # Not the Pages artifact yet: the `pages` job adds media/ to it first.
       - name: Upload site
