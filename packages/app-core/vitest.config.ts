@@ -6,6 +6,8 @@ import { defineConfig } from 'vitest/config';
 import { chromiumLaunchOptions } from '../../tooling/playwright-chromium.ts';
 
 export default defineConfig({
+  // Pre-bundled up front: a dependency discovered mid-run reloads the browser.
+  optimizeDeps: { include: ['zustand/vanilla'] },
   test: {
     include: ['src/**/*.test.ts'],
     browser: {
