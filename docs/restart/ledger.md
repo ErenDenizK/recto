@@ -35,6 +35,8 @@ lane's result is known and reads the table every Saturday (`working.md`, rule 7)
 | 2026-12-10 | Search core (#218) | builder | 304K | 41 | Merged after a second pass on ligature text. |
 | 2026-12-10 | Join of the cores (#219) | builder | 439K | 58 | Merged after review. Found that text edits were never recorded or replayed: three lanes green alone, broken together. |
 | 2026-12-10 | Review of the join | builder | 102K | 3 | No blocker. Showed the whole-session test did not prove the restore replay; fixed. |
+| 2026-12-10 | Image core (#221), preview slot (#222), fold (#223), forget everything (#224), session write cost (#226) | builder | not recorded | n/a | All merged; the preview slot and the session change were reviewed. Per-lane totals were lost when the lead's context was summarised. |
+| 2026-12-10 | First real screen, open and read (#227) | builder | about 1.5M over three rounds | n/a | Waits for the owner. Round one missed the approved prototype because the brief did not name it: about 600K wasted, the lead's mistake (PRC-44). |
 
 Lanes run earlier on 2026-12-10 (scaffold #201, brand lab, feature table, glass study and spike,
 port plan, decisions docs) were not recorded per lane.

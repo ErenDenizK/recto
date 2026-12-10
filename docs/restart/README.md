@@ -11,12 +11,18 @@ full rows.
 - Merged into `develop`: the scaffold and the fast checks (#201), the working system and this
   memory (#204), the preview deploy (#205), and in `packages/app-core` the engine bridge (#202),
   viewer and motion (#203), workspace and files (#206), signatures (#207), ink (#208), text
-  editing (#210), pages (#213), annotations (#214), session and save (#215), search (#218), and
-  the join that proves them together (#219). In `apps/recto`: the reader surface (#216) and the
+  editing (#210), pages (#213), annotations (#214), session and save (#215), search (#218), the
+  join that proves them together (#219), images (#221), matching across composed and decomposed
+  letters (#223), one call that forgets everything (#224) and a small view record for the
+  session (#226). In `apps/recto`: the reader surface (#216) and the
   design foundation, with its pieces shown at `#system` (#217). Pull requests and `develop` run
   the checks in `pr.yml`.
 - Every push to `develop` deploys: the old app at the site root, the new app at `/recto/next/`
-  with a build stamp on `<html data-build>` (PRC-41).
+  with a build stamp on `<html data-build>` (PRC-41), and one unmerged lane's new app at
+  `/recto/preview/` when the branch `preview` exists (PRC-43, #222). The Pages environment
+  admits deploys from `develop` only: a push to `preview` builds and is then refused, so the
+  slot is filled by the next push to `develop`. A dispatch on a commit that is already deployed
+  reported success and left the live site unchanged (seen once, 2026-12-10).
 - The cores are proven together by `packages/app-core/src/together.engine.test.ts`: one whole
   session against the real engine and real IndexedDB (open, scroll and zoom, marks, a text edit,
   a signature, page moves, reload and restore, undo, close and undo, save and reopen, forget).
@@ -24,8 +30,8 @@ full rows.
 - One replay for content edits: every engine edit is an entry of `Workspace.engineEdits`,
   executed and replayed by the runner in `annotations/edit-runner.ts`, in the order made. No
   core edits a document outside it. A core that keeps bytes by id registers a preparer.
-- In progress: the first real screen, open and read in the approved frame (the owner sees it
-  before it merges), and the image core, moving onto the shared replay.
+- Waiting for the owner's look: the first real screen, open and read in the approved frame
+  (#227, on the preview slot). It does not merge before he has seen it.
 - Approved by the owner: the frame, side rail with glass (DSN-102).
 
 ## Left for the interface lanes
@@ -56,11 +62,14 @@ builds on it does not have to rediscover it:
   the storage-full notice, the forget-everything confirmation, a password again for an
   encrypted file on restore, and it must say which document did not replay its edits
   (`replayFailed`) and that a manifest is from a newer build (`newer`, no discard offered).
-  Forgetting everything is six calls, one per store; there is no single function yet. Another
-  open tab writes its documents again at its next change.
+  Forgetting everything is `forgetEverything(held)` from `@pdf-editor/app-core/forget`; the app
+  also clears its own `recto2:rail-dock`. A change of view alone writes a record under 1 KB; a
+  change of content still writes the whole manifest. Another open tab writes its documents
+  again at its next change.
 - **Search (#218).** The field, the counter's wording, the highlights (the current one apart),
-  the ticks on the scroll bar and the landing motion are interface work. A precomposed letter
-  does not find its decomposed form: the fold does no NFC.
+  the ticks on the scroll bar and the landing motion are interface work.
+- **Images (#221).** A replacement image travels inside its edit, at most 8 MiB (PF-27); the
+  interface owns picking, the handles' drawing and the too-large and unsupported notices.
 - **Reader (#216).** Real touch pinch is untested (no touch device in the build machine). A
   pinch past fit page settles back: the zoom controller's `chip` and `enterGrid` have nothing to
   drive until the pages mode exists. Fit width has no maximum width. The sample document is the
@@ -97,6 +106,8 @@ builds on it does not have to rediscover it:
   options.
 - PRC-44: one or two agents at a time; reviews only for risky changes. The pieces must work
   together, so each wave of lanes is joined and proven before the next (PRC-42).
+- PRC-43: one unmerged visible lane at a time is live at `preview/`.
+- PF-27, PF-28: image edits ride the shared replay; the session keeps a small view record.
 - PRC-40: the working system in [working.md](working.md); the old operating documents are a
   record and are not followed.
 
