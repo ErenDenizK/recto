@@ -22,6 +22,19 @@ lane's result is known and reads the table every Saturday (`working.md`, rule 7)
 | 2026-12-10 | Ink core (#208) | builder | 352K | 37 | Merged. 150 of 231 old tests ported. |
 | 2026-12-10 | Review of the ink core | builder | 112K | 2 | "No formula changed" holds, file by file. Four unported pieces the maker had not named; see README. |
 | 2026-12-10 | Side rail screen with glass, one proportion system | builder | 165K | 40 | With the owner. 436 of 436 measured checks. Glass costs about five times a plain frame on software GL. |
+| 2026-12-10 | Text-editing core (#210) | builder | 534K | 58 | Merged after review. Replace-all was written new: the old app had only Find; the lead's brief was wrong about that. |
+| 2026-12-10 | Review of the text-editing core | builder | 77K | 3 | No blocker; eight fixes, all made. |
+| 2026-12-10 | Frame page: optical calibration and three grounds | builder | 342K | 24 | With the owner. Glass drawn 0.5 px inside its box; one shadow recipe. |
+| 2026-12-10 | Pages core (#213) | builder | 90K | 43 | Merged. 78 tests. Not reviewed independently. |
+| 2026-12-10 | Annotations core (#214) | builder | 262K | 63 | Merged after review: three small fixes. |
+| 2026-12-10 | Review of the annotations core | builder | 125K | 3 | No blocker. Traced the close-then-undo race by hand: correct. |
+| 2026-12-10 | Session and save core (#215) | builder | 398K | 65 | Merged after review: one blocker and four fixes. |
+| 2026-12-10 | Review of the session and save core | builder | 92K | 2 | Blocker: a restored document with changes could come back as saved. No test had caught it. |
+| 2026-12-10 | Reader surface (#216) | builder | 160K | 54 | Merged. Looked at by the lead; checked live on the preview. |
+| 2026-12-10 | Design foundation (#217) | builder | 349K | 83 | Merged. 495 measured checks. The lead resolved the merge with the reader. |
+| 2026-12-10 | Search core (#218) | builder | 304K | 41 | Merged after a second pass on ligature text. |
+| 2026-12-10 | Join of the cores (#219) | builder | 439K | 58 | Merged after review. Found that text edits were never recorded or replayed: three lanes green alone, broken together. |
+| 2026-12-10 | Review of the join | builder | 102K | 3 | No blocker. Showed the whole-session test did not prove the restore replay; fixed. |
 
 Lanes run earlier on 2026-12-10 (scaffold #201, brand lab, feature table, glass study and spike,
 port plan, decisions docs) were not recorded per lane.

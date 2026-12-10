@@ -1,0 +1,78 @@
+/**
+ * Opening files into the reader: the picker, a drop, the sample, and what a failure means to
+ * the person. Files go through app-core (`openDocuments` records Recents; `openSample` keeps
+ * the sample out of them), so the workspace's active document is what the reader shows.
+ */
+import type { EngineFailure } from '@pdf-editor/app-core/engine';
+import { filterPdfFiles, openDocuments, openSample } from '@pdf-editor/app-core/files';
+
+import { getLocale } from '../i18n';
+
+/** Why a file did not open, as the reader words it. */
+export type OpenFailure =
+  | { readonly kind: 'broken'; readonly name: string }
+  | { readonly kind: 'not-pdf'; readonly name: string }
+  | { readonly kind: 'sample' };
+
+/** PDFium finds the header within the first 1024 bytes (it repairs junk before it). */
+const HEADER_REACH = 1024;
+const HEADER = '%PDF-';
+
+/** Whether `bytes` carry a PDF header where a reader looks for one. */
+export function hasPdfHeader(bytes: Uint8Array): boolean {
+  const text = String.fromCharCode(...bytes.subarray(0, HEADER_REACH + HEADER.length));
+  return text.includes(HEADER);
+}
+
+/**
+ * What the person is told about a file that did not open: a skipped password is no failure
+ * (they chose it); a file without a PDF header is "not a PDF"; anything else, a damaged file.
+ */
+export async function failureOf(
+  file: File,
+  error: EngineFailure,
+): Promise<OpenFailure | undefined> {
+  if (error.code === 'password-cancelled') return undefined;
+  if (error.code === 'corrupt' || error.code === 'read-failed') {
+    try {
+      const head = new Uint8Array(await file.slice(0, HEADER_REACH + HEADER.length).arrayBuffer());
+      if (!hasPdfHeader(head)) return { kind: 'not-pdf', name: file.name };
+    } catch {
+      // Unreadable: it is damaged as far as anyone can tell.
+    }
+  }
+  return { kind: 'broken', name: file.name };
+}
+
+/**
+ * Opens what the person picked or dropped. Files that are not PDFs by name or type are not
+ * offered to the engine; the first failure is returned (the reader shows one message).
+ */
+export async function openFiles(files: readonly File[]): Promise<OpenFailure | undefined> {
+  const pdfs = filterPdfFiles(files);
+  const [first] = files;
+  if (pdfs.length === 0)
+    return first === undefined ? undefined : { kind: 'not-pdf', name: first.name };
+  const report = await openDocuments(pdfs);
+  for (const skipped of report.skipped) {
+    const file = pdfs.find((candidate) => candidate.name === skipped.name);
+    const failure =
+      file === undefined
+        ? ({ kind: 'broken', name: skipped.name } as const)
+        : await failureOf(file, skipped.error);
+    if (failure !== undefined) return failure;
+  }
+  return undefined;
+}
+
+/** The sample shipped in `public/sample/`, in the interface's language. */
+export function sampleUrl(): string {
+  return `${import.meta.env.BASE_URL}sample/recto-sample-${getLocale()}.pdf`;
+}
+
+/** Opens a fresh copy of the sample. */
+export async function openTheSample(): Promise<OpenFailure | undefined> {
+  const opened = await openSample(sampleUrl(), getLocale());
+  if (opened.ok) return undefined;
+  return { kind: 'sample' };
+}

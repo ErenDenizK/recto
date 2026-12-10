@@ -1,0 +1,113 @@
+/*
+ * The new app's tokens (DSN-99, DSN-103): every colour, both themes, the type, the shadows and
+ * the durations. Measures are not here: they come from system.ts (`cssVars()`), the one
+ * proportion system, set on the stage. The glass reads its tone from the `--glass-*` and
+ * `--ground` / `--ink` properties below (glass/index.ts `readTone`), and the solid fallback
+ * paints with `--solid`, so glass and solid come from this one file.
+ *
+ * A theme applies to the element that carries `data-theme` and everything inside it.
+ */
+@import './fonts/fonts.css';
+
+:root,
+[data-theme='day'] {
+  /* The "Öğle" blues: the stage's ground, ink and its quieter second, the one accent. */
+  --ground: #dbe9fb;
+  --outer: #f1f5fb;
+  --ink: #0b1a2e;
+  --ink-2: #44566e;
+  --accent: #1f5fc4;
+  --accent-mid: #4a8fe0;
+  --on-accent: #ffffff;
+  /* The selected control's fill and ink, a pointer's hover wash, hairlines. */
+  --puck: #cfe1f9;
+  --puck-ink: #1f5fc4;
+  --hover: rgba(11, 26, 46, 0.06);
+  --hair: rgba(11, 26, 46, 0.12);
+  --swatch-ring: rgba(11, 26, 46, 0.14);
+  /* Plain surfaces, the solid fallback of a glass piece, the paper, the tooltip. */
+  --surface: #ffffff;
+  --solid: #f2f7fe;
+  --paper: #ffffff;
+  --tip-bg: #0b1a2e;
+  --tip-ink: #ffffff;
+  /* One shadow recipe for glass and solid pieces (the glass's OPTICS: y 4, blur 16, spread -6),
+     so a glass piece and the solid button beside it sit on the same shadow. The glass reads
+     its colour and strength from --shadow-colour and --shadow-alpha. */
+  --shadow-colour: #0b1a2e;
+  --shadow-alpha: 0.2;
+  --shadow-piece: 0 4px 16px -6px rgba(11, 26, 46, 0.2);
+  --shadow-paper: 0 12px 32px -14px rgba(11, 26, 46, 0.3);
+  /* The glass: tint over what shows through and its cover (the grown menu's denser), the
+     backdrop's saturation and brightness, the tone the legibility floor mixes towards, the rim
+     light, the press light's whiteness. */
+  --glass-tint: #f6f9fe;
+  --glass-tint-alpha: 0.36;
+  --glass-menu-alpha: 0.7;
+  --glass-saturate: 1.05;
+  --glass-brightness: 1.02;
+  --glass-floor: #eef4fc;
+  --glass-rim: 0.55;
+  --glass-press: 0.28;
+}
+
+[data-theme='day'] {
+  color-scheme: light;
+}
+
+/* Night keeps a dark, clear body with a brighter rim, so over white paper it still reads as
+   glass and not as a flat grey tile. */
+[data-theme='night'] {
+  color-scheme: dark;
+  --ground: #0b1a2e;
+  --outer: #060d18;
+  --ink: #e6edf7;
+  --ink-2: #a3b4cc;
+  --accent: #1f5fc4;
+  --accent-mid: #4a8fe0;
+  --on-accent: #ffffff;
+  --puck: #1e3d68;
+  --puck-ink: #b6d3f7;
+  --hover: rgba(230, 237, 247, 0.08);
+  --hair: rgba(230, 237, 247, 0.12);
+  --swatch-ring: rgba(230, 237, 247, 0.45);
+  --surface: #12243d;
+  --solid: #142842;
+  --paper: #ffffff;
+  --tip-bg: #e6edf7;
+  --tip-ink: #0b1a2e;
+  --shadow-colour: #000000;
+  --shadow-alpha: 0.5;
+  --shadow-piece: 0 4px 16px -6px rgba(0, 0, 0, 0.5);
+  --shadow-paper: 0 14px 36px -12px rgba(0, 0, 0, 0.6);
+  --glass-tint: #0f2038;
+  --glass-tint-alpha: 0.7;
+  --glass-menu-alpha: 0.84;
+  --glass-saturate: 1;
+  --glass-brightness: 0.62;
+  --glass-floor: #13253f;
+  --glass-rim: 0.62;
+  --glass-press: 0.14;
+}
+
+:root {
+  /* Type: Funnel Display for the wordmark and headings, Funnel Sans for the interface. */
+  --font-brand: 'Funnel Display', ui-sans-serif, system-ui, sans-serif;
+  --font-ui: 'Funnel Sans', ui-sans-serif, system-ui, sans-serif;
+  --type-ui: 500 15px / 20px var(--font-ui);
+  --type-small: 400 13px / 18px var(--font-ui);
+  --type-brand: 600 24px / 1 var(--font-brand);
+  --type-brand-tracking: -0.03em;
+  /* Motion: a quick fade (tooltips, a pressed button) and a short one; springs are in
+     glass/look.ts. Reduced motion drops both. */
+  --dur-quick: 120ms;
+  --dur: 160ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-quick: 0ms;
+    --dur: 0ms;
+  }
+}

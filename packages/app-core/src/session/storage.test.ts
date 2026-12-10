@@ -1,0 +1,186 @@
+/**
+ * The session store in a real browser (Vitest browser mode, Chromium, real IndexedDB): its
+ * names, a commit that lands whole or not at all (a refusal for space leaves nothing half
+ * written), the sources no manifest names going in the same transaction, Forget everything,
+ * and the probe that tells a refused store from none. Ported in part from the old app's
+ * `session/storage.test.ts` (an OPFS store; the WebKit worker and `.tmp` copies it tested are
+ * gone with OPFS).
+ */
+import type { SourceId } from '@pdf-editor/document-model';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { STORAGE_PREFIX } from '../index';
+import {
+  MANIFESTS_STORE,
+  openSessionStorage,
+  SESSION_DB_NAME,
+  type SessionStorage,
+  SOURCES_STORE,
+} from './storage';
+
+const opened: { storage: SessionStorage; name: string }[] = [];
+
+async function store(name = `${SESSION_DB_NAME}-test-${opened.length}-${Date.now()}`) {
+  const result = await openSessionStorage({ name });
+  if (!result.ok) throw new Error(`IndexedDB unavailable: ${result.reason}`);
+  opened.push({ storage: result.storage, name });
+  return result.storage;
+}
+
+const src = (id: string) => id as SourceId;
+const put = (tabId: string, sources: string[]) => [
+  { tabId, text: JSON.stringify({ tabId, sources }), sources: sources.map(src) },
+];
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const { storage, name } of opened.splice(0)) {
+    storage.close();
+    await new Promise((resolve) => {
+      const req = indexedDB.deleteDatabase(name);
+      req.onsuccess = req.onerror = req.onblocked = resolve;
+    });
+  }
+});
+
+describe('the session store', () => {
+  it('names its database and stores with the new app’s prefix', () => {
+    expect(SESSION_DB_NAME.startsWith(STORAGE_PREFIX)).toBe(true);
+    expect(MANIFESTS_STORE.startsWith(STORAGE_PREFIX)).toBe(true);
+    expect(SOURCES_STORE.startsWith(STORAGE_PREFIX)).toBe(true);
+  });
+
+  it('writes a manifest with its sources, reads them back, and replaces it', async () => {
+    const storage = await store();
+    await storage.commit({
+      put: put('tab-a', ['s1']),
+      sources: [{ id: src('s1'), blob: new Blob(['%PDF-1.7 a']) }],
+    });
+    expect(await (await storage.readSource(src('s1')))?.text()).toBe('%PDF-1.7 a');
+    expect(await storage.readSource(src('missing'))).toBeUndefined();
+    expect([...(await storage.storedSources())]).toEqual(['s1']);
+    await storage.commit({ put: [{ tabId: 'tab-a', text: '{"v":2}', sources: [src('s1')] }] });
+    const manifests = await storage.manifests();
+    expect(manifests.map((m) => [m.tabId, m.text])).toEqual([['tab-a', '{"v":2}']]);
+    const usage = await storage.usage();
+    expect(usage).toEqual({ bytes: 10 + 7, sources: 1, manifests: 1 });
+  });
+
+  it('drops the bytes no manifest names any more, and keeps those another tab needs', async () => {
+    const storage = await store();
+    const bytes = (id: string) => ({ id: src(id), blob: new Blob([id]) });
+    await storage.commit({ put: put('tab-a', ['s1', 's2']), sources: [bytes('s1'), bytes('s2')] });
+    await storage.commit({ put: put('tab-b', ['s2']) });
+    // Tab A closes its first file: s1 goes, s2 stays for both.
+    await storage.commit({ put: put('tab-a', ['s2']) });
+    expect([...(await storage.storedSources())]).toEqual(['s2']);
+    // Tab B is discarded: s2 stays for tab A.
+    await storage.commit({ remove: ['tab-b'] });
+    expect([...(await storage.storedSources())]).toEqual(['s2']);
+    await storage.commit({ remove: ['tab-a'] });
+    expect(await storage.usage()).toEqual({ bytes: 0, sources: 0, manifests: 0 });
+  });
+
+  it('refuses a manifest whose sources are not stored, and writes nothing of it', async () => {
+    const storage = await store();
+    await expect(storage.commit({ put: put('tab-a', ['nowhere']) })).rejects.toMatchObject({
+      code: 'failed',
+    });
+    expect(await storage.manifests()).toEqual([]);
+  });
+
+  it('a write refused for space leaves the store as it was: nothing half written', async () => {
+    const storage = await store();
+    await storage.commit({
+      put: put('tab-a', ['s1']),
+      sources: [{ id: src('s1'), blob: new Blob(['first']) }],
+    });
+    const before = await storage.usage();
+    // The browser refuses the space as the manifest goes in, after the new source's bytes.
+    const putRecord = Object.getOwnPropertyDescriptor(IDBObjectStore.prototype, 'put')?.value as (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['put']>
+    ) => IDBRequest<IDBValidKey>;
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['put']>
+    ) {
+      if (this.name === MANIFESTS_STORE) throw new DOMException('full', 'QuotaExceededError');
+      return putRecord.apply(this, args);
+    });
+    await expect(
+      storage.commit({
+        put: put('tab-a', ['s1', 's2']),
+        sources: [{ id: src('s2'), blob: new Blob(['second, twenty megabytes of it']) }],
+      }),
+    ).rejects.toMatchObject({ code: 'quota' });
+    vi.restoreAllMocks();
+    expect(await storage.usage()).toEqual(before);
+    expect([...(await storage.storedSources())]).toEqual(['s1']);
+    expect(JSON.parse((await storage.manifests())[0]?.text ?? '')).toMatchObject({
+      sources: ['s1'],
+    });
+  });
+
+  it('Forget everything empties the database, and the store works again after it', async () => {
+    const storage = await store();
+    await storage.commit({
+      put: put('tab-a', ['s1']),
+      sources: [{ id: src('s1'), blob: new Blob(['x']) }],
+    });
+    await storage.clear();
+    expect(await storage.manifests()).toEqual([]);
+    expect(await storage.storedSources()).toEqual(new Set());
+    expect(await storage.usage()).toEqual({ bytes: 0, sources: 0, manifests: 0 });
+    await storage.commit({
+      put: put('tab-a', ['s1']),
+      sources: [{ id: src('s1'), blob: new Blob(['again']) }],
+    });
+    expect(await (await storage.readSource(src('s1')))?.text()).toBe('again');
+  });
+
+  it('a Forget everything from another tab does not break this tab’s next write', async () => {
+    const name = `${SESSION_DB_NAME}-shared-${Date.now()}`;
+    const mine = await store(name);
+    const other = await store(name);
+    await mine.commit({
+      put: put('tab-a', ['s1']),
+      sources: [{ id: src('s1'), blob: new Blob(['1']) }],
+    });
+    await other.clear();
+    await mine.commit({
+      put: put('tab-a', ['s1']),
+      sources: [{ id: src('s1'), blob: new Blob(['2']) }],
+    });
+    expect(await (await mine.readSource(src('s1')))?.text()).toBe('2');
+  });
+});
+
+describe('openSessionStorage', () => {
+  it('says unsupported without IndexedDB', async () => {
+    expect(await openSessionStorage({ factory: undefined })).toEqual({
+      ok: false,
+      reason: 'unsupported',
+    });
+  });
+
+  it('keeps nothing when storage never answers', async () => {
+    const hanging = { open: () => ({}) } as unknown as IDBFactory;
+    expect(await openSessionStorage({ factory: hanging, timeoutMs: 50 })).toEqual({
+      ok: false,
+      reason: 'timeout',
+    });
+  });
+
+  it('says refused when storage is refused (a private window)', async () => {
+    const refusing = {
+      open: () => {
+        throw new DOMException('denied', 'SecurityError');
+      },
+    } as unknown as IDBFactory;
+    expect(await openSessionStorage({ factory: refusing })).toEqual({
+      ok: false,
+      reason: 'refused',
+    });
+  });
+});

@@ -211,6 +211,8 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-100](decisions/design.md) | Rejected where stated: texture on glass, long intros, about pages, template READMEs, ornate or machine-made text | In force | 2026-12-10 |
 | [DSN-101](decisions/design.md) | Side rail layout; rail docks left or bottom, movable; modes are an icon pill at the top; one proportion system for all pieces | In force | 2026-12-10 |
 | [DSN-102](decisions/design.md) | Frame approved: side rail with glass as in the second look; glass and solid pieces calibrated by eye; atmosphere shown as options | In force | 2026-12-10 |
+| [DSN-103](decisions/design.md) | New app's tokens in tokens.css, measures in system.ts; one shadow for glass and solid; Funnel self-hosted | In force | 2026-12-10 |
+| [DSN-104](decisions/design.md) | The pieces: React components on Base UI, shown at #system; flyout placed by system.ts, not a Base UI popover | In force | 2026-12-10 |
 
 ## Motion
 
@@ -273,6 +275,7 @@ Full rows: [`decisions/glass.md`](decisions/glass.md).
 | [GLS-27](decisions/glass.md) | The light theme's hover is a soft ink wash (lead's call, R22 brief C-7; owner: "a dark shade could work; I never use… | Superseded by PRD-42 (no light theme) | 2026-10-17 |
 | [GLS-28](decisions/glass.md) | New app's glass: own WebGL glass with the reference's rules and behaviours, not its library; ships if the owner agrees | In force; the owner agreed to ship glass (GLS-29) | 2026-12-10 |
 | [GLS-29](decisions/glass.md) | Glass is in, on floating controls only; solid fallback with the same shapes | In force | 2026-12-10 |
+| [GLS-30](decisions/glass.md) | Glass engine: GlassLayer.draw(groups, pages, tone, dpr), ground as a source; solid when no WebGL2, lost or asked | In force | 2026-12-10 |
 
 ## Ink
 
@@ -458,7 +461,7 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PRC-39](decisions/process.md) | Owner decides taste, lead technique; one maker per lane; owner sees changes first; HQ, heartbeats, metrics retired | In force | 2026-12-10 |
 | [PRC-40](decisions/process.md) | The restart's working system: `docs/restart/working.md`, the `maker` agent, old operating docs kept as record | In force | 2026-12-10 |
 | [PRC-41](decisions/process.md) | Every push to `develop` deploys; old app at the root, new app under `next/` with a build stamp; media by hand | In force | 2026-12-10 |
-| [PRC-42](decisions/process.md) | The budget is the lead's within reason: tier and parallelism raised where it pays; working rules unchanged | In force | 2026-12-10 |
+| [PRC-42](decisions/process.md) | Until Saturday 2026-12-12 07:00 the budget is the lead's within reason; lanes of a wave are proven together before the next | In force | 2026-12-10 |
 
 ## Foundations (ADR titles)
 
