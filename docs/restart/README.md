@@ -8,11 +8,43 @@ full rows.
 - The old app, `apps/web`, is frozen. It stays buildable and live at
   erendenizk.github.io/recto. Nobody edits it except to keep it building.
 - The new app, `apps/recto`, and its UI-free core, `packages/app-core`, are being built beside it.
-- PR #201 is merged: the scaffold and the fast checks. Pull requests and `develop` run the checks
-  in `pr.yml`.
-- Open: the engine bridge (PR #202) and the viewer and motion core (PR #203).
-- In progress: the preview deploy lane and the glass prototype.
-- With the owner: three layout directions.
+- Merged into `develop`: the scaffold and the fast checks (#201), the engine bridge (#202), the
+  viewer and motion core (#203), the working system and this memory (#204), the preview deploy
+  (#205), the workspace and files core (#206), the saved-signature core (#207) and the ink core
+  (#208). Pull requests and `develop` run the checks in `pr.yml`.
+- Every push to `develop` deploys: the old app at the site root, the new app at `/recto/next/`
+  with a build stamp on `<html data-build>` (PRC-41).
+- In progress, with no visible surface: the text-editing core.
+- With the owner: the side rail screen with glass on one proportion system (the page is on the
+  lead's session branch under `docs/restart/shell-v2/` until he has answered).
+
+## Left for the interface lanes
+
+The core lanes carried logic over without an interface. What each left undone, so the lane that
+builds on it does not have to rediscover it:
+
+- **Ink (#208).** The burst session is not ported, only its joining rule: the open burst and
+  its pause timer, appending a stroke into the same Ink, undoing one stroke inside a burst and
+  the rules that close a burst. Until it is, every stroke is its own annotation and undo step.
+  `penWritesWithoutMarkup` is gone from the input policy while `viewer/hit-order.ts`
+  (`showsPenHint`) still takes it: the new app treats it as always on (roadmap, phase 3). The
+  old highlighter preview (constant width, opacity 1, multiply blend) is not ported, so the
+  interface must draw the live highlighter itself. `erasePlan` leaves stamping `modified` and
+  the author on updated inks to the caller. The interface owns the canvases, coalesced and
+  predicted events, the frame loop, timers, the shape chip and the morph spring.
+- **Workspace and files (#206).** After undoing a close the parked source reopens, but engine
+  edits are not replayed (marked in `syncParking`). The sample PDFs do not ship in `apps/recto`
+  yet. The app words history labels through `setHistoryWording` and installs the password
+  queue with `getEngineService().setPasswordPrompt(requestPassword)`.
+- **Signatures (#207).** A typed signature is an image at 4 px per point and softens past about
+  400 % zoom; its typeface does not ship in `apps/recto` yet. `widthFromPressure` is a local
+  stand-in for the ink core's function.
+- **Viewer (#203).** Search, the landing motion, space-pan and the viewer commands are still in
+  the old app. `resetView()` is unit-tested only.
+- **Tests.** `motion/gesture/dom.test.ts` ("two touches pinch") failed once in a local run with
+  six agents loading the machine and passed in seven further runs and on CI. It sends real
+  touches through the DevTools protocol and sleeps; its cause is not established. If it fails
+  again, find the cause before anything else merges.
 
 ## Decided
 
@@ -33,6 +65,7 @@ full rows.
 - DSN-101: the side rail layout; the tool rail docks left or bottom and the user can move it;
   the modes are an icon-only pill at the top; one proportion system for every piece and menu.
 - GLS-29: glass is in, on floating controls only.
+- PRC-41: every push to `develop` deploys; the new app is previewed under `next/`.
 - PRC-40: the working system in [working.md](working.md); the old operating documents are a
   record and are not followed.
 
