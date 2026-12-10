@@ -214,7 +214,7 @@ function applyPlaces(ws: Workspace, manifest: SessionManifest): void {
     adoptFileFacts(place.id, facts, place.changed, state);
     // The page view returns to the remembered page when it shows the document.
     const fingerprint = documentFingerprint(ws, doc);
-    if (fingerprint !== undefined) rememberPosition(fingerprint, place.page);
+    if (fingerprint !== undefined) rememberPosition(fingerprint, { page: place.page });
   }
   const active = manifest.documents.find((p) => p.id === ws.activeDocument);
   if (active !== undefined) {

@@ -238,7 +238,7 @@ describe('the session', { timeout: 40_000 }, () => {
     expect(viewStore.getState().currentPage).toBe(2);
     const docB = model().workspace.documents[b];
     const print = docB && documentFingerprint(model().workspace, docB);
-    expect(print && recallPosition(print)).toBe(1);
+    expect(print && recallPosition(print)).toEqual({ page: 1 });
     // The dirty flag as it was: a has changes its file does not hold, b is its file.
     expect(isInFile(model().workspace, a)).toBe(false);
     expect(isInFile(model().workspace, b)).toBe(true);

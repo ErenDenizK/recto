@@ -1,7 +1,7 @@
 /**
  * Page navigation helpers: relative and absolute page moves (composing while a scroll is in
- * flight), go-to input parsing (numbers and page labels) and the remembered reading
- * position per document fingerprint. Moves write the view store (`view-store.ts`); the
+ * flight), go-to input parsing (numbers and page labels) and the remembered reading position
+ * (page and zoom) per document fingerprint. Moves write the view store (`view-store.ts`); the
  * document they move in defaults to the reader's active one (`reader.ts`).
  */
 import { effectiveLabel, type VirtualDocument, type Workspace } from '@pdf-editor/document-model';
@@ -9,7 +9,7 @@ import { effectiveLabel, type VirtualDocument, type Workspace } from '@pdf-edito
 import { STORAGE_PREFIX } from '../index';
 import { documentReader } from './reader';
 import { readJson, removeKey, writeJson } from './safe-storage';
-import { type ScrollMotion, viewStore } from './view-store';
+import { type FitMode, type ScrollMotion, viewStore } from './view-store';
 
 // ---------------------------------------------------------------------------
 // Moving between pages
@@ -125,12 +125,27 @@ export function hasCustomLabels(labels: readonly string[]): boolean {
 // Remembered position
 // ---------------------------------------------------------------------------
 
-/** Remembered reading positions, per document fingerprint (see `rememberPosition`). */
+/**
+ * Remembered reading positions, per document fingerprint (see `rememberPosition`). The zoom
+ * joined the page here from the reader's own key (`recto2:reader:zooms:v1`, a preview build's),
+ * which is not read: a zoom kept there is simply not brought back.
+ */
 export const POSITIONS_KEY = `${STORAGE_PREFIX}viewer:positions:v1`;
 const MAX_POSITIONS = 50;
 
-interface StoredPosition {
+/** The zoom a document was read at: a fit that follows the window, or a zoom of its own. */
+export interface RememberedZoom {
+  readonly zoom: number;
+  readonly fit: FitMode | null;
+}
+
+/** Where a document was left: its page, and the zoom once a view noted one. */
+export interface RememberedPosition {
   readonly page: number;
+  readonly zoom?: RememberedZoom;
+}
+
+interface StoredPosition extends RememberedPosition {
   readonly at: number;
 }
 
@@ -146,6 +161,19 @@ export function documentFingerprint(ws: Workspace, doc: VirtualDocument): string
   return [...prints].sort().join('+');
 }
 
+function zoomOf(value: unknown): RememberedZoom | undefined {
+  const v = value as Partial<RememberedZoom> | null | undefined;
+  if (
+    typeof v?.zoom !== 'number' ||
+    !Number.isFinite(v.zoom) ||
+    v.zoom <= 0 ||
+    !(v.fit === null || v.fit === 'width' || v.fit === 'page')
+  ) {
+    return undefined;
+  }
+  return { zoom: v.zoom, fit: v.fit };
+}
+
 function readPositions(): Record<string, StoredPosition> {
   const raw = readJson(POSITIONS_KEY);
   if (typeof raw !== 'object' || raw === null) return {};
@@ -159,29 +187,47 @@ function readPositions(): Record<string, StoredPosition> {
       v.page >= 0 &&
       typeof v.at === 'number'
     ) {
-      out[key] = { page: v.page, at: v.at };
+      const zoom = zoomOf(v.zoom);
+      out[key] = { page: v.page, ...(zoom === undefined ? {} : { zoom }), at: v.at };
     }
   }
   return out;
 }
 
-/** The last page index read in a document with this fingerprint, if remembered. */
-export function recallPosition(fingerprint: string): number | undefined {
-  return readPositions()[fingerprint]?.page;
+/** Where the document with this fingerprint was left, if remembered. */
+export function recallPosition(fingerprint: string): RememberedPosition | undefined {
+  const stored = readPositions()[fingerprint];
+  if (stored === undefined) return undefined;
+  return stored.zoom === undefined ? { page: stored.page } : { page: stored.page, zoom: stored.zoom };
 }
 
-/** Remembers the page (keeps the most recent MAX_POSITIONS documents). */
-export function rememberPosition(fingerprint: string, page: number, now = Date.now()): void {
+/**
+ * Remembers where a document was left (keeps the most recent MAX_POSITIONS documents). Without
+ * a zoom (a session restore knows the page only), the zoom remembered before is kept.
+ */
+export function rememberPosition(
+  fingerprint: string,
+  position: RememberedPosition,
+  now = Date.now(),
+): void {
   const positions = readPositions();
-  if (positions[fingerprint]?.page === page) return;
-  positions[fingerprint] = { page, at: now };
+  const known = positions[fingerprint];
+  const zoom = position.zoom ?? known?.zoom;
+  if (
+    known?.page === position.page &&
+    known.zoom?.zoom === zoom?.zoom &&
+    known.zoom?.fit === zoom?.fit
+  ) {
+    return;
+  }
+  positions[fingerprint] = { page: position.page, ...(zoom === undefined ? {} : { zoom }), at: now };
   const kept = Object.entries(positions)
     .sort((a, b) => b[1].at - a[1].at)
     .slice(0, MAX_POSITIONS);
   writeJson(POSITIONS_KEY, Object.fromEntries(kept));
 }
 
-/** Forgets every remembered page (the person clears what the app keeps about their files). */
+/** Forgets every remembered position (the person clears what the app keeps about their files). */
 export function forgetPositions(): void {
   removeKey(POSITIONS_KEY);
 }
