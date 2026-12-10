@@ -1,5 +1,22 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
   "wordmark": "recto",
-  "building_here": "Yeni Recto burada kuruluyor."
+  "building_here": "Yeni Recto burada kuruluyor.",
+  "reader_open": "PDF aç",
+  "reader_open_sample": "Örnek belgeyi aç",
+  "reader_file_type": "PDF belgeleri",
+  "reader_drop_hint": "Bir PDF açın ya da bu pencerenin herhangi bir yerine bırakın.",
+  "reader_opening": "Dosya açılıyor.",
+  "reader_password_title": "Parola gerekli",
+  "reader_password_description": "{name} parola korumalı. Açmak için parolasını girin. Parola bu cihazdan çıkmaz.",
+  "reader_password_label": "Parola",
+  "reader_password_open": "Aç",
+  "reader_password_skip": "Atla",
+  "reader_password_incorrect": "Bu parola dosyayı açmadı. Tekrar deneyin.",
+  "reader_failed_broken": "{name} açılamadı: dosya hasarlı.",
+  "reader_failed_not_pdf": "{name} bir PDF değil. Recto yalnızca PDF dosyalarını açar.",
+  "reader_failed_sample": "Örnek belge yüklenemedi. Tekrar deneyin.",
+  "reader_pages": "{title} sayfaları",
+  "reader_page": "Sayfa {number} / {count}",
+  "reader_zoom": "%{percent}"
 }
