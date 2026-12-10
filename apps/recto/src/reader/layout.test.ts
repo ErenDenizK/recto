@@ -1,0 +1,156 @@
+// The reader's column as numbers: layout, fit, the pages in view and mounted, and zoom anchors.
+import { describe, expect, test } from 'vitest';
+
+import {
+  anchorAt,
+  CSS_PX_PER_PT,
+  fitZooms,
+  GAP,
+  layoutColumn,
+  mostVisiblePage,
+  mountedPages,
+  PAD_X,
+  PAD_Y,
+  pagesInBand,
+  pointOf,
+  scrollToShow,
+} from './layout';
+
+const LETTER = { width: 612, height: 792 };
+const LANDSCAPE = { width: 792, height: 612 };
+
+describe('layoutColumn', () => {
+  test('stacks the pages with gaps and centres each one in the column', () => {
+    const layout = layoutColumn([LETTER, LANDSCAPE, LETTER], 1, 1, 1200);
+    const [a, b, c] = layout.boxes;
+    expect(a).toEqual({ left: 192, top: PAD_Y, width: 816, height: 1056 });
+    expect(b?.top).toBe(PAD_Y + 1056 + GAP);
+    expect(b?.width).toBe(1056);
+    expect(b?.left).toBe(72);
+    expect(c?.top).toBe((b?.top ?? 0) + 816 + GAP);
+    expect(layout.width).toBe(1200);
+    expect(layout.height).toBe((c?.top ?? 0) + 1056 + PAD_Y);
+  });
+
+  test('a column wider than the viewport keeps room on both sides of the widest page', () => {
+    const layout = layoutColumn([LETTER], 2, 1, 800);
+    expect(layout.width).toBeCloseTo(612 * CSS_PX_PER_PT * 2 + 2 * PAD_X);
+    expect(layout.boxes[0]?.left).toBe(PAD_X);
+  });
+
+  test('sheets and offsets land on whole device pixels', () => {
+    const dpr = 2;
+    const layout = layoutColumn([LETTER, LANDSCAPE, { width: 200, height: 100 }], 1.37, dpr, 999);
+    for (const box of layout.boxes) {
+      for (const value of [box.left, box.top, box.width, box.height]) {
+        expect(Math.abs(value * dpr - Math.round(value * dpr))).toBeLessThan(1e-6);
+      }
+    }
+  });
+
+  test('an empty document is only its padding', () => {
+    expect(layoutColumn([], 1, 1, 500)).toEqual({ boxes: [], width: 500, height: 2 * PAD_Y });
+  });
+});
+
+describe('fitZooms', () => {
+  test('fit width uses the widest page; fit page also the tallest', () => {
+    const fits = fitZooms([LETTER, LANDSCAPE], 1104 + 2 * PAD_X, 600 + 2 * PAD_Y);
+    expect(fits.width).toBeCloseTo(1104 / (792 * CSS_PX_PER_PT));
+    expect(fits.page).toBeCloseTo(600 / (792 * CSS_PX_PER_PT));
+  });
+
+  test('stays within the core zoom limits', () => {
+    const tiny = fitZooms([{ width: 20, height: 10 }], 4000, 3000);
+    expect(tiny.width).toBe(5);
+    const huge = fitZooms([{ width: 14_400, height: 14_400 }], 300, 300);
+    expect(huge.width).toBe(0.25);
+  });
+});
+
+describe('the pages in a band', () => {
+  // Pages 100 px tall from y = 24, 16 px apart: page i spans 24 + 116i … 124 + 116i.
+  const boxes = layoutColumn(
+    Array.from({ length: 10 }, () => ({ width: 75, height: 75 })),
+    1,
+    1,
+    300,
+  ).boxes;
+
+  test('a band over pages gives every page it touches', () => {
+    expect(pagesInBand(boxes, 0, 130)).toEqual({ first: 0, last: 0 });
+    expect(pagesInBand(boxes, 100, 260)).toEqual({ first: 0, last: 2 });
+    expect(pagesInBand(boxes, 100, 250)).toEqual({ first: 0, last: 1 });
+  });
+
+  test('a band in a gap gives the page below; past either end, the nearest', () => {
+    expect(pagesInBand(boxes, 126, 138)).toEqual({ first: 1, last: 1 });
+    expect(pagesInBand(boxes, -500, -10)).toEqual({ first: 0, last: 0 });
+    expect(pagesInBand(boxes, 9000, 9500)).toEqual({ first: 9, last: 9 });
+    expect(pagesInBand([], 0, 100)).toEqual({ first: 0, last: -1 });
+  });
+
+  test('mounted pages reach a screen beyond the viewport each way', () => {
+    // Viewport 0…232 shows pages 0 and 1; a screen more each way reaches page 3.
+    expect(mountedPages(boxes, 0, 232)).toEqual({ first: 0, last: 3 });
+    // Mid-document: one screen above and below.
+    expect(mountedPages(boxes, 580, 116)).toEqual({ first: 3, last: 6 });
+  });
+
+  test('pages taller than the screen still have both neighbours mounted', () => {
+    const tall = layoutColumn([LETTER, LETTER, LETTER, LETTER], 2, 1, 1000).boxes;
+    const second = tall[1];
+    if (second === undefined) throw new Error('no page');
+    // Inside page 1, more than a screen from either edge.
+    expect(mountedPages(tall, second.top + 1000, 200)).toEqual({ first: 0, last: 2 });
+  });
+
+  test('a zoom gesture shrinking the column mounts what the shrunk view needs', () => {
+    expect(mountedPages(boxes, 580, 116, 0.5)).toEqual({ first: 2, last: 7 });
+  });
+
+  test('a long document mounts a few pages wherever it is scrolled', () => {
+    const long = layoutColumn(
+      Array.from({ length: 500 }, () => LETTER),
+      1,
+      2,
+      1200,
+    ).boxes;
+    const range = mountedPages(long, 250_000, 900);
+    expect(range.last - range.first + 1).toBeLessThanOrEqual(5);
+  });
+
+  test('the current page is the most visible one, the first on a tie', () => {
+    expect(mostVisiblePage(boxes, 100, 232)).toBe(1);
+    expect(mostVisiblePage(boxes, 24, 240)).toBe(0);
+  });
+});
+
+describe('zoom anchors', () => {
+  test('a point keeps its place on its page across a zoom', () => {
+    const before = layoutColumn([LETTER, LETTER], 1, 1, 1000);
+    const page1 = before.boxes[1];
+    if (page1 === undefined) throw new Error('no page');
+    const p = { x: page1.left + page1.width * 0.25, y: page1.top + page1.height * 0.5 };
+    const anchor = anchorAt(before, p);
+    expect(anchor).toEqual({ page: 1, x: 0.25, y: 0.5 });
+    const after = layoutColumn([LETTER, LETTER], 2, 1, 1000);
+    const moved = pointOf(after, anchor);
+    const box = after.boxes[1];
+    expect(moved.x).toBeCloseTo((box?.left ?? 0) + (box?.width ?? 0) * 0.25);
+    expect(moved.y).toBeCloseTo((box?.top ?? 0) + (box?.height ?? 0) * 0.5);
+  });
+
+  test('the scroll that shows a point is clamped to the column', () => {
+    const layout = layoutColumn([LETTER], 1, 1, 1000);
+    const viewport = { width: 1000, height: 600 };
+    expect(scrollToShow(layout, { x: 500, y: 700 }, { x: 500, y: 300 }, viewport)).toEqual({
+      left: 0,
+      top: 400,
+    });
+    expect(scrollToShow(layout, { x: 500, y: 100 }, { x: 500, y: 300 }, viewport).top).toBe(0);
+    expect(scrollToShow(layout, { x: 500, y: 9000 }, { x: 0, y: 0 }, viewport).top).toBe(
+      layout.height - 600,
+    );
+  });
+});
