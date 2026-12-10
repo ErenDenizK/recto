@@ -13,7 +13,8 @@
  *
  * A replacement's pixels are recorded in the edit itself (base64, as the engine takes them), as
  * a picture's are in its `annotation.create`: the history and the session keep them with the
- * entry and drop them with it, so a reload restores and replays the edit like any other.
+ * entry and drop them with it, so a reload restores and replays the edit like any other. At
+ * most `IMAGE_MAX_EMBED_BYTES` an image (`prepare.ts`); each session write carries them (PF-27).
  *
  * Every function resolves to the image as it now is (absent after a removal), or to a refusal
  * code; a refused change changed nothing. Never rejects.

@@ -105,6 +105,7 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PRD-43](decisions/product.md) | The restart: full redesign, simpler product; earlier visual and brand rows void for the new app; old app not developed | In force | 2026-12-10 |
 | [PRD-44](decisions/product.md) | New app's features per `docs/restart/features.md`; text editing is core; each behind a switch, off until approved | In force | 2026-12-10 |
 | [PRD-45](decisions/product.md) | 1.0 roadmap approved; form filling waits, image editing is in, a phone gets reading only on launch day | In force | 2026-12-10 |
+| [PF-27](decisions/product.md) | An image's pixels ride inline in its edit, at most 8 MB per image; each session write carries them | In force | 2026-12-10 |
 
 ## Design
 

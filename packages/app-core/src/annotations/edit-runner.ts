@@ -51,7 +51,7 @@
  *
  * Ported from the old app's `annotations/edit-runner.ts` without the Lock (not in the new
  * app) and stamp images kept by id outside the log (the workspace store has no blob store yet:
- * an image travels inline as base64).
+ * an image travels inline as base64, PF-27).
  */
 import type { EngineEdit, SourceId, Workspace } from '@pdf-editor/document-model';
 import type { Annotation, PdfEditor } from '@pdf-editor/engine';

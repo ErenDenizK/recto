@@ -6,9 +6,10 @@
  *
  * Open from bytes (files) → page 3 and a zoom (viewer) → three quick pen strokes that join one
  * mark and a highlight on selected text (ink, annotations) → a text run edited (text-edit) → an
- * image given new pixels and a picture added (images) → a saved drawn signature placed
- * (signatures) → the document closed and the close undone, then every step from the signature
- * back to the text edit undone and redone → a page turned and another moved (pages) → the session
+ * image removed, another given new pixels and a picture added (images) → a saved drawn signature
+ * placed (signatures) → the document closed and the close undone, then every step from the
+ * signature back to the text edit undone and redone → a page turned and another moved (pages) →
+ * the session
  * written; a reload: every store and the engine's worker new, the session restored from the
  * same databases → one undo, one redo → Save, the bytes reopened in a fresh engine document →
  * Forget everything.
@@ -43,7 +44,7 @@ import {
   recentsStore,
   setRecentsBackend,
 } from './files/recents';
-import { addImage, listPageImages, replaceImage } from './images';
+import { addImage, deleteImage, listPageImages, replaceImage } from './images';
 import { STORAGE_PREFIX } from './index';
 import { createPenStore, presetStyle } from './ink/presets';
 import { movePagesTo, rotatePages } from './pages/operations';
@@ -360,7 +361,11 @@ it('a whole session: open, read, mark, edit, sign, arrange, reload, undo, save, 
   expect(edited.ok).toBe(true);
   pages.dispose();
 
-  // The image of page 2 given new pixels in its place, and a picture added on page 3 (images).
+  // The image of page 1 removed, the image of page 2 given new pixels in its place, and a
+  // picture added on page 3 (images).
+  const removed = (await listPageImages(source, 0)).find((i) => i.kind === 'object');
+  if (!removed) throw new Error('no image on page 1');
+  expect(await deleteImage(target(0), removed)).toEqual({ ok: true });
   const photo = (await listPageImages(source, 1)).find((i) => i.kind === 'object');
   if (!photo) throw new Error('no image on page 2');
   expect((await replaceImage(target(1), photo, await square(32, '#e53935'))).ok).toBe(true);
@@ -394,17 +399,18 @@ it('a whole session: open, read, mark, edit, sign, arrange, reload, undo, save, 
   const marked = await contents(source);
   expect(marked).toEqual({
     marks: [['highlight', 'ink:3'], [], ['ink:2', 'stamp']],
-    images: [['object:160'], ['object:32'], ['object:160', 'picture']],
+    images: [[], ['object:32'], ['object:160', 'picture']],
     edited: true,
   });
   const edits = model().workspace.engineEdits.map((e) => e.kind);
   // The burst is a create and the update that joined its strokes; then highlight, edit,
-  // replace, picture, sign.
+  // remove, replace, picture, sign.
   expect(edits).toEqual([
     'annotation.create',
     'annotation.update',
     'annotation.create',
     'text.edit',
+    'image.remove',
     'image.replace',
     'annotation.create',
     'annotation.create',
@@ -418,40 +424,35 @@ it('a whole session: open, read, mark, edit, sign, arrange, reload, undo, save, 
   expect(appliedEditIds(source)).toEqual(model().workspace.engineEdits.map((e) => e.id));
   expect(await contents(source)).toEqual(marked);
   // Undoing the signature and the picture leaves the edits before them; undoing the
-  // replacement reopens the source and keeps the text edit; undoing the text edit reopens it
-  // again and keeps the marks before it; redoing all four gives the same state again.
+  // replacement and then the removal reopens the source each time and keeps the text edit;
+  // undoing the text edit reopens it again and keeps the marks before it; each redo gives the
+  // state before that undo again.
   const [marks0] = marked.marks;
-  const images = (page2: string[], page3: string[]) => [['object:160'], page2, page3];
-  model().undo();
-  await whenIdle();
-  expect(await contents(source)).toEqual({
-    marks: [marks0, [], ['stamp']],
-    images: marked.images,
-    edited: true,
-  });
-  model().undo();
-  await whenIdle();
-  expect(await contents(source)).toEqual({
-    marks: [marks0, [], []],
-    images: images(['object:32'], ['object:160']),
-    edited: true,
-  });
-  model().undo();
-  await whenIdle();
-  expect(await contents(source)).toEqual({
-    marks: [marks0, [], []],
-    images: images(['object:128'], ['object:160']),
-    edited: true,
-  });
-  model().undo();
-  await whenIdle();
-  expect(await contents(source)).toEqual({
-    marks: [marks0, [], []],
-    images: images(['object:128'], ['object:160']),
-    edited: false,
-  });
-  for (let i = 0; i < 4; i++) model().redo();
-  await whenIdle();
+  const undone = [
+    { marks: [marks0, [], ['stamp']], images: marked.images, edited: true },
+    { marks: [marks0, [], []], images: [[], ['object:32'], ['object:160']], edited: true },
+    { marks: [marks0, [], []], images: [[], ['object:128'], ['object:160']], edited: true },
+    {
+      marks: [marks0, [], []],
+      images: [['object:160'], ['object:128'], ['object:160']],
+      edited: true,
+    },
+    {
+      marks: [marks0, [], []],
+      images: [['object:160'], ['object:128'], ['object:160']],
+      edited: false,
+    },
+  ];
+  for (const step of undone) {
+    model().undo();
+    await whenIdle();
+    expect(await contents(source)).toEqual(step);
+  }
+  for (const step of [...undone.slice(0, -1).reverse(), marked]) {
+    model().redo();
+    await whenIdle();
+    expect(await contents(source)).toEqual(step);
+  }
   expect(appliedEditIds(source)).toEqual(model().workspace.engineEdits.map((e) => e.id));
   expect(await contents(source)).toEqual(marked);
 
@@ -531,15 +532,12 @@ it('a whole session: open, read, mark, edit, sign, arrange, reload, undo, save, 
     });
   }
   expect(inFile.map((p) => p.marks)).toEqual([[], ['ink:2', 'stamp'], ['highlight', 'ink:3']]);
-  // The new pixels of page 2's image, and the picture on page 3 (its image beside it).
+  // The new pixels of page 2's image, the picture on page 3 (its image beside it), and no
+  // image left on page 1.
   const imageEditor = await engine().imageEditor();
   const sizes = async (page: number) =>
     (await imageEditor.locateImages(file.id, page)).map((i) => [i.pixelWidth, i.pixelHeight]);
-  expect([await sizes(0), await sizes(1), await sizes(2)]).toEqual([
-    [[32, 32]],
-    [[160, 120]],
-    [[160, 120]],
-  ]);
+  expect([await sizes(0), await sizes(1), await sizes(2)]).toEqual([[[32, 32]], [[160, 120]], []]);
   const added = (await editor.listAnnotations(file.id, 1)).find((a) => a.kind === 'stamp');
   expect(added?.rect.width).toBeCloseTo(40, 1);
   expect(inFile[0]?.text).toContain('PAGE 2 EDITED');
