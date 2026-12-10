@@ -17,6 +17,8 @@ import {
 } from '@pdf-editor/document-model';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createAnnotations } from '../annotations/actions';
+import { readAnnotations, resetEditRunner, whenIdle } from '../annotations/edit-runner';
 import { getEngineService, getAssembler } from '../engine';
 import { STORAGE_PREFIX } from '../index';
 import {
@@ -55,6 +57,7 @@ async function reload(session: Session): Promise<Session> {
   await session.flush();
   await session.stop();
   resetWorkspace();
+  resetEditRunner();
   resetSavedMarks();
   resetSave();
   viewStore.getState().resetView();
@@ -193,14 +196,12 @@ describe('the session', { timeout: 40_000 }, () => {
         { id: b, title: 'outline', changed: false },
       ],
     });
-    const replay = vi.fn(() => Promise.resolve());
-    expect(await second.restore(first.tabId, { replay })).toEqual({
+    expect(await second.restore(first.tabId)).toEqual({
       ok: true,
       restored: [a, b],
       failed: [],
       withHistory: true,
     });
-    expect(replay).toHaveBeenCalledTimes(1);
     // The workspace and its last 20 steps are what they were. The model's source pages also
     // carry the engine's crop box, which the model's serializer does not keep (the engine
     // reads it again on open): it is left out of the comparison.
@@ -242,6 +243,38 @@ describe('the session', { timeout: 40_000 }, () => {
     const after = await second.list();
     expect(after.sessions).toEqual([]);
     expect((await rawCounts()).manifests).toBe(1);
+  });
+
+  it('replays the kept marks on restore, undoable as before', async () => {
+    const first = await load();
+    const [a] = (await openFixtures()) as [DocumentId];
+    const page = model().workspace.documents[a]?.pages[0];
+    if (page?.ref.kind !== 'source') throw new Error('no page');
+    const target = { source: page.ref.source, pageIndex: 0, pageId: page.id, position: 1 };
+    const made = await createAnnotations(target, [
+      {
+        kind: 'text',
+        pageIndex: 0,
+        rect: { x: 400, y: 600, width: 20, height: 20 },
+        contents: 'Kept',
+        color: '#FFCC00',
+        opacity: 1,
+        icon: 'Comment',
+      },
+    ]);
+    const id = made?.[0]?.id;
+    const second = await reload(first);
+    expect(await second.restore(first.tabId)).toMatchObject({ ok: true, withHistory: true });
+    // The engine holds the mark again, under its id, and the document is still dirty.
+    expect((await readAnnotations(target.source, 0)).map((m) => m.id)).toEqual([id]);
+    expect(model().dirtySources.has(target.source)).toBe(true);
+    expect(isInFile(model().workspace, a)).toBe(false);
+    model().undo();
+    await whenIdle();
+    expect(await readAnnotations(target.source, 0)).toEqual([]);
+    model().redo();
+    await whenIdle();
+    expect((await readAnnotations(target.source, 0)).map((m) => m.id)).toEqual([id]);
   });
 
   it('restores only into an empty workspace, and a discard leaves nothing behind', async () => {

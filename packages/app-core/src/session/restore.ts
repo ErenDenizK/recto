@@ -10,8 +10,10 @@
  *   source bytes in the engine under the ids the history refers to, replaces the history with
  *   the restored tail (the last 20 undo steps), gives each document back its file facts and
  *   its saved mark (a document kept without changes is in its file, also one saved since it
- *   was opened) and the page it was left on, and then runs the caller's `replay`, which brings
- *   the engine to the restored engine edits (the annotations lane's `scheduleReconcile`).
+ *   was opened) and the page it was left on, and then brings the engine to the restored
+ *   content edits (marks, text edits) through the edit runner, which replays them on the
+ *   reopened sources and keeps them undoable; a replay that fails is reported to the runner's
+ *   `onEditFailure` (`replay`).
  * - A source whose bytes are missing or do not open (a password prompt skipped) fails only the
  *   documents that show it: the others come back without the history tail (an undo step could
  *   otherwise bring back a page that cannot render), and the failed names are returned. What is
@@ -30,6 +32,7 @@ import {
   type Workspace,
 } from '@pdf-editor/document-model';
 
+import { scheduleReconcile } from '../annotations/edit-runner';
 import { adoptFileFacts, captureState } from '../save/saved-marks';
 import { viewStore } from '../viewer/view-store';
 import { documentFingerprint, rememberPosition } from '../viewer/navigation';
@@ -129,14 +132,6 @@ export type RestoreOutcome =
     }
   | { readonly ok: false; readonly code: RestoreFailureCode; readonly failed: readonly string[] };
 
-export interface RestoreOptions {
-  /**
-   * Brings the engine to the restored history's engine edits: the annotations lane's
-   * `scheduleReconcile` (`@pdf-editor/app-core/annotations`). Awaited; a failure is logged.
-   */
-  readonly replay?: () => Promise<void>;
-}
-
 /** Reads the kept sources into files the engine can open (missing ones fail). */
 async function readSources(
   storage: SessionStorage,
@@ -227,7 +222,6 @@ function applyPlaces(ws: Workspace, manifest: SessionManifest): void {
 export async function restoreSession(
   storage: SessionStorage,
   manifest: SessionManifest,
-  options: RestoreOptions = {},
 ): Promise<{ readonly outcome: RestoreOutcome; readonly remainder?: SessionManifest }> {
   if (workspaceStore.getState().workspace.documentOrder.length > 0) {
     return { outcome: { ok: false, code: 'not-empty', failed: [] } };
@@ -289,9 +283,10 @@ export async function restoreSession(
       withHistory: failed.size === 0 && restored.past.length > 0,
     };
   });
-  if (outcome.ok && options.replay) {
+  // The restored edits, on the sources just reopened: the runner follows the history from here.
+  if (outcome.ok && history.present.workspace.engineEdits.length > 0) {
     try {
-      await options.replay();
+      await scheduleReconcile();
     } catch (error) {
       console.warn('Replaying the restored edits failed', error);
     }
