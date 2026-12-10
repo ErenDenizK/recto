@@ -105,4 +105,11 @@ describe('TextEditPages', () => {
     });
     expect(await pages.openAt(SOURCE, 0, { x: 500, y: 500 })).toEqual({ kind: 'none' });
   });
+
+  it('opens nothing when the engine cannot locate the runs', async () => {
+    const fake = fakeEngine([run('Hello world', 100)]);
+    fake.editor.locateRuns.mockRejectedValueOnce(new Error('engine failed'));
+    const pages = new TextEditPages(fake.engine);
+    expect(await pages.openAt(SOURCE, 0, { x: 22, y: 104 })).toEqual({ kind: 'none' });
+  });
 });

@@ -6,19 +6,21 @@
  */
 /// <reference types="vite/client" />
 import wasmUrl from '@embedpdf/pdfium/pdfium.wasm?url';
-import type { SourceId } from '@pdf-editor/document-model';
+import type { EngineEdit, SourceId } from '@pdf-editor/document-model';
 import { type EditTarget, replayEngineEdits } from '@pdf-editor/engine/client';
 import PdfiumWorker from '@pdf-editor/engine/pdfium.worker?worker';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import formUrl from '../../../../test/fixtures/redact-form-xobject.pdf?url';
 import cidTurkishUrl from '../../../../test/fixtures/text-edit-corpus/cid-turkish.pdf?url';
+import spacingUrl from '../../../../test/fixtures/text-edit-corpus/spacing-ops.pdf?url';
 import type3Url from '../../../../test/fixtures/text-edit-corpus/type3-line.pdf?url';
 import fontsUrl from '../../../../test/fixtures/text-edit-fonts.pdf?url';
 import { configureEngine } from '../engine/engine-config';
 import { type EngineService, getEngineService } from '../engine/engine-service';
 import { applyParagraphEdit, applyRunEdit, moveParagraph } from './apply';
 import { outcomeOf, verdictOf } from './model';
-import { TextEditPages } from './pages';
+import { type TextEditEngine, TextEditPages } from './pages';
 import { insertText, moveTo } from './paragraph-model';
 import { replaceAll } from './replace';
 import {
@@ -153,11 +155,11 @@ describe('the text-edit core on the real engine', () => {
     if (plan.kind !== 'commit') throw new Error(`no commit: ${plan.kind}`);
     const applied = await applyRunEdit(service, run, plan.range, plan.fit);
     if (!applied.ok) throw new Error(`edit failed: ${applied.reason}`);
+    // The applied result says what the check said: the original font refused the F.
     expect(outcomeOf(applied.result)).toEqual({
       kind: 'substituted',
       family: 'Inter',
-      // As the old label said ("font substituted: Inter"): the result does not count it a fallback.
-      fellBack: false,
+      fellBack: true,
     });
     expect(applied.edit.payload).toMatchObject({ tier: 1, honesty: 'font-substituted' });
     expect(await pageText(source)).toContain('brown Fox jumps');
@@ -180,43 +182,6 @@ describe('the text-edit core on the real engine', () => {
     await service.close(source);
   });
 
-  it('replaces across a page, skips invisible text, and undoes by reopening and replaying', async () => {
-    const source = await open(fontsUrl, 'text-edit-fonts.pdf');
-    const target = [{ source, pageIndex: 0 }];
-    const report = await replaceAll(pages, target, 'fox', 'cat', {
-      matchCase: true,
-      wholeWord: true,
-    });
-    // Helvetica, the Inter subsets and JetBrains Mono each hold the sentence once; the OCR
-    // line is invisible and the vector line is not text.
-    expect(report.replaced).toBe(4);
-    expect(report.edits).toHaveLength(report.replaced);
-    expect(report.skipped).toContainEqual(expect.objectContaining({ reason: 'invisible' }));
-    const lines = async () =>
-      (await pages.pageRuns(source, 0))
-        .filter((r) => r.renderMode !== 3)
-        .map((r) => r.text)
-        .join('|');
-    const edited = await lines();
-    expect(edited.match(/brown cat/g)).toHaveLength(report.replaced);
-
-    // Undo the last replacement: the source's original bytes, then the edits that remain.
-    const result = await service.reopenSource(source);
-    expect(result.ok).toBe(true);
-    const editor = (await service.editor()) as unknown as EditTarget;
-    const replay = await replayEngineEdits(
-      editor,
-      report.edits.slice(0, -1).map((e) => e.edit),
-    );
-    expect(replay.failed).toEqual([]);
-    service.invalidatePageText(source, 0);
-    service.invalidatePage(source, 0);
-    const undone = await lines();
-    expect(undone.match(/brown cat/g)).toHaveLength(report.replaced - 1);
-    expect(undone.match(/brown fox/g)?.length).toBeGreaterThanOrEqual(1);
-    await service.close(source);
-  });
-
   it('moves a paragraph down the page', async () => {
     const source = await open(cidTurkishUrl, 'cid-turkish.pdf');
     const revision = pages.revision(source, 0);
@@ -232,6 +197,159 @@ describe('the text-edit core on the real engine', () => {
       ok: false,
       reason: 'stale-run',
     });
+    await service.close(source);
+  });
+});
+
+describe('replace-all on the real engine', () => {
+  const WORDS = { matchCase: true, wholeWord: true };
+
+  /** The page's text exactly as the engine extracts it. */
+  async function exactText(source: SourceId): Promise<string> {
+    const text = await service.getPageText(source, 0);
+    if (!text.ok) throw new Error(text.error.message);
+    return text.value.map((run) => run.text).join('\n');
+  }
+
+  /** Undo as the history does: the source's original bytes, then the edits that remain. */
+  async function keepOnly(source: SourceId, edits: readonly { edit: EngineEdit }[]) {
+    expect((await service.reopenSource(source)).ok).toBe(true);
+    const editor: EditTarget = await service.editor();
+    const replay = await replayEngineEdits(
+      editor,
+      edits.map((e) => e.edit),
+    );
+    expect(replay.failed).toEqual([]);
+    service.invalidatePageText(source, 0);
+    service.invalidatePage(source, 0);
+  }
+
+  it('edits two runs of one multi-line text object, and the whole report undoes exactly', async () => {
+    // spacing-ops p1-tc: one BT, two lines moved by T*; PDFium gives each shown line its own
+    // object, so "the" on both lines is two runs of the paragraph's one text object.
+    const source = await open(spacingUrl, 'spacing-ops.pdf');
+    const original = await exactText(source);
+    const before = await pages.pageRuns(source, 0);
+    const report = await replaceAll(pages, [{ source, pageIndex: 0 }], 'the', 'a', WORDS);
+    expect(report).toMatchObject({ replaced: 8, skipped: [], skippedMatches: {} });
+    expect(report.edits).toHaveLength(5);
+    expect(report.edits.every((e) => e.result.tier === 2)).toBe(true);
+    // The edit re-creates the letter-spaced and justified glyphs as objects of their own, so
+    // the page has more runs now: compare the text they draw.
+    const after = (await pages.pageRuns(source, 0)).map((r) => r.text).join('');
+    expect(after).toBe(before.map((r) => r.text.replace(/\bthe\b/gu, 'a')).join(''));
+    const edited = await exactText(source);
+
+    await keepOnly(source, []);
+    expect(await exactText(source)).toBe(original);
+    // And redo: replaying every record gives the edited page again.
+    await keepOnly(source, report.edits);
+    expect(await exactText(source)).toBe(edited);
+    await service.close(source);
+  });
+
+  it('skips text that needs a bundled face unless the caller allows it', async () => {
+    const target = async () => [
+      { source: await open(fontsUrl, 'text-edit-fonts.pdf'), pageIndex: 0 },
+    ];
+    const plain = await target();
+    // The Inter subsets have no capital F; a lone F is narrower than "fox", so it fits.
+    const report = await replaceAll(pages, plain, 'fox', 'F', WORDS);
+    expect(report.skippedMatches.fallback).toBeGreaterThanOrEqual(1);
+    expect(report.edits.every((e) => e.result.tier === 2)).toBe(true);
+    await service.close(plain[0]!.source);
+
+    const allowed = await target();
+    const all = await replaceAll(pages, allowed, 'fox', 'F', { ...WORDS, allowFallback: true });
+    expect(all.replaced).toBe(report.replaced + report.skippedMatches.fallback!);
+    expect(all.skippedMatches.fallback).toBeUndefined();
+    expect(all.edits.some((e) => e.result.tier === 1)).toBe(true);
+    await service.close(allowed[0]!.source);
+  });
+
+  it('moves text out of its form only when allowed, and never edits a nested form', async () => {
+    const source = await open(formUrl, 'redact-form-xobject.pdf');
+    const target = [{ source, pageIndex: 0 }];
+    const report = await replaceAll(pages, target, 'SECRET', 'X', WORDS);
+    expect(report).toMatchObject({
+      replaced: 0,
+      edits: [],
+      skippedMatches: { fallback: 1, 'nested-form': 1 },
+    });
+    // Each skip says where: the page, the run and its index, the matches.
+    const outer = report.skipped.find((s) => s.reason === 'fallback');
+    expect(outer).toMatchObject({ source, pageIndex: 0, matches: [{ start: 12, end: 18 }] });
+    expect(outer?.run.text).toBe('Outer form: SECRET-7731 stays');
+    const runs = await pages.pageRuns(source, 0);
+    expect(runs[outer!.runIndex]?.text).toBe(outer?.run.text);
+
+    const allowed = await replaceAll(pages, target, 'SECRET', 'X', {
+      ...WORDS,
+      allowFallback: true,
+    });
+    expect(allowed).toMatchObject({ replaced: 1, skippedMatches: { 'nested-form': 1 } });
+    expect(allowed.edits[0]?.result.honesty).toBe('moved-out-of-form');
+    expect(await pageText(source)).toContain('Outer form: X-7731 stays');
+    await service.close(source);
+  });
+
+  it('skips what does not fit and what cannot be edited, with the reason', async () => {
+    const source = await open(fontsUrl, 'text-edit-fonts.pdf');
+    const target = [{ source, pageIndex: 0 }];
+    const long = await replaceAll(pages, target, 'dog', `dog${' that runs on'.repeat(12)}`, {
+      ...WORDS,
+      allowFallback: true,
+    });
+    expect(long.replaced).toBe(0);
+    expect(long.skippedMatches['does-not-fit']).toBeGreaterThanOrEqual(4);
+    expect(long.skippedMatches.invisible).toBe(1);
+    const type3 = await replaceAll(pages, target, 'ABBA', 'BAAB', WORDS);
+    expect(type3).toMatchObject({ replaced: 0, skippedMatches: { type3: 1 } });
+    await service.close(source);
+  });
+
+  it('counts only the matches that change', async () => {
+    const source = await open(fontsUrl, 'text-edit-fonts.pdf');
+    const target = [{ source, pageIndex: 0 }];
+    const revision = pages.revision(source, 0);
+    const none = { replaced: 0, edits: [], skipped: [], skippedMatches: {} };
+    expect(await replaceAll(pages, target, 'fox', 'fox', WORDS)).toEqual(none);
+    expect(await replaceAll(pages, target, 'FOX', 'fox', { ...WORDS, matchCase: false })).toEqual(
+      none,
+    );
+    expect(pages.revision(source, 0)).toBe(revision);
+    await service.close(source);
+  });
+
+  it('stops between runs when aborted, keeping the edits made', async () => {
+    const source = await open(fontsUrl, 'text-edit-fonts.pdf');
+    const controller = new AbortController();
+    // The engine as the core sees it, aborting once the first edit has landed.
+    const engine: TextEditEngine = {
+      textEditor: () => service.textEditor(),
+      editor: () => service.editor(),
+      paragraphLayout: () => service.paragraphLayout(),
+      pageRevision: (...args) => service.pageRevision(...args),
+      invalidatePageText: (...args) => service.invalidatePageText(...args),
+      onSourceClosed: (...args) => service.onSourceClosed(...args),
+      invalidatePage: (...args) => {
+        controller.abort();
+        service.invalidatePage(...args);
+      },
+    };
+    const aborting = new TextEditPages(engine);
+    const report = await replaceAll(
+      aborting,
+      [{ source, pageIndex: 0 }],
+      'fox',
+      'cat',
+      WORDS,
+      controller.signal,
+    );
+    aborting.dispose();
+    expect(report.edits).toHaveLength(1);
+    expect(report.replaced).toBe(1);
+    expect((await pageText(source)).match(/brown cat/g)).toHaveLength(1);
     await service.close(source);
   });
 });

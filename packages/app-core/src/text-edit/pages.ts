@@ -157,8 +157,9 @@ export class TextEditPages {
   /**
    * What a point on the page (unrotated user space) opens, with the caret at the point
    * (the old app's `openTextEditorAt` and `openRunEditor`). Reads the runs and, for an
-   * editable run, the paragraphs; nothing changes on the page. Rejects when the engine fails
-   * to locate the runs; a failed paragraph detection falls back to the line editor.
+   * editable run, the paragraphs; nothing changes on the page. Never rejects: when the engine
+   * fails to locate the runs nothing opens (`none`, as in the old app, where a click on such a
+   * page did nothing), and a failed paragraph detection falls back to the line editor.
    */
   async openAt(
     source: SourceId,
@@ -166,7 +167,12 @@ export class TextEditPages {
     point: { readonly x: number; readonly y: number },
   ): Promise<OpenTarget> {
     const revision = this.revision(source, pageIndex);
-    const runs = await this.pageRuns(source, pageIndex);
+    let runs: readonly LocatedRun[];
+    try {
+      runs = await this.pageRuns(source, pageIndex);
+    } catch {
+      return { kind: 'none' };
+    }
     if (this.revision(source, pageIndex) !== revision) return { kind: 'stale' };
     const run = runAtPoint(runs, point);
     if (!run) return { kind: 'none' };

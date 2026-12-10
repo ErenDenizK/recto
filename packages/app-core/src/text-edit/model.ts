@@ -293,10 +293,27 @@ export function familyOfFace(face: string | undefined): string {
  * Why a piece of text cannot be edited: an engine blocker (`type3`, `invisible`, `vertical`,
  * `paths`, `nested-form`, `shared-form`, `clipped`, `unreadable-encoding`), no font that
  * has the characters (`unsupported-chars`, with them in `missing`), a paragraph-mode refusal
- * (`drop-cap`, `in-form`, `shared-object`, `off-page`: `ParagraphEditRefusal`), or a refusal
- * the engine gave no reason for (`not-editable`).
+ * (`drop-cap`, `in-form`, `shared-object`, `off-page`: `ParagraphEditRefusal`), a line whose
+ * new text is wider than its free space with no fit choice that applies (`does-not-fit`), or a
+ * refusal the engine gave no reason for (`not-editable`).
  */
-export type TextRefusal = TextEditBlocker | ParagraphEditRefusal | 'not-editable';
+export type TextRefusal = TextEditBlocker | ParagraphEditRefusal | 'does-not-fit' | 'not-editable';
+
+/**
+ * Whether tier 1 is used because the original font refused the new text, said to the user as
+ * "fell back". Not for a run in a form (never tier 2: said as moved out of the form), a font
+ * that is not embedded (said by the font line) or blocked text. One rule for the check before
+ * the edit (`verdictOf`) and the applied result (`outcomeOf`), so both say the same thing.
+ */
+function fellBackFrom(tier: 1 | 2 | undefined, refusal: TextTier2Refusal | undefined): boolean {
+  return (
+    tier === 1 &&
+    refusal !== undefined &&
+    refusal !== 'blocked' &&
+    refusal !== 'in-form' &&
+    refusal !== 'not-embedded'
+  );
+}
 
 /**
  * Whether a run (or a replacement in it) can be edited, and how. The app words it:
@@ -327,14 +344,8 @@ export type TextVerdict =
 /** The verdict of an editability report (the old honesty badge's rule, spec §2.2). */
 export function verdictOf(check: TextEditability): TextVerdict {
   const family = check.tier1.ok ? check.tier1.family : '?';
-  // Fell back: tier 1 is used because the original font refused the new text. A run in a
-  // form never gets tier 2, and a font that is not embedded is said by the font line.
   const fellBack =
-    check.tier === 1 &&
-    !check.tier2.ok &&
-    check.tier2.reason !== 'blocked' &&
-    check.tier2.reason !== 'in-form' &&
-    check.tier2.reason !== 'not-embedded'
+    !check.tier2.ok && fellBackFrom(check.tier, check.tier2.reason)
       ? { fellBack: { reason: check.tier2.reason, missing: check.tier2.missing } }
       : {};
   switch (check.honesty) {
@@ -369,7 +380,10 @@ export function outcomeOf(result: TextEditResult): TextEditOutcomeCode {
       return {
         kind: 'substituted',
         family: familyOfFace(result.substitute),
-        fellBack: result.fellBack,
+        // Not the engine's `fellBack` (true only when `auto` tried tier 2 and its read-back
+        // failed): the check before the edit says "fell back" for any font refusal, and so
+        // must the history entry.
+        fellBack: fellBackFrom(result.tier, result.tier2Refusal),
       };
     case 'moved-out-of-form':
       return { kind: 'moved-out-of-form' };

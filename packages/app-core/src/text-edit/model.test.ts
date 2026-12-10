@@ -383,6 +383,24 @@ describe('outcome of an applied edit', () => {
       kind: 'moved-out-of-form',
     });
   });
+
+  it('says "fell back" by the same rule as the check before the edit', () => {
+    const substituted = (tier2Refusal: TextEditResult['tier2Refusal']) =>
+      outcomeOf(
+        result({
+          tier: 1,
+          honesty: 'font-substituted',
+          substitute: 'Inter-Regular',
+          fellBack: false,
+          ...(tier2Refusal ? { tier2Refusal } : {}),
+        }),
+      );
+    // The subset lacks a typed glyph: the engine never tried tier 2, but it fell back.
+    expect(substituted('missing-glyphs')).toMatchObject({ fellBack: true });
+    // A font that is not embedded is said by the font line, as `verdictOf` does.
+    expect(substituted('not-embedded')).toMatchObject({ fellBack: false });
+    expect(substituted('blocked')).toMatchObject({ fellBack: false });
+  });
 });
 
 describe('focus after the editor closes', () => {

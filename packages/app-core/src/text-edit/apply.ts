@@ -126,15 +126,17 @@ function newId(): string {
 }
 
 /**
- * Replaces `range` of a located run (`editRange`, `runCommitPlan`) with `fit`, tier `auto`:
- * the document's font when it takes the text and reads back, else a bundled face (the result
- * says which, and `fellBack`).
+ * Replaces `range` of a located run (`editRange`, `runCommitPlan`) with `fit`. Tier `auto` (the
+ * default): the document's font when it takes the text and reads back, else a bundled face
+ * (the result says which, and `fellBack`). Tier 2 when the font must not change: the edit
+ * fails instead of falling back (replace-all without `allowFallback`).
  */
 export async function applyRunEdit(
   engine: TextEditEngine,
   run: LocatedRun,
   range: EditRange,
   fit: FitChoice,
+  tier: 'auto' | 2 = 'auto',
 ): Promise<TextEditApplied> {
   const edit: EngineEdit = {
     id: newId(),
@@ -146,7 +148,7 @@ export async function applyRunEdit(
       start: range.start,
       end: range.end,
       replacement: range.replacement,
-      tier: 'auto',
+      tier,
       fit,
     }),
   };

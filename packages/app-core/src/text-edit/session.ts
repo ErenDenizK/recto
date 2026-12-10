@@ -159,9 +159,11 @@ export function runCommitPlan(session: RunSession, check: TextEditability): RunC
   const state = fitStateOf(check);
   const fit = resolveFit(state, session.fit);
   if (fit === null) {
+    // No fit report for an editable check: nothing to choose from, so it does not fit (the
+    // old editor's "does not fit" message).
     return state
       ? { kind: 'choose-fit', fit: state }
-      : { kind: 'refused', verdict: verdictOf(check) };
+      : { kind: 'refused', verdict: { kind: 'refused', reason: 'does-not-fit', missing: [] } };
   }
   return { kind: 'commit', range, fit };
 }

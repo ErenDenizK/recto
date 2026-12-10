@@ -120,6 +120,15 @@ describe('the line editor session', () => {
     });
     expect(runCommitPlan(typed, check(28))).toMatchObject({ kind: 'commit', fit: 'keep' });
   });
+
+  it('refuses as "does not fit" an editable check with no fit report', () => {
+    const typed = setRunText(openRunSession(run(), 0), 'The quick brown wolf');
+    const noFit = check(36, { fit: { available: 30, boundedByGlyph: true, replaced: 30 } });
+    expect(runCommitPlan(typed, noFit)).toEqual({
+      kind: 'refused',
+      verdict: { kind: 'refused', reason: 'does-not-fit', missing: [] },
+    });
+  });
 });
 
 /** A paragraph's layout analysis as the engine gives it, for the fixtures' paragraph. */
