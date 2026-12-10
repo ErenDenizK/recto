@@ -1,0 +1,196 @@
+/**
+ * A menu: rows of an icon and a label, opened from a control on a piece (DSN-104). It sits 8
+ * under its piece, flush with the piece's right end, MENU_W wide; rows are C tall, 4 apart,
+ * inside 4 of padding; a divider runs the width less 12 a side. Its glass grows out of the
+ * control and melts with its piece (MENU, GLS-30); the content shows as it settles.
+ *
+ * Base UI does the behaviour: `menu` and `menuitem` roles, arrow keys and typeahead, Escape and a
+ * press outside close it and return focus to its control. Non-modal: the page stays usable.
+ */
+import { Menu as Base } from '@base-ui/react/menu';
+import { reducedMotion, spring } from '@pdf-editor/app-core/motion';
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+
+import { Fade, FROST, MENU, menuShape, shapeOf, smooth, Spring, type Tone } from '../../glass';
+import { CTL, DIV, GAP_OUT, menu, MENU_W, PAD, type Rect, run } from '../system';
+import { Divider, InMenu } from './Divider';
+import { IconButton } from './IconButton';
+import styles from './pieces.module.css';
+import { type GlassPart, useGlassEntry, useStage } from './stage';
+
+const OPEN = spring(MENU.open, MENU.openBounce);
+const CLOSE = spring(MENU.close, MENU.closeBounce);
+
+export type MenuRow = { label: string; icon: ReactNode; onSelect?: () => void } | 'divider';
+
+interface MenuProps {
+  /** The control's label (and the menu's name). */
+  label: string;
+  icon: ReactNode;
+  rows: readonly MenuRow[];
+  /** The piece the control sits on (the menu's group), and the control's rect. */
+  piece: Rect;
+  pieceName: string;
+  opener: Rect;
+}
+
+export function Menu({ label, icon, rows, piece, pieceName, opener }: MenuProps) {
+  const { sys, stage, wake } = useStage();
+  const [open, setOpen] = useState(false);
+  const popupRef = useRef<HTMLDivElement>(null);
+  const items = rows.map((r) => (r === 'divider' ? DIV : CTL));
+  const rect = menu(sys, piece, items);
+  const geometry = useRef({ rect, opener, rows: run(sys, items), T: sys.T, C: sys.C });
+  useLayoutEffect(() => {
+    geometry.current = { rect, opener, rows: run(sys, items), T: sys.T, C: sys.C };
+  });
+  const [motion] = useState(() => new MenuMotion());
+  const [entry] = useState(() => ({
+    name: 'menu',
+    group: pieceName,
+    layer: 1,
+    step: (dt: number) => motion.step(dt),
+    part: (tone: Tone) => motion.part(tone, geometry.current, popupRef.current),
+  }));
+  useGlassEntry(entry);
+
+  useLayoutEffect(() => {
+    motion.setOpen(open);
+    wake();
+  }, [motion, open, wake]);
+
+  // The popup is placed where `menu()` says: under the piece's rest rect, not its swollen box.
+  const anchor = {
+    getBoundingClientRect: () => {
+      const s = stage.current?.getBoundingClientRect();
+      const k = s ? s.width / sys.W : 1;
+      return new DOMRect(
+        (s?.left ?? 0) + piece.x * k,
+        (s?.top ?? 0) + piece.y * k,
+        piece.w * k,
+        piece.h * k,
+      );
+    },
+  };
+
+  return (
+    <Base.Root open={open} onOpenChange={setOpen} modal={false}>
+      <Base.Trigger
+        render={
+          <IconButton label={label} expanded={open}>
+            {icon}
+          </IconButton>
+        }
+      />
+      <Base.Portal container={stage}>
+        <Base.Positioner
+          anchor={anchor}
+          side="bottom"
+          align="end"
+          sideOffset={GAP_OUT}
+          collisionAvoidance={{ side: 'none', align: 'none' }}
+          className={styles.menuPositioner}
+        >
+          <Base.Popup
+            ref={popupRef}
+            className={styles.menu}
+            data-piece="menu"
+            aria-label={label}
+            style={{ width: MENU_W }}
+          >
+            <InMenu value>
+              {rows.map((row, i) =>
+                row === 'divider' ? (
+                  // Dividers have no identity of their own.
+                  <Divider key={`d${i}`} />
+                ) : (
+                  <Base.Item
+                    key={row.label}
+                    className={styles.row}
+                    data-row=""
+                    onClick={row.onSelect}
+                  >
+                    {row.icon}
+                    <span className={styles.name}>{row.label}</span>
+                  </Base.Item>
+                ),
+              )}
+            </InMenu>
+          </Base.Popup>
+        </Base.Positioner>
+      </Base.Portal>
+    </Base.Root>
+  );
+}
+
+interface MenuGeometry {
+  rect: Rect;
+  opener: Rect;
+  rows: { at: number; len: number }[];
+  T: number;
+  C: number;
+}
+
+/** The menu's growth and what it draws from it; no React. */
+class MenuMotion {
+  private readonly grow = new Spring(0, OPEN);
+  private readonly fade = new Fade();
+  private open = false;
+
+  setOpen(open: boolean): void {
+    if (open === this.open) return;
+    this.open = open;
+    this.grow.to(open ? 1 : 0, open ? OPEN : CLOSE);
+    this.fade.target = open ? 1 : 0;
+  }
+
+  step(dt: number): boolean {
+    const a = this.grow.step(dt);
+    const b = this.fade.step(dt);
+    return a || b;
+  }
+
+  part(tone: Tone, g: MenuGeometry, popup: HTMLElement | null): GlassPart | null {
+    if (this.grow.x <= 0.001 && !this.grow.moving && this.fade.x === 0) return null;
+    const reduced = reducedMotion();
+    const rest = { ...shapeOf(g.rect), r: g.T / 2 };
+    const button = shapeOf(g.opener);
+    const now = reduced ? rest : menuShape(this.grow.x, button, rest);
+    const content = reduced
+      ? this.fade.x
+      : this.open
+        ? smooth(MENU.contentFrom, MENU.contentTo, this.grow.x)
+        : smooth(0.7, 1, this.grow.x);
+    if (popup) {
+      popup.style.opacity = content.toFixed(3);
+      const settled = Math.abs(now.hh - rest.hh) < 0.01 && Math.abs(now.hw - rest.hw) < 0.01;
+      popup.style.clipPath = settled
+        ? ''
+        : `inset(${Math.max(0, now.cy - now.hh - g.rect.y).toFixed(2)}px ${Math.max(0, g.rect.x + g.rect.w - (now.cx + now.hw)).toFixed(2)}px ${Math.max(0, g.rect.y + g.rect.h - (now.cy + now.hh)).toFixed(2)}px ${Math.max(0, now.cx - now.hw - g.rect.x).toFixed(2)}px round ${now.r.toFixed(2)}px)`;
+    }
+    const frost = smooth(MENU.frostFrom, MENU.frostTo, this.grow.x);
+    const inks = g.rows
+      .filter((r) => r.len > 1)
+      .map((r) => ({
+        cx: g.rect.x + g.rect.w / 2,
+        cy: g.rect.y + r.at + r.len / 2,
+        hw: (g.rect.w - 2 * PAD) / 2 - 8,
+        hh: 11,
+        alpha: content,
+      }));
+    return {
+      shape: {
+        ...now,
+        k: 0,
+        neckX: 0,
+        neckY: 0,
+        neckW: 1,
+        sigma: FROST.sigma + (FROST.sigmaMenu - FROST.sigma) * frost,
+        tintAlpha: tone.tintAlpha + (tone.menuAlpha - tone.tintAlpha) * frost,
+      },
+      inks,
+      light: [0, 0, 0, 0],
+      alpha: reduced ? this.fade.x : undefined,
+    };
+  }
+}
