@@ -15,6 +15,9 @@
     "test:e2e": "playwright test --project=chromium"
   },
   "dependencies": {
+    "@embedpdf/pdfium": "2.15.1",
+    "@pdf-editor/app-core": "workspace:*",
+    "@pdf-editor/engine": "workspace:*",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   },

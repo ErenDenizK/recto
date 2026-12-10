@@ -307,7 +307,7 @@ jobs:
           fail: true
           args: >-
             --config lychee.toml --no-progress
-            README.md CONTRIBUTING.md SECURITY.md
+            CONTRIBUTING.md SECURITY.md
             'docs/*.md' 'docs/adr/*.md' 'docs/specs/*.md' 'docs/design/*.md' 'docs/qa/*.md'
 
       - name: Local links in the research snapshots

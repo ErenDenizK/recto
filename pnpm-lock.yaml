@@ -67,6 +67,15 @@ importers:
 
   apps/recto:
     dependencies:
+      '@embedpdf/pdfium':
+        specifier: 2.15.1
+        version: 2.15.1
+      '@pdf-editor/app-core':
+        specifier: workspace:*
+        version: link:../../packages/app-core
+      '@pdf-editor/engine':
+        specifier: workspace:*
+        version: link:../../packages/engine
       react:
         specifier: ^19.3.0
         version: 19.3.0
@@ -189,6 +198,9 @@ importers:
       '@pdf-editor/document-model':
         specifier: workspace:*
         version: link:../document-model
+      '@pdf-editor/engine':
+        specifier: workspace:*
+        version: link:../engine
       zustand:
         specifier: ^5.0.15
         version: 5.0.15(@types/react@19.3.0)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))
