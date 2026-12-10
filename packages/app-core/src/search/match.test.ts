@@ -71,6 +71,19 @@ describe('pageMatches', () => {
     expect(pageMatches(page, 'file', { ...ANY, matchCase: true })).toHaveLength(1);
   });
 
+  it('finds a word stored decomposed by its composed spelling, marks inside the hit', () => {
+    // "bu şehir güneş" with ş, ü and ş decomposed: each mark is a glyph of its own here.
+    const page = [run('bu s\u0327ehir gu\u0308nes\u0327', 100)];
+    expect(pageMatches(page, 'ŞEHİR', ANY)).toEqual([[{ x: 30, y: 100, width: 60, height: 12 }]]);
+    // A hit ending on a letter with a mark takes the mark; the next word is not shifted.
+    expect(pageMatches(page, 'gün', ANY)).toEqual([[{ x: 100, y: 100, width: 40, height: 12 }]]);
+    expect(pageMatches(page, 'güneş', ANY)).toEqual([[{ x: 100, y: 100, width: 70, height: 12 }]]);
+    // And the other way round: a decomposed query finds the composed word.
+    expect(pageMatches([run('bu şehir', 100)], 's\u0327ehir', ANY)).toEqual([
+      [{ x: 30, y: 100, width: 50, height: 12 }],
+    ]);
+  });
+
   it('finds nothing for an empty query or a page without text', () => {
     expect(pageMatches([run('text', 0)], '', ANY)).toEqual([]);
     expect(pageMatches([], 'text', ANY)).toEqual([]);

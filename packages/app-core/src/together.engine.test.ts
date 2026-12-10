@@ -22,11 +22,7 @@ import type { Annotation } from '@pdf-editor/engine';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 
 import { createAnnotations, markSelectedText } from './annotations/actions';
-import {
-  annotationStore,
-  type PageTarget,
-  resetAnnotationStore,
-} from './annotations/annotation-store';
+import { type PageTarget, resetAnnotationStore } from './annotations/annotation-store';
 import { createPenBursts, type PenBursts, type Schedule } from './annotations/bursts';
 import {
   appliedEditIds,
@@ -36,8 +32,8 @@ import {
 } from './annotations/edit-runner';
 import { getEngineService } from './engine';
 import { openDocuments } from './files/open-documents';
+import { forgetEverything } from './forget';
 import {
-  clearRecents,
   indexedDbRecentsBackend,
   loadRecents,
   RECENTS_DB_NAME,
@@ -46,7 +42,10 @@ import {
 } from './files/recents';
 import { addImage, deleteImage, listPageImages, replaceImage } from './images';
 import { STORAGE_PREFIX } from './index';
+import { createEraserStore } from './ink/eraser';
+import { createInputPolicyStore } from './ink/input-policy';
 import { createPenStore, presetStyle } from './ink/presets';
+import { createRecentsStore } from './ink/recents';
 import { movePagesTo, rotatePages } from './pages/operations';
 import { resetPageSelection } from './pages/selection';
 import {
@@ -74,7 +73,6 @@ import { TextEditPages } from './text-edit/pages';
 import { checkRun, openRunSession, runCommitPlan, setRunText } from './text-edit/session';
 import {
   documentFingerprint,
-  forgetPositions,
   goToPageIndex,
   POSITIONS_KEY,
   recallPosition,
@@ -546,12 +544,17 @@ it('a whole session: open, read, mark, edit, sign, arrange, reload, undo, save, 
   await engine().close(file.id);
 
   // Forget everything: every database and key the session touched is empty.
-  expect(await load.session.forgetEverything()).toBe(true);
-  expect(await load.signatures.clear()).toBe(true);
-  expect(await clearRecents()).toBe(true);
-  pen.getState().forget();
-  annotationStore.getState().forgetToolStyles();
-  forgetPositions();
+  const forgotten = await forgetEverything({
+    session: load.session,
+    signatures: load.signatures,
+    pen,
+    inkRecents: createRecentsStore(),
+    eraser: createEraserStore(),
+    inputPolicy: createInputPolicyStore(),
+  });
+  for (const [store, outcome] of Object.entries(forgotten)) {
+    expect({ store, outcome }).toEqual({ store, outcome: { cleared: true } });
+  }
   const touched = [...databases].filter((name) => name.startsWith(STORAGE_PREFIX)).sort();
   expect(touched).toEqual([RECENTS_DB, SESSION_DB, SIGNATURES_DB].sort());
   for (const name of touched) {

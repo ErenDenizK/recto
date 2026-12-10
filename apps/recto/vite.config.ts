@@ -59,12 +59,15 @@ const date = buildDate();
 /**
  * Writes the build stamp into `<html data-build="<sha> <time>">` (the same value as
  * `BUILD_STAMP` in src/build.ts), so the deployed preview at `<base>` says which build it is
- * before any script runs.
+ * before any script runs. A build for the preview slot, served under `preview/` beside `next/`
+ * (PRC-43, .github/workflows/deploy.yml), also carries `data-slot="preview"`.
  */
 function buildStamp(): Plugin {
+  const slot = base.endsWith('/preview/') ? ' data-slot="preview"' : '';
   return {
     name: 'recto-build-stamp',
-    transformIndexHtml: (html) => html.replace(/<html\b/, `<html data-build="${commit} ${date}"`),
+    transformIndexHtml: (html) =>
+      html.replace(/<html\b/, `<html data-build="${commit} ${date}"${slot}`),
   };
 }
 
