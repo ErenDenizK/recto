@@ -15,8 +15,8 @@ full rows.
 - Every push to `develop` deploys: the old app at the site root, the new app at `/recto/next/`
   with a build stamp on `<html data-build>` (PRC-41).
 - In progress, with no visible surface: the text-editing core.
-- With the owner: the side rail screen with glass on one proportion system (the page is on the
-  lead's session branch under `docs/restart/shell-v2/` until he has answered).
+- Approved by the owner: the frame, side rail with glass (DSN-102). The design system and the
+  reading screen are built from it next.
 
 ## Left for the interface lanes
 
@@ -66,13 +66,16 @@ builds on it does not have to rediscover it:
   the modes are an icon-only pill at the top; one proportion system for every piece and menu.
 - GLS-29: glass is in, on floating controls only.
 - PRC-41: every push to `develop` deploys; the new app is previewed under `next/`.
+- DSN-102: the frame is approved; glass and solid pieces calibrated by eye; atmosphere shown as
+  options.
+- PRC-42: the budget is the lead's, within reason.
 - PRC-40: the working system in [working.md](working.md); the old operating documents are a
   record and are not followed.
 
 ## Waiting on the owner
 
-- A second look at the chosen layout with glass and the proportion system applied (DSN-101,
-  GLS-29).
+- Nothing blocks. Next for his eye: background atmosphere options for day and night, with the
+  glass and solid pieces calibrated to look the same size (DSN-102).
 
 Assumed: Funnel Display, Funnel Sans and the "Öğle" blue, from
 [brand lab 2](brand-lab-2/index.html). The owner liked the direction and gave no further
@@ -95,6 +98,7 @@ See [working.md](working.md).
 - Pages for the owner, in Turkish:
   - [roadmap/](roadmap/index.html): the roadmap.
   - [directions/](directions/index.html): the three layout directions.
+  - [shell-v2/](shell-v2/index.html): the approved frame, side rail with glass.
   - [brand-lab-2/](brand-lab-2/index.html): typeface and colour candidates.
   - [feature-table/](feature-table/index.html): the page the owner marked.
 - [Decisions index](../process/decisions.md).
