@@ -6,7 +6,7 @@
  */
 import type { Rect, Rotation } from '@pdf-editor/document-model';
 
-import { displayedSize, displayRectToUser, userRectToCss } from './page-geometry';
+import { displayedSize, displayRectToUser, userRectToCss } from '../viewer/geometry';
 
 /** What a clipped repaint needs of a page: its unrotated CropBox size, /Rotate and origin. */
 export interface PageShape {
