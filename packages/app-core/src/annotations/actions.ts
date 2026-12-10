@@ -15,7 +15,7 @@ import type { EngineEdit, Rect, SourceId } from '@pdf-editor/document-model';
 import type { Annotation, InkAnnotation, NewAnnotation } from '@pdf-editor/engine';
 
 import { getEngineService } from '../engine';
-import { roundRect } from '../ink/commit';
+import { cssPointToUser, roundRect } from '../ink/commit';
 import { type EraserMode, type EraserSweep, erasePlan } from '../ink/eraser';
 import { boundsOf, type Point } from '../ink/ink';
 import type { PageFrame } from '../viewer/geometry';
@@ -373,7 +373,8 @@ export function updateAnnotations(
 
 /**
  * Moves annotations of one page by a pointer drag from CSS point `from` to `to` (notes by
- * their drawn icon), as one history entry; moves of the same annotations in a row join it.
+ * their drawn icon), as one history entry; moves of the same annotations in a row join it. A
+ * drop under 0.01 user units from its start (a drag released where it began) moves nothing.
  */
 export function moveAnnotations(
   target: PageTarget,
@@ -382,6 +383,11 @@ export function moveAnnotations(
   from: Point,
   to: Point,
 ): Promise<readonly Annotation[] | undefined> {
+  const a0 = cssPointToUser(frame, from);
+  const a1 = cssPointToUser(frame, to);
+  if (Math.abs(a1.x - a0.x) < 0.01 && Math.abs(a1.y - a0.y) < 0.01) {
+    return Promise.resolve(undefined);
+  }
   return updateAnnotations(target, ids, (a) => dragAnnotation(frame, a, from, to), {
     action: 'move',
     coalesceKey: `move:${[...ids].sort().join(',')}`,
@@ -390,7 +396,7 @@ export function moveAnnotations(
 
 /**
  * Resizes one annotation by a drag of its `handle` from CSS point `start` to `current`
- * (`resizedByHandle`), as one history entry.
+ * (`resizedByHandle`), as one history entry; resizes of it in a row join it.
  */
 export function resizeAnnotationByHandle(
   target: PageTarget,
@@ -405,7 +411,7 @@ export function resizeAnnotationByHandle(
     target,
     [id],
     (a) => resizedByHandle(frame, a, handle, start, current, shift),
-    { action: 'resize' },
+    { action: 'resize', coalesceKey: `resize:${id}` },
   );
 }
 

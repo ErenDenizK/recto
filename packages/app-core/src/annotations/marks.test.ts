@@ -351,4 +351,92 @@ describe('the Core marks on a document in the workspace', () => {
     expect(service.isParked(source)).toBe(false);
     expect(await page(source)).toEqual(before);
   });
+
+  it('a close undone before its park lands still gets every mark back', async () => {
+    const { source, target, doc } = await openFixture('simple-text.pdf');
+    await markEveryKind(target(), frameOf(source));
+    await whenIdle();
+    const before = await page(source);
+    const edits = appliedEditIds(source);
+    const service = getEngineService();
+    let parked = false;
+    const stop = service.onSourceParked((id) => {
+      if (id === source) parked = true;
+    });
+
+    // The close starts parking the source; the undo shows it again before the park lands.
+    model().closeDocument(doc as never);
+    model().undo();
+    await vi.waitFor(() => {
+      expect(parked).toBe(true);
+      expect(appliedEditIds(source)).toEqual(edits);
+    });
+    stop();
+    await whenIdle();
+    expect(service.isParked(source)).toBe(false);
+    expect(await page(source)).toEqual(before);
+  });
+});
+
+describe('moving and resizing by a drag', () => {
+  beforeEach(resetCore);
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await whenIdle();
+    resetCore();
+  });
+
+  async function square() {
+    const { source, target } = await openFixture('simple-text.pdf');
+    const frame = frameOf(source);
+    const draft = dragShapeDraft(
+      'rectangle',
+      frame,
+      0,
+      { x: 100, y: 500 },
+      { x: 180, y: 560 },
+      false,
+      DEFAULT_STYLES.shape,
+    );
+    const created = one((await createAnnotations(target(), [one(draft)]))?.[0]);
+    return { source, t: target(), frame, created };
+  }
+
+  it('a drag released at its start moves nothing and adds no undo entry', async () => {
+    const { source, t, frame, created } = await square();
+    const entries = labels().length;
+    const at = { x: 120, y: 520 };
+    expect(await moveAnnotations(t, [created.id], frame, at, { x: 120.005, y: 520 })).toBe(
+      undefined,
+    );
+    await whenIdle();
+    expect(labels()).toHaveLength(entries);
+    expect((await page(source))[0]?.rect).toEqual(created.rect);
+  });
+
+  it('two resize drags of one mark in a row are one undo step', async () => {
+    const { source, t, frame, created } = await square();
+    const entries = labels().length;
+    // Both drags inside the history's coalescing window, whatever the machine's speed.
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+    for (const dx of [20, 10]) {
+      const css = rectToCss(frame, one((await page(source))[0]).rect);
+      const corner = { x: css.left + css.width, y: css.top + css.height };
+      await resizeAnnotationByHandle(
+        t,
+        created.id,
+        frame,
+        'se',
+        corner,
+        { x: corner.x + dx, y: corner.y },
+        false,
+      );
+    }
+    await whenIdle();
+    expect(labels()).toHaveLength(entries + 1);
+    expect(one((await page(source))[0]).rect.width).toBeCloseTo(created.rect.width + 30, 1);
+    model().undo();
+    await whenIdle();
+    expect(one((await page(source))[0]).rect).toEqual(created.rect);
+  });
 });
