@@ -381,12 +381,18 @@ it('a whole session: open, read, mark, edit, sign, arrange, reload, undo, save, 
   await whenIdle();
   expect(appliedEditIds(source)).toEqual(model().workspace.engineEdits.map((e) => e.id));
   expect(await contents(source)).toEqual(marked);
-  // Undoing the signature leaves the text edit before it; redo puts the signature back.
+  // Undoing the signature leaves the text edit before it; undoing the text edit then reopens
+  // the source and keeps the marks before it; redoing both gives the same state again.
   model().undo();
   await whenIdle();
-  expect(await contents(source)).toEqual({ ...marked, marks: [marked.marks[0], [], []] });
+  expect(await contents(source)).toEqual({ marks: [marked.marks[0], [], []], edited: true });
+  model().undo();
+  await whenIdle();
+  expect(await contents(source)).toEqual({ marks: [marked.marks[0], [], []], edited: false });
+  model().redo();
   model().redo();
   await whenIdle();
+  expect(appliedEditIds(source)).toEqual(model().workspace.engineEdits.map((e) => e.id));
   expect(await contents(source)).toEqual(marked);
 
   // Turn page 3, move page 1 to the end (pages).
