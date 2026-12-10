@@ -13,15 +13,15 @@
  * | `no-change` | The result would be the workspace as it is (a drop where the pages already are, a turn by a multiple of 360°). |
  * | `no-files` | An insert from files was given none. |
  * | `none-opened` | No given file opened; `skipped` says why for each. |
- * | `model-refused` | The document model refused the change (`modelCode` is its error code). |
+ * | any other | The workspace's refusal (`OperationRefusalCode`): the document model's code (`invalid-argument` for a turn that is not a quarter), `failed`. |
  *
  * The selection follows as in the old app: a move, an insert and an extract select what they
  * placed (a drag's drop does not: lifting never selects, §2.4); a delete clears the selection and
  * focuses the page after the deleted block, else the one before it.
  *
- * History labels are the app's words (`setPagesHistoryWording`); this module only says what
- * happened (`PagesHistoryLabel`). Rotate, delete and an in-place duplicate use the workspace
- * store's own steps and words (`setHistoryWording`).
+ * History labels are the app's words: each step says what happened as the workspace's
+ * `HistoryLabel`, which the app words for every page operation at once (`setHistoryWording`).
+ * Refusals are the workspace's own (`OperationResult`), so nothing here works them out again.
  *
  * Ported from the old app's `dnd/drop.ts` (`planTransfer`, `transferPages`, `insertFilesAt`),
  * `stage/arrange-actions.ts` (`insertionTarget`, `edgeTarget`, `movePagesToEdge`,
@@ -33,20 +33,16 @@ import {
   appendOutline,
   closeDocument,
   countNodes,
-  deletePages as deletePagesOp,
   type DocumentId,
-  type DocumentModelErrorCode,
   duplicatePages,
   findPageLocation,
   type IdGenerator,
   insertBlankPage as insertBlankPageOp,
-  isDocumentModelError,
   movePages,
   newEmptyDocument,
   type PageId,
   type PageTarget,
   restrictOutline,
-  rotatePages as rotatePagesOp,
   setActiveDocument,
   type Size,
   type VirtualDocument,
@@ -55,24 +51,25 @@ import {
 } from '@pdf-editor/document-model';
 
 import type { EngineFailure } from '../engine';
-import { addLoadedSource, type LoadedSources, workspaceStore } from '../workspace';
+import {
+  addLoadedSource,
+  type HistoryLabel,
+  type LoadedSources,
+  type OperationRefusalCode,
+  workspaceStore,
+} from '../workspace';
 import { inDocumentOrder, pageSelectionStore } from './selection';
 
 export type PageRefusalCode =
   | 'no-pages'
-  | 'unknown-page'
-  | 'unknown-document'
   | 'every-page'
-  | 'no-change'
   | 'no-files'
   | 'none-opened'
-  | 'model-refused';
+  | OperationRefusalCode;
 
 export interface PageRefusal {
   readonly ok: false;
   readonly code: PageRefusalCode;
-  /** The document model's error code, for `model-refused`. */
-  readonly modelCode?: DocumentModelErrorCode;
   /** Files that did not open, with the engine's failure code, for `none-opened`. */
   readonly skipped?: readonly SkippedFile[];
 }
@@ -90,62 +87,7 @@ export interface PageDone {
 
 export type PageResult<T extends object = object> = (PageDone & T) | PageRefusal;
 
-const refuse = (code: PageRefusalCode, modelCode?: DocumentModelErrorCode): PageRefusal =>
-  modelCode === undefined ? { ok: false, code } : { ok: false, code, modelCode };
-
-function refusalOf(error: unknown): PageRefusal {
-  if (isDocumentModelError(error, 'unknown-page')) return refuse('unknown-page');
-  if (isDocumentModelError(error, 'unknown-document')) return refuse('unknown-document');
-  return refuse('model-refused', isDocumentModelError(error) ? error.code : undefined);
-}
-
-// ---------------------------------------------------------------------------
-// History words
-// ---------------------------------------------------------------------------
-
-/** What a history step of this module records; the app words it. */
-export type PagesHistoryLabel =
-  /** Pages moved or copied to `position` (1-based), into document `to` when it is another. */
-  | {
-      readonly kind: 'move' | 'duplicate';
-      readonly count: number;
-      readonly position: number;
-      readonly to: string | null;
-    }
-  | { readonly kind: 'insert-blank'; readonly position: number }
-  /** Pages inserted from the files named `from`. */
-  | { readonly kind: 'insert-pages'; readonly count: number; readonly from: readonly string[] }
-  /** Files meant for a document that closed meanwhile, opened as tabs instead. */
-  | { readonly kind: 'open'; readonly names: readonly string[] }
-  /** Pages moved (or copied, `keep`) into the new document `title`. */
-  | {
-      readonly kind: 'extract';
-      readonly count: number;
-      readonly keep: boolean;
-      readonly title: string;
-    };
-
-/** Until the app gives its words: a stable code, e.g. `move:2`, `insert-blank:4`. */
-const codeWording = (label: PagesHistoryLabel): string => {
-  switch (label.kind) {
-    case 'insert-blank':
-      return `insert-blank:${String(label.position)}`;
-    case 'open':
-      return `open:${label.names.join(',')}`;
-    default:
-      return `${label.kind}:${String(label.count)}`;
-  }
-};
-
-let wording: (label: PagesHistoryLabel) => string = codeWording;
-
-/**
- * Sets how this module words the history steps it makes (the app's translated messages). Steps
- * already made keep their words; null goes back to the codes.
- */
-export function setPagesHistoryWording(words: ((label: PagesHistoryLabel) => string) | null): void {
-  wording = words ?? codeWording;
-}
+const refuse = (code: PageRefusalCode): PageRefusal => ({ ok: false, code });
 
 // ---------------------------------------------------------------------------
 // Pure planners
@@ -308,39 +250,27 @@ function select(ids: readonly PageId[]): void {
 }
 
 /**
- * Commits `plan` as one history step through `applyOperation`, catching the model's refusals
- * so they come back as codes rather than as a silent false.
+ * Commits `plan` as one history step through `applyOperation`: the planner's own refusal, else
+ * the workspace's (the model's code when the plan threw, `no-change`), else what it planned.
  */
 function commitPlan<T extends { readonly workspace: Workspace }>(
   plan: (ws: Workspace, ids: IdGenerator) => T | PageRefusal,
-  label: (planned: T) => string,
+  label: (planned: T) => HistoryLabel,
   coalesceKey?: string,
 ): T | PageRefusal {
-  let outcome: T | PageRefusal = refuse('no-change');
-  const committed = model().applyOperation(
+  const run: { planned?: T | PageRefusal } = {};
+  const result = model().applyOperation(
     (ws, ids) => {
-      try {
-        outcome = plan(ws, ids);
-      } catch (error) {
-        outcome = refusalOf(error);
-      }
-      return 'workspace' in outcome ? outcome.workspace : ws;
+      const planned = plan(ws, ids);
+      run.planned = planned;
+      return 'workspace' in planned ? planned.workspace : ws;
     },
-    () => ('workspace' in outcome ? label(outcome) : ''),
+    () => (run.planned !== undefined && 'workspace' in run.planned ? label(run.planned) : ''),
     coalesceKey === undefined ? {} : { coalesceKey },
   );
-  if ('workspace' in outcome && !committed) return refuse('no-change');
-  return outcome;
-}
-
-/** Runs a model operation on the present workspace to learn whether, and why not, it applies. */
-function check(operation: (ws: Workspace) => Workspace): PageRefusal | undefined {
-  const ws = model().workspace;
-  try {
-    return operation(ws) === ws ? refuse('no-change') : undefined;
-  } catch (error) {
-    return refusalOf(error);
-  }
+  if (run.planned !== undefined && !('workspace' in run.planned)) return run.planned;
+  if (!result.ok) return refuse(result.code);
+  return run.planned ?? refuse('no-change');
 }
 
 /** Pages of `pageIds` still in the workspace, in document order, or why there are none. */
@@ -375,13 +305,12 @@ export function movePagesTo(
   const duplicate = options.duplicate === true;
   const result = commitPlan(
     (ws, ids) => planPageMove(ws, pageIds, target, duplicate, ids),
-    (plan) =>
-      wording({
-        kind: duplicate ? 'duplicate' : 'move',
-        count: plan.placed.length,
-        position: plan.position,
-        to: plan.crossDocument ? (plan.workspace.documents[target.document]?.title ?? '') : null,
-      }),
+    (plan) => ({
+      kind: duplicate ? 'duplicate' : 'move',
+      count: plan.placed.length,
+      position: plan.position,
+      ...(plan.crossDocument ? { to: plan.workspace.documents[target.document]?.title ?? '' } : {}),
+    }),
     options.coalesceKey,
   );
   if (!('workspace' in result)) return result;
@@ -450,9 +379,8 @@ export function movePagesToEdge(
 export function rotatePages(pageIds: readonly PageId[], delta: number): PageResult {
   const pages = livePages(pageIds);
   if (!Array.isArray(pages)) return pages;
-  const refusal = check((ws) => rotatePagesOp(ws, pages, delta));
-  if (refusal) return refusal;
-  return model().rotatePages(pages, delta) ? { ok: true, pages } : refuse('no-change');
+  const result = model().rotatePages(pages, delta);
+  return result.ok ? { ok: true, pages } : refuse(result.code);
 }
 
 /**
@@ -465,12 +393,11 @@ export function deletePages(pageIds: readonly PageId[]): PageResult {
   if (!Array.isArray(pages)) return pages;
   const ws = model().workspace;
   if (deletesEveryPage(ws, pages)) return refuse('every-page');
-  const refusal = check((current) => deletePagesOp(current, pages));
-  if (refusal) return refusal;
   const location = findPageLocation(ws, pages[0] as PageId);
   const doc = location === undefined ? undefined : ws.documents[location.document];
   const focus = doc === undefined ? null : focusAfterDelete(doc, pages);
-  if (!model().deletePages(pages)) return refuse('no-change');
+  const result = model().deletePages(pages);
+  if (!result.ok) return refuse(result.code);
   pageSelectionStore.getState().apply({ selected: new Set(), anchor: null, focused: focus });
   return { ok: true, pages };
 }
@@ -481,7 +408,8 @@ export function duplicatePagesInPlace(pageIds: readonly PageId[]): PageResult {
   if (!Array.isArray(pages)) return pages;
   const before = model().workspace;
   const known = new Set(Object.values(before.documents).flatMap((d) => d.pages.map((p) => p.id)));
-  if (!model().duplicatePages(pages)) return refuse('no-change');
+  const result = model().duplicatePages(pages);
+  if (!result.ok) return refuse(result.code);
   const after = model().workspace;
   const copies = after.documentOrder.flatMap(
     (id) => after.documents[id]?.pages.filter((p) => !known.has(p.id)).map((p) => p.id) ?? [],
@@ -507,7 +435,7 @@ export function insertBlankPage(target: PageTarget, size?: Size): PageResult {
       const inserted = workspace.documents[doc.id]?.pages[index]?.id;
       return { workspace, inserted, index };
     },
-    (plan) => wording({ kind: 'insert-blank', position: plan.index + 1 }),
+    (plan) => ({ kind: 'insert-blank', position: plan.index + 1 }),
   );
   if (!('workspace' in result)) return result;
   const pages = result.inserted === undefined ? [] : [result.inserted];
@@ -542,7 +470,7 @@ export function extractPages(
         : movePages(made.workspace, { pageIds: pages, target });
       return { workspace, documentId: made.documentId };
     },
-    () => wording({ kind: 'extract', count: pages.length, keep, title: options.title }),
+    () => ({ kind: 'extract', count: pages.length, keep, title: options.title }),
   );
   if (!('workspace' in result)) return result;
   const placed = model().workspace.documents[result.documentId]?.pages.map((p) => p.id) ?? [];
@@ -585,7 +513,6 @@ export async function insertPdfPages(
   let from: string[] = [];
   let bookmarks = 0;
   let asTabs = false;
-  let failure: PageRefusal | undefined;
   const committed = await store.applyComposed(
     async (lease) => {
       const loaded = await store.loadSources(files, lease);
@@ -594,57 +521,52 @@ export async function insertPdfPages(
     },
     (ws, ids, loaded: LoadedSources) => {
       from = loaded.loaded.map(({ source }) => source.name);
-      try {
-        const targetDoc = ws.documents[target.document];
-        if (targetDoc === undefined) {
-          asTabs = true;
-          const documents: DocumentId[] = [];
-          let next = ws;
-          for (const { source } of loaded.loaded) {
-            const added = addLoadedSource(next, source, ids);
-            next = added.workspace;
-            documents.push(added.documentId);
-          }
-          placed = documents.flatMap((id) => next.documents[id]?.pages.map((p) => p.id) ?? []);
-          const first = documents[0];
-          return first === undefined ? next : setActiveDocument(next, first);
-        }
-        const index = Math.min(Math.max(0, target.index), targetDoc.pages.length);
+      const targetDoc = ws.documents[target.document];
+      if (targetDoc === undefined) {
+        asTabs = true;
+        const documents: DocumentId[] = [];
         let next = ws;
-        let at = index;
         for (const { source } of loaded.loaded) {
           const added = addLoadedSource(next, source, ids);
-          const opened = added.workspace.documents[added.documentId];
-          const pageIds = opened?.pages.map((p) => p.id) ?? [];
-          next = movePages(added.workspace, {
-            pageIds,
-            target: { document: targetDoc.id, index: at },
-          });
-          next = closeDocument(next, added.documentId);
-          // The file's bookmarks target the pages just inserted: keep them.
-          const carried = restrictOutline(opened?.outline ?? [], new Set(pageIds), true);
-          const first = pageIds[0];
-          if (carried.length > 0 && first !== undefined) {
-            next = appendOutline(next, targetDoc.id, [
-              wrapOutline(source.name, carried, { destination: { kind: 'page', page: first } }),
-            ]);
-            bookmarks += countNodes(carried);
-          }
-          at += pageIds.length;
+          next = added.workspace;
+          documents.push(added.documentId);
         }
-        placed = next.documents[targetDoc.id]?.pages.slice(index, at).map((p) => p.id) ?? [];
-        return setActiveDocument(next, targetDoc.id);
-      } catch (error) {
-        failure = refusalOf(error);
-        return ws;
+        placed = documents.flatMap((id) => next.documents[id]?.pages.map((p) => p.id) ?? []);
+        const first = documents[0];
+        return first === undefined ? next : setActiveDocument(next, first);
       }
+      const index = Math.min(Math.max(0, target.index), targetDoc.pages.length);
+      let next = ws;
+      let at = index;
+      for (const { source } of loaded.loaded) {
+        const added = addLoadedSource(next, source, ids);
+        const opened = added.workspace.documents[added.documentId];
+        const pageIds = opened?.pages.map((p) => p.id) ?? [];
+        next = movePages(added.workspace, {
+          pageIds,
+          target: { document: targetDoc.id, index: at },
+        });
+        next = closeDocument(next, added.documentId);
+        // The file's bookmarks target the pages just inserted: keep them.
+        const carried = restrictOutline(opened?.outline ?? [], new Set(pageIds), true);
+        const first = pageIds[0];
+        if (carried.length > 0 && first !== undefined) {
+          next = appendOutline(next, targetDoc.id, [
+            wrapOutline(source.name, carried, { destination: { kind: 'page', page: first } }),
+          ]);
+          bookmarks += countNodes(carried);
+        }
+        at += pageIds.length;
+      }
+      placed = next.documents[targetDoc.id]?.pages.slice(index, at).map((p) => p.id) ?? [];
+      return setActiveDocument(next, targetDoc.id);
     },
-    () =>
-      asTabs
-        ? wording({ kind: 'open', names: from })
-        : wording({ kind: 'insert-pages', count: placed.length, from }),
+    (): HistoryLabel =>
+      asTabs ? { kind: 'open', names: from } : { kind: 'insert-pages', count: placed.length, from },
   );
-  if (!committed) return { ...(failure ?? refuse('none-opened')), skipped };
+  if (!committed.ok) {
+    return { ...refuse(committed.code === 'cancelled' ? 'none-opened' : committed.code), skipped };
+  }
   if (!asTabs) select(placed);
   return { ok: true, pages: placed, asTabs, bookmarks, from, skipped };
 }

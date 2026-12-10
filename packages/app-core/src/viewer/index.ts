@@ -103,6 +103,8 @@ export {
   parseGoTo,
   previousPage,
   recallPosition,
+  type RememberedPosition,
+  type RememberedZoom,
   rememberPosition,
   stepPage,
 } from './navigation';

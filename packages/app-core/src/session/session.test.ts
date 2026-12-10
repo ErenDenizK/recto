@@ -17,6 +17,15 @@ import {
 } from '@pdf-editor/document-model';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createAnnotations } from '../annotations/actions';
+import {
+  onEditFailure,
+  readAnnotations,
+  registerEditPreparer,
+  resetEditRunner,
+  scheduleReconcile,
+  whenIdle,
+} from '../annotations/edit-runner';
 import { getEngineService, getAssembler } from '../engine';
 import { STORAGE_PREFIX } from '../index';
 import {
@@ -55,6 +64,7 @@ async function reload(session: Session): Promise<Session> {
   await session.flush();
   await session.stop();
   resetWorkspace();
+  resetEditRunner();
   resetSavedMarks();
   resetSave();
   viewStore.getState().resetView();
@@ -133,16 +143,6 @@ function memoryHandle(name: string): WritableFileHandle & { bytes: Uint8Array<Ar
 
 const replace = { confirmReplace: () => Promise.resolve(true), pickerDescription: 'PDF' };
 
-/**
- * The edit runner's two. No content edit runs in these tests, so the engine holds what the
- * history shows; the annotations core passes its `runExclusive` and applied edits.
- */
-const runner = {
-  appliedEdits: (source: SourceId) =>
-    model().workspace.engineEdits.filter((e) => e.source === source),
-  exclusive: <T>(task: () => Promise<T>) => task(),
-};
-
 /** Opens `bytes` in the engine and reads the page rotations, then closes it. */
 async function reopened(bytes: Uint8Array): Promise<number[]> {
   const service = getEngineService();
@@ -203,14 +203,13 @@ describe('the session', { timeout: 40_000 }, () => {
         { id: b, title: 'outline', changed: false },
       ],
     });
-    const replay = vi.fn(() => Promise.resolve());
-    expect(await second.restore(first.tabId, { replay })).toEqual({
+    expect(await second.restore(first.tabId)).toEqual({
       ok: true,
       restored: [a, b],
       failed: [],
       withHistory: true,
+      replayFailed: [],
     });
-    expect(replay).toHaveBeenCalledTimes(1);
     // The workspace and its last 20 steps are what they were. The model's source pages also
     // carry the engine's crop box, which the model's serializer does not keep (the engine
     // reads it again on open): it is left out of the comparison.
@@ -238,7 +237,7 @@ describe('the session', { timeout: 40_000 }, () => {
     expect(viewStore.getState().currentPage).toBe(2);
     const docB = model().workspace.documents[b];
     const print = docB && documentFingerprint(model().workspace, docB);
-    expect(print && recallPosition(print)).toBe(1);
+    expect(print && recallPosition(print)).toEqual({ page: 1 });
     // The dirty flag as it was: a has changes its file does not hold, b is its file.
     expect(isInFile(model().workspace, a)).toBe(false);
     expect(isInFile(model().workspace, b)).toBe(true);
@@ -252,6 +251,90 @@ describe('the session', { timeout: 40_000 }, () => {
     const after = await second.list();
     expect(after.sessions).toEqual([]);
     expect((await rawCounts()).manifests).toBe(1);
+  });
+
+  it('replays the kept marks on restore, undoable as before', async () => {
+    const first = await load();
+    const [a] = (await openFixtures()) as [DocumentId];
+    const page = model().workspace.documents[a]?.pages[0];
+    if (page?.ref.kind !== 'source') throw new Error('no page');
+    const target = { source: page.ref.source, pageIndex: 0, pageId: page.id, position: 1 };
+    const made = await createAnnotations(target, [
+      {
+        kind: 'text',
+        pageIndex: 0,
+        rect: { x: 400, y: 600, width: 20, height: 20 },
+        contents: 'Kept',
+        color: '#FFCC00',
+        opacity: 1,
+        icon: 'Comment',
+      },
+    ]);
+    const id = made?.[0]?.id;
+    const second = await reload(first);
+    expect(await second.restore(first.tabId)).toMatchObject({
+      ok: true,
+      withHistory: true,
+      replayFailed: [],
+    });
+    // The engine holds the mark again, under its id, and the document is still dirty.
+    expect((await readAnnotations(target.source, 0)).map((m) => m.id)).toEqual([id]);
+    expect(model().dirtySources.has(target.source)).toBe(true);
+    expect(isInFile(model().workspace, a)).toBe(false);
+    model().undo();
+    await whenIdle();
+    expect(await readAnnotations(target.source, 0)).toEqual([]);
+    model().redo();
+    await whenIdle();
+    expect((await readAnnotations(target.source, 0)).map((m) => m.id)).toEqual([id]);
+  });
+
+  it('says which document did not replay, restored all the same with its history', async () => {
+    const first = await load();
+    const [a, b] = (await openFixtures()) as [DocumentId, DocumentId];
+    const page = model().workspace.documents[a]?.pages[0];
+    if (page?.ref.kind !== 'source') throw new Error('no page');
+    const target = { source: page.ref.source, pageIndex: 0, pageId: page.id, position: 1 };
+    await createAnnotations(target, [
+      {
+        kind: 'text',
+        pageIndex: 0,
+        rect: { x: 400, y: 600, width: 20, height: 20 },
+        contents: 'Kept',
+        color: '#FFCC00',
+        opacity: 1,
+        icon: 'Comment',
+      },
+    ]);
+    const steps = model().history.past.length;
+    const second = await reload(first);
+    // The engine refuses every mark it is given back.
+    const refuse = registerEditPreparer('annotation.create', () =>
+      Promise.reject(new Error('refused')),
+    );
+    const failures: string[] = [];
+    const offFailure = onEditFailure((failure) => failures.push(failure));
+    try {
+      expect(await second.restore(first.tabId)).toEqual({
+        ok: true,
+        restored: [a, b],
+        failed: [],
+        withHistory: true,
+        replayFailed: [a],
+      });
+    } finally {
+      refuse();
+      offFailure();
+    }
+    expect(failures).toContain('replay');
+    // Nothing is lost: the step is in the history and the document is still changed.
+    expect(model().history.past.length).toBe(steps);
+    expect(model().workspace.engineEdits).toHaveLength(1);
+    expect(isInFile(model().workspace, a)).toBe(false);
+    expect(second.shouldWarnBeforeUnload()).toBe(true);
+    // The next try replays it.
+    await scheduleReconcile();
+    expect(await readAnnotations(target.source, 0)).toHaveLength(1);
   });
 
   it('restores only into an empty workspace, and a discard leaves nothing behind', async () => {
@@ -293,6 +376,7 @@ describe('the session', { timeout: 40_000 }, () => {
       restored: [a],
       failed: ['outline'],
       withHistory: false,
+      replayFailed: [],
     });
     expect(model().history.past).toHaveLength(0);
     // Its bytes are gone, so it can never come back: the old manifest goes with the write.
@@ -352,7 +436,7 @@ describe('the session', { timeout: 40_000 }, () => {
     expect(second.shouldWarnBeforeUnload()).toBe(true);
     const handle = memoryHandle('simple-text.pdf');
     rememberDocumentHandle(doc, handle);
-    expect(await saveDocument(doc, replace, { deps: runner })).toMatchObject({
+    expect(await saveDocument(doc, replace, {})).toMatchObject({
       kind: 'saved',
       route: 'in-place',
     });
@@ -382,6 +466,7 @@ describe('the session', { timeout: 40_000 }, () => {
         restored: [plain],
         failed: ['locked'],
         withHistory: false,
+        replayFailed: [],
       });
       const third = await reload(second);
       const listed = await third.list();
@@ -398,6 +483,7 @@ describe('the session', { timeout: 40_000 }, () => {
         restored: [locked],
         failed: [],
         withHistory: false,
+        replayFailed: [],
       });
       await third.flush();
       expect((await third.list()).sessions.map((s) => s.tabId)).toEqual([second.tabId]);
@@ -433,7 +519,7 @@ describe('the session', { timeout: 40_000 }, () => {
       };
     };
     const refused = await saveDocument(doc, replace, {
-      deps: { ...runner, assembler: truncating },
+      deps: { assembler: truncating },
     });
     expect(refused).toMatchObject({ kind: 'failed', code: 'unverified' });
     expect(refused.kind === 'failed' ? refused.problems : []).not.toEqual([]);
@@ -441,7 +527,7 @@ describe('the session', { timeout: 40_000 }, () => {
     expect(isInFile(model().workspace, doc)).toBe(false);
 
     // The real save: written, read back, verified; the dirty flag clears.
-    expect(await saveDocument(doc, replace, { deps: runner })).toMatchObject({
+    expect(await saveDocument(doc, replace, {})).toMatchObject({
       kind: 'saved',
       route: 'in-place',
     });
