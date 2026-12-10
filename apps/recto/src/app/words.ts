@@ -37,7 +37,7 @@ export function openedText(at: number, now: number, locale: Locale): string {
   const today = dayOf(now);
   const day = dayOf(at);
   if (day === today) {
-    const time = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' });
+    const time = new Intl.DateTimeFormat(locale, { timeStyle: 'short' });
     return m.recent_today({ time: time.format(at) });
   }
   const yesterday = new Date(today);

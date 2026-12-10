@@ -16,8 +16,7 @@
  *   A drawn sky or an image is that one CSS background plus `setGround()` on the stage's glass
  *   layer; nothing else in the frame paints the ground.
  * - **Export** hands the file back through the save core (`saveCopy`: picker or download,
- *   verified). Nothing can be edited yet, so the edit runner's two dependencies are the plain
- *   stand-ins the save core's own tests use, until the cores are joined.
+ *   verified); nothing can be edited yet, so it is the file as it was opened.
  */
 import { getEngineService } from '@pdf-editor/app-core/engine';
 import {
@@ -47,12 +46,6 @@ import { documentName } from './words';
 
 // Lengths that come from text are measured in the loaded faces, so the shell waits for them.
 const fonts = fontsReady();
-
-/** Until the cores are joined: no edit runner, so nothing is applied and nothing waits. */
-const EDIT_RUNNER_STAND_INS = {
-  appliedEdits: () => [],
-  exclusive: <T,>(task: () => Promise<T>) => task(),
-};
 
 export function Shell() {
   use(fonts);
@@ -99,11 +92,7 @@ export function Shell() {
     if (doc === undefined) return;
     setNotice(undefined);
     setExporting(true);
-    void saveCopy(
-      doc.id,
-      { pickerDescription: m.reader_file_type() },
-      { deps: EDIT_RUNNER_STAND_INS },
-    ).then((outcome) => {
+    void saveCopy(doc.id, { pickerDescription: m.reader_file_type() }).then((outcome) => {
       setExporting(false);
       if (outcome.kind === 'failed') setNotice({ kind: 'export', name: outcome.name });
     });
