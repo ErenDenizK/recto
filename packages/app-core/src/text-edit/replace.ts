@@ -72,10 +72,9 @@ const WORD = /[\p{L}\p{N}\p{M}]/u;
 /** The matches of `query` in `text`, not overlapping, left to right. */
 export function matchesIn(text: string, query: string, options: FindOptions): MatchSpan[] {
   if (query === '') return [];
-  const hay = options.matchCase
-    ? { plain: text, turkish: text, offsets: [...Array(text.length + 1).keys()] }
-    : caseFold(text);
-  const needle = options.matchCase ? { plain: query, turkish: query } : caseFold(query);
+  const hay = caseFold(text, options.matchCase);
+  const needle = caseFold(query, options.matchCase);
+  const { offsets } = hay;
   const out: MatchSpan[] = [];
   let from = 0;
   for (;;) {
@@ -83,13 +82,16 @@ export function matchesIn(text: string, query: string, options: FindOptions): Ma
     const b = hay.turkish.indexOf(needle.turkish, from);
     const at = a < 0 ? b : b < 0 ? a : Math.min(a, b);
     if (at < 0) return out;
-    // `offsets` has an entry for every index of the fold and its end.
-    const start = hay.offsets[at] ?? text.length;
-    const end = hay.offsets[at + needle.plain.length] ?? text.length;
+    // `offsets` has an entry for every index of the fold and its end. A match that ends inside
+    // a letter the fold composed takes the rest of it, so no mark is left behind.
+    let stop = at + needle.plain.length;
+    while (stop < offsets.length - 1 && offsets[stop] === offsets[stop - 1]) stop += 1;
+    const start = offsets[at] ?? text.length;
+    const end = offsets[stop] ?? text.length;
     const bounded = !WORD.test(text[start - 1] ?? ' ') && !WORD.test(text[end] ?? ' ');
     if (!options.wholeWord || bounded) {
       out.push({ start, end });
-      from = at + needle.plain.length;
+      from = stop;
     } else from = at + 1;
   }
 }
