@@ -1,0 +1,202 @@
+/*
+ * The system page: a plain sheet that shows the foundation. Everything here reads the tokens;
+ * the stages carry their own sizes from system.ts.
+ */
+.page {
+  min-block-size: 100dvh;
+  box-sizing: border-box;
+  padding: 24px;
+  background: var(--outer);
+  color: var(--ink);
+  font: var(--type-ui);
+  -webkit-font-smoothing: antialiased;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 24px;
+  margin-block-end: 24px;
+}
+.heading {
+  margin: 0;
+  font: var(--type-brand);
+  letter-spacing: var(--type-brand-tracking);
+  font-family: var(--font-brand);
+}
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.switchLabel {
+  color: var(--ink-2);
+}
+.option {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  color: var(--ink);
+  font: var(--type-ui);
+  cursor: pointer;
+}
+.option:hover {
+  background: var(--hover);
+}
+.option[aria-pressed='true'] {
+  background: var(--puck);
+  color: var(--puck-ink);
+}
+.option:focus-visible {
+  outline: 2px solid var(--accent-mid);
+  outline-offset: 2px;
+}
+
+.section {
+  margin-block-end: 40px;
+}
+.sectionTitle {
+  margin: 0 0 12px;
+  font: var(--type-ui);
+  color: var(--ink-2);
+}
+
+/* Sample pages under the glass. */
+.paper {
+  position: absolute;
+  background: var(--paper);
+  box-shadow: var(--shadow-paper);
+}
+.paperCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* The frame's plain parts: the wordmark, a divider, the file's name. */
+.brand {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+.wordmark {
+  font: var(--type-brand);
+  font-family: var(--font-brand);
+  letter-spacing: var(--type-brand-tracking);
+}
+.title {
+  font: var(--type-ui);
+}
+.placed {
+  position: absolute;
+}
+
+/* A pen colour and a pen width inside their controls. */
+.swatch {
+  width: var(--swatch);
+  height: var(--swatch);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--swatch-ring);
+}
+.widthSample {
+  width: var(--icon);
+  border-radius: 99px;
+  background: currentColor;
+}
+
+/* The state sheet: a caption under each specimen. */
+.caption {
+  position: absolute;
+  width: 120px;
+  text-align: center;
+  font: var(--type-small);
+  color: var(--ink-2);
+  pointer-events: none;
+}
+
+/* Colours, type, measures and icons: plain grids. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font: var(--type-small);
+}
+.chipColour {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.chipName {
+  display: block;
+  color: var(--ink);
+}
+.chipValue {
+  display: block;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.type {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.typeRow {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 24px;
+}
+.typeName {
+  width: 120px;
+  flex: none;
+  font: var(--type-small);
+  color: var(--ink-2);
+}
+.typeUi {
+  font: var(--type-ui);
+}
+.typeSmall {
+  font: var(--type-small);
+}
+.measures {
+  border-collapse: collapse;
+  font: var(--type-small);
+  font-variant-numeric: tabular-nums;
+}
+.measures th,
+.measures td {
+  padding: 4px 24px 4px 0;
+  text-align: start;
+  font-weight: 400;
+}
+.measures th {
+  color: var(--ink-2);
+}
+.icon {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font: var(--type-small);
+  color: var(--ink-2);
+}
+.icon svg {
+  color: var(--ink);
+}

@@ -1,0 +1,465 @@
+/**
+ * The bytes a save writes (ARCHITECTURE.md §4): a document of the workspace becomes a PDF built
+ * by the engine and checked before anything is handed over. Ported from the old app's
+ * `export/export-service.ts`, without the options of Save a copy that are Later or Out in
+ * features.md (password, compatibility, flattening, comments left out, smaller copy, certificate
+ * signing) and without the steps of features that are Later (redaction and its self-check, OCR
+ * layers, image pages).
+ *
+ * 1. **Plan** (`planExport`, engine): label ranges only when needed, an outline without
+ *    unresolved leaves, and what the output must be (`VerificationExpectation`).
+ * 2. **Source bytes.** A source with engine edits (annotations, text and image edits: the
+ *    workspace's `engineEdits` and the store's `dirtySources`), an encrypted source (its
+ *    protection is removed: pdf-lib cannot read it) and a source PDFium repaired on open go
+ *    through the engine's save; the others use the bytes the engine kept at open. Removals and
+ *    repairs are reported in `sourceNotes`, never silent (ARCHITECTURE.md §5). A source with
+ *    text edits is finalized where its bytes are made (`finalizeTextEdits`: fonts renamed,
+ *    marked content repaired, unreachable objects dropped); one with image edits loses its
+ *    orphaned streams (`finalizeContentEdits`), so nothing removed survives in the file.
+ *    Content edits are read from what the engine holds (`appliedEdits`), not from the history:
+ *    when the two differ the save is refused (`edits-not-applied`), since the file would miss
+ *    an edit the person sees, or carry one they undid.
+ * 3. **Assemble** in the assembly worker: always a new file (pdf-lib `copyPages`).
+ * 4. **Verify**: the output is opened again in PDFium and compared with the expectation: page
+ *    count, sizes and rotations, labels and outline, and for edited sources the number of
+ *    annotations per page and the annotation conformance rules for what this app wrote. Bytes
+ *    that fail are never offered (`unverified`, with the engine's problems).
+ * 5. **The file as it is** (PLAN D1-3): a document that is still exactly the file it was opened
+ *    from (`asOpenedSource`) hands out the file's own bytes, byte for byte, after the same
+ *    re-open check. Nothing is rewritten, so a signed file keeps its signatures.
+ *
+ * What verification cannot catch: a page whose content is wrong but whose size, rotation and
+ * annotation count are right (the check reads structure, not pixels), and a change the
+ * expectation does not describe (document metadata).
+ *
+ * Never rejects: failures resolve to `{ ok: false }` with a code the app words.
+ */
+import type {
+  DocumentId,
+  EngineEdit,
+  SourceId,
+  VirtualDocument,
+  Workspace,
+} from '@pdf-editor/document-model';
+import type {
+  PdfAssembler,
+  PdfEditor,
+  ReconciliationReport,
+  VerificationExpectation,
+  VerificationResult,
+} from '@pdf-editor/engine';
+
+import { appliedEdits, runExclusive } from '../annotations/edit-runner';
+import { type EngineService, getAssembler, getEngineService, toFailure } from '../engine';
+import { workspaceStore } from '../workspace/workspace-store';
+import { asOpenedSource } from './saved-marks';
+
+export type ExportPhase = 'reading' | 'assembling' | 'verifying';
+
+export interface ExportProgress {
+  readonly phase: ExportPhase;
+  readonly done: number;
+  readonly total: number;
+}
+
+/**
+ * Why a save could not be built: `closed` (the document is gone), `no-pages`,
+ * `edits-not-applied` (the engine does not hold the content edits the history shows),
+ * `read-failed` (a source's bytes could not be read or saved), `unverified` (the output did not
+ * pass the check; `problems` says how), `aborted`, `internal`.
+ */
+export type ExportFailureCode =
+  | 'closed'
+  | 'no-pages'
+  | 'edits-not-applied'
+  | 'read-failed'
+  | 'unverified'
+  | 'aborted'
+  | 'internal';
+
+export interface ExportFailure {
+  readonly code: ExportFailureCode;
+  readonly message: string;
+  /** The verifier's findings, for `unverified`. */
+  readonly problems?: readonly string[];
+}
+
+export type ExportResult =
+  | { readonly ok: true; readonly value: PreparedExport }
+  | { readonly ok: false; readonly error: ExportFailure };
+
+/** What happened to source files on the way in (file names, in order of first use). */
+export interface SourceNotes {
+  /** Encrypted sources whose password protection the output does not carry. */
+  readonly securityRemoved: readonly string[];
+  /** Sources PDFium repaired on open; the output is built from the repaired copy. */
+  readonly repaired: readonly string[];
+}
+
+export interface PreparedExport {
+  /** Verified bytes, ready to hand over. */
+  readonly bytes: ArrayBuffer;
+  readonly report: ReconciliationReport;
+  readonly sourceNotes: SourceNotes;
+  readonly verification: VerificationResult;
+  readonly pageCount: number;
+  /** The file's own bytes were handed out unchanged (step 5). */
+  readonly asOpened: boolean;
+}
+
+export interface ExportOptions {
+  readonly signal?: AbortSignal;
+  readonly onProgress?: (progress: ExportProgress) => void;
+}
+
+export interface ExportDependencies {
+  readonly engine: Pick<EngineService, 'sourceBytes' | 'saveSource' | 'verify'> &
+    /** Lists annotations for the per-page count check; without it counts are not checked. */
+    Partial<{ readonly editor: () => Promise<Pick<PdfEditor, 'listAnnotations'>> }>;
+  readonly assembler: () => Promise<PdfAssembler>;
+  readonly workspace: () => Workspace;
+  /** Sources with engine edits not (or not yet) in `workspace.engineEdits`. */
+  readonly dirtySources?: () => ReadonlySet<SourceId>;
+  /**
+   * The edits the engine holds for a source: the annotations core's edit runner's. The check
+   * reads the engine, so it cannot catch an edit the engine has not applied yet, and the saved
+   * mark would then clear for a state the file does not hold.
+   */
+  readonly appliedEdits: (source: SourceId) => readonly EngineEdit[];
+  /**
+   * Runs the export once queued engine edits have finished, with no edit able to run until it
+   * is done: the edit runner's `runExclusive`, for the same reason.
+   */
+  readonly exclusive: <T>(task: () => Promise<T>) => Promise<T>;
+  /** The source whose own bytes are the document (`asOpenedSource`); without it, step 5 is off. */
+  readonly asOpened?: (ws: Workspace, documentId: DocumentId) => SourceId | undefined;
+}
+
+/**
+ * What a save uses unless the caller gives its own: the engine, the workspace, and the edit
+ * runner's applied edits and queue, so a save always waits for queued content edits and counts
+ * what the engine really holds. A caller replaces a part only to test it.
+ */
+export function defaultExportDependencies(): ExportDependencies {
+  const engine = getEngineService();
+  return {
+    engine,
+    assembler: getAssembler,
+    workspace: () => workspaceStore.getState().workspace,
+    dirtySources: () => workspaceStore.getState().dirtySources,
+    appliedEdits,
+    exclusive: runExclusive,
+    asOpened: asOpenedSource,
+  };
+}
+
+const failed = (code: ExportFailureCode, message: string): ExportResult => ({
+  ok: false,
+  error: { code, message },
+});
+
+/** Whether a source carries engine edits (annotations, text and image edits). */
+export function hasEngineEdits(
+  ws: Workspace,
+  sourceId: SourceId,
+  dirty?: ReadonlySet<SourceId>,
+): boolean {
+  return dirty?.has(sourceId) === true || ws.engineEdits.some((edit) => edit.source === sourceId);
+}
+
+/** Whether a source must be serialized by PDFium instead of using its original bytes. */
+export function needsEngineSave(
+  ws: Workspace,
+  sourceId: SourceId,
+  dirty?: ReadonlySet<SourceId>,
+): boolean {
+  const source = ws.sources[sourceId];
+  return (
+    source?.flags.encrypted === true ||
+    source?.flags.repaired === true ||
+    hasEngineEdits(ws, sourceId, dirty)
+  );
+}
+
+/**
+ * Expected annotations per output page (non-link, as the verifier counts them) for pages of
+ * edited sources, listed from the live engine documents before they are saved. Pages of
+ * untouched sources are not listed: their bytes go through unchanged.
+ */
+async function expectedAnnotationCounts(
+  doc: VirtualDocument,
+  edited: ReadonlySet<SourceId>,
+  listAnnotations: PdfEditor['listAnnotations'],
+  signal: AbortSignal | undefined,
+): Promise<Record<number, number> | undefined> {
+  const counts: Record<number, number> = {};
+  const cache = new Map<string, number>();
+  let any = false;
+  for (const [index, page] of doc.pages.entries()) {
+    if (page.ref.kind !== 'source' || !edited.has(page.ref.source)) continue;
+    const key = `${page.ref.source}#${page.ref.index}`;
+    let count = cache.get(key);
+    if (count === undefined) {
+      const listed = await listAnnotations(
+        page.ref.source,
+        page.ref.index,
+        signal ? { signal } : {},
+      );
+      count = listed.filter((a) => a.kind !== 'link').length;
+      cache.set(key, count);
+    }
+    counts[index] = count;
+    any = true;
+  }
+  return any ? counts : undefined;
+}
+
+/** Edits that rewrite page content and cannot be undone in place (replayed after a reopen). */
+function isContentEdit(edit: EngineEdit): boolean {
+  return (
+    edit.kind === 'text.edit' ||
+    edit.kind === 'text.editParagraph' ||
+    edit.kind.startsWith('image.')
+  );
+}
+
+/** Whether two edit lists hold the same content edits, in the same order. */
+function sameContentEdits(a: readonly EngineEdit[], b: readonly EngineEdit[]): boolean {
+  const ids = (edits: readonly EngineEdit[]) =>
+    edits
+      .filter(isContentEdit)
+      .map((edit) => edit.id)
+      .join('\u0000');
+  return ids(a) === ids(b);
+}
+
+/** Builds and verifies the bytes of document `documentId`. Never rejects. */
+export async function prepareExport(
+  documentId: DocumentId,
+  options: ExportOptions,
+  deps: ExportDependencies,
+): Promise<ExportResult> {
+  try {
+    return await deps.exclusive(() => prepareExportNow(documentId, options, deps));
+  } catch (error) {
+    return failed('internal', toFailure(error).message);
+  }
+}
+
+async function prepareExportNow(
+  documentId: DocumentId,
+  options: ExportOptions,
+  deps: ExportDependencies,
+): Promise<ExportResult> {
+  const { signal, onProgress } = options;
+  const ws = deps.workspace();
+  const doc = ws.documents[documentId];
+  if (doc === undefined) return failed('closed', 'The document is not open');
+  if (doc.pages.length === 0) return failed('no-pages', 'The document has no pages');
+  try {
+    const original = fileAsItIs(ws, documentId, deps);
+    if (original !== undefined) return await passThrough(ws, doc, original, options, deps);
+    const { annotationIdsOfEdits, finalizeContentEdits, finalizeTextEdits, planExport } =
+      await import('@pdf-editor/engine');
+    const plan = planExport(ws, documentId);
+
+    // What the engine holds: the saved bytes contain these edits, whatever the history says.
+    const modelEdits = (source: SourceId) => ws.engineEdits.filter((e) => e.source === source);
+    const held = new Map<SourceId, readonly EngineEdit[]>();
+    for (const source of plan.sources) {
+      const edits = deps.appliedEdits(source);
+      if (!sameContentEdits(edits, modelEdits(source))) {
+        return failed('edits-not-applied', 'The engine does not hold the edits the history shows');
+      }
+      held.set(source, edits);
+    }
+    const heldOf = (source: SourceId) => held.get(source) ?? [];
+
+    const dirty = deps.dirtySources?.();
+    const edited = new Set(plan.sources.filter((id) => hasEngineEdits(ws, id, dirty)));
+    const editor = edited.size > 0 ? await deps.engine.editor?.() : undefined;
+    const annotationCounts = editor
+      ? await expectedAnnotationCounts(
+          doc,
+          edited,
+          (id, page, opts) => editor.listAnnotations(id, page, opts),
+          signal,
+        )
+      : undefined;
+    const writtenIds = [
+      ...new Set(
+        [...annotationIdsOfEdits(ws.engineEdits)]
+          .filter(([source]) => edited.has(source as SourceId))
+          .flatMap(([, annotationIds]) => [...annotationIds]),
+      ),
+    ];
+    const expectation: VerificationExpectation = {
+      ...plan.expectation,
+      ...(annotationCounts ? { annotationCounts } : {}),
+      // Conformance covers the annotations this app wrote (sources keep their own).
+      ...(edited.size > 0 ? { checkAnnotations: true, annotationIds: writtenIds } : {}),
+    };
+
+    const sources = new Map<SourceId, ArrayBuffer>();
+    const securityRemoved: string[] = [];
+    const repaired: string[] = [];
+    for (const [index, sourceId] of plan.sources.entries()) {
+      if (signal?.aborted) return failed('aborted', 'Stopped');
+      onProgress?.({ phase: 'reading', done: index, total: plan.sources.length });
+      const source = ws.sources[sourceId];
+      const name = source?.name ?? String(sourceId);
+      const encrypted = source?.flags.encrypted === true;
+      const textEdits = heldOf(sourceId).filter(
+        (e) => e.kind === 'text.edit' || e.kind === 'text.editParagraph',
+      );
+      // Text-edited sources: the engine's document, never the bytes kept at open.
+      const viaEngine = needsEngineSave(ws, sourceId, dirty) || textEdits.length > 0;
+      const read = viaEngine
+        ? await deps.engine.saveSource(sourceId, {
+            removeSecurity: encrypted,
+            ...(signal ? { signal } : {}),
+          })
+        : await deps.engine.sourceBytes(sourceId);
+      if (!read.ok) {
+        return read.error.code === 'aborted'
+          ? failed('aborted', read.error.message)
+          : failed('read-failed', `${name}: ${read.error.message}`);
+      }
+      let bytes = read.value;
+      if (textEdits.length > 0) {
+        // Only the pages the edits wrote have their marked content repaired.
+        bytes = (
+          await finalizeTextEdits(bytes, {
+            pages: [...new Set(textEdits.map((e) => e.pageIndex))],
+          })
+        ).bytes;
+      } else if (heldOf(sourceId).some((e) => e.kind.startsWith('image.'))) {
+        bytes = (await finalizeContentEdits(bytes)).bytes;
+      }
+      sources.set(sourceId, bytes);
+      if (encrypted) securityRemoved.push(name);
+      if (source?.flags.repaired === true) repaired.push(name);
+    }
+
+    const assembler = await deps.assembler();
+    const pageCount = doc.pages.length;
+    onProgress?.({ phase: 'assembling', done: 0, total: pageCount });
+    const assembled = await assembler.assemble(
+      { document: plan.document, sources, blobs: new Map(), sourceNames: plan.sourceNames },
+      {
+        ...(signal ? { signal } : {}),
+        onProgress: (done, total) => onProgress?.({ phase: 'assembling', done, total }),
+      },
+    );
+    return await verified(
+      assembled.bytes,
+      expectation,
+      { report: assembled.report, sourceNotes: { securityRemoved, repaired }, asOpened: false },
+      pageCount,
+      options,
+      deps,
+    );
+  } catch (error) {
+    const failure = toFailure(error);
+    return failed(failure.code === 'aborted' ? 'aborted' : 'internal', failure.message);
+  }
+}
+
+/** Step 4: opens `bytes` again and offers them only when they are what was expected. */
+async function verified(
+  bytes: ArrayBuffer,
+  expectation: VerificationExpectation,
+  facts: Pick<PreparedExport, 'report' | 'sourceNotes' | 'asOpened'>,
+  pageCount: number,
+  options: ExportOptions,
+  deps: ExportDependencies,
+): Promise<ExportResult> {
+  const { signal, onProgress } = options;
+  if (signal?.aborted) return failed('aborted', 'Stopped');
+  onProgress?.({ phase: 'verifying', done: 0, total: 1 });
+  // The verifier's adapter transfers what it opens; keep `bytes` for the hand-over.
+  const result = await deps.engine.verify(bytes.slice(0), expectation, signal);
+  if (!result.ok) {
+    return result.error.code === 'aborted'
+      ? failed('aborted', result.error.message)
+      : {
+          ok: false,
+          error: {
+            code: 'unverified',
+            message: result.error.message,
+            problems: [result.error.message],
+          },
+        };
+  }
+  if (!result.value.ok) {
+    return {
+      ok: false,
+      error: {
+        code: 'unverified',
+        message: 'The saved file is not what was expected',
+        problems: result.value.problems,
+      },
+    };
+  }
+  onProgress?.({ phase: 'verifying', done: 1, total: 1 });
+  return { ok: true, value: { bytes, verification: result.value, pageCount, ...facts } };
+}
+
+/**
+ * The source to hand out as it is (step 5), or undefined when the document must be assembled:
+ * it is its file as opened and the engine holds no edit for it.
+ */
+function fileAsItIs(
+  ws: Workspace,
+  documentId: DocumentId,
+  deps: ExportDependencies,
+): SourceId | undefined {
+  const source = deps.asOpened?.(ws, documentId);
+  if (source === undefined) return undefined;
+  // Encrypted and repaired files are rewritten (step 2); so is a source with engine edits.
+  if (needsEngineSave(ws, source, deps.dirtySources?.())) return undefined;
+  if (deps.appliedEdits(source).length > 0) return undefined;
+  return source;
+}
+
+const EMPTY_REPORT: ReconciliationReport = {
+  outlineNodesKept: 0,
+  outlineNodesDropped: 0,
+  linksRewritten: 0,
+  linksDropped: 0,
+  formFieldsRenamed: [],
+  formFieldsUnified: [],
+  structureTreeRemoved: false,
+  xfaRemoved: false,
+  warnings: [],
+};
+
+/** Step 5: the file's own bytes, opened again like any save before they are offered. */
+async function passThrough(
+  ws: Workspace,
+  doc: VirtualDocument,
+  source: SourceId,
+  options: ExportOptions,
+  deps: ExportDependencies,
+): Promise<ExportResult> {
+  options.onProgress?.({ phase: 'reading', done: 0, total: 1 });
+  const read = await deps.engine.sourceBytes(source);
+  if (!read.ok) {
+    return failed('read-failed', `${ws.sources[source]?.name ?? source}: ${read.error.message}`);
+  }
+  const { planExport } = await import('@pdf-editor/engine');
+  const { expectation } = planExport(ws, doc.id);
+  // Pages, sizes and rotations: what the file is. Its outline, labels and form are its own.
+  return verified(
+    read.value,
+    {
+      pageCount: expectation.pageCount,
+      pageSizes: expectation.pageSizes,
+      ...(expectation.rotations ? { rotations: expectation.rotations } : {}),
+    },
+    { report: EMPTY_REPORT, sourceNotes: { securityRemoved: [], repaired: [] }, asOpened: true },
+    doc.pages.length,
+    options,
+    deps,
+  );
+}

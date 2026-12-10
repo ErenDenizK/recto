@@ -187,7 +187,11 @@ describe('workspace store: opening documents', () => {
 
   it('words its history entries as the app says', async () => {
     setHistoryWording((label) =>
-      label.kind === 'open' ? `Open ${label.name}` : label.kind === 'start' ? 'Start' : label.kind,
+      label.kind === 'open'
+        ? `Open ${label.names.join(', ')}`
+        : label.kind === 'start'
+          ? 'Start'
+          : label.kind,
     );
     resetWorkspace();
     await model().openFiles([await fixtureFile('simple-text.pdf')]);
@@ -200,7 +204,7 @@ describe('workspace store: opening documents', () => {
     const doc = getActiveDocument(model().workspace);
     const pageId = doc?.pages[0]?.id;
     if (pageId === undefined) throw new Error('no page');
-    expect(model().rotatePages([pageId], 90)).toBe(true);
+    expect(model().rotatePages([pageId], 90)).toEqual({ ok: true });
     expect(getActiveDocument(model().workspace)?.pages[0]?.rotation).toBe(90);
     expect(model().undo()).toBe('rotate:1');
     expect(getActiveDocument(model().workspace)?.pages[0]?.rotation).toBe(0);
@@ -278,7 +282,7 @@ describe('workspace store: protection of work in progress', () => {
     );
     // … and the other operation commits first.
     answered.resolve();
-    expect(await composing).toBe(true);
+    expect(await composing).toEqual({ ok: true });
     expect(engine.closed).toEqual([]);
     expect(fileNames()).toContain('a.pdf');
 
@@ -317,17 +321,17 @@ describe('workspace store: protection of work in progress', () => {
     );
     const id = await engine.opened('late.pdf');
     // Other commits run garbage collection while late.pdf is loading.
-    expect(model().rotatePages([pageId], 90)).toBe(true);
+    expect(model().rotatePages([pageId], 90)).toEqual({ ok: true });
     engine.release('late.pdf');
     await vi.waitFor(() => {
       expect(loadedId).toBe(id);
     });
-    expect(model().rotatePages([pageId], 90)).toBe(true);
+    expect(model().rotatePages([pageId], 90)).toEqual({ ok: true });
     expect(engine.closed).not.toContain(id);
     expect(fileNames()).toContain('late.pdf');
     answered.resolve();
     // The owner gave up (nothing committed): now, and only now, the source is closed.
-    expect(await composed).toBe(false);
+    expect(await composed).toEqual({ ok: false, code: 'no-change' });
     expect(engine.closed).toEqual([id]);
     expect(fileNames()).toEqual(['first.pdf']);
   });
@@ -369,12 +373,12 @@ describe('workspace store: protection of work in progress', () => {
       .spyOn(service, 'ensureOpen')
       .mockRejectedValueOnce(new Error('worker gone'))
       .mockResolvedValue({ ok: true, value: undefined });
-    expect(model().rotatePages([pageId], 90)).toBe(true);
+    expect(model().rotatePages([pageId], 90)).toEqual({ ok: true });
     await vi.waitFor(() => {
       expect(warn).toHaveBeenCalled();
     });
     await Promise.resolve();
-    expect(model().rotatePages([pageId], 90)).toBe(true);
+    expect(model().rotatePages([pageId], 90)).toEqual({ ok: true });
     expect(ensureOpen).toHaveBeenCalledTimes(2);
   });
 });

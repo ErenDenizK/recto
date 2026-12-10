@@ -1,0 +1,316 @@
+/**
+ * The session: what the app opens once per page load to keep its documents on the device and
+ * to offer the ones a reload or a crash left behind. Ported from the old app's
+ * `session/session.ts`; the old app restored by itself at launch, here the app lists the kept
+ * sessions and the person chooses to restore or discard each (the interface lane asks).
+ *
+ * `openSession`:
+ * 1. Takes this page's tab id and holds its Web Lock (`tabs.ts`), and opens the store. Where
+ *    storage is refused, `status.keeping` is `off` with the reason: nothing is kept or listed,
+ *    and `beforeunload` asks while any document has changes.
+ * 2. Starts noting saved marks (`watchSavedMarks`): the dirty flag is the manifest's `changed`.
+ * 3. Starts the writer: every history change, and the page shown in each document, is kept
+ *    within 2 s, and at once when the page is hidden or left.
+ * 4. Installs the `beforeunload` rule: ask only while some document has changes and either a
+ *    change is not on the device yet or storage is not persistent.
+ *
+ * Nothing here has words: the status and the outcomes carry codes the app words.
+ */
+import type { DocumentId, SourceId } from '@pdf-editor/document-model';
+import { createStore, type StoreApi } from 'zustand/vanilla';
+
+import { getEngineService } from '../engine';
+import { fileFactsOf, isInFile, savedStore, watchSavedMarks } from '../save/saved-marks';
+import { viewStore } from '../viewer/view-store';
+import { workspaceStore } from '../workspace/workspace-store';
+import {
+  listSessions,
+  readKeptManifests,
+  type RestoreOutcome,
+  restoreSession,
+  type SessionList,
+} from './restore';
+import { buildSessionManifest } from './snapshot';
+import {
+  openSessionStorage,
+  type SessionStorage,
+  type StorageFailureCode,
+  type StorageUnavailable,
+  type StorageUsage,
+} from './storage';
+import { claimTabLock, claimThisTab, liveTabIds, type ReleaseLock } from './tabs';
+import { SnapshotWriter } from './writer';
+
+export interface SessionStatus {
+  /** `on` once the store opened; `off` where the browser refused it (`reason`). */
+  readonly keeping: 'starting' | 'on' | 'off';
+  readonly reason: StorageUnavailable | null;
+  /** A change to the documents is not on the device yet. */
+  readonly unsaved: boolean;
+  readonly savedAt: number | null;
+  /** Why the last write did not land (`quota`: the device is full), null when it did. */
+  readonly writeFailed: StorageFailureCode | null;
+  readonly persisted: boolean | null;
+  /** Nothing waits to be written. */
+  readonly idle: boolean;
+}
+
+/** Why a restore did not start, beside `RestoreOutcome`'s codes. */
+export type SessionRestoreOutcome =
+  | RestoreOutcome
+  /** No kept session has this id (discarded meanwhile), or nothing is kept here. */
+  | { readonly ok: false; readonly code: 'missing'; readonly failed: readonly string[] }
+  /** Kept by a newer version of the app: this one cannot read it (`SessionList.newer`). */
+  | { readonly ok: false; readonly code: 'newer'; readonly failed: readonly string[] }
+  /** Another tab is restoring or discarding it right now. */
+  | { readonly ok: false; readonly code: 'taken'; readonly failed: readonly string[] };
+
+export interface Session {
+  readonly tabId: string;
+  readonly status: StoreApi<SessionStatus>;
+  /** The sessions a reload or a crash left behind, this tab's previous one first. */
+  list(): Promise<SessionList>;
+  /**
+   * Restores one into the empty workspace, its marks and text edits replayed in the engine; its
+   * manifest goes once this tab's holds it.
+   */
+  restore(tabId: string): Promise<SessionRestoreOutcome>;
+  /** Deletes one kept session and the bytes only it needed. False when another tab holds it. */
+  discard(tabId: string): Promise<boolean>;
+  /** Deletes every kept session of every tab. False when the store could not be cleared. */
+  forgetEverything(): Promise<boolean>;
+  /** What is stored now, in bytes. */
+  usage(): Promise<StorageUsage | undefined>;
+  /** Writes now if anything changed; resolves when written. */
+  flush(): Promise<void>;
+  /** Whether leaving now could lose a change. */
+  shouldWarnBeforeUnload(): boolean;
+  /** Stops keeping, lets the tab's lock go and closes the store (tests, a shutdown). */
+  stop(): Promise<void>;
+}
+
+export interface SessionOptions {
+  /** Tests pass a store; the app opens `SESSION_DB_NAME`. */
+  readonly storage?: SessionStorage;
+  readonly debounceMs?: number;
+  readonly maxWaitMs?: number;
+}
+
+async function sourceBytes(id: SourceId): Promise<Blob | undefined> {
+  const result = await getEngineService().sourceBytes(id);
+  return result.ok ? new Blob([result.value], { type: 'application/pdf' }) : undefined;
+}
+
+function persist(): Promise<boolean> {
+  const storage = globalThis.navigator?.storage;
+  if (typeof storage?.persist !== 'function') return Promise.resolve(false);
+  return (async () => {
+    if (typeof storage.persisted === 'function' && (await storage.persisted())) return true;
+    return storage.persist();
+  })();
+}
+
+/** Whether some open document has changes its file does not hold. */
+function anyChanged(): boolean {
+  const ws = workspaceStore.getState().workspace;
+  return ws.documentOrder.some((id) => !isInFile(ws, id));
+}
+
+/** Opens this page's session (once per page load). */
+export async function openSession(options: SessionOptions = {}): Promise<Session> {
+  const status = createStore<SessionStatus>()(() => ({
+    keeping: 'starting',
+    reason: null,
+    unsaved: false,
+    savedAt: null,
+    writeFailed: null,
+    persisted: null,
+    idle: true,
+  }));
+  // Left running when the session stops: the app's saved marks are not the session's.
+  watchSavedMarks();
+  const claim = await claimThisTab();
+  const { tabId, previous } = claim;
+  const available = options.storage
+    ? ({ ok: true, storage: options.storage } as const)
+    : await openSessionStorage();
+
+  let writer: SnapshotWriter | undefined;
+  const shouldWarnBeforeUnload = (): boolean => {
+    if (!anyChanged()) return false;
+    if (writer === undefined) return true;
+    return writer.pending || status.getState().persisted !== true;
+  };
+  const onBeforeUnload = (event: BeforeUnloadEvent): void => {
+    if (!shouldWarnBeforeUnload()) return;
+    event.preventDefault();
+    // Older engines (Safari before 17) show the prompt only when returnValue is set.
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    event.returnValue = '';
+  };
+  globalThis.addEventListener?.('beforeunload', onBeforeUnload);
+  const stopBase = async () => {
+    globalThis.removeEventListener?.('beforeunload', onBeforeUnload);
+    await claim.release();
+  };
+
+  if (!available.ok) {
+    status.setState({ keeping: 'off', reason: available.reason });
+    return {
+      tabId,
+      status,
+      list: () => Promise.resolve({ sessions: [], damaged: [], newer: [] }),
+      restore: () => Promise.resolve({ ok: false, code: 'missing', failed: [] }),
+      discard: () => Promise.resolve(false),
+      forgetEverything: () => Promise.resolve(true),
+      usage: () => Promise.resolve(undefined),
+      flush: () => Promise.resolve(),
+      shouldWarnBeforeUnload,
+      stop: stopBase,
+    };
+  }
+
+  const { storage } = available;
+  /** The page shown last in each document (the view store knows only the active one's). */
+  const pages = new Map<DocumentId, number>();
+  const active = (writer = new SnapshotWriter({
+    storage,
+    tabId,
+    build: (savedAt) => {
+      const { history, files, workspace } = workspaceStore.getState();
+      return buildSessionManifest(
+        {
+          history,
+          files,
+          page: (id) =>
+            id === workspace.activeDocument
+              ? viewStore.getState().currentPage
+              : (pages.get(id) ?? 0),
+          changed: (id) => !isInFile(workspace, id),
+          facts: fileFactsOf,
+        },
+        tabId,
+        savedAt,
+      );
+    },
+    sourceBytes,
+    persist,
+    onStatus: (next) => status.setState(next),
+    ...(options.debounceMs === undefined ? {} : { debounceMs: options.debounceMs }),
+    ...(options.maxWaitMs === undefined ? {} : { maxWaitMs: options.maxWaitMs }),
+  }));
+  status.setState({ keeping: 'on' });
+
+  const offWorkspace = workspaceStore.subscribe((state, before) => {
+    if (state.history === before.history) return;
+    const ws = state.workspace;
+    const was = before.workspace;
+    // The page of the document that was active, before another one takes the view.
+    if (was.activeDocument !== undefined && was.activeDocument !== ws.activeDocument) {
+      pages.set(was.activeDocument, viewStore.getState().currentPage);
+    }
+    const content =
+      ws.documents !== was.documents ||
+      ws.engineEdits !== was.engineEdits ||
+      ws.documentOrder !== was.documentOrder ||
+      state.history.past.length !== before.history.past.length ||
+      state.history.future.length !== before.history.future.length;
+    active.noteChange(content ? 'content' : 'view');
+  });
+  const offView = viewStore.subscribe((state, before) => {
+    if (state.currentPage === before.currentPage) return;
+    const id = workspaceStore.getState().workspace.activeDocument;
+    if (id === undefined) return;
+    pages.set(id, state.currentPage);
+    active.noteChange('view');
+  });
+  // A save changes what the file holds: the manifest's `changed` and `writtenOver`.
+  const offSaved = savedStore.subscribe(() => active.noteChange('view'));
+  const flushNow = () => void active.flush();
+  const onVisibility = () => {
+    if (globalThis.document?.visibilityState === 'hidden') flushNow();
+  };
+  globalThis.document?.addEventListener('visibilitychange', onVisibility);
+  globalThis.addEventListener?.('pagehide', flushNow);
+
+  /** Holds the lock of a kept session for `task`, so no other tab takes it meanwhile. */
+  const withClaim = async <T>(
+    id: string,
+    task: (release: ReleaseLock) => Promise<T>,
+  ): Promise<T | 'taken'> => {
+    const release = await claimTabLock(id);
+    if (release === undefined) return 'taken';
+    return task(release);
+  };
+
+  return {
+    tabId,
+    status,
+    list: async () => listSessions(storage, await liveTabIds(), previous),
+
+    restore: async (id) => {
+      const result = await withClaim(id, async (release) => {
+        try {
+          const kept = await readKeptManifests(storage, new Set(), previous);
+          const manifest = kept.manifests.find((m) => m.tabId === id);
+          if (manifest === undefined) {
+            await release();
+            const code = kept.damaged.includes(id)
+              ? 'damaged'
+              : kept.newer.includes(id)
+                ? 'newer'
+                : 'missing';
+            return { ok: false, code, failed: [] } as const;
+          }
+          const { outcome, remainder } = await restoreSession(storage, manifest);
+          // Its manifest goes in the same write that keeps its documents under this tab, or is
+          // replaced there by what is left of it: the documents that may open on another try.
+          if (outcome.ok) active.retire(id, remainder);
+          if (outcome.ok) {
+            active.noteChange('content');
+            await active.flush();
+          }
+          await release();
+          return outcome;
+        } catch (error) {
+          await release();
+          throw error;
+        }
+      });
+      return result === 'taken' ? { ok: false, code: 'taken', failed: [] } : result;
+    },
+
+    discard: async (id) => {
+      if (id === tabId) return false;
+      const result = await withClaim(id, (release) =>
+        active
+          .enqueue(() => storage.commit({ remove: [id] }))
+          .then(
+            () => true,
+            (error: unknown) => {
+              console.warn('Discarding a kept session failed', error);
+              return false;
+            },
+          )
+          .finally(() => void release()),
+      );
+      return result === true;
+    },
+
+    forgetEverything: () => active.clearAll(),
+    usage: () => storage.usage(),
+    flush: () => active.flush(),
+    shouldWarnBeforeUnload,
+    stop: async () => {
+      offWorkspace();
+      offView();
+      offSaved();
+      globalThis.document?.removeEventListener('visibilitychange', onVisibility);
+      globalThis.removeEventListener?.('pagehide', flushNow);
+      active.stop();
+      await active.whenIdle();
+      storage.close();
+      await stopBase();
+    },
+  };
+}
