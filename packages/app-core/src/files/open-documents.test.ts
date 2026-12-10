@@ -7,6 +7,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { STORAGE_PREFIX } from '../index';
+import { resetPasswords } from '../workspace/password';
 import { bootTestEngine, fixtureFile } from '../workspace/test-engine';
 import { resetWorkspace } from '../workspace/workspace-store';
 import { openDocuments } from './open-documents';
@@ -39,6 +40,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  resetPasswords();
   resetWorkspace();
   setRecentsBackend(undefined);
 });

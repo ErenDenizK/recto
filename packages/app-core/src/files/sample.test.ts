@@ -4,6 +4,7 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { resetPasswords } from '../workspace/password';
 import { bootTestEngine } from '../workspace/test-engine';
 import { resetWorkspace, workspaceStore } from '../workspace/workspace-store';
 import {
@@ -58,6 +59,7 @@ describe('openSample', () => {
     resetWorkspace();
   });
   afterEach(() => {
+    resetPasswords();
     resetWorkspace();
   });
 

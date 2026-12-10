@@ -49,3 +49,11 @@ export function answerPassword(id: number, password: string | null): void {
   passwordStore.setState((s) => ({ queue: s.queue.filter((r) => r.id !== id) }));
   resolve?.(password);
 }
+
+/** Skips every pending question (each resolves to null) and empties the queue (tests). */
+export function resetPasswords(): void {
+  const pending = [...resolvers.values()];
+  resolvers.clear();
+  passwordStore.setState({ queue: [] });
+  for (const resolve of pending) resolve(null);
+}

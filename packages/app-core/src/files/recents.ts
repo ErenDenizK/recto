@@ -626,6 +626,7 @@ export async function reopenRecent(entry: RecentEntry): Promise<ReopenResult> {
     setAccess('unavailable');
     return { ok: false, reason: 'denied' };
   }
+  const generation = clears;
   try {
     const file = await handle.getFile();
     setAccess('granted');
@@ -637,6 +638,10 @@ export async function reopenRecent(entry: RecentEntry): Promise<ReopenResult> {
     }));
     return { ok: true, file, handle };
   } catch {
+    // Cleared or removed while the file was read: nothing of the entry may come back.
+    const gone =
+      clears !== generation || !recentsStore.getState().entries.some((e) => e.id === entry.id);
+    if (gone) return { ok: false, reason: 'missing' };
     // NotFoundError: moved, renamed or deleted. The handle is of no further use.
     setAccess('unavailable');
     const { handle: _gone, handleStored: _mark, ...rest } = entry;

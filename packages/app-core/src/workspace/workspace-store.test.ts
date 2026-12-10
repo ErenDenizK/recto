@@ -16,7 +16,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { getEngineService, RENDER_PRIORITY } from '../engine';
 import { workspaceDocumentReader } from './document-reader';
-import { answerPassword, passwordStore, requestPassword } from './password';
+import { answerPassword, passwordStore, requestPassword, resetPasswords } from './password';
 import { bootTestEngine, deferred, fixtureFile, gateEngine } from './test-engine';
 import { resetWorkspace, setHistoryWording, workspaceStore } from './workspace-store';
 
@@ -76,6 +76,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   getEngineService().setPasswordPrompt(undefined);
   setHistoryWording(null);
+  resetPasswords();
   resetWorkspace();
 });
 
@@ -239,6 +240,14 @@ describe('password queue', () => {
     expect(await Promise.all([a, b, retry])).toEqual(['pw', 'pw', 'pw']);
     expect(passwordStore.getState().queue).toEqual([]);
   });
+
+  it('skips every pending question on reset', async () => {
+    const a = requestPassword({ fileName: 'a.pdf', incorrect: false });
+    const b = requestPassword({ fileName: 'b.pdf', incorrect: true });
+    resetPasswords();
+    expect(passwordStore.getState().queue).toEqual([]);
+    expect(await Promise.all([a, b])).toEqual([null, null]);
+  });
 });
 
 describe('workspace store: protection of work in progress', () => {
@@ -346,5 +355,26 @@ describe('workspace store: protection of work in progress', () => {
     expect(Object.keys(model().workspace.documents)).toContain(docId);
     await expectUsable(id);
     expect(service.isParked(id)).toBe(false);
+  });
+
+  it('tries a reopen again after one that threw', async () => {
+    const report = await model().openFiles([await fixtureFile('simple-text.pdf')]);
+    const pageId = getActiveDocument(model().workspace)?.pages[0]?.id;
+    if (report.opened.length !== 1 || pageId === undefined) throw new Error('did not open');
+    const service = getEngineService();
+    // As if the source were parked and its reopen failed in the worker, once.
+    vi.spyOn(service, 'isParked').mockReturnValue(true);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const ensureOpen = vi
+      .spyOn(service, 'ensureOpen')
+      .mockRejectedValueOnce(new Error('worker gone'))
+      .mockResolvedValue({ ok: true, value: undefined });
+    expect(model().rotatePages([pageId], 90)).toBe(true);
+    await vi.waitFor(() => {
+      expect(warn).toHaveBeenCalled();
+    });
+    await Promise.resolve();
+    expect(model().rotatePages([pageId], 90)).toBe(true);
+    expect(ensureOpen).toHaveBeenCalledTimes(2);
   });
 });

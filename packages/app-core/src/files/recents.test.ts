@@ -3,7 +3,7 @@
  * under the `recto2:` prefix, the optional handle (a real OPFS `FileSystemFileHandle`
  * round-trips through IndexedDB), clear, and reopening through a handle.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   addRecentEntry,
@@ -530,4 +530,38 @@ describe('reopenRecent', () => {
   it('says no-handle for an entry without one', async () => {
     expect(await reopenRecent(entry('a', 1))).toEqual({ ok: false, reason: 'no-handle' });
   });
+
+  it.each(['cleared', 'removed'] as const)(
+    'writes nothing back for a moved file whose row was %s while it was read',
+    async (how) => {
+      const backend = memoryRecentsBackend();
+      setRecentsBackend(backend);
+      let reading = false;
+      let fail: (error: unknown) => void = () => undefined;
+      const handle: RecentFileHandle = {
+        kind: 'file',
+        name: 'a.pdf',
+        getFile: () =>
+          new Promise<File>((_resolve, reject) => {
+            reading = true;
+            fail = reject;
+          }),
+        queryPermission: () => Promise.resolve('granted'),
+      };
+      const recorded = await recordRecent({ name: 'a.pdf', size: 1, handle, now: 1 });
+      if (recorded === null) throw new Error('not recorded');
+      const reopening = reopenRecent(recorded);
+      await vi.waitFor(() => {
+        expect(reading).toBe(true);
+      });
+      if (how === 'cleared') await clearRecents();
+      else await removeRecent(recorded.id);
+      fail(new DOMException('gone', 'NotFoundError'));
+      expect(await reopening).toEqual({ ok: false, reason: 'missing' });
+      // Writes run in order: once a later record has landed, any write-back has too.
+      await recordRecent({ name: 'later.pdf', size: 2, now: 2 });
+      expect((await backend.list()).map((r) => parseRecentEntry(r)?.name)).toEqual(['later.pdf']);
+      expect(recentsStore.getState().entries.map((e) => e.name)).toEqual(['later.pdf']);
+    },
+  );
 });

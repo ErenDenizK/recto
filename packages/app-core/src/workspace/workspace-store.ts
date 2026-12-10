@@ -395,23 +395,32 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
    * app's `annotations/edit-runner.ts` did (`scheduleReconcile`).
    */
   const syncParking = (): void => {
+    const held = Object.keys(get().files) as SourceId[];
+    // No file, nothing to park: the engine is not asked for (nor needed: it may not be set up).
+    if (held.length === 0) return;
     const engine = getEngineService();
     const live = liveSources();
     const shown = get().workspace.sources;
-    for (const id of Object.keys(get().files) as SourceId[]) {
+    for (const id of held) {
       if (protections.has(id)) continue;
       if (!(id in shown)) {
         if (live.has(id)) void engine.park(id);
       } else if (engine.isParked(id) && !reopening.has(id)) {
         reopening.add(id);
-        void engine.ensureOpen(id).then((reopened) => {
-          reopening.delete(id);
-          if (!reopened.ok) console.warn(`Reopening ${id} failed`, reopened.error);
-          // A redo closed the document again while it reopened: park it again.
-          else if (get().workspace.sources[id] === undefined && get().files[id] !== undefined) {
-            void engine.park(id);
-          }
-        });
+        void engine
+          .ensureOpen(id)
+          .then(
+            (reopened) => {
+              if (!reopened.ok) console.warn(`Reopening ${id} failed`, reopened.error);
+              // A redo closed the document again while it reopened: park it again.
+              else if (get().workspace.sources[id] === undefined && get().files[id] !== undefined) {
+                void engine.park(id);
+              }
+            },
+            (error: unknown) => console.warn(`Reopening ${id} failed`, error),
+          )
+          // Whatever happened, a later commit may try again.
+          .finally(() => reopening.delete(id));
       }
     }
   };
