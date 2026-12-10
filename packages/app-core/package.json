@@ -33,5 +33,8 @@
     "@pdf-editor/document-model": "workspace:*",
     "@pdf-editor/engine": "workspace:*",
     "zustand": "^5.0.15"
+  },
+  "devDependencies": {
+    "@embedpdf/pdfium": "2.15.1"
   }
 }
