@@ -34,22 +34,20 @@ export function normalizeQuery(query: string): string {
 }
 
 /**
- * Where each glyph of `run` starts in its text. The text also holds characters PDFium made up
- * (a space between words drawn apart) that have no glyph: they are passed over.
+ * Where each glyph of `run` starts in its text, or -1 for a glyph not in it. The engine builds
+ * a run's text from its glyphs' texts in order, with characters between them that have no box
+ * (a space PDFium made up, an invisible or zero-size character), so each glyph is found at the
+ * first place its text occurs from the end of the one before: a character without a glyph never
+ * shifts the glyphs after it. A ligature reaches here as one glyph per character, each with the
+ * ligature's whole box, so a match that starts or ends inside it takes the whole ligature.
  */
 function glyphStarts(run: PageRun): number[] {
   const starts: number[] = [];
   let at = 0;
   for (const glyph of run.glyphs) {
-    let start = at;
-    if (!run.text.startsWith(glyph.text, at)) {
-      let skip = at;
-      while (skip < run.text.length && SPACE.test(run.text[skip] ?? '')) skip++;
-      // A glyph whose text is not where it should be is taken to sit where it is expected.
-      if (run.text.startsWith(glyph.text, skip)) start = skip;
-    }
+    const start = run.text.indexOf(glyph.text, at);
     starts.push(start);
-    at = start + glyph.text.length;
+    if (start >= 0) at = start + glyph.text.length;
   }
   return starts;
 }
@@ -119,8 +117,8 @@ export function pageMatches(
       const glyphAt = startsOf(r, run);
       let box: Rect | undefined;
       run.glyphs.forEach((glyph, g) => {
-        const at = glyphAt[g] ?? 0;
-        if (glyph.text.length > 0 && at <= to && at + glyph.text.length > from) {
+        const at = glyphAt[g] ?? -1;
+        if (at >= 0 && glyph.text.length > 0 && at <= to && at + glyph.text.length > from) {
           box = box ? unionRect(box, glyph.rect) : glyph.rect;
         }
       });

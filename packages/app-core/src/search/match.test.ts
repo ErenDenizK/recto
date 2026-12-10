@@ -32,6 +32,15 @@ describe('pageMatches', () => {
     expect(pageMatches([line], 'a cat', ANY)).toEqual([[{ x: 0, y: 100, width: 60, height: 12 }]]);
   });
 
+  it('passes over a character without a glyph that is not a space, without shifting', () => {
+    // "ab·cd": the dot is text PDFium reports without a box (an invisible or zero-size glyph).
+    const line = run('ab\u00b7cd', 100, 0, [2]);
+    expect(pageMatches([line], 'cd', ANY)).toEqual([[{ x: 30, y: 100, width: 20, height: 12 }]]);
+    expect(pageMatches([line], 'b\u00b7c', ANY)).toEqual([
+      [{ x: 10, y: 100, width: 30, height: 12 }],
+    ]);
+  });
+
   it('finds words across a line break, one rectangle per line', () => {
     const page = [run('the quick', 700), run('brown fox', 680)];
     expect(pageMatches(page, normalizeQuery(' quick \n  brown '), ANY)).toEqual([
