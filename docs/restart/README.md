@@ -8,43 +8,70 @@ full rows.
 - The old app, `apps/web`, is frozen. It stays buildable and live at
   erendenizk.github.io/recto. Nobody edits it except to keep it building.
 - The new app, `apps/recto`, and its UI-free core, `packages/app-core`, are being built beside it.
-- Merged into `develop`: the scaffold and the fast checks (#201), the engine bridge (#202), the
-  viewer and motion core (#203), the working system and this memory (#204), the preview deploy
-  (#205), the workspace and files core (#206), the saved-signature core (#207) and the ink core
-  (#208). Pull requests and `develop` run the checks in `pr.yml`.
+- Merged into `develop`: the scaffold and the fast checks (#201), the working system and this
+  memory (#204), the preview deploy (#205), and in `packages/app-core` the engine bridge (#202),
+  viewer and motion (#203), workspace and files (#206), signatures (#207), ink (#208), text
+  editing (#210), pages (#213), annotations (#214), session and save (#215), search (#218), and
+  the join that proves them together (#219). In `apps/recto`: the reader surface (#216) and the
+  design foundation, with its pieces shown at `#system` (#217). Pull requests and `develop` run
+  the checks in `pr.yml`.
 - Every push to `develop` deploys: the old app at the site root, the new app at `/recto/next/`
   with a build stamp on `<html data-build>` (PRC-41).
-- In progress, with no visible surface: the text-editing core.
-- Approved by the owner: the frame, side rail with glass (DSN-102). The design system and the
-  reading screen are built from it next.
+- The cores are proven together by `packages/app-core/src/together.engine.test.ts`: one whole
+  session against the real engine and real IndexedDB (open, scroll and zoom, marks, a text edit,
+  a signature, page moves, reload and restore, undo, close and undo, save and reopen, forget).
+  A core that changes how edits are made extends that test (working.md, rule 7).
+- One replay for content edits: every engine edit is an entry of `Workspace.engineEdits`,
+  executed and replayed by the runner in `annotations/edit-runner.ts`, in the order made. No
+  core edits a document outside it. A core that keeps bytes by id registers a preparer.
+- In progress: the first real screen, open and read in the approved frame (the owner sees it
+  before it merges), and the image core, moving onto the shared replay.
+- Approved by the owner: the frame, side rail with glass (DSN-102).
 
 ## Left for the interface lanes
 
 The core lanes carried logic over without an interface. What each left undone, so the lane that
 builds on it does not have to rediscover it:
 
-- **Ink (#208).** The burst session is not ported, only its joining rule: the open burst and
-  its pause timer, appending a stroke into the same Ink, undoing one stroke inside a burst and
-  the rules that close a burst. Until it is, every stroke is its own annotation and undo step.
-  `penWritesWithoutMarkup` is gone from the input policy while `viewer/hit-order.ts`
-  (`showsPenHint`) still takes it: the new app treats it as always on (roadmap, phase 3). The
-  old highlighter preview (constant width, opacity 1, multiply blend) is not ported, so the
-  interface must draw the live highlighter itself. `erasePlan` leaves stamping `modified` and
-  the author on updated inks to the caller. The interface owns the canvases, coalesced and
-  predicted events, the frame loop, timers, the shape chip and the morph spring.
-- **Workspace and files (#206).** After undoing a close the parked source reopens, but engine
-  edits are not replayed (marked in `syncParking`). The sample PDFs do not ship in `apps/recto`
-  yet. The app words history labels through `setHistoryWording` and installs the password
-  queue with `getEngineService().setPasswordPrompt(requestPassword)`.
+- **Ink and annotations (#208, #214).** The interface owns the canvases, coalesced and
+  predicted events, the frame loop, the dry ink layer, the erase fade, drag and resize previews,
+  the shape chip and the morph spring. The old highlighter preview (constant width, opacity 1,
+  multiply blend) is not ported: the interface draws the live highlighter itself. Per pointer
+  event it maps the point through the page frame, builds a draft and calls `notePress`; it
+  calls `undoStroke` before Mod+Z and `close` on Escape, a tool change and window blur. It maps
+  the DOM text selection to rectangles, measures text boxes, and samples the page colour for
+  `textColorOn`. The author's name is given by the caller and is not stored by the core.
+  `penWritesWithoutMarkup` is treated as always on (roadmap, phase 3).
+- **Workspace and files (#206).** The app words history labels through `setHistoryWording` and
+  installs the password queue with `getEngineService().setPasswordPrompt(requestPassword)`.
+  `open-documents` does not remember file handles; save uses the Recents handle.
 - **Signatures (#207).** A typed signature is an image at 4 px per point and softens past about
   400 % zoom; its typeface does not ship in `apps/recto` yet. `widthFromPressure` is a local
   stand-in for the ink core's function.
-- **Viewer (#203).** Search, the landing motion, space-pan and the viewer commands are still in
-  the old app. `resetView()` is unit-tested only.
+- **Pages (#213).** Deleting every page of a document is refused (`every-page`); the old grid
+  allowed it. The interface owns the grid and its windowing, the insertion bar, the drag
+  preview, the make-way motion, the marquee, the hover-expand timer, pinch and the saved size.
+- **Session and save (#215).** Restoring is a call the app makes; the old app restored by
+  itself. The interface asks: restore or discard at launch, replace the file or keep a copy,
+  the storage-full notice, the forget-everything confirmation, a password again for an
+  encrypted file on restore, and it must say which document did not replay its edits
+  (`replayFailed`) and that a manifest is from a newer build (`newer`, no discard offered).
+  Forgetting everything is six calls, one per store; there is no single function yet. Another
+  open tab writes its documents again at its next change.
+- **Search (#218).** The field, the counter's wording, the highlights (the current one apart),
+  the ticks on the scroll bar and the landing motion are interface work. A precomposed letter
+  does not find its decomposed form: the fold does no NFC.
+- **Reader (#216).** Real touch pinch is untested (no touch device in the build machine). A
+  pinch past fit page settles back: the zoom controller's `chip` and `enterGrid` have nothing to
+  drive until the pages mode exists. Fit width has no maximum width. The sample document is the
+  old app's and carries a grain texture the owner rejects (DSN-100): it needs replacing.
+- **Checks.** The root `pnpm lint` needs about 6 GB and was killed for memory several times
+  with five agents on the machine; briefs now put it behind `tools/dev/heavy.sh`. The copy
+  check exits 1 on the recto catalogues alone because its exemption list names old-app keys.
 - **Tests.** `motion/gesture/dom.test.ts` ("two touches pinch") failed once in a local run with
-  six agents loading the machine and passed in seven further runs and on CI. It sends real
-  touches through the DevTools protocol and sleeps; its cause is not established. If it fails
-  again, find the cause before anything else merges.
+  six agents loading the machine and has passed in every run since, locally and on CI. It sends
+  real touches through the DevTools protocol and sleeps; its cause is not established. If it
+  fails again, find the cause before anything else merges.
 
 ## Decided
 
@@ -75,8 +102,13 @@ builds on it does not have to rediscover it:
 
 ## Waiting on the owner
 
-- Nothing blocks. Next for his eye: background atmosphere options for day and night, with the
-  glass and solid pieces calibrated to look the same size (DSN-102).
+- The ground behind the pages, for day and for night: flat, a drawn sky, or a sky image. The
+  three are on the [frame page](shell-v2/index.html) with a switch; the lead's pick is the drawn
+  sky by day and the image by night. The app stays flat until he chooses.
+- Next for his eye: the first real screen, open and read, on his desktop and tablet.
+- Open taste questions, kept as the prototype has them until he answers: the rail moves by
+  dragging only (no keyboard way); Escape closes a tooltip first and the flyout on a second
+  press.
 
 Assumed: Funnel Display, Funnel Sans and the "Öğle" blue, from
 [brand lab 2](brand-lab-2/index.html). The owner liked the direction and gave no further
