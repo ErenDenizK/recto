@@ -3,9 +3,10 @@
  * the parts that are not in this outcome: kept records and Recents, the compact edition's one
  * document at a time, locks, and the shell's view (zoom, Arrange).
  *
- * - **List.** `listSessions` reads every manifest no live tab holds: this tab's previous one
- *   (a reload) first, then newest first. One that cannot be read is listed as damaged, so the
- *   person can still discard it; it is never dropped silently.
+ * - **List.** `listSessions` reads every manifest no live tab holds, each with its view record
+ *   read over it (PF-28): this tab's previous one (a reload) first, then newest first. One that
+ *   cannot be read is listed as damaged, so the person can still discard it; it is never
+ *   dropped silently.
  * - **Restore.** `restoreSession` brings one back into an empty workspace: it reopens the kept
  *   source bytes in the engine under the ids the history refers to, replaces the history with
  *   the restored tail (the last 20 undo steps), gives each document back its file facts and
@@ -42,10 +43,12 @@ import { documentSources, workspaceStore } from '../workspace/workspace-store';
 import {
   NewerFormatError,
   parseSessionManifest,
+  parseSessionView,
   type SessionManifest,
   type SourceFacts,
+  withView,
 } from './format';
-import type { SessionStorage } from './storage';
+import type { SessionStorage, StoredManifest } from './storage';
 
 /** A session the person can restore or discard. */
 export interface KeptSession {
@@ -69,6 +72,18 @@ export interface SessionList {
   readonly newer: readonly string[];
 }
 
+/** A stored manifest with its view record read over it; a view that cannot be read is ignored. */
+function readManifest(record: StoredManifest): SessionManifest {
+  const manifest = parseSessionManifest(record.text);
+  if (record.view === undefined) return manifest;
+  try {
+    return withView(manifest, parseSessionView(record.view));
+  } catch {
+    // Advisory: the manifest's own facts stand (its pages and active document as last written).
+    return manifest;
+  }
+}
+
 /** The manifests no live tab holds, as read (see the module comment for the order). */
 export async function readKeptManifests(
   storage: SessionStorage,
@@ -81,7 +96,7 @@ export async function readKeptManifests(
   for (const record of await storage.manifests()) {
     if (live.has(record.tabId)) continue;
     try {
-      manifests.push(parseSessionManifest(record.text));
+      manifests.push(readManifest(record));
     } catch (error) {
       (error instanceof NewerFormatError ? newer : damaged).push(record.tabId);
     }

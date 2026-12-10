@@ -11,6 +11,11 @@
  * The history is validated by the model package when restored (`deserializeHistoryTail`);
  * everything else here is checked field by field when read, and a manifest that fails is
  * listed as damaged, never silently dropped. One of a later format is listed as newer.
+ *
+ * Beside the manifest a tab keeps a small view record (`SessionView`, PF-28): the facts a page
+ * turn, a tab switch or a save changes, written alone so that those never rewrite the history
+ * and the image bytes its edits carry (PF-27). The manifest stays whole and true by itself; a
+ * view that cannot be read is ignored and the manifest's own facts are used.
  */
 import type { DocumentId, SerializedHistoryV1, SourceId } from '@pdf-editor/document-model';
 
@@ -49,6 +54,22 @@ export interface SessionManifest {
   readonly documents: readonly DocumentPlace[];
   /** Every source any entry of the tail refers to. */
   readonly sources: readonly SourceFacts[];
+}
+
+/** What a view record keeps of one open document: the facts that change without the history. */
+export type ViewPlace = Pick<DocumentPlace, 'id' | 'page' | 'changed' | 'origin' | 'writtenOver'>;
+
+/**
+ * A tab's view record: written alone when only the view changed (a page turned, another
+ * document made active, a save), and removed by every write of the manifest, which then holds
+ * the same facts. It is advisory: read over the manifest when it can be read, ignored when not.
+ */
+export interface SessionView {
+  readonly format: typeof SESSION_FORMAT;
+  readonly savedAt: number;
+  /** The active document, or null when none is. */
+  readonly active: DocumentId | null;
+  readonly documents: readonly ViewPlace[];
 }
 
 /** Thrown for a manifest that cannot be read; it is listed as damaged, not dropped. */
@@ -109,16 +130,23 @@ function bool(value: unknown, path: string): boolean {
   return value;
 }
 
-function readPlace(value: unknown, path: string): DocumentPlace {
+function readViewPlace(value: unknown, path: string): ViewPlace {
   const o = obj(value, path);
   return {
     id: id(o.id, `${path}.id`) as DocumentId,
-    title: str(o.title, `${path}.title`, true),
-    pages: count(o.pages, `${path}.pages`),
     page: count(o.page, `${path}.page`),
     changed: bool(o.changed, `${path}.changed`),
     origin: o.origin === null ? null : (id(o.origin, `${path}.origin`) as SourceId),
     writtenOver: bool(o.writtenOver, `${path}.writtenOver`),
+  };
+}
+
+function readPlace(value: unknown, path: string): DocumentPlace {
+  const o = obj(value, path);
+  return {
+    ...readViewPlace(o, path),
+    title: str(o.title, `${path}.title`, true),
+    pages: count(o.pages, `${path}.pages`),
   };
 }
 
@@ -146,6 +174,56 @@ export function parseSessionManifest(input: unknown): SessionManifest {
     history: obj(root.history, '$.history') as unknown as SerializedHistoryV1,
     documents: arr(root.documents, '$.documents').map((d, i) => readPlace(d, `$.documents[${i}]`)),
     sources: arr(root.sources, '$.sources').map((s, i) => readSourceFacts(s, `$.sources[${i}]`)),
+  };
+}
+
+/** Reads a view record's JSON text; throws `SnapshotFormatError` for one that cannot be read. */
+export function parseSessionView(text: string): SessionView {
+  const root = obj(parseJson(text), '$');
+  if (root.format !== SESSION_FORMAT) fail('$.format', String(SESSION_FORMAT));
+  return {
+    format: SESSION_FORMAT,
+    savedAt: num(root.savedAt, '$.savedAt'),
+    active: root.active === null ? null : (id(root.active, '$.active') as DocumentId),
+    documents: arr(root.documents, '$.documents').map((d, i) =>
+      readViewPlace(d, `$.documents[${i}]`),
+    ),
+  };
+}
+
+/**
+ * The manifest as it stood at the view's write: each document's view facts and the active
+ * document taken from `view`. What the manifest's history does not hold (a document the view
+ * names that it does not, an active one it does not open) is left as the manifest has it.
+ */
+export function withView(manifest: SessionManifest, view: SessionView): SessionManifest {
+  const places = new Map(view.documents.map((place) => [place.id, place]));
+  const { history } = manifest;
+  const { active } = view;
+  // The history is checked only on restore: a malformed one is left for it to refuse.
+  const entries: readonly unknown[] = Array.isArray(history.entries) ? history.entries : [];
+  const present = entries[history.present];
+  const activates =
+    active !== null &&
+    typeof present === 'object' &&
+    present !== null &&
+    manifest.documents.some((d) => d.id === active);
+  return {
+    ...manifest,
+    savedAt: Math.max(manifest.savedAt, view.savedAt),
+    history: activates
+      ? {
+          ...history,
+          entries: history.entries.map((e) =>
+            e === present ? { ...e, activeDocument: active } : e,
+          ),
+        }
+      : history,
+    documents: manifest.documents.map((place) => {
+      const seen = places.get(place.id);
+      if (seen === undefined) return place;
+      return { ...place, ...seen, page: Math.min(seen.page, Math.max(0, place.pages - 1)) };
+    }),
   };
 }
 

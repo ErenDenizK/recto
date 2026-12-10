@@ -1,10 +1,10 @@
 /**
  * The session store in a real browser (Vitest browser mode, Chromium, real IndexedDB): its
  * names, a commit that lands whole or not at all (a refusal for space leaves nothing half
- * written), the sources no manifest names going in the same transaction, Forget everything,
- * and the probe that tells a refused store from none. Ported in part from the old app's
- * `session/storage.test.ts` (an OPFS store; the WebKit worker and `.tmp` copies it tested are
- * gone with OPFS).
+ * written), the sources no manifest names going in the same transaction, a view record kept
+ * only beside its manifest, Forget everything, and the probe that tells a refused store from
+ * none. Ported in part from the old app's `session/storage.test.ts` (an OPFS store; the WebKit
+ * worker and `.tmp` copies it tested are gone with OPFS).
  */
 import type { SourceId } from '@pdf-editor/document-model';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -16,6 +16,7 @@ import {
   SESSION_DB_NAME,
   type SessionStorage,
   SOURCES_STORE,
+  VIEWS_STORE,
 } from './storage';
 
 const opened: { storage: SessionStorage; name: string }[] = [];
@@ -48,6 +49,31 @@ describe('the session store', () => {
     expect(SESSION_DB_NAME.startsWith(STORAGE_PREFIX)).toBe(true);
     expect(MANIFESTS_STORE.startsWith(STORAGE_PREFIX)).toBe(true);
     expect(SOURCES_STORE.startsWith(STORAGE_PREFIX)).toBe(true);
+    expect(VIEWS_STORE.startsWith(STORAGE_PREFIX)).toBe(true);
+  });
+
+  it('keeps a view record only beside its manifest; a manifest write drops it', async () => {
+    const storage = await store();
+    expect(await storage.putView('tab-a', '{"page":1}')).toBe(false);
+    expect(await storage.usage()).toEqual({ bytes: 0, sources: 0, manifests: 0 });
+    const s1 = { id: src('s1'), blob: new Blob(['%PDF']) };
+    await storage.commit({ put: put('tab-a', ['s1']), sources: [s1] });
+    const manifestBytes = (await storage.usage()).bytes;
+    expect(await storage.putView('tab-a', '{"page":1}')).toBe(true);
+    expect((await storage.manifests()).map((m) => m.view)).toEqual(['{"page":1}']);
+    expect((await storage.usage()).bytes).toBe(manifestBytes + 10);
+    // The manifest written again holds the view's facts: the view goes in the same transaction.
+    await storage.commit({ put: put('tab-a', ['s1']) });
+    expect((await storage.manifests()).map((m) => m.view)).toEqual([undefined]);
+    expect(await storage.putView('tab-a', '{"page":2}')).toBe(true);
+    await storage.commit({ remove: ['tab-a'] });
+    expect(await storage.usage()).toEqual({ bytes: 0, sources: 0, manifests: 0 });
+    // Forget everything clears the views too.
+    await storage.commit({ put: put('tab-a', ['s1']), sources: [s1] });
+    expect(await storage.putView('tab-a', '{"page":3}')).toBe(true);
+    await storage.clear();
+    expect(await storage.usage()).toEqual({ bytes: 0, sources: 0, manifests: 0 });
+    expect(await storage.putView('tab-a', '{"page":3}')).toBe(false);
   });
 
   it('writes a manifest with its sources, reads them back, and replaces it', async () => {

@@ -3,6 +3,7 @@
  * the tests share it: the history tail (`serializeHistoryTail`, the last 20 undo steps), per
  * open document its page and file facts, and the facts of every source the tail refers to.
  * Ported from the old app's `session/snapshot.ts` without kept records and blobs.
+ * `buildSessionView` builds the view record alone, without touching the history (PF-28).
  */
 import {
   DEFAULT_HISTORY_TAIL,
@@ -15,7 +16,13 @@ import {
 
 import type { FileFacts } from '../save/saved-marks';
 import type { SourceFileInfo } from '../workspace/workspace-store';
-import { type SessionManifest, SESSION_FORMAT, type SourceFacts } from './format';
+import {
+  type DocumentPlace,
+  type SessionManifest,
+  SESSION_FORMAT,
+  type SessionView,
+  type SourceFacts,
+} from './format';
 
 /** What a manifest is built from. */
 export interface SnapshotState {
@@ -55,6 +62,25 @@ export function sourcesOf(
   return [...sources.values()];
 }
 
+/** Each open document's place, in tab order. */
+function placesOf(state: SnapshotState): DocumentPlace[] {
+  const present = state.history.present.workspace;
+  return present.documentOrder.flatMap((id) => {
+    const doc = present.documents[id];
+    if (doc === undefined) return [];
+    return [
+      {
+        id,
+        title: doc.title,
+        pages: doc.pages.length,
+        page: Math.min(Math.max(0, state.page(id)), Math.max(0, doc.pages.length - 1)),
+        changed: state.changed(id),
+        ...state.facts(id),
+      },
+    ];
+  });
+}
+
 /** A tab's session manifest, or undefined when no document is open (nothing to keep). */
 export function buildSessionManifest(
   state: SnapshotState,
@@ -62,27 +88,31 @@ export function buildSessionManifest(
   savedAt: number,
   tail: number = DEFAULT_HISTORY_TAIL,
 ): SessionManifest | undefined {
-  const present = state.history.present.workspace;
-  if (present.documentOrder.length === 0) return undefined;
+  if (state.history.present.workspace.documentOrder.length === 0) return undefined;
   return {
     format: SESSION_FORMAT,
     tabId,
     savedAt,
     history: serializeHistoryTail(state.history, tail),
-    documents: present.documentOrder.flatMap((id) => {
-      const doc = present.documents[id];
-      if (doc === undefined) return [];
-      return [
-        {
-          id,
-          title: doc.title,
-          pages: doc.pages.length,
-          page: Math.min(Math.max(0, state.page(id)), Math.max(0, doc.pages.length - 1)),
-          changed: state.changed(id),
-          ...state.facts(id),
-        },
-      ];
-    }),
+    documents: placesOf(state),
     sources: sourcesOf(entriesOf(state.history, tail), state.files),
+  };
+}
+
+/** A tab's view record, or undefined when no document is open. */
+export function buildSessionView(state: SnapshotState, savedAt: number): SessionView | undefined {
+  const present = state.history.present.workspace;
+  if (present.documentOrder.length === 0) return undefined;
+  return {
+    format: SESSION_FORMAT,
+    savedAt,
+    active: present.activeDocument ?? null,
+    documents: placesOf(state).map(({ id, page, changed, origin, writtenOver }) => ({
+      id,
+      page,
+      changed,
+      origin,
+      writtenOver,
+    })),
   };
 }

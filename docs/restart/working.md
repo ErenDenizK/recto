@@ -54,6 +54,11 @@ cause nobody has found after one honest attempt.
 - **Why:** he decides fast and visually, and a pile of unseen work is where the old product
   drifted.
 - **Where:** everything under `apps/recto` that renders.
+- **How a lane reaches him:** the lead pushes the lane's head to the branch `preview` (no one
+  else does); the deploy serves it at `<site>/preview/`, beside `next/`, and he opens it on his
+  tablet. The lane merges after his word, and the next lane takes the slot. The lane must
+  contain the deploy's `preview` trigger, and one that changes a stored format is weighed
+  first: it shares the `recto2:` storage with `next/` (PRC-43).
 - **Look again:** if he asks for more to look at per sitting.
 
 ### 2. One maker, one outcome, its own files
@@ -107,15 +112,15 @@ cause nobody has found after one honest attempt.
 
 ### 7. Budget
 
-- **What:** until Saturday 2026-12-12 07:00 (Istanbul) the budget is the lead's, within reason
-  (owner, 2026-12-10, PRC-42). The lead may raise an agent's tier or run more lanes in parallel
-  where that gives a better or faster result, and starts nothing that is not needed. After that
-  time: one or two agents at a time, unless the owner says otherwise.
+- **What:** one or two agents at a time (owner, 2026-12-10, PRC-44; the two-day window of
+  PRC-42 was closed the evening it opened).
   - Still one outcome per agent, and no agent without a brief.
-  - About six agents at once: more than that on one machine disturbs test timing.
+  - An independent review only for storage, save, the engine seam and workflows. One design
+    critique before the owner sees a new screen.
+  - A brief for visible work names the approved reference screens and the measures that must
+    match them, so the screen does not come back for a second round.
   - The lanes of a wave are joined in one build and proven together (one run through the app,
-    from opening a file to saving it) before the next wave builds on them. The owner's
-    condition for the budget is that every piece works in harmony with the others.
+    from opening a file to saving it) before the next wave builds on them.
   - The usage week resets on Saturday 07:00 Istanbul time; the ledger is read then.
 - **Why:** a burst spends a week's budget in a day. The cheap way to spend less is fewer
   hand-overs and fewer re-dos, not a lower tier.

@@ -10,13 +10,14 @@
  *    and `beforeunload` asks while any document has changes.
  * 2. Starts noting saved marks (`watchSavedMarks`): the dirty flag is the manifest's `changed`.
  * 3. Starts the writer: every history change, and the page shown in each document, is kept
- *    within 2 s, and at once when the page is hidden or left.
+ *    within 2 s, and at once when the page is hidden or left. A change of the view alone (a
+ *    page, the active document, a save's file facts) writes only the small view record (PF-28).
  * 4. Installs the `beforeunload` rule: ask only while some document has changes and either a
  *    change is not on the device yet or storage is not persistent.
  *
  * Nothing here has words: the status and the outcomes carry codes the app words.
  */
-import type { DocumentId, SourceId } from '@pdf-editor/document-model';
+import type { DocumentId, History, SourceId } from '@pdf-editor/document-model';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 
 import { getEngineService } from '../engine';
@@ -30,7 +31,7 @@ import {
   restoreSession,
   type SessionList,
 } from './restore';
-import { buildSessionManifest } from './snapshot';
+import { buildSessionManifest, buildSessionView, type SnapshotState } from './snapshot';
 import {
   openSessionStorage,
   type SessionStorage,
@@ -116,6 +117,27 @@ function anyChanged(): boolean {
   return ws.documentOrder.some((id) => !isInFile(ws, id));
 }
 
+/** Whether `a` and `b` hold the same values, by identity, but for the key `except`. */
+function sameExcept(a: object, b: object, except: string): boolean {
+  const x = a as Record<string, unknown>;
+  const y = b as Record<string, unknown>;
+  const keys = new Set([...Object.keys(x), ...Object.keys(y)]);
+  return [...keys].every((key) => key === except || x[key] === y[key]);
+}
+
+/**
+ * Whether `next` differs from `was` only in the active document (a tab switched): the view
+ * record keeps that, and every other change rewrites the manifest.
+ */
+function onlyActiveChanged(next: History, was: History): boolean {
+  return (
+    next.past === was.past &&
+    next.future === was.future &&
+    sameExcept(next.present, was.present, 'workspace') &&
+    sameExcept(next.present.workspace, was.present.workspace, 'activeDocument')
+  );
+}
+
 /** Opens this page's session (once per page load). */
 export async function openSession(options: SessionOptions = {}): Promise<Session> {
   const status = createStore<SessionStatus>()(() => ({
@@ -173,26 +195,22 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
   const { storage } = available;
   /** The page shown last in each document (the view store knows only the active one's). */
   const pages = new Map<DocumentId, number>();
+  const snapshotState = (): SnapshotState => {
+    const { history, files, workspace } = workspaceStore.getState();
+    return {
+      history,
+      files,
+      page: (id) =>
+        id === workspace.activeDocument ? viewStore.getState().currentPage : (pages.get(id) ?? 0),
+      changed: (id) => !isInFile(workspace, id),
+      facts: fileFactsOf,
+    };
+  };
   const active = (writer = new SnapshotWriter({
     storage,
     tabId,
-    build: (savedAt) => {
-      const { history, files, workspace } = workspaceStore.getState();
-      return buildSessionManifest(
-        {
-          history,
-          files,
-          page: (id) =>
-            id === workspace.activeDocument
-              ? viewStore.getState().currentPage
-              : (pages.get(id) ?? 0),
-          changed: (id) => !isInFile(workspace, id),
-          facts: fileFactsOf,
-        },
-        tabId,
-        savedAt,
-      );
-    },
+    build: (savedAt) => buildSessionManifest(snapshotState(), tabId, savedAt),
+    buildView: (savedAt) => buildSessionView(snapshotState(), savedAt),
     sourceBytes,
     persist,
     onStatus: (next) => status.setState(next),
@@ -209,13 +227,7 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
     if (was.activeDocument !== undefined && was.activeDocument !== ws.activeDocument) {
       pages.set(was.activeDocument, viewStore.getState().currentPage);
     }
-    const content =
-      ws.documents !== was.documents ||
-      ws.engineEdits !== was.engineEdits ||
-      ws.documentOrder !== was.documentOrder ||
-      state.history.past.length !== before.history.past.length ||
-      state.history.future.length !== before.history.future.length;
-    active.noteChange(content ? 'content' : 'view');
+    active.noteChange(onlyActiveChanged(state.history, before.history) ? 'view' : 'content');
   });
   const offView = viewStore.subscribe((state, before) => {
     if (state.currentPage === before.currentPage) return;
@@ -224,7 +236,7 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
     pages.set(id, state.currentPage);
     active.noteChange('view');
   });
-  // A save changes what the file holds: the manifest's `changed` and `writtenOver`.
+  // A save changes what the file holds: the view record's `changed` and `writtenOver`.
   const offSaved = savedStore.subscribe(() => active.noteChange('view'));
   const flushNow = () => void active.flush();
   const onVisibility = () => {
