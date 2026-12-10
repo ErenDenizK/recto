@@ -198,7 +198,9 @@ function readPositions(): Record<string, StoredPosition> {
 export function recallPosition(fingerprint: string): RememberedPosition | undefined {
   const stored = readPositions()[fingerprint];
   if (stored === undefined) return undefined;
-  return stored.zoom === undefined ? { page: stored.page } : { page: stored.page, zoom: stored.zoom };
+  return stored.zoom === undefined
+    ? { page: stored.page }
+    : { page: stored.page, zoom: stored.zoom };
 }
 
 /**
@@ -220,7 +222,11 @@ export function rememberPosition(
   ) {
     return;
   }
-  positions[fingerprint] = { page: position.page, ...(zoom === undefined ? {} : { zoom }), at: now };
+  positions[fingerprint] = {
+    page: position.page,
+    ...(zoom === undefined ? {} : { zoom }),
+    at: now,
+  };
   const kept = Object.entries(positions)
     .sort((a, b) => b[1].at - a[1].at)
     .slice(0, MAX_POSITIONS);
