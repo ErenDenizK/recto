@@ -1,0 +1,394 @@
+/**
+ * The stage: the surface a screen composes pieces on (DSN-104). It owns the glass canvas, one
+ * frame loop for every piece's springs, and the registries the glass reads each frame: the
+ * pieces' shapes (`useGlassEntry`) and the page canvases behind them (`usePageSource`). Its
+ * numbers come from system.ts (`cssVars`), its colours from tokens.css (`data-theme`), and it
+ * says whether the pieces are glass or solid (`data-glass`).
+ *
+ * Coordinates are stage CSS px. A stage wider than the room it is given is scaled down to fit,
+ * and the glass draws at the device's resolution times that scale.
+ */
+import {
+  createContext,
+  type ReactNode,
+  type RefObject,
+  use,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+
+import {
+  budNeck,
+  type GlassGroup,
+  GlassLayer,
+  type GlassMode,
+  type GlassShape,
+  type Ink,
+  meltGroup,
+  OPTICS,
+  type PageSource,
+  readTone,
+  type Shape,
+  SOLID_QUERIES,
+  solidReason,
+  type Tone,
+} from '../../glass';
+import {
+  cssVars,
+  OPTICAL_GLASS_INSET,
+  STAGE,
+  type Size,
+  type Sys,
+  sys as makeSys,
+} from '../system';
+import styles from './pieces.module.css';
+
+/** One piece's glass this frame. */
+export interface GlassPart {
+  shape: GlassShape;
+  inks: Ink[];
+  /** Press light: centre, radius, whiteness (0: none). */
+  light: [number, number, number, number];
+  /** A bud melts into its group's first shape with the softer BUD neck. */
+  bud?: boolean | undefined;
+  /** Below 1 the part is its own group at this opacity (a reduced-motion fade). */
+  alpha?: number | undefined;
+}
+
+/** A piece as the frame loop sees it. */
+export interface GlassEntry {
+  /** The shape's name (`data-piece`); the measuring test matches it to the DOM. */
+  readonly name: string;
+  /** Pieces of one group melt into one body, drawn in `layer` order. */
+  readonly group: string;
+  readonly layer: number;
+  /** Advances its springs by `dt` seconds and writes its DOM; returns whether it still moves. */
+  step(dt: number): boolean;
+  /** This frame's glass, or null when it shows nothing. */
+  part(tone: Tone): GlassPart | null;
+}
+
+interface StageApi {
+  readonly sys: Sys;
+  readonly mode: GlassMode;
+  /** The stage element: portals (tooltips, menus) render into it, inside its theme. */
+  readonly stage: RefObject<HTMLDivElement | null>;
+  /** Stage px from a pointer event's client px. */
+  readonly toStage: (clientX: number, clientY: number) => [number, number];
+  /** Asks for a frame (a state changed that the springs do not know about). */
+  readonly wake: () => void;
+  readonly register: (entry: GlassEntry) => () => void;
+  readonly registerPage: (page: () => PageSource | null) => () => void;
+}
+
+const StageContext = createContext<StageApi | null>(null);
+
+export function useStage(): StageApi {
+  const api = use(StageContext);
+  if (!api) throw new Error('A piece must be inside a <Stage>.');
+  return api;
+}
+
+/** Registers a glass entry with the stage for the component's life. */
+export function useGlassEntry(entry: GlassEntry): void {
+  const { register } = useStage();
+  useEffect(() => register(entry), [register, entry]);
+}
+
+/** Registers a page canvas the glass refracts. `read` returns it as it is now. */
+export function usePageSource(read: () => PageSource | null): void {
+  const { registerPage } = useStage();
+  useEffect(() => registerPage(read), [registerPage, read]);
+}
+
+function subscribeSolid(listener: () => void): () => void {
+  if (typeof matchMedia !== 'function') {
+    return () => {
+      // Nothing was subscribed.
+    };
+  }
+  const queries = SOLID_QUERIES.map((q) => matchMedia(q));
+  for (const q of queries) q.addEventListener('change', listener);
+  return () => {
+    for (const q of queries) q.removeEventListener('change', listener);
+  };
+}
+
+/** What the measuring test reads off a stage element: the shapes last drawn, and rest. */
+export interface StageInspect {
+  /** Each piece's body as drawn: its shape inset by the optical correction. */
+  shapes(): Record<string, Shape>;
+  /** The correction, and the drop shadow's recipe (CSS box-shadow terms, px). */
+  optical: number;
+  shadow: { y: number; blur: number; spread: number };
+  settled(): boolean;
+  mode(): GlassMode;
+}
+
+interface StageProps {
+  size: Size;
+  theme: 'day' | 'night';
+  /** Defaults to the size's stage (1440 × 900 or 1180 × 820). */
+  width?: number;
+  height?: number;
+  /** The pages, under the glass. */
+  backdrop?: ReactNode;
+  /** The pieces, over the glass. */
+  children?: ReactNode;
+  /** `data-stage` on the element, for tests and the system page. */
+  name: string;
+  label: string;
+}
+
+export function Stage({ size, theme, width, height, backdrop, children, name, label }: StageProps) {
+  const w = width ?? STAGE[size].w;
+  const h = height ?? STAGE[size].h;
+  const outerRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [scale, setScale] = useState(1);
+  const solid = useSyncExternalStore(subscribeSolid, solidReason, () => '');
+  const [mode, setMode] = useState<GlassMode>('solid');
+  // The loop's state lives outside React: it runs every frame and writes the DOM itself.
+  const [loop] = useState(() => new FrameLoop());
+  const sys = useMemo(() => makeSys(size, { w, h }), [size, w, h]);
+
+  // Fits the stage to the room it has (never larger than 1).
+  useLayoutEffect(() => {
+    const outer = outerRef.current?.parentElement;
+    if (!outer) return;
+    const fit = () => setScale(Math.min(1, outer.clientWidth / w));
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(outer);
+    return () => ro.disconnect();
+  }, [w]);
+
+  // The glass layer: recreated when the solid preference changes; solid for good once lost.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    // The layer reads the solid preference itself (solidReason); a change makes a new one.
+    return loop.mount(canvas, setMode);
+  }, [loop, solid]);
+
+  useLayoutEffect(() => {
+    // A new theme or glass mode changes the tokens the tone is read from.
+    loop.view(stageRef.current, scale);
+  }, [loop, scale, theme, mode]);
+
+  useEffect(() => {
+    const el: (HTMLDivElement & { inspect?: StageInspect }) | null = stageRef.current;
+    if (!el) return;
+    el.inspect = {
+      shapes: () => {
+        const k = OPTICAL_GLASS_INSET;
+        const out: Record<string, Shape> = {};
+        for (const [name, v] of Object.entries(loop.lastShapes)) {
+          out[name] = { ...v, hw: v.hw - k, hh: v.hh - k, r: v.r - k };
+        }
+        return out;
+      },
+      optical: OPTICAL_GLASS_INSET,
+      shadow: { y: OPTICS.shadowY, blur: OPTICS.shadowBlur, spread: OPTICS.shadowSpread },
+      settled: () => loop.settled(),
+      mode: () => loop.layer?.mode ?? 'solid',
+    };
+    return () => loop.stop();
+  }, [loop]);
+
+  const api = useMemo<StageApi>(
+    () => ({
+      sys,
+      mode,
+      stage: stageRef,
+      toStage: (x, y) => {
+        const r = stageRef.current?.getBoundingClientRect();
+        return r ? [(x - r.left) / loop.scale, (y - r.top) / loop.scale] : [x, y];
+      },
+      wake: loop.wake,
+      register: loop.register,
+      registerPage: loop.registerPage,
+    }),
+    [loop, mode, sys],
+  );
+
+  return (
+    <div ref={outerRef} className={styles.fit} style={{ width: w * scale, height: h * scale }}>
+      <div
+        ref={stageRef}
+        className={styles.stage}
+        data-stage={name}
+        data-theme={theme}
+        data-glass={mode}
+        data-size={size}
+        role="region"
+        aria-label={label}
+        style={{
+          width: w,
+          height: h,
+          transform: scale === 1 ? undefined : `scale(${scale})`,
+          ...cssVars(sys),
+        }}
+      >
+        <StageContext value={api}>
+          <div className={styles.backdrop}>{backdrop}</div>
+          <canvas
+            ref={canvasRef}
+            className={styles.glass}
+            data-glass-canvas=""
+            aria-hidden="true"
+          />
+          <div className={styles.chrome}>{children}</div>
+        </StageContext>
+      </div>
+    </div>
+  );
+}
+
+/** The one frame loop of a stage: steps every entry, builds the groups, draws the glass. */
+class FrameLoop {
+  layer: GlassLayer | null = null;
+  stage: HTMLElement | null = null;
+  tone: Tone | null = null;
+  scale = 1;
+  lastShapes: Record<string, Shape> = {};
+  private readonly entries = new Set<GlassEntry>();
+  private readonly pages = new Set<() => PageSource | null>();
+  private raf = 0;
+  private last = 0;
+  private dirty = true;
+  private moving = false;
+  private wasMoving = false;
+
+  register = (entry: GlassEntry): (() => void) => {
+    this.entries.add(entry);
+    this.wake();
+    return () => {
+      this.entries.delete(entry);
+      this.wake();
+    };
+  };
+
+  registerPage = (page: () => PageSource | null): (() => void) => {
+    this.pages.add(page);
+    this.wake();
+    return () => {
+      this.pages.delete(page);
+      this.wake();
+    };
+  };
+
+  /** Makes the glass layer on `canvas`; it reports its mode, now and when it turns solid. */
+  mount(canvas: HTMLCanvasElement, onMode: (mode: GlassMode) => void): () => void {
+    const layer = new GlassLayer(canvas, () => {
+      onMode(layer.mode);
+      this.wake();
+    });
+    this.layer = layer;
+    onMode(layer.mode);
+    this.wake();
+    return () => {
+      layer.destroy();
+      if (this.layer === layer) this.layer = null;
+    };
+  }
+
+  /** The stage element, its scale, and the tone read from its tokens now. */
+  view(stage: HTMLElement | null, scale: number): void {
+    this.stage = stage;
+    this.scale = scale;
+    this.tone = stage ? readTone(stage) : null;
+    this.wake();
+  }
+
+  wake = (): void => {
+    this.dirty = true;
+    if (this.raf === 0) this.raf = requestAnimationFrame(this.tick);
+  };
+
+  stop(): void {
+    cancelAnimationFrame(this.raf);
+    this.raf = 0;
+  }
+
+  settled(): boolean {
+    return this.raf === 0 && !this.moving;
+  }
+
+  private tick = (now: number): void => {
+    this.raf = 0;
+    const dt = this.last > 0 ? Math.min((now - this.last) / 1000, 1 / 20) : 1 / 60;
+    this.last = now;
+    let moving = false;
+    for (const e of this.entries) if (e.step(dt)) moving = true;
+    this.moving = moving;
+    if (!this.dirty && !moving && !this.wasMoving) {
+      this.last = 0;
+      return;
+    }
+    // The frame after the last spring rests is drawn too, so the glass ends exactly at rest.
+    this.wasMoving = moving;
+    this.dirty = false;
+    const tone = this.tone;
+    if (tone) this.draw(tone);
+    this.raf = requestAnimationFrame(this.tick);
+  };
+
+  private draw(tone: Tone): void {
+    const shapes: Record<string, Shape> = {};
+    const byGroup = new Map<string, { layer: number; part: GlassPart }[]>();
+    const solo: GlassGroup[] = [];
+    for (const e of this.entries) {
+      const part = e.part(tone);
+      if (!part) continue;
+      const { cx, cy, hw, hh, r } = part.shape;
+      shapes[e.name] = { cx, cy, hw, hh, r };
+      if (part.alpha !== undefined && part.alpha < 1) {
+        solo.push({
+          key: e.name,
+          shapes: [part.shape],
+          inks: part.inks,
+          light: part.light,
+          alpha: part.alpha,
+        });
+        continue;
+      }
+      const list = byGroup.get(e.group) ?? [];
+      list.push({ layer: e.layer, part });
+      byGroup.set(e.group, list);
+    }
+    this.lastShapes = shapes;
+    const layer = this.layer;
+    if (layer?.mode !== 'glass') return;
+    const groups: GlassGroup[] = [];
+    for (const [key, list] of byGroup) {
+      list.sort((a, b) => a.layer - b.layer);
+      const parts = list.map((x) => x.part);
+      const glass = parts.map((p) => p.shape);
+      meltGroup(glass);
+      const first = glass[0] as GlassShape;
+      parts.forEach((p, i) => {
+        if (i > 0 && p.bud) budNeck(first, p.shape);
+      });
+      groups.push({
+        key,
+        shapes: glass,
+        inks: parts.flatMap((p) => p.inks),
+        light: parts.find((p) => p.light[3] > 0)?.light ?? [0, 0, 0, 0],
+        alpha: 1,
+      });
+    }
+    groups.push(...solo);
+    const pages: PageSource[] = [];
+    for (const read of this.pages) {
+      const p = read();
+      if (p) pages.push(p);
+    }
+    layer.draw(groups, pages, tone, (globalThis.devicePixelRatio || 1) * Math.max(this.scale, 0.5));
+  }
+}
