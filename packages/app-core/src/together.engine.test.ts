@@ -419,6 +419,7 @@ it('a whole session: open, read, mark, edit, sign, arrange, reload, undo, save, 
     restored: [doc.id],
     failed: [],
     withHistory: true,
+    replayFailed: [],
   });
 
   // The document, its marks, the text edit, the signature, the order and the turn are back …
