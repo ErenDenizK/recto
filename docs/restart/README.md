@@ -30,6 +30,8 @@ full rows.
 - PRC-39: how the restart is run.
 - The 1.0 roadmap: the lead's plan of 2026-12-10, in force unless the owner changes it
   ([roadmap.md](roadmap.md)).
+- PRC-40: the working system in [working.md](working.md); the old operating documents are a
+  record and are not followed.
 
 ## Waiting on the owner
 

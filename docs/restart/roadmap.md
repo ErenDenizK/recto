@@ -1,7 +1,7 @@
 # Recto 1.0 roadmap
 
-Lead's plan of 2026-12-10. In force unless the owner changes it; the owner has not answered the
-three questions.
+Lead's plan of 2026-12-10, in force. The owner read it and told the lead to run the work by it;
+the three questions are unanswered, so the lead's defaults stand until the owner says otherwise.
 
 This is the English text of the owner-facing page [roadmap/](roadmap/index.html), which is in
 Turkish. Where the two differ, the page is the source. How the work is run day to day (lanes,
