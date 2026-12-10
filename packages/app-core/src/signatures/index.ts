@@ -44,7 +44,6 @@ export {
   TYPED_MAX,
 } from './signature-ink';
 export { svgPath, traceSmooth, type PathSink } from './smooth-ink';
-export type { VanillaStore } from './store';
 export {
   loadSignatureFace,
   TYPED_SIGNATURE_FONT,

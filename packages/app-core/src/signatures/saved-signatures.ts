@@ -17,6 +17,8 @@
  * - **Forget all** (`clear`) empties both stores: nothing is left on the device. Placed
  *   signatures are annotations in their documents and stay.
  */
+import { createStore, type StoreApi } from 'zustand/vanilla';
+
 import { STORAGE_PREFIX } from '../index';
 import {
   isRecord,
@@ -26,7 +28,6 @@ import {
   type SavedSignature,
   type SignatureInk,
 } from './signature-ink';
-import { createVanillaStore, type VanillaStore } from './store';
 
 /** The IndexedDB database (STORAGE_PREFIX: the old app shares the origin). */
 export const SAVED_SIGNATURES_DB = `${STORAGE_PREFIX}signatures:v1`;
@@ -188,7 +189,7 @@ export interface RemovedSignature {
 }
 
 export interface SavedSignatures {
-  readonly store: VanillaStore<SavedSignaturesState>;
+  readonly store: StoreApi<SavedSignaturesState>;
   /** Reads the stored signatures once (later calls share the first read). */
   load(): Promise<void>;
   /** Keeps a new signature, newest first; null when nothing is kept or the write failed. */
@@ -244,11 +245,11 @@ function defaultBackend(): SignatureBackend | null {
 export function createSavedSignatures(
   backend: SignatureBackend | null = defaultBackend(),
 ): SavedSignatures {
-  const store = createVanillaStore<SavedSignaturesState>({
+  const store = createStore<SavedSignaturesState>()(() => ({
     signatures: [],
     defaultId: null,
     status: 'loading',
-  });
+  }));
   let target = backend;
   let loading: Promise<void> | undefined;
   /** Writes run one after another, so a cap never deletes what a later put just wrote. */
