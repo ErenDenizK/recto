@@ -4,9 +4,16 @@
  *
  * - an image object (`kind: 'object'`) is moved or resized (`image.transform`, its own
  *   rotation and skew kept), given new pixels in its place (`image.replace`) or removed
- *   (`image.remove`), through `image-edits.ts`;
+ *   (`image.remove`): an ordinary entry of `Workspace.engineEdits`, executed in the edit
+ *   runner's queue and replayed by it with every other kind of edit, in the order made
+ *   (`annotations/edit-runner.ts`). A transform undoes by its inverse; a removal or a
+ *   replacement has none PDFium can apply, so its undo reopens the source and replays the rest;
  * - a picture (`kind: 'stamp'`, `placement.ts`) is added, moved, resized, replaced or removed as
  *   an annotation, through the annotation core's actions.
+ *
+ * A replacement's pixels are recorded in the edit itself (base64, as the engine takes them), as
+ * a picture's are in its `annotation.create`: the history and the session keep them with the
+ * entry and drop them with it, so a reload restores and replays the edit like any other.
  *
  * Every function resolves to the image as it now is (absent after a removal), or to a refusal
  * code; a refused change changed nothing. Never rejects.
@@ -15,8 +22,14 @@
  * through the browser's decoder) and the picture placement of `annotations/AnnotationLayer.tsx`.
  * The selection store, the live-region announcements and Extract (Later) stay behind.
  */
-import type { Rect } from '@pdf-editor/document-model';
-import { imageRefJson } from '@pdf-editor/engine/client';
+import type { EngineEdit, Rect } from '@pdf-editor/document-model';
+import type { LocatedImage } from '@pdf-editor/engine';
+import {
+  applyEngineEditWithResult,
+  imageEditFailureReason,
+  imageRefJson,
+  imageReplacementJson,
+} from '@pdf-editor/engine/client';
 
 import {
   createAnnotations,
@@ -25,9 +38,8 @@ import {
   updateAnnotations,
 } from '../annotations/actions';
 import type { PageTarget } from '../annotations/annotation-store';
-import { readAnnotations } from '../annotations/edit-runner';
+import { noteExecuted, readAnnotations, runAction } from '../annotations/edit-runner';
 import { workspaceStore } from '../workspace/workspace-store';
-import { commitImageEdit, imageEdit, keepReplacement } from './image-edits';
 import { isPictureStamp, objectImage, type PageImage, stampImage } from './page-images';
 import {
   imageStampDraft,
@@ -83,6 +95,61 @@ function annotationRefusal(error: unknown): ImageRefusal {
     : 'not-editable';
 }
 
+/** The refusal an engine failure of an image-object edit means (`ImageEditFailure`). */
+function refusalOf(error: unknown): ImageRefusal {
+  switch (imageEditFailureReason(error)) {
+    case 'stale-image':
+      return 'stale';
+    case 'invalid-replacement':
+      return 'unsupported-format';
+    default:
+      return 'not-editable';
+  }
+}
+
+/**
+ * Makes an image-object edit of `kind` on the page of `target` as one history entry labelled
+ * `label`, in the edit runner's queue (`runAction`, after the engine caught up with the
+ * history). The engine verifies a page before it writes it, so a refused edit changed nothing.
+ * When the history moved while the edit ran (an undo meanwhile), the runner takes it back.
+ */
+async function commitImageEdit(
+  kind: 'image.transform' | 'image.remove' | 'image.replace',
+  target: PageTarget,
+  image: LocatedImage,
+  details: Record<string, unknown>,
+  label: string,
+): Promise<ImageOutcome> {
+  const edit: EngineEdit = {
+    id: globalThis.crypto.randomUUID(),
+    source: target.source,
+    pageIndex: target.pageIndex,
+    kind,
+    payload: { image: imageRefJson(image), ...details },
+  };
+  let refusal: ImageRefusal = 'interrupted';
+  let now: LocatedImage | undefined;
+  try {
+    const committed = await runAction(async (ctx) => {
+      const done = await applyEngineEditWithResult(ctx.editor, edit).catch((error: unknown) => {
+        console.warn(`Image edit ${kind} refused`, error);
+        refusal = refusalOf(error);
+        return undefined;
+      });
+      if (!done) return undefined;
+      const recorded: EngineEdit = { ...done.applied, inverse: done.inverse };
+      noteExecuted(recorded);
+      now = done.image?.image;
+      return { edits: [recorded], label, value: true };
+    });
+    if (committed !== true) return refused(refusal);
+  } catch (error) {
+    console.warn(`Image edit ${kind} failed`, error);
+    return refused('not-editable');
+  }
+  return { ok: true, ...(now ? { image: objectImage(now) } : {}) };
+}
+
 /**
  * Moves or resizes `image` so that its bounds fill `rect` (unrotated user space, e.g. the
  * selection box through `cssBoxToUser`). An image object keeps its own rotation and skew
@@ -95,14 +162,8 @@ export async function transformImage(
 ): Promise<ImageOutcome> {
   const action = resizes(image.bounds, rect) ? 'resize' : 'move';
   if (image.kind === 'object') {
-    const edit = imageEdit('image.transform', target.source, target.pageIndex, {
-      image: imageRefJson(image.image),
-      rect,
-    });
-    const done = await commitImageEdit(edit, wording({ action, page: target.position }));
-    if (!done.ok) return done;
-    const moved = done.done.result.image;
-    return { ok: true, ...(moved ? { image: objectImage(moved) } : {}) };
+    const label = wording({ action, page: target.position });
+    return commitImageEdit('image.transform', target, image.image, { rect }, label);
   }
   if (image.stamp.flags?.locked) return refused('not-editable');
   try {
@@ -123,11 +184,8 @@ export async function transformImage(
 /** Removes `image` from the page. */
 export async function deleteImage(target: PageTarget, image: PageImage): Promise<ImageOutcome> {
   if (image.kind === 'object') {
-    const edit = imageEdit('image.remove', target.source, target.pageIndex, {
-      image: imageRefJson(image.image),
-    });
-    const done = await commitImageEdit(edit, wording({ action: 'delete', page: target.position }));
-    return done.ok ? { ok: true } : done;
+    const label = wording({ action: 'delete', page: target.position });
+    return commitImageEdit('image.remove', target, image.image, {}, label);
   }
   if (image.stamp.flags?.locked) return refused('not-editable');
   try {
@@ -138,24 +196,15 @@ export async function deleteImage(target: PageTarget, image: PageImage): Promise
   }
 }
 
-async function replaceObject(
+function replaceObject(
   target: PageTarget,
   image: Extract<PageImage, { kind: 'object' }>,
   prepared: PreparedImage,
 ): Promise<ImageOutcome> {
-  const { kept, release } = keepReplacement(prepared.format, prepared.bytes);
-  try {
-    const edit = imageEdit('image.replace', target.source, target.pageIndex, {
-      image: imageRefJson(image.image),
-      replacement: kept,
-    });
-    const done = await commitImageEdit(edit, wording({ action: 'replace', page: target.position }));
-    if (!done.ok) return done;
-    const now = done.done.result.image;
-    return { ok: true, ...(now ? { image: objectImage(now) } : {}) };
-  } finally {
-    release();
-  }
+  const { format, bytes } = prepared;
+  const replacement = imageReplacementJson(format === 'jpeg' ? { jpeg: bytes } : { png: bytes });
+  const label = wording({ action: 'replace', page: target.position });
+  return commitImageEdit('image.replace', target, image.image, { replacement }, label);
 }
 
 /**

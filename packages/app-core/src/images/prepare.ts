@@ -39,9 +39,7 @@ export type ImageRefusal =
   /** The page changed since the image was listed: list again. */
   | 'stale'
   /** The history moved (an undo) while the change ran: it was taken back. */
-  | 'interrupted'
-  /** The engine could not be brought to the history first (a replay failed). */
-  | 'out-of-step';
+  | 'interrupted';
 
 /** Largest file taken, in bytes. */
 export const IMAGE_MAX_BYTES = 50 * 1024 * 1024;

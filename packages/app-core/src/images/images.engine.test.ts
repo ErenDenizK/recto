@@ -6,22 +6,25 @@
 import { createHistory, type DocumentId, type SourceId } from '@pdf-editor/document-model';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createAnnotations } from '../annotations/actions';
+import {
+  appliedEditIds,
+  onEditFailure,
+  readAnnotations,
+  runExclusive,
+  whenIdle,
+} from '../annotations/edit-runner';
 import { labels, model, openFixture, resetCore } from '../annotations/test-page';
 import { getEngineService } from '../engine';
+import { commitRunEdit } from '../text-edit/commit';
+import { outcomeOf } from '../text-edit/model';
+import { TextEditPages } from '../text-edit/pages';
+import { checkRun, openRunSession, runCommitPlan, setRunText } from '../text-edit/session';
 import { addImage, deleteImage, replaceImage, setImageWording, transformImage } from './actions';
-import {
-  appliedImageEditIds,
-  keptReplacementCount,
-  onImageReplayFailure,
-  resetImageEdits,
-  runExclusiveWithImages,
-  whenImagesIdle,
-} from './image-edits';
 import { hitImage, listPageImages, type PageImage } from './page-images';
 
 function reset(): void {
   resetCore();
-  resetImageEdits();
   setImageWording(null);
 }
 
@@ -104,11 +107,30 @@ async function only(source: SourceId, pageIndex: number, kind: PageImage['kind']
   return images[0] as PageImage;
 }
 
+/**
+ * The replacements whose pixels the history holds: an `image.replace` carries them in its
+ * payload (and its inverse's redo), so they live exactly as long as an entry refers to them.
+ */
+function replacementsHeld(): number {
+  const { history } = model();
+  const held = new Set<string>();
+  for (const entry of [...history.past, history.present, ...history.future]) {
+    for (const edit of entry.workspace.engineEdits) {
+      const replacement = (edit.payload as { replacement?: { base64?: unknown } } | null)
+        ?.replacement;
+      if (edit.kind === 'image.replace' && typeof replacement?.base64 === 'string') {
+        held.add(edit.id);
+      }
+    }
+  }
+  return held.size;
+}
+
 describe('the image core on the engine', () => {
   beforeEach(reset);
   afterEach(async () => {
     vi.restoreAllMocks();
-    await whenImagesIdle();
+    await whenIdle();
     reset();
   });
 
@@ -151,14 +173,14 @@ describe('the image core on the engine', () => {
     expect(labels().slice(-2)).toEqual(['image:move:2', 'image:resize:2']);
 
     model().undo();
-    await whenImagesIdle();
+    await whenIdle();
     near((await only(source, 1)).bounds, moved);
     model().undo();
-    await whenImagesIdle();
+    await whenIdle();
     near((await only(source, 1)).bounds, start.bounds);
     model().redo();
     model().redo();
-    await whenImagesIdle();
+    await whenIdle();
     near((await only(source, 1)).bounds, bigger);
     expect(model().dirtySources.has(source)).toBe(true);
   });
@@ -185,11 +207,11 @@ describe('the image core on the engine', () => {
 
     // No inverse in PDFium: undo reopens the original bytes and replays what is left.
     model().undo();
-    await whenImagesIdle();
+    await whenIdle();
     const undone = await render(source, 0);
     expect(difference(before, undone, image.bounds)).toEqual({ inside: 0, outside: 0 });
     model().redo();
-    await whenImagesIdle();
+    await whenIdle();
     const redone = await render(source, 0);
     expect(difference(after, redone, image.bounds)).toEqual({ inside: 0, outside: 0 });
   });
@@ -200,10 +222,10 @@ describe('the image core on the engine', () => {
     expect(await deleteImage(target(2), image)).toEqual({ ok: true });
     expect(await listPageImages(source, 2)).toEqual([]);
     model().undo();
-    await whenImagesIdle();
+    await whenIdle();
     near((await only(source, 2)).bounds, image.bounds);
     model().redo();
-    await whenImagesIdle();
+    await whenIdle();
     expect(await listPageImages(source, 2)).toEqual([]);
   });
 
@@ -233,10 +255,10 @@ describe('the image core on the engine', () => {
     expect(labels().slice(-2)).toEqual(['create:stamp:1', 'create:stamp:1']);
 
     model().undo();
-    await whenImagesIdle();
+    await whenIdle();
     expect((await listPageImages(source, 0)).map((i) => i.key)).toEqual([first.key]);
     model().redo();
-    await whenImagesIdle();
+    await whenIdle();
     expect((await listPageImages(source, 0)).map((i) => i.key)).toEqual(listed.map((i) => i.key));
   });
 
@@ -265,14 +287,14 @@ describe('the image core on the engine', () => {
     expect(await listPageImages(source, 0)).toEqual([]);
 
     model().undo();
-    await whenImagesIdle();
+    await whenIdle();
     near((await only(source, 0, 'stamp')).bounds, rect);
     const [r2, g2] = colorAt(await render(source, 0), 130, 100);
     expect(g2).toBeGreaterThan(200);
     expect(r2).toBeLessThan(60);
     model().undo();
     model().undo();
-    await whenImagesIdle();
+    await whenIdle();
     near((await only(source, 0, 'stamp')).bounds, added.image.bounds);
     const [r3, g3] = colorAt(await render(source, 0), 300, 400);
     expect(r3).toBeGreaterThan(200);
@@ -297,19 +319,20 @@ describe('the image core on the engine', () => {
       ).ok,
     ).toBe(true);
     const replacedPage = await render(source, 1);
-    expect(appliedImageEditIds(source)).toHaveLength(3);
+    const edits = model().workspace.engineEdits.map((e) => e.id);
+    expect(appliedEditIds(source)).toEqual(edits);
 
     const service = getEngineService();
     model().closeDocument(doc as DocumentId);
     await vi.waitFor(() => {
       expect(service.isParked(source)).toBe(true);
     });
-    expect(appliedImageEditIds(source)).toEqual([]);
+    expect(appliedEditIds(source)).toEqual([]);
     model().undo();
     await vi.waitFor(() => {
-      expect(appliedImageEditIds(source)).toHaveLength(3);
+      expect(appliedEditIds(source)).toEqual(edits);
     });
-    await whenImagesIdle();
+    await whenIdle();
     near((await only(source, 0)).bounds, moved);
     expect((await only(source, 0, 'stamp')).bounds.width).toBeCloseTo(40, 1);
     const replaced = await only(source, 1);
@@ -340,7 +363,7 @@ describe('the image core on the engine', () => {
     model().redo();
 
     const service = getEngineService();
-    const saved = await runExclusiveWithImages(() => service.saveSource(source));
+    const saved = await runExclusive(() => service.saveSource(source));
     if (!saved.ok) throw new Error(saved.error.message);
     const opened = await service.open(new File([saved.value], 'saved.pdf'));
     if (!opened.ok) throw new Error(opened.error.message);
@@ -418,18 +441,18 @@ describe('the image core on the engine', () => {
       refusal: 'interrupted',
     });
     spy.mockRestore();
-    await whenImagesIdle();
+    await whenIdle();
     near((await only(source, 1)).bounds, start.bounds);
-    expect(appliedImageEditIds(source)).toEqual([]);
+    expect(appliedEditIds(source)).toEqual([]);
 
     // A redo the engine refuses is reported, and the next change tries the replay again.
     const failures = vi.fn();
-    const stop = onImageReplayFailure(failures);
+    const stop = onEditFailure(failures);
     vi.spyOn(editor, 'transformImage').mockRejectedValueOnce(new Error('refused'));
     model().redo();
-    await whenImagesIdle();
-    expect(failures).toHaveBeenCalledOnce();
-    expect(appliedImageEditIds(source)).toEqual([]);
+    await whenIdle();
+    expect(failures).toHaveBeenCalledExactlyOnceWith('replay');
+    expect(appliedEditIds(source)).toEqual([]);
     stop();
     const other = await only(source, 0);
     expect((await transformImage(target(0), other, { ...other.bounds, x: 5 })).ok).toBe(true);
@@ -441,25 +464,178 @@ describe('the image core on the engine', () => {
     const replace = async () =>
       replaceImage(target(1), await only(source, 1), await picture('image/png', 8, 8, '#f0f'));
     expect((await replace()).ok).toBe(true);
-    expect(keptReplacementCount()).toBe(1);
+    expect(replacementsHeld()).toBe(1);
     // Undone, redo can still reach it.
     model().undo();
-    await whenImagesIdle();
-    expect(keptReplacementCount()).toBe(1);
+    await whenIdle();
+    expect(replacementsHeld()).toBe(1);
     // A new change drops the redo branch, and with it the bytes.
     const one = await only(source, 0);
     expect((await transformImage(target(0), one, { ...one.bounds, x: 10 })).ok).toBe(true);
-    expect(keptReplacementCount()).toBe(0);
+    expect(replacementsHeld()).toBe(0);
 
     // A closed document's bytes stay while undo can bring it back...
     expect((await replace()).ok).toBe(true);
-    expect(keptReplacementCount()).toBe(1);
+    expect(replacementsHeld()).toBe(1);
     model().closeDocument(doc as DocumentId);
-    await whenImagesIdle();
-    expect(keptReplacementCount()).toBe(1);
+    await whenIdle();
+    expect(replacementsHeld()).toBe(1);
     // ...and go when no history entry refers to it any more (the source closes for good).
     model().replaceHistory(createHistory(model().workspace));
-    expect(keptReplacementCount()).toBe(0);
+    expect(replacementsHeld()).toBe(0);
     expect(model().files[source]).toBeUndefined();
+  });
+});
+
+/** What page `pageIndex` shows: its images, marks and text as listed, and its pixels. */
+async function pageState(source: SourceId, pageIndex = 0) {
+  const round = (n: number) => Math.round(n * 10) / 10;
+  const images = (await listPageImages(source, pageIndex)).map((i) => {
+    const { x, y, width, height } = i.bounds;
+    const box = [x, y, width, height].map(round).join(',');
+    return i.kind === 'object'
+      ? `object ${String(i.image.pixelWidth)}x${String(i.image.pixelHeight)} ${box}`
+      : `stamp ${box}`;
+  });
+  const marks = (await readAnnotations(source, pageIndex)).map((a) => a.kind).sort();
+  const runs = await getEngineService().getPageText(source, pageIndex);
+  if (!runs.ok) throw new Error(runs.error.message);
+  const text = runs.value.map((r) => r.text).join(' ');
+  return { images, marks, text, pixels: await render(source, pageIndex) };
+}
+
+type PageState = Awaited<ReturnType<typeof pageState>>;
+
+/** Asserts that the page shows `expected`: the same lists and text, not one pixel apart. */
+async function expectPage(source: SourceId, expected: PageState, step: string): Promise<void> {
+  const now = await pageState(source);
+  expect({ step, images: now.images, marks: now.marks, text: now.text }).toEqual({
+    step,
+    images: expected.images,
+    marks: expected.marks,
+    text: expected.text,
+  });
+  let differ = 0;
+  for (let i = 0; i < now.pixels.data.length; i += 4) {
+    if (
+      now.pixels.data[i] !== expected.pixels.data[i] ||
+      now.pixels.data[i + 1] !== expected.pixels.data[i + 1] ||
+      now.pixels.data[i + 2] !== expected.pixels.data[i + 2]
+    ) {
+      differ += 1;
+    }
+  }
+  expect({ step, differ }).toEqual({ step, differ: 0 });
+}
+
+/** Edits the run of page 1 that holds `find` to read `text`, as one history entry. */
+async function editRun(source: SourceId, find: string, text: string): Promise<void> {
+  const pages = new TextEditPages(getEngineService());
+  try {
+    const run = (await pages.pageRuns(source, 0)).find((r) => r.text.includes(find));
+    if (!run) throw new Error(`no run with ${find}`);
+    const typed = setRunText(openRunSession(run, pages.revision(source, 0)), text);
+    const plan = runCommitPlan(typed, await checkRun(pages, typed));
+    if (plan.kind !== 'commit') throw new Error(`no commit: ${JSON.stringify(plan)}`);
+    const edited = await commitRunEdit(
+      run,
+      plan.range,
+      plan.fit,
+      (applied) => `text:${outcomeOf(applied.result).kind}`,
+    );
+    if (!edited.ok) throw new Error('the text edit failed');
+  } finally {
+    pages.dispose();
+  }
+}
+
+/** The page's 64-pixel image objects, left to right. */
+async function objects(source: SourceId): Promise<PageImage[]> {
+  return (await listPageImages(source, 0))
+    .filter((i) => i.kind === 'object' && i.image.pixelWidth === 64)
+    .sort((a, b) => a.bounds.x - b.bounds.x);
+}
+
+describe('image edits among the other edits of a page', () => {
+  beforeEach(reset);
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await whenIdle();
+    reset();
+  });
+
+  /** A text edit, a replacement, a removal and a mark on page 1 of redact-images.pdf. */
+  async function fourEdits() {
+    const opened = await openFixture('redact-images.pdf');
+    const { source, target } = opened;
+    const states: PageState[] = [await pageState(source)];
+    await editRun(source, 'quick brown', 'The quick red fox jumps over the lazy dog');
+    states.push(await pageState(source));
+    const [left, , right] = await objects(source);
+    if (!left || !right) throw new Error('not three images');
+    const red = await picture('image/png', 32, 32, '#ff0000');
+    expect((await replaceImage(target(), left, red)).ok).toBe(true);
+    states.push(await pageState(source));
+    expect(await deleteImage(target(), right)).toEqual({ ok: true });
+    states.push(await pageState(source));
+    const mark = {
+      kind: 'square' as const,
+      pageIndex: 0,
+      rect: { x: 100, y: 600, width: 120, height: 60 },
+      strokeWidth: 2,
+      color: '#1E88E5',
+    };
+    expect(await createAnnotations(target(), [mark])).toHaveLength(1);
+    states.push(await pageState(source));
+    expect(model().workspace.engineEdits.map((e) => e.kind)).toEqual([
+      'text.edit',
+      'image.replace',
+      'image.remove',
+      'annotation.create',
+    ]);
+    // Each step changed what the page shows.
+    expect(states[1]?.text).toContain('quick red fox');
+    expect(states[2]?.images).not.toEqual(states[1]?.images);
+    expect(states[3]?.images).toHaveLength((states[2]?.images.length ?? 0) - 1);
+    expect(states[4]?.marks).toEqual(['square']);
+    return { ...opened, states };
+  }
+
+  it('undoes and redoes a text edit, a replacement, a removal and a mark, each in turn', {
+    timeout: 60_000,
+  }, async () => {
+    const { source, states } = await fourEdits();
+    for (let step = 3; step >= 0; step--) {
+      model().undo();
+      await whenIdle();
+      await expectPage(source, states[step] as PageState, `undo to ${String(step)}`);
+    }
+    for (let step = 1; step <= 4; step++) {
+      model().redo();
+      await whenIdle();
+      await expectPage(source, states[step] as PageState, `redo to ${String(step)}`);
+    }
+  });
+
+  it('brings all four back once, in order, when the close of the document is undone', {
+    timeout: 60_000,
+  }, async () => {
+    const { source, doc, states } = await fourEdits();
+    const edits = model().workspace.engineEdits.map((e) => e.id);
+    const service = getEngineService();
+    const editor = await service.imageEditor();
+    const replaced = vi.spyOn(editor, 'replaceImage');
+    const removed = vi.spyOn(editor, 'removeImage');
+    model().closeDocument(doc as DocumentId);
+    await vi.waitFor(() => {
+      expect(service.isParked(source)).toBe(true);
+    });
+    expect(appliedEditIds(source)).toEqual([]);
+    model().undo();
+    await whenIdle();
+    expect(appliedEditIds(source)).toEqual(edits);
+    // One replay from the original bytes: each image edit ran once.
+    expect([replaced.mock.calls.length, removed.mock.calls.length]).toEqual([1, 1]);
+    await expectPage(source, states[4] as PageState, 'close undone');
   });
 });
