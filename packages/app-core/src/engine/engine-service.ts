@@ -72,7 +72,7 @@ import {
   type PageShape,
   unionRect,
 } from './clipped-repaint';
-import { engineConfig } from './engine-config';
+import { type EngineConfig, engineConfig } from './engine-config';
 import { CallGate } from './engine-gate';
 import type * as Parking from './engine-parking';
 import { type EngineResult, fail, ok, toFailure } from './engine-result';
@@ -1381,7 +1381,8 @@ export function readShapes(document: OpenedDocument): readonly PageShape[] {
   }));
 }
 
-let instance: EngineService | undefined;
+/** The service, with the configuration it was built from (a test may configure anew). */
+let instance: { readonly config: EngineConfig; readonly service: EngineService } | undefined;
 /**
  * The app-wide engine service. The PDFium worker starts on first use (ARCHITECTURE.md §2:
  * loaded on first document open), and only the light client entry
@@ -1391,9 +1392,9 @@ let instance: EngineService | undefined;
  * `EngineSetupError` (`engine-not-configured`) before `configureEngine`.
  */
 export function getEngineService(): EngineService {
-  if (instance !== undefined) return instance;
   const config = engineConfig();
-  instance = new EngineService({
+  if (instance?.config === config) return instance.service;
+  const service = new EngineService({
     gateCalls: true,
     timings: config.timings === true,
     createRenderer: async () => {
@@ -1419,6 +1420,7 @@ export function getEngineService(): EngineService {
           ...(assembler === undefined ? {} : { inspector: assemblerInspector(assembler) }),
         });
         startupMark('worker-configured');
+        // No push to a compress client (cut on purpose): a compressor calls `sharedPdfiumModule()`.
         setPdfiumModule(compiledModule(proxy));
         return proxy;
       } catch (error) {
@@ -1427,8 +1429,9 @@ export function getEngineService(): EngineService {
       }
     },
   });
-  instance.onWorkerEnded(endAssembler);
-  return instance;
+  service.onWorkerEnded(endAssembler);
+  instance = { config, service };
+  return service;
 }
 
 /** The assembly worker as the PDFium adapter's inspector, reached through this thread. */

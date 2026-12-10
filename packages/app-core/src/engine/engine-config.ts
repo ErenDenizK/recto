@@ -79,6 +79,15 @@ export function engineConfig(): EngineConfig {
   return current;
 }
 
+/**
+ * Forgets the configuration, so each test configures its own (browser mode keeps one module
+ * graph per file). Tests only: the package's `./engine` entry does not export it. The service
+ * built for the old configuration is dropped with it (`getEngineService`).
+ */
+export function resetEngineConfigForTests(): void {
+  current = undefined;
+}
+
 /** An optional factory or URL; throws `factory-missing`, naming it, when the app gave none. */
 export function optionalFactory<K extends OptionalEngineFactory>(
   name: K,

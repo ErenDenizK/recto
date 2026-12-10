@@ -2,7 +2,23 @@
 import type { SignatureProxy } from '@pdf-editor/engine';
 import { describe, expect, it, vi } from 'vitest';
 
-import { SignatureWorkerHost } from './worker-hosts';
+import { OCR_PACK_STORAGE, SignatureWorkerHost } from './worker-hosts';
+
+describe('OCR_PACK_STORAGE', () => {
+  it('keeps the packs apart from the old app on the same origin', async () => {
+    // The old app's names are OcrPackStore's defaults: `pdf-editor-ocr` and `ocr-packs`.
+    expect(OCR_PACK_STORAGE).toEqual({
+      cacheName: 'recto2:ocr',
+      importDirectory: 'recto2-ocr-packs',
+    });
+    // Both names are accepted by the browser's own storage.
+    expect(await caches.open(OCR_PACK_STORAGE.cacheName)).toBeDefined();
+    await caches.delete(OCR_PACK_STORAGE.cacheName);
+    const root = await navigator.storage.getDirectory();
+    await root.getDirectoryHandle(OCR_PACK_STORAGE.importDirectory, { create: true });
+    await root.removeEntry(OCR_PACK_STORAGE.importDirectory, { recursive: true });
+  });
+});
 
 describe('SignatureWorkerHost', () => {
   it('keeps one worker for calls and terminates it when idle', async () => {

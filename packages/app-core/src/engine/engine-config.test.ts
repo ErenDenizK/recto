@@ -1,8 +1,8 @@
 // The bridge's configuration: refused before and twice, lazy, and optional factories by name.
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAssembler } from './assembler-client';
-import { type EngineConfig, EngineSetupError } from './engine-config';
+import { type EngineConfig, EngineSetupError, resetEngineConfigForTests } from './engine-config';
 import {
   configureEngine,
   getAnalysisWorkers,
@@ -12,19 +12,8 @@ import {
   ocrBaseUrl,
 } from './engine-service';
 
-/** The setup error `run` throws or rejects with (undefined when it succeeds). */
-async function setupError(run: () => unknown): Promise<EngineSetupError | undefined> {
-  try {
-    await run();
-  } catch (error) {
-    expect(error).toBeInstanceOf(EngineSetupError);
-    return error as EngineSetupError;
-  }
-  return undefined;
-}
-
-// One configuration per file: browser mode gives every test file a fresh module graph.
-describe('configureEngine', () => {
+/** Factories that record their calls and fail, so nothing real starts. */
+function failingConfig() {
   const pdfiumWorker = vi.fn<() => Worker>(() => {
     throw new Error('pdfium worker constructed');
   });
@@ -37,15 +26,34 @@ describe('configureEngine', () => {
     pdfiumWasmUrl: new URL('missing/pdfium.wasm', location.href).href,
     analysisWorker,
   };
+  return { config, pdfiumWorker, analysisWorker };
+}
+
+/** The setup error `run` throws or rejects with (undefined when it succeeds). */
+async function setupError(run: () => unknown): Promise<EngineSetupError | undefined> {
+  try {
+    await run();
+  } catch (error) {
+    expect(error).toBeInstanceOf(EngineSetupError);
+    return error as EngineSetupError;
+  }
+  return undefined;
+}
+
+describe('configureEngine', () => {
+  // Each test starts unconfigured, whatever ran before it.
+  beforeEach(() => {
+    resetEngineConfigForTests();
+  });
 
   it('refuses every use before configuration, with a stable code', async () => {
-    const error = await setupError(() => getEngineService());
-    expect(error?.code).toBe('engine-not-configured');
+    expect((await setupError(() => getEngineService()))?.code).toBe('engine-not-configured');
     expect((await setupError(() => getAssembler()))?.code).toBe('engine-not-configured');
     expect((await setupError(() => ocrBaseUrl()))?.code).toBe('engine-not-configured');
   });
 
   it('registers the factories without starting anything, once', async () => {
+    const { config, pdfiumWorker, analysisWorker } = failingConfig();
     const fetching = vi.spyOn(globalThis, 'fetch');
     try {
       configureEngine(config);
@@ -64,17 +72,24 @@ describe('configureEngine', () => {
   });
 
   it('constructs the PDFium worker from its factory on first use', async () => {
+    const { config, pdfiumWorker } = failingConfig();
+    configureEngine(config);
+    expect(pdfiumWorker).not.toHaveBeenCalled();
     await expect(getEngineService().engine()).rejects.toThrow('pdfium worker constructed');
     expect(pdfiumWorker).toHaveBeenCalledTimes(1);
   });
 
   it('constructs an optional worker from its factory only when its feature is used', async () => {
+    const { config, analysisWorker } = failingConfig();
+    configureEngine(config);
+    const host = getAnalysisWorkers();
     expect(analysisWorker).not.toHaveBeenCalled();
-    await expect(getAnalysisWorkers().acquire()).rejects.toThrow('analysis worker constructed');
+    await expect(host.acquire()).rejects.toThrow('analysis worker constructed');
     expect(analysisWorker).toHaveBeenCalledTimes(1);
   });
 
   it('names the factory a feature needs when the app gave none', async () => {
+    configureEngine(failingConfig().config);
     const cases: [EngineSetupError['factory'], () => unknown][] = [
       ['signatureWorker', () => getSignatureWorkers().run(() => Promise.resolve())],
       ['assemblerWorker', () => getAssembler()],

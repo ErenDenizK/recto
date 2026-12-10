@@ -14,6 +14,7 @@ import type {
   SignatureProxy,
 } from '@pdf-editor/engine';
 
+import { STORAGE_PREFIX } from '../index';
 import { engineConfig, optionalFactory } from './engine-config';
 import { sharedPdfiumModule } from './engine-startup';
 
@@ -237,6 +238,17 @@ export function ocrBaseUrl(): string {
 }
 
 /**
+ * Where the OCR packs live on the device, apart from the old app's (`pdf-editor-ocr`,
+ * `ocr-packs`) on the same origin. Cache Storage takes any string, so its name carries
+ * `STORAGE_PREFIX` as is; an OPFS name is kept to letters, digits and hyphens (no colon, which
+ * some file systems refuse), so the prefix's colon becomes a hyphen there.
+ */
+export const OCR_PACK_STORAGE = {
+  cacheName: `${STORAGE_PREFIX}ocr`,
+  importDirectory: `${STORAGE_PREFIX.replace(/[^A-Za-z0-9-]/g, '-')}ocr-packs`,
+} as const;
+
+/**
  * The OCR recognizer's lifecycle. tesseract.js (a lazy chunk) posts pages to its own
  * classic workers, served from our origin; the pool of one or two recognizers is started by
  * the first run and kept `idleMs` after the last lease is released, so a second run right
@@ -251,7 +263,7 @@ export class OcrRecognizerHost {
   constructor(
     private readonly create: () => Promise<OcrRecognizerParts> = async () => {
       const { createOcrRecognizer, OcrPackStore } = await import('@pdf-editor/engine/client');
-      const packs = new OcrPackStore({ baseUrl: ocrBaseUrl() });
+      const packs = new OcrPackStore({ baseUrl: ocrBaseUrl(), ...OCR_PACK_STORAGE });
       return { recognizer: createOcrRecognizer({ baseUrl: ocrBaseUrl(), packs }), packs };
     },
     private readonly idleMs: number = OCR_RECOGNIZER_IDLE_MS,
