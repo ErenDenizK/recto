@@ -14,6 +14,10 @@
  * - **Fit.** Replace-all never asks: a run whose new text is wider than its free space is not
  *   touched (`does-not-fit`). Shrinking or running over is the line editor's choice to make
  *   with the user, one run at a time.
+ * - **History.** The whole replacement is one action of the edit runner and one history entry
+ *   (`replace:<matches>`, worded by the app): one undo takes every run back, and a closed
+ *   document brought back or a restored session replays them all. When the history moves while
+ *   it runs (an undo meanwhile), every run it wrote is taken back and reported as `failed`.
  * - **Limits.** A match across two runs (a word drawn by two text objects, or across a line
  *   break) is not found. Text that cannot be edited (Type3, invisible, vertical…) is skipped
  *   with its reason.
@@ -26,6 +30,7 @@ import {
   type TextEditResult,
 } from '@pdf-editor/engine/client';
 
+import { noteExecuted, runAction } from '../annotations/edit-runner';
 import { caseFold } from '../case-fold';
 import { applyRunEdit } from './apply';
 import { blockerOfRun, editRange, fitStateOf, type TextRefusal, verdictOf } from './model';
@@ -122,7 +127,7 @@ export interface ReplaceSkip extends PageTarget {
 export interface ReplaceReport {
   /** Matches replaced; a match already equal to the replacement is not counted. */
   readonly replaced: number;
-  /** One record per edited run, in the order applied (for history and undo, as `apply.ts`). */
+  /** One record per edited run, in the order applied: the history entry's edits. */
   readonly edits: readonly { readonly edit: EngineEdit; readonly result: TextEditResult }[];
   readonly skipped: readonly ReplaceSkip[];
   /** Matches left as they are, per reason. */
@@ -133,7 +138,8 @@ export interface ReplaceReport {
  * Replaces every match of `query` on the given pages by `replacement`. A match already equal
  * to the replacement is not a change: a run with no other match is left alone and recorded
  * nowhere, neither edited nor skipped. Stops between runs when `signal` aborts (the edits made
- * so far are in the report). Rejects only when the engine cannot locate a page's runs.
+ * so far are in the report and the history). Rejects only when the engine cannot locate a
+ * page's runs; what was written by then is taken back.
  */
 export async function replaceAll(
   pages: TextEditPages,
@@ -147,69 +153,78 @@ export async function replaceAll(
   const edits: { edit: EngineEdit; result: TextEditResult }[] = [];
   const skipped: ReplaceSkip[] = [];
   const skippedMatches: Partial<Record<ReplaceSkipReason, number>> = {};
-  const report = (): ReplaceReport => ({ replaced, edits, skipped, skippedMatches });
-  const editor = await pages.engine.textEditor();
-  for (const { source, pageIndex } of targets) {
-    const runs = await pages.pageRuns(source, pageIndex);
-    const planned = runs
-      .map((run, runIndex) => ({
-        run,
-        runIndex,
-        matches: matchesIn(run.text, query, options).filter(
-          (m) => run.text.slice(m.start, m.end) !== replacement,
-        ),
-      }))
-      .filter((p) => p.matches.length > 0)
-      .reverse();
-    for (const { run, runIndex, matches } of planned) {
-      if (signal?.aborted) return report();
-      const skip = (reason: ReplaceSkipReason) => {
-        skipped.push({ source, pageIndex, run, runIndex, matches, reason });
-        skippedMatches[reason] = (skippedMatches[reason] ?? 0) + matches.length;
-      };
-      const blocker = blockerOfRun(run);
-      if (blocker) {
-        skip(blocker);
-        continue;
+  const written: Omit<ReplaceSkip, 'reason'>[] = [];
+  const committed = await runAction(async () => {
+    const editor = await pages.engine.textEditor();
+    pages: for (const { source, pageIndex } of targets) {
+      const runs = await pages.pageRuns(source, pageIndex);
+      const planned = runs
+        .map((run, runIndex) => ({
+          run,
+          runIndex,
+          matches: matchesIn(run.text, query, options).filter(
+            (m) => run.text.slice(m.start, m.end) !== replacement,
+          ),
+        }))
+        .filter((p) => p.matches.length > 0)
+        .reverse();
+      for (const { run, runIndex, matches } of planned) {
+        if (signal?.aborted) break pages;
+        const skip = (reason: ReplaceSkipReason) => {
+          skipped.push({ source, pageIndex, run, runIndex, matches, reason });
+          skippedMatches[reason] = (skippedMatches[reason] ?? 0) + matches.length;
+        };
+        const blocker = blockerOfRun(run);
+        if (blocker) {
+          skip(blocker);
+          continue;
+        }
+        let next = '';
+        let at = 0;
+        for (const m of matches) {
+          next += run.text.slice(at, m.start) + replacement;
+          at = m.end;
+        }
+        next += run.text.slice(at);
+        const range = editRange(run, next);
+        if (!range) continue;
+        let check;
+        try {
+          check = await editor.checkEditability({ run, ...range });
+        } catch (error) {
+          skip(textEditFailureReason(error) ?? 'failed');
+          continue;
+        }
+        const verdict = verdictOf(check);
+        if (verdict.kind === 'refused') {
+          skip(verdict.reason);
+          continue;
+        }
+        if (verdict.kind === 'fallback' && !options.allowFallback) {
+          skip('fallback');
+          continue;
+        }
+        if (!fitStateOf(check)?.fits) {
+          skip('does-not-fit');
+          continue;
+        }
+        const tier = options.allowFallback ? 'auto' : 2;
+        const applied = await applyRunEdit(pages.engine, run, range, 'keep', tier);
+        if (!applied.ok) {
+          skip(applied.reason ?? 'failed');
+          continue;
+        }
+        noteExecuted(applied.edit);
+        replaced += matches.length;
+        edits.push({ edit: applied.edit, result: applied.result });
+        written.push({ source, pageIndex, run, runIndex, matches });
       }
-      let next = '';
-      let at = 0;
-      for (const m of matches) {
-        next += run.text.slice(at, m.start) + replacement;
-        at = m.end;
-      }
-      next += run.text.slice(at);
-      const range = editRange(run, next);
-      if (!range) continue;
-      let check;
-      try {
-        check = await editor.checkEditability({ run, ...range });
-      } catch (error) {
-        skip(textEditFailureReason(error) ?? 'failed');
-        continue;
-      }
-      const verdict = verdictOf(check);
-      if (verdict.kind === 'refused') {
-        skip(verdict.reason);
-        continue;
-      }
-      if (verdict.kind === 'fallback' && !options.allowFallback) {
-        skip('fallback');
-        continue;
-      }
-      if (!fitStateOf(check)?.fits) {
-        skip('does-not-fit');
-        continue;
-      }
-      const tier = options.allowFallback ? 'auto' : 2;
-      const applied = await applyRunEdit(pages.engine, run, range, 'keep', tier);
-      if (!applied.ok) {
-        skip(applied.reason ?? 'failed');
-        continue;
-      }
-      replaced += matches.length;
-      edits.push({ edit: applied.edit, result: applied.result });
     }
-  }
-  return report();
+    return { edits: edits.map((e) => e.edit), label: `replace:${String(replaced)}`, value: true };
+  });
+  if (committed === true || edits.length === 0) return { replaced, edits, skipped, skippedMatches };
+  // The history moved while it ran: the runner took every run back.
+  for (const run of written) skipped.push({ ...run, reason: 'failed' });
+  skippedMatches.failed = (skippedMatches.failed ?? 0) + replaced;
+  return { replaced: 0, edits: [], skipped, skippedMatches };
 }

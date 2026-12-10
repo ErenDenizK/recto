@@ -65,8 +65,7 @@ import {
   type SavedSignatures,
 } from './signatures/saved-signatures';
 import { drawnInk } from './signatures/signature-ink';
-import { applyRunEdit } from './text-edit/apply';
-import { commitTextEdit } from './text-edit/commit';
+import { commitRunEdit } from './text-edit/commit';
 import { outcomeOf } from './text-edit/model';
 import { TextEditPages } from './text-edit/pages';
 import { checkRun, openRunSession, runCommitPlan, setRunText } from './text-edit/session';
@@ -332,8 +331,10 @@ it('a whole session: open, read, mark, edit, sign, arrange, reload, undo, save, 
   const typed = setRunText(openRunSession(run, pages.revision(source, 1)), 'PAGE 2 EDITED');
   const plan = runCommitPlan(typed, await checkRun(pages, typed));
   if (plan.kind !== 'commit') throw new Error(`no commit: ${JSON.stringify(plan)}`);
-  const edited = await commitTextEdit(
-    (on) => applyRunEdit(on, run, plan.range, plan.fit),
+  const edited = await commitRunEdit(
+    run,
+    plan.range,
+    plan.fit,
     (applied) => `text:${outcomeOf(applied.result).kind}`,
   );
   expect(edited.ok).toBe(true);

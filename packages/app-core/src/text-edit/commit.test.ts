@@ -1,8 +1,9 @@
 /**
- * A text edit as a history entry on the real engine (`commitTextEdit`): one labelled step the
+ * A text edit as a history entry on the real engine (`commitRunEdit`): one labelled step the
  * edit runner holds; undo reopens the source and replays what remains (a mark made before it
  * stays), redo writes it again; closing the document and undoing the close replays the text
- * edit and the marks in one pass, in order. Applying and its read-back: engine.test.ts.
+ * edit and the marks in one pass, in order. Replace-all is one such step for every page it
+ * touches. Applying and its read-back: engine.test.ts.
  */
 import type { DocumentId, SourceId } from '@pdf-editor/document-model';
 import { afterEach, beforeAll, expect, it } from 'vitest';
@@ -17,10 +18,10 @@ import {
 import { openFixture, resetCore } from '../annotations/test-page';
 import { getEngineService } from '../engine';
 import { workspaceStore } from '../workspace/workspace-store';
-import { applyRunEdit } from './apply';
-import { commitTextEdit } from './commit';
+import { commitRunEdit } from './commit';
 import { outcomeOf } from './model';
 import { TextEditPages } from './pages';
+import { replaceAll } from './replace';
 import { checkRun, openRunSession, runCommitPlan, setRunText } from './session';
 
 const model = () => workspaceStore.getState();
@@ -64,8 +65,10 @@ it('commits a run edit as one step; undo reopens and replays, redo writes it aga
   const typed = setRunText(openRunSession(run, pages.revision(source, 0)), 'PAGE 1 EDITED');
   const plan = runCommitPlan(typed, await checkRun(pages, typed));
   if (plan.kind !== 'commit') throw new Error(`no commit: ${JSON.stringify(plan)}`);
-  const committed = await commitTextEdit(
-    (engine) => applyRunEdit(engine, run, plan.range, plan.fit),
+  const committed = await commitRunEdit(
+    run,
+    plan.range,
+    plan.fit,
     (applied) => `text:${outcomeOf(applied.result).kind}`,
   );
   if (!committed.ok) throw new Error(`not committed: ${String(committed.error)}`);
@@ -100,8 +103,10 @@ async function editRun(source: SourceId, pageIndex: number): Promise<void> {
   const typed = setRunText(openRunSession(run, pages.revision(source, pageIndex)), text);
   const plan = runCommitPlan(typed, await checkRun(pages, typed));
   if (plan.kind !== 'commit') throw new Error(`no commit: ${JSON.stringify(plan)}`);
-  const committed = await commitTextEdit(
-    (engine) => applyRunEdit(engine, run, plan.range, plan.fit),
+  const committed = await commitRunEdit(
+    run,
+    plan.range,
+    plan.fit,
     (applied) => `text:${outcomeOf(applied.result).kind}`,
   );
   pages.dispose();
@@ -174,4 +179,40 @@ it('passes every replayed edit of a kind through the preparer registered for it'
   } finally {
     unregister();
   }
+});
+
+it('replaces every match as one step; one undo restores all, a close undone brings all back', async () => {
+  const doc = await openFixture('simple-text.pdf');
+  const { source } = doc;
+  const pages = new TextEditPages(getEngineService());
+  const all = [0, 1, 2].map((pageIndex) => ({ source, pageIndex }));
+  const texts = async () => Promise.all([0, 1, 2].map((page) => pageText(source, page)));
+  const before = await texts();
+
+  // "OF" is on each page's line; "IN" is narrower in Helvetica, so it fits without asking.
+  const report = await replaceAll(pages, all, 'OF', 'IN', { matchCase: true, wholeWord: true });
+  expect(report).toMatchObject({ replaced: 3, skipped: [] });
+  expect(model().history.present.label).toBe('replace:3');
+  const edits = model().workspace.engineEdits;
+  expect(edits.map((e) => e.id)).toEqual(report.edits.map((e) => e.edit.id));
+  const replaced = await texts();
+  expect(replaced.every((text, i) => text.includes(`PAGE ${String(i + 1)} IN`))).toBe(true);
+
+  // One undo takes all three back.
+  model().undo();
+  await whenIdle();
+  expect(await texts()).toEqual(before);
+  expect(appliedEditIds(source)).toEqual([]);
+  model().redo();
+  await whenIdle();
+  expect(await texts()).toEqual(replaced);
+
+  // Close the document and undo the close: all three are replayed from the original bytes.
+  model().closeDocument(doc.doc as DocumentId);
+  await expect.poll(() => getEngineService().isParked(source)).toBe(true);
+  model().undo();
+  await whenIdle();
+  expect(appliedEditIds(source)).toEqual(edits.map((e) => e.id));
+  expect(await texts()).toEqual(replaced);
+  pages.dispose();
 });

@@ -5,23 +5,36 @@
  * entry with its replay-required inverse. Undo and redo, a closed document brought back and a
  * restored session then replay it through the runner (`annotations/edit-runner.ts`). The label
  * is the app's words for the outcome (`outcomeOf`, the paragraph's honesty). Never rejects.
+ *
+ * These are the only ways this core writes text for a caller: the writers of `apply.ts` are not
+ * exported, so no edit reaches the engine without reaching the history (replace-all runs the
+ * same way, `replace.ts`).
  */
+import type { LocatedRun, ParagraphBlock, ParagraphEdit } from '@pdf-editor/engine/client';
+
 import { noteExecuted, runAction } from '../annotations/edit-runner';
 import { getEngineService } from '../engine';
-import type { ParagraphEditApplied, TextEditApplied, TextEditFailed } from './apply';
+import {
+  applyParagraphEdit,
+  applyRunEdit,
+  moveParagraph,
+  type ParagraphEditApplied,
+  type TextEditApplied,
+  type TextEditFailed,
+} from './apply';
+import type { EditRange, FitChoice } from './model';
 import type { TextEditEngine } from './pages';
 
 /** What `applyRunEdit`, `applyParagraphEdit` and `moveParagraph` answer. */
-export type AppliedTextEdit = TextEditApplied | ParagraphEditApplied;
+type AppliedTextEdit = TextEditApplied | ParagraphEditApplied;
 
 /**
- * Runs `apply` (one of `applyRunEdit`, `applyParagraphEdit`, `moveParagraph` on the engine it is
- * given) in the edit runner's queue and commits what it wrote as one history entry labelled
- * `label`. Answers the applied edit once it is in the history; a failed apply as it failed
- * (nothing was written); and a failure when the history moved while the edit ran (an undo
- * meanwhile), in which case the edit was taken back.
+ * Runs `apply` in the edit runner's queue and commits what it wrote as one history entry
+ * labelled `label`. Answers the applied edit once it is in the history; a failed apply as it
+ * failed (nothing was written); and a failure when the history moved while the edit ran (an
+ * undo meanwhile), in which case the edit was taken back.
  */
-export async function commitTextEdit<A extends AppliedTextEdit>(
+async function commitTextEdit<A extends AppliedTextEdit>(
   apply: (engine: TextEditEngine) => Promise<A>,
   label: (applied: Extract<A, { ok: true }>) => string,
 ): Promise<A | TextEditFailed> {
@@ -41,4 +54,32 @@ export async function commitTextEdit<A extends AppliedTextEdit>(
   }
   if (run.applied !== undefined && !run.applied.ok) return run.applied;
   return { ok: false, error: new Error('The history moved while the text edit ran') };
+}
+
+/** Replaces `range` of a located run with `fit` (`runCommitPlan`), as one history entry. */
+export function commitRunEdit(
+  run: LocatedRun,
+  range: EditRange,
+  fit: FitChoice,
+  label: (applied: Extract<TextEditApplied, { ok: true }>) => string,
+): Promise<TextEditApplied> {
+  return commitTextEdit((engine) => applyRunEdit(engine, run, range, fit), label);
+}
+
+/** Writes a paragraph edit (`paragraphCommitPlan`'s), as one history entry. */
+export function commitParagraphEdit(
+  paragraph: ParagraphEdit,
+  label: (applied: Extract<ParagraphEditApplied, { ok: true }>) => string,
+): Promise<ParagraphEditApplied> {
+  return commitTextEdit((engine) => applyParagraphEdit(engine, paragraph), label);
+}
+
+/** Moves a paragraph read at page `revision` by `d` (`clampMove` first), as one history entry. */
+export function commitParagraphMove(
+  block: ParagraphBlock,
+  revision: number,
+  d: { readonly dx: number; readonly dy: number },
+  label: (applied: Extract<ParagraphEditApplied, { ok: true }>) => string,
+): Promise<ParagraphEditApplied> {
+  return commitTextEdit((engine) => moveParagraph(engine, block, revision, d), label);
 }
