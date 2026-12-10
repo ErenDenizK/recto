@@ -127,10 +127,12 @@ export function hasCustomLabels(labels: readonly string[]): boolean {
 
 /**
  * Remembered reading positions, per document fingerprint (see `rememberPosition`). The zoom
- * joined the page here from the reader's own key (`recto2:reader:zooms:v1`, a preview build's),
- * which is not read: a zoom kept there is simply not brought back.
+ * joined the page here from the reader's own key (`OLD_ZOOMS_KEY`, a preview build's), which
+ * is not read: a zoom kept there is simply not brought back, and forgetting removes it.
  */
 export const POSITIONS_KEY = `${STORAGE_PREFIX}viewer:positions:v1`;
+/** The reader's zooms of a preview build, before they joined the positions; only ever removed. */
+export const OLD_ZOOMS_KEY = `${STORAGE_PREFIX}reader:zooms:v1`;
 const MAX_POSITIONS = 50;
 
 /** The zoom a document was read at: a fit that follows the window, or a zoom of its own. */
@@ -236,4 +238,5 @@ export function rememberPosition(
 /** Forgets every remembered position (the person clears what the app keeps about their files). */
 export function forgetPositions(): void {
   removeKey(POSITIONS_KEY);
+  removeKey(OLD_ZOOMS_KEY);
 }

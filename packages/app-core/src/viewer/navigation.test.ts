@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { STORAGE_PREFIX } from '../index';
 import {
   forgetPositions,
+  OLD_ZOOMS_KEY,
   goToPageIndex,
   hasCustomLabels,
   navigationBase,
@@ -149,8 +150,11 @@ describe('remembered position', () => {
   it('forgets every remembered position, zoom and all, at once', () => {
     rememberPosition('abc', { page: 4, zoom: { zoom: 2, fit: null } }, 1);
     rememberPosition('def', { page: 2 }, 2);
+    // A preview build kept zooms under the reader's own key: forgetting removes them too.
+    localStorage.setItem(OLD_ZOOMS_KEY, '{"abc":{"zoom":2,"fit":null,"at":1}}');
     forgetPositions();
     expect(localStorage.getItem(KEY)).toBeNull();
+    expect(localStorage.getItem(OLD_ZOOMS_KEY)).toBeNull();
     expect(recallPosition('abc')).toBeUndefined();
     expect(recallPosition('def')).toBeUndefined();
     forgetPositions();
