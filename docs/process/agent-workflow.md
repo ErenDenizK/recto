@@ -1,5 +1,8 @@
 # How the work runs: lanes, concurrency and verification
 
+> Superseded for the restart (PRC-40, 2026-12-10): kept as the record of the October 2026
+> operating system. The rules in force are in `docs/restart/working.md`.
+
 This replaces the earlier rule of "at most three implementers at once". There is no fixed cap.
 Three things set how much runs at once: the machine's CPU and memory (the heavy lock), two people
 editing the same file (lanes), and the weekly usage limit (the budget mode, below).

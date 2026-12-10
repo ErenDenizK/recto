@@ -1,5 +1,8 @@
 # Model routing for Recto's agent lanes
 
+> Superseded for the restart (PRC-40, 2026-12-10): kept as the record of the October 2026
+> operating system. The rules in force are in `docs/restart/working.md`.
+
 **Status:** owner-approved, 2026-10-17 (PRC-23); applies from the lanes opened after R22's routing
 PR. Inputs: the owner's routing report (2026-10-17: the three tiers compared, vendor and
 independent numbers), the lead's measurement of R21–R22 (`agent-metrics.md`), and the portfolio

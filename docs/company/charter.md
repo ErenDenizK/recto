@@ -1,5 +1,8 @@
 # How Recto runs itself
 
+> Superseded for the restart (PRC-40, 2026-12-10): kept as the record of the October 2026
+> operating system. The rules in force are in `docs/restart/working.md`.
+
 **Status:** in force from 2026-10-18 (PRC-24). The owner handed the day-to-day running of Recto to
 the lead session acting as chief executive, with the owner as the board. This file is the runbook
 every operating cycle follows; keep it under 12 KB, because every cycle reads it first.

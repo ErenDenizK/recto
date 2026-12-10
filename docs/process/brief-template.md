@@ -1,5 +1,8 @@
 # Brief template
 
+> Superseded for the restart (PRC-40, 2026-12-10): kept as the record of the October 2026
+> operating system. The rules in force are in `docs/restart/working.md`.
+
 The standing rules every agent brief carries (PRC-35). The lead reads the open rows of `lessons.md` before writing a brief and adds any that apply. Briefs stay short and self-contained (`model-routing.md`, Briefs).
 
 ## Header

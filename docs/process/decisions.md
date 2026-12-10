@@ -452,6 +452,7 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PRC-37](decisions/process.md) | `apps/web` frozen; new work in `apps/recto` and `packages/app-core`; `recto2:` keys; dependencies there with a row | In force | 2026-12-10 |
 | [PRC-38](decisions/process.md) | PRs and develop run `pr.yml` (one `ok` job); old suite and engine matrix on main and by hand; README out of link check | In force | 2026-12-10 |
 | [PRC-39](decisions/process.md) | Owner decides taste, lead technique; one maker per lane; owner sees changes first; HQ, heartbeats, metrics retired | In force | 2026-12-10 |
+| [PRC-40](decisions/process.md) | The restart's working system: `docs/restart/working.md`, the `maker` agent, old operating docs kept as record | In force | 2026-12-10 |
 
 ## Foundations (ADR titles)
 

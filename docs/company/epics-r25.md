@@ -1,5 +1,8 @@
 # R25 epics: what would make Recto feel clearly better
 
+> Superseded for the restart (PRC-40, 2026-12-10): kept as the record of the October 2026
+> operating system. The rules in force are in `docs/restart/working.md`.
+
 Head of product, 2026-10-21, on `develop` @ `c66d863`: a production build (`RECTO_RENDER_OVERRIDE=1`,
 `vite preview`) driven by Playwright (Chromium 1194, SwiftShader) at 1440×900 dark, 1180×820 touch
 light and 390×844 touch dark, with the sample and a generated 400-page text PDF (1.3 MB). The

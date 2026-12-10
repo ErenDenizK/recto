@@ -15,11 +15,12 @@ No claim of "done", "passes", "green" or "fixed" without fresh evidence from thi
 1. **Name the proof.** For each claim, name the command that proves it. Start from the checks the
    brief lists; if it lists none, take the ones that cover the change:
    - `pnpm format:check`, `pnpm lint`, `pnpm typecheck` at the root;
-   - `cd apps/web && pnpm exec vitest run --maxWorkers=1 <files>` for the covering tests;
-   - e2e only when the brief asks (CLAUDE.md "Verifying cheaply": `RECTO_RENDER_OVERRIDE=1`
-     build through `tools/dev/heavy.sh`, then the spec on Chromium).
-   A change to CSS, tokens, strings, ids or decisions also runs the repo-wide gates in
-   `repo-gates`; a focused run never reaches them.
+   - `pnpm exec vitest run <files>` inside `apps/recto` or `packages/app-core` for the covering
+     tests, each new or changed test file three times in a row;
+   - the smoke or an e2e spec only when the brief asks (CLAUDE.md "Verifying": build through
+     `tools/dev/heavy.sh`, then the spec on Chromium).
+   A change to `docs/process/decisions*` also runs the index check (`decision-rows`); a change
+   to user-facing strings also runs `tools/copy-check/check.ts`.
    Heavy commands go through `tools/dev/heavy.sh`; never run typecheck, lint or build at the same
    time as vitest.
 2. **Run it now,** after your last edit. An earlier run, another lane's run or "it should pass" is
