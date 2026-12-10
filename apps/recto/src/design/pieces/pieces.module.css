@@ -1,0 +1,264 @@
+/*
+ * The pieces (DSN-104). Every size is a custom property the stage sets from system.ts
+ * (`cssVars`): --C the control circle, --T a piece's thickness, --D a divider's length, --pad,
+ * --gap-in, --icon, --menu-w, --tip-h. Every colour is a token (tokens.css). Pieces are
+ * transparent over the glass; with `data-glass='solid'` they paint themselves from the tokens.
+ */
+
+/* The stage */
+.fit {
+  position: relative;
+  flex: none;
+}
+.stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--hair);
+  background: var(--ground);
+  color: var(--ink);
+  font: var(--type-ui);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  user-select: none;
+  -webkit-user-select: none;
+  contain: strict;
+}
+.backdrop,
+.glass,
+.chrome {
+  position: absolute;
+  inset: 0;
+}
+.glass {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.stage[data-glass='solid'] .glass {
+  display: none;
+}
+.chrome {
+  pointer-events: none;
+}
+.chrome > * {
+  pointer-events: auto;
+}
+
+/* A piece: a rail or pill of thickness T, padding 4, items 4 apart, round ends. */
+.piece {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-in);
+  padding: var(--pad);
+  border-radius: calc(var(--T) / 2);
+  transform-origin: 50% 50%;
+  touch-action: none;
+}
+.piece[data-vertical] {
+  flex-direction: column;
+}
+.stage[data-glass='solid'] .piece,
+.stage[data-glass='solid'] .menu {
+  background: var(--solid);
+  box-shadow:
+    inset 0 0 0 1px var(--hair),
+    var(--shadow-piece);
+}
+
+/* The selection fill: a circle of C under the selected control, sliding along the axis. */
+.puck {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--C);
+  height: var(--C);
+  border-radius: 50%;
+  background: var(--puck);
+  pointer-events: none;
+}
+
+/* A control: a C circle, its icon 20 centred. */
+.control {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--C);
+  height: var(--C);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.control[aria-pressed='true'],
+.control[aria-expanded='true'] {
+  color: var(--puck-ink);
+}
+.control[data-disabled] {
+  opacity: 0.36;
+  cursor: default;
+}
+@media (hover: hover) and (pointer: fine) {
+  .control:hover:not([aria-pressed='true'], [aria-expanded='true'], [data-disabled]),
+  .row:hover,
+  .cap:is(button):hover {
+    background: var(--hover);
+  }
+}
+.control[data-preview='hover'] {
+  background: var(--hover);
+}
+.control:focus-visible,
+.control[data-preview='focus'],
+.cap:focus-visible,
+.row:focus-visible,
+.button:focus-visible,
+.button[data-preview='focus'] {
+  outline: 2px solid var(--accent-mid);
+  outline-offset: 2px;
+}
+
+/* A divider: a hairline C − 16 long across the piece. */
+.divider {
+  flex: none;
+  width: 1px;
+  height: var(--D);
+  background: var(--hair);
+  pointer-events: none;
+}
+.piece[data-vertical] > .divider {
+  width: var(--D);
+  height: 1px;
+}
+
+/* A text capsule (the page pill): C tall, round ends, tabular numerals. */
+.cap {
+  flex: none;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  height: var(--C);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--C) / 2);
+  background: none;
+  color: var(--ink);
+  font: var(--type-ui);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+}
+.cap:is(button) {
+  cursor: pointer;
+}
+.of {
+  color: var(--ink-2);
+}
+
+/* The solid primary button. */
+.button {
+  box-sizing: border-box;
+  height: var(--T);
+  margin: 0;
+  padding: 0 var(--button-side);
+  border: 0;
+  border-radius: calc(var(--T) / 2);
+  background: var(--accent);
+  color: var(--on-accent);
+  font: var(--type-ui);
+  white-space: nowrap;
+  box-shadow: var(--shadow-piece);
+  cursor: pointer;
+  transition: transform var(--dur-quick) var(--ease);
+  -webkit-tap-highlight-color: transparent;
+}
+.button:active:not(:disabled),
+.button[data-preview='pressed'] {
+  transform: scale(0.97);
+}
+.button:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+
+/* A menu: MENU_W wide, padding 4, rows C tall and 4 apart, radius T/2. */
+.menuPositioner {
+  z-index: 1;
+}
+.menu {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-in);
+  padding: var(--pad);
+  border-radius: calc(var(--T) / 2);
+  color: var(--ink);
+  outline: none;
+}
+.menu > .divider {
+  width: auto;
+  height: 1px;
+  margin: 0 calc(12px - var(--pad));
+}
+.row {
+  display: grid;
+  grid-template-columns: var(--C) 1fr;
+  align-items: center;
+  height: var(--C);
+  border-radius: calc(var(--C) / 2);
+  font: var(--type-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+}
+.row > svg {
+  justify-self: center;
+}
+.row[data-highlighted] {
+  background: var(--hover);
+}
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-right: 16px;
+}
+
+/* A tooltip: solid, 28 tall, its label 12 in from each end. */
+.tipPositioner {
+  z-index: 2;
+  pointer-events: none;
+}
+.tip {
+  box-sizing: border-box;
+  height: var(--tip-h);
+  padding: 0 12px;
+  border-radius: calc(var(--tip-h) / 2);
+  background: var(--tip-bg);
+  color: var(--tip-ink);
+  font: 500 15px / var(--tip-h) var(--font-ui);
+  white-space: nowrap;
+  transition: opacity var(--dur-quick) var(--ease);
+}
+.tip[data-starting-style],
+.tip[data-ending-style] {
+  opacity: 0;
+}
+
+@media (forced-colors: active) {
+  .stage[data-glass='solid'] .piece,
+  .stage[data-glass='solid'] .menu {
+    border: 1px solid CanvasText;
+  }
+}
