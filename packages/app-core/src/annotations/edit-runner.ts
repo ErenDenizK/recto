@@ -696,7 +696,8 @@ function forgetSource(source: SourceId): void {
   if (!sameAsApplied(workspaceStore.getState().workspace)) void scheduleReconcile();
 }
 
-let subscribed = false;
+/** Stops following the history (`resetEditRunner`); null until the first use. */
+let unsubscribe: (() => void) | null = null;
 const watched = new WeakSet<EngineService>();
 
 /**
@@ -705,13 +706,10 @@ const watched = new WeakSet<EngineService>();
  * document; an ended worker takes the editor proxy with it.
  */
 function watch(service: EngineService): void {
-  if (!subscribed) {
-    subscribed = true;
-    workspaceStore.subscribe((state, previous) => {
-      if (committing || state.workspace.engineEdits === previous.workspace.engineEdits) return;
-      if (!sameAsApplied(state.workspace)) void scheduleReconcile();
-    });
-  }
+  unsubscribe ??= workspaceStore.subscribe((state, previous) => {
+    if (committing || state.workspace.engineEdits === previous.workspace.engineEdits) return;
+    if (!sameAsApplied(state.workspace)) void scheduleReconcile();
+  });
   if (watched.has(service)) return;
   watched.add(service);
   service.onSourceClosed(forgetSource);
@@ -731,9 +729,14 @@ export function appliedEdits(source: SourceId): readonly EngineEdit[] {
   return applied.get(source) ?? [];
 }
 
-/** Tests: forget everything the engine was told (after `resetWorkspace`). */
+/**
+ * Tests: forget everything the engine was told (after `resetWorkspace`), and stop following
+ * the history until the next use, as on a fresh page load.
+ */
 export function resetEditRunner(): void {
   applied.clear();
   annotationIds.clear();
   context = null;
+  unsubscribe?.();
+  unsubscribe = null;
 }
