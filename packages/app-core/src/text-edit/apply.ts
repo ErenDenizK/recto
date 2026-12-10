@@ -12,8 +12,9 @@
  *   remain" (`replayEngineEdits`); a replay re-checks the run's text and writes the same bytes.
  *
  * The old app ran these through its edit runner, which serialised them with annotation edits
- * and export and kept the history. That runner is not part of this module: the caller (the
- * new app's runner) serialises calls and records the edits. Never rejects.
+ * and export and kept the history. Here `commitTextEdit` (`commit.ts`) runs them in the
+ * annotations core's edit runner and records them; called alone, these only write. Never
+ * rejects.
  */
 import type { EngineEdit } from '@pdf-editor/document-model';
 import {

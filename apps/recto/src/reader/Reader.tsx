@@ -13,8 +13,8 @@
  *   committed once at rest with the point under the fingers or the cursor kept where it showed.
  *   Mod with `+`, `-` and `0` steps the zoom about the viewport's centre (`0`: fit width). Fit
  *   width is the starting zoom; the limits are the core's (`MIN_ZOOM`, `MAX_ZOOM`).
- * - **Remembered.** The page (app-core's navigation) and the zoom (`zoom-memory.ts`) are kept per
- *   document fingerprint and come back when the file is opened again.
+ * - **Remembered.** The page and the zoom are kept per document fingerprint (app-core's
+ *   navigation) and come back when the file is opened again.
  */
 import { RENDER_PRIORITY } from '@pdf-editor/app-core/engine';
 import { attachPinch, attachWheelZoom } from '@pdf-editor/app-core/motion';
@@ -31,7 +31,14 @@ import {
   viewStore,
   type ZoomRest,
 } from '@pdf-editor/app-core/viewer';
-import { workspaceDocumentReader, workspaceStore } from '@pdf-editor/app-core/workspace';
+import {
+  activeDocument,
+  pageGeometry,
+  type VirtualDocument,
+  type Workspace,
+  workspaceDocumentReader,
+  workspaceStore,
+} from '@pdf-editor/app-core/workspace';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { m } from '../i18n';
@@ -49,11 +56,9 @@ import {
   pointOf,
   scrollToShow,
 } from './layout';
-import { activeDocument, pageGeometry, type VirtualDocument, type Workspace } from './model';
 import { PageSheet } from './PageSheet';
 import styles from './Reader.module.css';
 import { useStore } from './use-store';
-import { recallZoom, rememberZoom } from './zoom-memory';
 
 /** The page and zoom are written this long after they last changed (and on leaving the page). */
 const REMEMBER_DELAY_MS = 600;
@@ -196,8 +201,9 @@ function DocumentColumn({ ws, doc }: { readonly ws: Workspace; readonly doc: Vir
   // A document arrives (this column is keyed by it): its remembered zoom and page, else fit width
   // from the first page.
   useLayoutEffect(() => {
-    const zoomed = fingerprint === undefined ? undefined : recallZoom(fingerprint);
-    const page = fingerprint === undefined ? undefined : recallPosition(fingerprint);
+    const remembered = fingerprint === undefined ? undefined : recallPosition(fingerprint);
+    const zoomed = remembered?.zoom;
+    const page = remembered?.page;
     const fit = zoomed === undefined ? 'width' : zoomed.fit;
     const at = clampZoom(zoomed?.zoom ?? viewStore.getState().zoom);
     viewStore.setState({ fitMode: fit, zoom: at });
@@ -265,8 +271,10 @@ function DocumentColumn({ ws, doc }: { readonly ws: Workspace; readonly doc: Vir
     if (fingerprint === undefined || restore.current !== null) return;
     const write = () => {
       remember.current = null;
-      rememberPosition(fingerprint, currentPage);
-      rememberZoom(fingerprint, { zoom: clampZoom(shownZoom), fit: fitMode });
+      rememberPosition(fingerprint, {
+        page: currentPage,
+        zoom: { zoom: clampZoom(shownZoom), fit: fitMode },
+      });
     };
     if (remember.current !== null) window.clearTimeout(remember.current.timer);
     remember.current = { timer: window.setTimeout(write, REMEMBER_DELAY_MS), flush: write };

@@ -49,6 +49,7 @@ import type {
   VerificationResult,
 } from '@pdf-editor/engine';
 
+import { appliedEdits, runExclusive } from '../annotations/edit-runner';
 import { type EngineService, getAssembler, getEngineService, toFailure } from '../engine';
 import { workspaceStore } from '../workspace/workspace-store';
 import { asOpenedSource } from './saved-marks';
@@ -120,34 +121,34 @@ export interface ExportDependencies {
   /** Sources with engine edits not (or not yet) in `workspace.engineEdits`. */
   readonly dirtySources?: () => ReadonlySet<SourceId>;
   /**
-   * The edits the engine holds for a source, from the annotations core's edit runner. Required:
-   * the check reads the engine, so it cannot catch an edit the engine has not applied yet, and
-   * the saved mark would then clear for a state the file does not hold.
+   * The edits the engine holds for a source: the annotations core's edit runner's. The check
+   * reads the engine, so it cannot catch an edit the engine has not applied yet, and the saved
+   * mark would then clear for a state the file does not hold.
    */
   readonly appliedEdits: (source: SourceId) => readonly EngineEdit[];
   /**
    * Runs the export once queued engine edits have finished, with no edit able to run until it
-   * is done: the annotations core's `runExclusive`. Required, for the same reason.
+   * is done: the edit runner's `runExclusive`, for the same reason.
    */
   readonly exclusive: <T>(task: () => Promise<T>) => Promise<T>;
   /** The source whose own bytes are the document (`asOpenedSource`); without it, step 5 is off. */
   readonly asOpened?: (ws: Workspace, documentId: DocumentId) => SourceId | undefined;
 }
 
-/** What only the edit runner can give: the caller passes them (`ExportDependencies`). */
-export type EditRunnerDependencies = Pick<ExportDependencies, 'appliedEdits' | 'exclusive'>;
-
-/** What a save uses unless the caller gives its own, without the edit runner's two. */
-export function defaultExportDependencies(): Omit<
-  ExportDependencies,
-  keyof EditRunnerDependencies
-> {
+/**
+ * What a save uses unless the caller gives its own: the engine, the workspace, and the edit
+ * runner's applied edits and queue, so a save always waits for queued content edits and counts
+ * what the engine really holds. A caller replaces a part only to test it.
+ */
+export function defaultExportDependencies(): ExportDependencies {
   const engine = getEngineService();
   return {
     engine,
     assembler: getAssembler,
     workspace: () => workspaceStore.getState().workspace,
     dirtySources: () => workspaceStore.getState().dirtySources,
+    appliedEdits,
+    exclusive: runExclusive,
     asOpened: asOpenedSource,
   };
 }

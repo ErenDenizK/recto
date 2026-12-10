@@ -10,8 +10,12 @@
  *   source bytes in the engine under the ids the history refers to, replaces the history with
  *   the restored tail (the last 20 undo steps), gives each document back its file facts and
  *   its saved mark (a document kept without changes is in its file, also one saved since it
- *   was opened) and the page it was left on, and then runs the caller's `replay`, which brings
- *   the engine to the restored engine edits (the annotations lane's `scheduleReconcile`).
+ *   was opened) and the page it was left on, and then brings the engine to the restored
+ *   content edits (marks, text edits) through the edit runner, which replays them on the
+ *   reopened sources and keeps them undoable. A replay that fails is reported to the runner's
+ *   `onEditFailure` (`replay`) and in the outcome (`replayFailed`): the document is restored
+ *   all the same, with its history, and stays changed (not in its file), so nothing is lost;
+ *   save refuses until a replay succeeds (`runExclusive`), and the session keeps the edits.
  * - A source whose bytes are missing or do not open (a password prompt skipped) fails only the
  *   documents that show it: the others come back without the history tail (an undo step could
  *   otherwise bring back a page that cannot render), and the failed names are returned. What is
@@ -30,6 +34,7 @@ import {
   type Workspace,
 } from '@pdf-editor/document-model';
 
+import { appliedEditIds, scheduleReconcile } from '../annotations/edit-runner';
 import { adoptFileFacts, captureState } from '../save/saved-marks';
 import { viewStore } from '../viewer/view-store';
 import { documentFingerprint, rememberPosition } from '../viewer/navigation';
@@ -126,16 +131,13 @@ export type RestoreOutcome =
       readonly failed: readonly string[];
       /** Whether the undo steps came back (false when a document failed, or none were kept). */
       readonly withHistory: boolean;
+      /**
+       * Restored documents whose marks or text edits the engine could not replay: shown without
+       * some of them, still changed and with their history, so nothing is lost.
+       */
+      readonly replayFailed: readonly DocumentId[];
     }
   | { readonly ok: false; readonly code: RestoreFailureCode; readonly failed: readonly string[] };
-
-export interface RestoreOptions {
-  /**
-   * Brings the engine to the restored history's engine edits: the annotations lane's
-   * `scheduleReconcile` (`@pdf-editor/app-core/annotations`). Awaited; a failure is logged.
-   */
-  readonly replay?: () => Promise<void>;
-}
 
 /** Reads the kept sources into files the engine can open (missing ones fail). */
 async function readSources(
@@ -214,7 +216,7 @@ function applyPlaces(ws: Workspace, manifest: SessionManifest): void {
     adoptFileFacts(place.id, facts, place.changed, state);
     // The page view returns to the remembered page when it shows the document.
     const fingerprint = documentFingerprint(ws, doc);
-    if (fingerprint !== undefined) rememberPosition(fingerprint, place.page);
+    if (fingerprint !== undefined) rememberPosition(fingerprint, { page: place.page });
   }
   const active = manifest.documents.find((p) => p.id === ws.activeDocument);
   if (active !== undefined) {
@@ -227,7 +229,6 @@ function applyPlaces(ws: Workspace, manifest: SessionManifest): void {
 export async function restoreSession(
   storage: SessionStorage,
   manifest: SessionManifest,
-  options: RestoreOptions = {},
 ): Promise<{ readonly outcome: RestoreOutcome; readonly remainder?: SessionManifest }> {
   if (workspaceStore.getState().workspace.documentOrder.length > 0) {
     return { outcome: { ok: false, code: 'not-empty', failed: [] } };
@@ -287,14 +288,34 @@ export async function restoreSession(
       restored: ws.documentOrder,
       failed: dropped,
       withHistory: failed.size === 0 && restored.past.length > 0,
+      replayFailed: [],
     };
   });
-  if (outcome.ok && options.replay) {
+  // The restored edits, on the sources just reopened: the runner follows the history from here.
+  let result = outcome;
+  if (outcome.ok && history.present.workspace.engineEdits.length > 0) {
     try {
-      await options.replay();
+      await scheduleReconcile();
     } catch (error) {
       console.warn('Replaying the restored edits failed', error);
     }
+    result = { ...outcome, replayFailed: notReplayed(outcome.restored) };
   }
-  return outcome.ok && remainder !== undefined ? { outcome, remainder } : { outcome };
+  return result.ok && remainder !== undefined
+    ? { outcome: result, remainder }
+    : { outcome: result };
+}
+
+/** The documents of `ids` with a source whose engine does not hold the history's edits. */
+function notReplayed(ids: readonly DocumentId[]): DocumentId[] {
+  const ws = workspaceStore.getState().workspace;
+  const behind = (source: SourceId) => {
+    const wanted = ws.engineEdits.filter((e) => e.source === source).map((e) => e.id);
+    const held = appliedEditIds(source);
+    return held.length !== wanted.length || held.some((id, i) => id !== wanted[i]);
+  };
+  return ids.filter((id) => {
+    const doc = ws.documents[id];
+    return doc !== undefined && documentSources(doc).some(behind);
+  });
 }

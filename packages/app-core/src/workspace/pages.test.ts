@@ -1,7 +1,7 @@
-// The reader's reading of the model: displayed size and total rotation of a page.
+// What a view reads of a page: its displayed size and total rotation.
 import { expect, test } from 'vitest';
 
-import { pageGeometry, type VirtualPage, type Workspace } from './model';
+import { pageGeometry, type VirtualPage, type Workspace } from './pages';
 
 const ws = {
   sources: {

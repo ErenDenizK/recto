@@ -55,7 +55,7 @@ vi.mock(import('./export'), async (importOriginal) => ({
   ),
 }));
 
-/** The edit runner's two, as the annotations core will pass them. */
+/** Stand-ins for the edit runner's two (the build itself is stubbed here). */
 const run = {
   deps: {
     appliedEdits: () => [],

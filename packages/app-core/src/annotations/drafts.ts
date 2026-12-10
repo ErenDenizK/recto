@@ -5,7 +5,7 @@
  * `highlighterAnnotation`, `shapeDraft`).
  *
  * Ported from the old app's `annotations/drafts.ts`, `selection-markup.ts` (the glyphs a text
- * selection covers, `quads.ts`'s `glyphsInRects`) and the drag-to-draft step of
+ * selection covers: the ink core's `glyphsInRects`) and the drag-to-draft step of
  * `AnnotationLayer.tsx` (`finishDraw`) and `InlineEditors.tsx`, without the DOM: the interface
  * maps a browser selection to user-space rects on each page, and measures the text box.
  */
@@ -14,7 +14,7 @@ import type { NewAnnotation, TextRun } from '@pdf-editor/engine';
 
 import { cssPointToUser, roundRect } from '../ink/commit';
 import { boundsOf, type Point, snapAngle, snapSquare } from '../ink/ink';
-import { type GlyphRef, quadsForGlyphs } from '../ink/quads';
+import { glyphsInRects, quadsForGlyphs } from '../ink/quads';
 import type { Box, PageFrame } from '../viewer/geometry';
 import { boxFromPoints, cssBoxToUser, rectFromPoints } from './geometry';
 
@@ -60,26 +60,6 @@ export function markupDraft(
   let rect = quads[0] ?? { x: 0, y: 0, width: 0, height: 0 };
   for (const q of quads) rect = rectUnion(rect, q);
   return { kind, pageIndex, quads, rect: roundRect(rect), color, opacity };
-}
-
-/**
- * Glyphs whose centre lies inside any of `rects` (user space): the client rects of a text
- * selection mapped onto the page.
- */
-export function glyphsInRects(runs: readonly TextRun[], rects: readonly Rect[]): GlyphRef[] {
-  const out: GlyphRef[] = [];
-  runs.forEach((run, r) => {
-    run.glyphs.forEach((glyph, g) => {
-      const cx = glyph.rect.x + glyph.rect.width / 2;
-      const cy = glyph.rect.y + glyph.rect.height / 2;
-      if (
-        rects.some((q) => cx >= q.x && cx <= q.x + q.width && cy >= q.y && cy <= q.y + q.height)
-      ) {
-        out.push({ run: r, glyph: g });
-      }
-    });
-  });
-  return out;
 }
 
 /**

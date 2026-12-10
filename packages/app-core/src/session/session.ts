@@ -26,7 +26,6 @@ import { workspaceStore } from '../workspace/workspace-store';
 import {
   listSessions,
   readKeptManifests,
-  type RestoreOptions,
   type RestoreOutcome,
   restoreSession,
   type SessionList,
@@ -71,8 +70,11 @@ export interface Session {
   readonly status: StoreApi<SessionStatus>;
   /** The sessions a reload or a crash left behind, this tab's previous one first. */
   list(): Promise<SessionList>;
-  /** Restores one into the empty workspace; its manifest goes once this tab's holds it. */
-  restore(tabId: string, options?: RestoreOptions): Promise<SessionRestoreOutcome>;
+  /**
+   * Restores one into the empty workspace, its marks and text edits replayed in the engine; its
+   * manifest goes once this tab's holds it.
+   */
+  restore(tabId: string): Promise<SessionRestoreOutcome>;
   /** Deletes one kept session and the bytes only it needed. False when another tab holds it. */
   discard(tabId: string): Promise<boolean>;
   /** Deletes every kept session of every tab. False when the store could not be cleared. */
@@ -246,7 +248,7 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
     status,
     list: async () => listSessions(storage, await liveTabIds(), previous),
 
-    restore: async (id, restoreOptions) => {
+    restore: async (id) => {
       const result = await withClaim(id, async (release) => {
         try {
           const kept = await readKeptManifests(storage, new Set(), previous);
@@ -260,7 +262,7 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
                 : 'missing';
             return { ok: false, code, failed: [] } as const;
           }
-          const { outcome, remainder } = await restoreSession(storage, manifest, restoreOptions);
+          const { outcome, remainder } = await restoreSession(storage, manifest);
           // Its manifest goes in the same write that keeps its documents under this tab, or is
           // replaced there by what is left of it: the documents that may open on another try.
           if (outcome.ok) active.retire(id, remainder);

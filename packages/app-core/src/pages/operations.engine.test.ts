@@ -31,7 +31,6 @@ import {
   movePagesToEdge,
   type PageResult,
   rotatePages,
-  setPagesHistoryWording,
 } from './operations';
 import { pageSelectionStore, resetPageSelection } from './selection';
 
@@ -113,7 +112,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   setHistoryWording(null);
-  setPagesHistoryWording(null);
   resetPageSelection();
   resetWorkspace();
 });
@@ -192,6 +190,24 @@ describe('each page operation is one undoable step', () => {
     // The new page was selected (the undo then took it, and the selection with it).
     expect(selected).toEqual([blank?.id]);
     expect(model().history.present.label).toBe('insert-blank:3');
+  });
+
+  it('words every page step through the workspace’s one wording', async () => {
+    setHistoryWording((label) =>
+      label.kind === 'insert-blank'
+        ? `Blank page ${String(label.position)}`
+        : label.kind === 'move'
+          ? `Moved ${String(label.count)} to ${String(label.position)}`
+          : label.kind,
+    );
+    const doc = await openFixture('mixed-sizes.pdf');
+    const [m1] = pagesOf(doc);
+    done(insertBlankPage({ document: doc, index: 2 }));
+    expect(model().history.present.label).toBe('Blank page 3');
+    done(movePagesTo([m1!], { document: doc, index: 4 }));
+    expect(model().history.present.label).toBe('Moved 1 to 4');
+    done(rotatePages([m1!], 90));
+    expect(model().history.present.label).toBe('rotate');
   });
 
   it('extracts pages to a new document, moving them or keeping copies', async () => {
@@ -352,7 +368,8 @@ describe('refusals', () => {
     expect(deletePages([])).toEqual({ ok: false, code: 'no-pages' });
     expect(deletePages([s1!])).toEqual({ ok: false, code: 'unknown-page' });
     expect(rotatePages([s3!], 360)).toEqual({ ok: false, code: 'no-change' });
-    expect(rotatePages([s3!], 45)).toMatchObject({ ok: false, code: 'model-refused' });
+    // The document model's own code, as the workspace answers it.
+    expect(rotatePages([s3!], 45)).toEqual({ ok: false, code: 'invalid-argument' });
     expect(movePagesTo([s3!], { document: doc, index: 0 })).toEqual({
       ok: false,
       code: 'no-change',

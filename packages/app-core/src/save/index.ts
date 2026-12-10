@@ -1,7 +1,6 @@
 // The public surface of @pdf-editor/app-core/save: Save, Save a copy, the saved mark and print's choice.
 export {
   defaultExportDependencies,
-  type EditRunnerDependencies,
   type ExportDependencies,
   type ExportFailure,
   type ExportFailureCode,

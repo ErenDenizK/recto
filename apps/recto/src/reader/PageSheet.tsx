@@ -33,11 +33,11 @@ import {
   RENDER_PRIORITY,
 } from '@pdf-editor/app-core/engine';
 import { displayRectToUser, type PageFrame } from '@pdf-editor/app-core/viewer';
+import type { Rotation, SourceId } from '@pdf-editor/app-core/workspace';
 import { useEffect, useRef, useState } from 'react';
 
 import { notePainted, registerCanvas } from './canvases';
 import type { Box } from './layout';
-import type { Rotation, SourceId } from './model';
 import styles from './Reader.module.css';
 import { needsTiles, type Tile, TILE_PX, tilesFor } from './tiles';
 
