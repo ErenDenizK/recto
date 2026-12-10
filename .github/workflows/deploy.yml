@@ -6,13 +6,14 @@
 #
 # Branches: every push to `develop` deploys (the restart's preview, PRC-41, which supersedes
 # ADR-0017 §7's "public site from main only"), and so do a push to `preview` and a dispatch.
-# Whatever started the run, the root and next/ are built from `develop`.
+# Whatever started the run, the root, next/ and the media are built from `develop`.
 #
 # The preview slot (PRC-43): the lead pushes the head of one unmerged visible lane to the
-# branch `preview`. When that branch exists, its new app is built too and served under
-# preview/, stamped with its own commit and `<html data-slot="preview">`. A failed preview
-# build only warns: the site then ships without preview/. A push runs the deploy.yml of the
-# pushed commit, so a lane reaches the slot only if it contains this file's `preview` trigger.
+# branch `preview`. When that branch exists, the `preview` job builds its new app (read-only
+# permissions, apart from the site's build) and `pages` serves it under preview/, stamped
+# with its own commit and `<html data-slot="preview">`. A failed preview only warns: the site
+# then ships without preview/. A push runs the deploy.yml of the pushed commit, so a lane
+# reaches the slot only if it contains this file's `preview` trigger.
 #
 # Two apps on one origin: the old app's service worker has scope <base>, so it also controls
 # <base>next/ and <base>preview/, but its navigation fallback answers only <base> and
@@ -96,77 +97,7 @@ jobs:
           test ! -e apps/web/dist/next
           cp -R apps/recto/dist apps/web/dist/next
 
-      # The preview slot (PRC-43): the new app of the branch `preview`, when it exists, at
-      # <base>preview/. Any of these steps may fail without stopping the deploy of `develop`;
-      # the last one then warns and the site ships without preview/.
-      - name: Find preview branch
-        id: preview
-        continue-on-error: true
-        run: |
-          set -uo pipefail
-          if git ls-remote --exit-code origin refs/heads/preview > /dev/null; then
-            echo 'exists=true' >> "$GITHUB_OUTPUT"
-          else
-            code=$?
-            # 2: no such branch, so today's deploy. Anything else is a failure.
-            [ "$code" = 2 ] || exit "$code"
-            echo 'exists=false' >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Check out preview
-        id: preview-checkout
-        if: ${{ steps.preview.outputs.exists == 'true' }}
-        continue-on-error: true
-        uses: actions/checkout@v7
-        with:
-          ref: preview
-          path: preview-src
-
-      - name: Install preview
-        id: preview-install
-        if: ${{ steps.preview-checkout.outcome == 'success' }}
-        continue-on-error: true
-        timeout-minutes: 5
-        working-directory: preview-src
-        run: pnpm install --frozen-lockfile
-
-      # Stamped with the preview commit; the base marks it `<html data-slot="preview">`
-      # (apps/recto/vite.config.ts).
-      - name: Build preview
-        id: preview-build
-        if: ${{ steps.preview-install.outcome == 'success' }}
-        continue-on-error: true
-        timeout-minutes: 5
-        working-directory: preview-src
-        run: GITHUB_SHA="$(git rev-parse HEAD)" pnpm --filter @pdf-editor/recto build
-        env:
-          VITE_BASE_PATH: ${{ vars.CUSTOM_DOMAIN && '/preview/' || format('/{0}/preview/', github.event.repository.name) }}
-
-      - name: Add preview under preview/
-        id: preview-add
-        if: ${{ steps.preview-build.outcome == 'success' }}
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          test ! -e apps/web/dist/preview
-          cp -R preview-src/apps/recto/dist apps/web/dist/preview
-
-      - name: Warn about preview
-        if: ${{ steps.preview.outcome == 'failure' || (steps.preview.outputs.exists == 'true' && steps.preview-add.outcome != 'success') }}
-        env:
-          OUTCOMES: >-
-            Find preview branch=${{ steps.preview.outcome }};
-            Check out preview=${{ steps.preview-checkout.outcome }};
-            Install preview=${{ steps.preview-install.outcome }};
-            Build preview=${{ steps.preview-build.outcome }};
-            Add preview under preview/=${{ steps.preview-add.outcome }}
-        run: |
-          set -euo pipefail
-          rm -rf apps/web/dist/preview
-          failed=$(tr ';' '\n' <<< "$OUTCOMES" | sed -n 's/^ *\(.*\)=\(failure\|cancelled\)$/\1/p' | head -n 1)
-          echo "::warning title=Preview not deployed::The step \"${failed:-unknown}\" failed, so this deploy ships without preview/."
-
-      # Not the Pages artifact yet: the `pages` job adds media/ to it first.
+      # Not the Pages artifact yet: the `pages` job adds media/ and preview/ to it first.
       - name: Upload site
         uses: actions/upload-artifact@v7
         with:
@@ -187,7 +118,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      # The site's branch, so a run on another branch records the app it ships.
       - uses: actions/checkout@v7
+        with:
+          ref: develop
 
       - uses: pnpm/action-setup@v6
 
@@ -218,10 +152,72 @@ jobs:
           path: tools/media/out/test-results
           retention-days: 14
 
+  # The preview slot (PRC-43): the new app of the branch `preview`, built for <base>preview/,
+  # when that branch exists; without it the job ends green and uploads nothing. Its own job,
+  # beside `build`, so a lane's code never runs where the site is built or with the Pages
+  # permissions, and a slow or failing preview never stops the deploy (see `pages`).
+  preview:
+    name: Preview
+    continue-on-error: true
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      exists: ${{ steps.find.outputs.exists }}
+    steps:
+      # Through the API, as there is no checkout yet. matching-refs finds every branch whose
+      # name starts with `preview`, hence the exact match.
+      - name: Find preview branch
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          n=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/preview" \
+            --jq 'map(select(.ref == "refs/heads/preview")) | length')
+          if [ "$n" = 1 ]; then echo 'exists=true'; else echo 'exists=false'; fi | tee -a "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        if: ${{ steps.find.outputs.exists == 'true' }}
+        with:
+          ref: preview
+
+      - uses: pnpm/action-setup@v6
+        if: ${{ steps.find.outputs.exists == 'true' }}
+
+      - uses: actions/setup-node@v7
+        if: ${{ steps.find.outputs.exists == 'true' }}
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        if: ${{ steps.find.outputs.exists == 'true' }}
+        run: pnpm install --frozen-lockfile
+
+      # Stamped with the commit built here; the base marks the page `<html data-slot="preview">`
+      # (apps/recto/vite.config.ts).
+      - name: Build preview
+        if: ${{ steps.find.outputs.exists == 'true' }}
+        run: GITHUB_SHA="$(git rev-parse HEAD)" pnpm --filter @pdf-editor/recto build
+        env:
+          VITE_BASE_PATH: ${{ vars.CUSTOM_DOMAIN && '/preview/' || format('/{0}/preview/', github.event.repository.name) }}
+
+      - name: Upload preview
+        if: ${{ steps.find.outputs.exists == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: preview
+          path: apps/recto/dist
+          if-no-files-found: error
+          retention-days: 1
+
   pages:
     name: Pages artifact
-    needs: [build, media]
-    # Runs whether media succeeded, failed, timed out or was skipped; only a failed build stops it.
+    needs: [build, media, preview]
+    # Runs whether media and the preview succeeded, failed, timed out or were skipped; only a
+    # failed build stops it.
     if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -275,6 +271,34 @@ jobs:
           if [ "$got" = 0 ]; then
             echo "::warning title=No media carried over::No media file could be fetched from $LIVE_URL/media/."
           fi
+
+      # Served at <site>/preview/ when the branch `preview` exists (PRC-43). The old app's
+      # build has nothing named preview at its root, so the folder is the preview's alone.
+      - name: Download preview
+        id: preview
+        if: ${{ needs.preview.outputs.exists == 'true' }}
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: preview
+          path: site/preview
+
+      # A preview job that failed, timed out or was cancelled, or one that did not say the
+      # branch is absent and delivered no build: the site ships without preview/, never with
+      # part of it. Only `exists` = false (the branch is absent) means today's site, silently.
+      - name: Drop preview
+        if: ${{ needs.preview.result == 'failure' || needs.preview.result == 'cancelled' || (needs.preview.outputs.exists != 'false' && steps.preview.outcome != 'success') }}
+        env:
+          PREVIEW_RESULT: ${{ needs.preview.result }}
+        run: |
+          set -euo pipefail
+          rm -rf site/preview
+          if [ "$PREVIEW_RESULT" = success ]; then
+            why='no build arrived from the preview job'
+          else
+            why="the preview job ended as $PREVIEW_RESULT"
+          fi
+          echo "::warning title=Preview not deployed::The branch preview was not deployed: $why. This deploy ships without preview/."
 
       - uses: actions/upload-pages-artifact@v3
         with:
