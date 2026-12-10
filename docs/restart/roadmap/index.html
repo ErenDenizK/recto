@@ -1,0 +1,1782 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Recto 1.0 yol haritası</title>
+    <meta
+      name="claude:search"
+      content="Recto 1.0 yol haritası: değerlendirme, bitmiş tanımı, kapsam, on aşama, çalışma düzeni, riskler ve üç soru. Onay bekliyor."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@500;600;700&family=Funnel+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      /* Layout idea: a sticky phase index on the left, one reading column on the right;
+         every phase is the same five-row card so they can be compared at a glance. */
+      :root {
+        --paper: #f5f8fc;
+        --surface: #ffffff;
+        --ink: #0b1a2e;
+        --muted: #4c5c72;
+        --line: #d3deec;
+        --accent: #1f5fc4;
+        --accent-soft: #dbe9fb;
+        --ok: #1b7448;
+        --ok-soft: #dcf1e5;
+        --wait: #8a5200;
+        --wait-soft: #fbecd2;
+        --display: 'Funnel Display', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+        --body: 'Funnel Sans', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+        color-scheme: light;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme='light']) {
+          --paper: #0b1a2e;
+          --surface: #11233b;
+          --ink: #e9f0fa;
+          --muted: #a1b3ca;
+          --line: #233a57;
+          --accent: #86b6f2;
+          --accent-soft: #17304f;
+          --ok: #6fd3a2;
+          --ok-soft: #123a2a;
+          --wait: #f0b965;
+          --wait-soft: #3d2c0d;
+          color-scheme: dark;
+        }
+      }
+      :root[data-theme='dark'] {
+        --paper: #0b1a2e;
+        --surface: #11233b;
+        --ink: #e9f0fa;
+        --muted: #a1b3ca;
+        --line: #233a57;
+        --accent: #86b6f2;
+        --accent-soft: #17304f;
+        --ok: #6fd3a2;
+        --ok-soft: #123a2a;
+        --wait: #f0b965;
+        --wait-soft: #3d2c0d;
+        color-scheme: dark;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scroll-behavior: smooth;
+        scroll-padding-top: 24px;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font: 400 16px/1.6 var(--body);
+        -webkit-font-smoothing: antialiased;
+      }
+      a {
+        color: var(--accent);
+        text-underline-offset: 3px;
+      }
+      a:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 3px;
+        border-radius: 4px;
+      }
+
+      .page {
+        max-width: 1160px;
+        margin: 0 auto;
+        padding: 40px 20px 96px;
+        display: grid;
+        grid-template-columns: 220px minmax(0, 1fr);
+        gap: 56px;
+      }
+      nav.index {
+        position: sticky;
+        top: 24px;
+        align-self: start;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+        font-size: 14px;
+      }
+      .wordmark {
+        font: 600 28px/1 var(--display);
+        letter-spacing: -0.03em;
+        color: var(--accent);
+        text-decoration: none;
+      }
+      nav.index ol {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      nav.index a {
+        display: block;
+        padding: 5px 10px;
+        border-radius: 8px;
+        color: var(--muted);
+        text-decoration: none;
+      }
+      nav.index a:hover {
+        background: var(--accent-soft);
+        color: var(--ink);
+      }
+      nav.index a.wordmark,
+      nav.index a.wordmark:hover {
+        color: var(--accent);
+        background: none;
+        padding: 0 10px;
+      }
+      main {
+        display: flex;
+        flex-direction: column;
+        gap: 72px;
+        min-width: 0;
+      }
+      section {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+
+      h1,
+      h2,
+      h3 {
+        font-family: var(--display);
+        letter-spacing: -0.02em;
+        text-wrap: balance;
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(34px, 5vw, 52px);
+        line-height: 1.05;
+        font-weight: 600;
+      }
+      h2 {
+        font-size: 28px;
+        line-height: 1.15;
+        font-weight: 600;
+      }
+      h3 {
+        font-size: 19px;
+        line-height: 1.25;
+        font-weight: 600;
+      }
+      p,
+      ul,
+      ol {
+        margin: 0;
+      }
+      .prose {
+        max-width: 68ch;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .prose ul,
+      .prose ol {
+        padding-left: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .lede {
+        font-size: 19px;
+        line-height: 1.5;
+        max-width: 62ch;
+      }
+      .meta {
+        color: var(--muted);
+        font-size: 14px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+      }
+      .num {
+        font-variant-numeric: tabular-nums;
+      }
+
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 2px 10px;
+        border-radius: 999px;
+        font-size: 13px;
+        font-weight: 600;
+        white-space: nowrap;
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+      .pill::before {
+        content: '';
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      .pill.ok {
+        background: var(--ok-soft);
+        color: var(--ok);
+      }
+      .pill.wait {
+        background: var(--wait-soft);
+        color: var(--wait);
+      }
+      .pill.later {
+        background: transparent;
+        color: var(--muted);
+        box-shadow: inset 0 0 0 1px var(--line);
+      }
+
+      /* Summary tiles */
+      .tiles {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+        gap: 12px;
+      }
+      .tile {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 16px 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .tile b {
+        font: 600 13px/1.2 var(--body);
+        color: var(--accent);
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+      }
+
+      /* Phase map */
+      .scroll {
+        overflow-x: auto;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: var(--surface);
+      }
+      .map {
+        display: grid;
+        grid-template-columns: repeat(11, minmax(0, 1fr));
+        min-width: 830px;
+      }
+      .map a {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 14px 9px 16px;
+        border-left: 1px solid var(--line);
+        text-decoration: none;
+        color: var(--ink);
+        font-size: 13px;
+        line-height: 1.3;
+      }
+      .map a:first-child {
+        border-left: 0;
+      }
+      .map a:hover {
+        background: var(--accent-soft);
+      }
+      .map .n {
+        font: 600 22px/1 var(--display);
+        color: var(--accent);
+      }
+      .map .d {
+        color: var(--muted);
+        font-size: 12.5px;
+      }
+      .map .bar {
+        height: 4px;
+        border-radius: 2px;
+        background: var(--line);
+      }
+      .map .bar.done {
+        background: var(--ok);
+      }
+      .map .bar.now {
+        background: linear-gradient(90deg, var(--accent) 60%, var(--line) 60%);
+      }
+
+      /* Tables */
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 15px;
+        background: var(--surface);
+      }
+      th,
+      td {
+        text-align: left;
+        vertical-align: top;
+        padding: 10px 14px;
+        border-top: 1px solid var(--line);
+      }
+      thead th {
+        border-top: 0;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      td.k {
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .new {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--accent);
+        border: 1px solid currentColor;
+        border-radius: 6px;
+        padding: 0 5px;
+        margin-left: 6px;
+        white-space: nowrap;
+      }
+
+      /* Phase cards */
+      .phase {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+      }
+      .phase header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px 14px;
+      }
+      .phase .n {
+        font: 600 15px/1 var(--display);
+        color: var(--surface);
+        background: var(--accent);
+        width: 32px;
+        height: 32px;
+        border-radius: 10px;
+        display: grid;
+        place-items: center;
+        flex: none;
+      }
+      .phase header h3 {
+        font-size: 22px;
+        flex: 1 1 240px;
+      }
+      .phase dl {
+        margin: 0;
+        display: grid;
+        grid-template-columns: 150px minmax(0, 1fr);
+        gap: 14px 20px;
+      }
+      .phase dt {
+        font-weight: 600;
+        font-size: 14px;
+        color: var(--muted);
+        padding-top: 2px;
+      }
+      .phase dd {
+        margin: 0;
+        max-width: 70ch;
+      }
+      .phase dd ul {
+        padding-left: 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      .phase dd.gate {
+        background: var(--accent-soft);
+        border-radius: 10px;
+        padding: 10px 14px;
+      }
+
+      .checks {
+        list-style: none;
+        padding: 0;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: 10px;
+      }
+      .checks li {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 12px 14px 12px 44px;
+        position: relative;
+      }
+      .checks li::before {
+        content: attr(data-n);
+        position: absolute;
+        left: 12px;
+        top: 12px;
+        width: 22px;
+        height: 22px;
+        border-radius: 7px;
+        display: grid;
+        place-items: center;
+        font: 600 12px/1 var(--display);
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+      .checks b {
+        display: block;
+      }
+
+      .q {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-left: 4px solid var(--accent);
+        border-radius: 12px;
+        padding: 16px 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .q ol {
+        list-style: upper-alpha;
+        padding-left: 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .pick {
+        font-weight: 600;
+        color: var(--accent);
+      }
+      .note {
+        color: var(--muted);
+        font-size: 14.5px;
+      }
+
+      @media (max-width: 900px) {
+        .page {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 28px;
+          padding-top: 24px;
+        }
+        nav.index {
+          position: static;
+        }
+        nav.index ol {
+          flex-direction: row;
+          flex-wrap: wrap;
+        }
+        main {
+          gap: 56px;
+        }
+        .phase {
+          padding: 18px;
+        }
+        .phase dl {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 4px;
+        }
+        .phase dd {
+          margin-bottom: 10px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <nav class="index" aria-label="Bölümler">
+        <a class="wordmark" href="#ust">recto</a>
+        <ol>
+          <li><a href="#kisaca">Kısaca</a></li>
+          <li><a href="#degerlendirme">Değerlendirme</a></li>
+          <li><a href="#bitmis">Bitmiş ne demek</a></li>
+          <li><a href="#kapsam">1.0'ın kapsamı</a></li>
+          <li><a href="#ilkeler">Zanaat kuralları</a></li>
+          <li><a href="#asamalar">Aşamalar</a></li>
+          <li><a href="#dilim">Bir dilim nasıl kapanır</a></li>
+          <li><a href="#duzen">Çalışma düzeni</a></li>
+          <li><a href="#riskler">Riskler</a></li>
+          <li><a href="#payin">Senin payın</a></li>
+          <li><a href="#sorular">Sorular ve onay</a></li>
+        </ol>
+      </nav>
+
+      <main>
+        <section id="ust">
+          <div class="meta">
+            <span class="num">10 Aralık 2026</span>
+            <span class="pill wait">Onayını bekliyor</span>
+          </div>
+          <h1>Recto 1.0 yol haritası</h1>
+          <p class="lede">
+            Hedef: bağlantısını bir arkadaşına, bir çalışana ya da bir işverene gönderdiğinde yanına
+            açıklama yazmana gerek bırakmayan, bitmiş bir PDF düzenleyici. Bu sayfa oraya nasıl
+            gideceğimizi, neyin içeride kalıp neyin çıktığını ve senden ne istediğimi anlatıyor.
+          </p>
+        </section>
+
+        <section id="kisaca">
+          <h2>Kısaca</h2>
+          <div class="tiles">
+            <div class="tile">
+              <b>Ne</b>
+              <span
+                >Beş iş üzerine kurulu bir 1.0: oku, kalemle işaretle, metni düzenle, doldur ve
+                imzala, sayfaları düzenle. Hepsi güvenilir bir kaydetle biter.</span
+              >
+            </div>
+            <div class="tile">
+              <b>Nasıl</b>
+              <span
+                >Önce tasarım dili, sonra işler tek tek. Her biri önizleme adresinde, senin
+                onayınla kapanır. Eski uygulama yayın gününe kadar yerinde durur.</span
+              >
+            </div>
+            <div class="tile">
+              <b>Ne kadar</b>
+              <span
+                >Tahminim 5–7 hafta. Hızı senin bakışların belirler: toplam 16 kadar bakış, her
+                biri 5–10 dakika.</span
+              >
+            </div>
+            <div class="tile">
+              <b>Şimdi</b>
+              <span
+                >İskele ve hızlı kontroller yayında. Motor köprüsü, görüntüleyici çekirdeği ve üç
+                yerleşim yönü bitti, denetliyorum. Önizleme adresi ve cam prototipi
+                çalışıyor.</span
+              >
+            </div>
+            <div class="tile">
+              <b>Senden</b>
+              <span
+                >Bu sayfaya onay ve sondaki üç soru. Cevap vermediğin soruda önerimle
+                ilerlerim.</span
+              >
+            </div>
+          </div>
+        </section>
+
+        <section id="degerlendirme">
+          <h2>Değerlendirme</h2>
+          <div class="prose">
+            <h3>Eski Recto neden bitmiş hissettirmedi</h3>
+            <p>
+              Eksik olan özellik değildi, fazlaydı. Eski uygulamada 45 özellik, 27 kadar pencere, 20
+              kadar çerçeve parçası, 10 kadar menü ve iki dilde 3.431 metin var. Her yeni özellik
+              bir yüzey ekledi. Her yüzeyin boş hali, yüklenme hali, hata hali, Türkçesi,
+              İngilizcesi, tablet hali ve telefon hali ayrı ayrı özen istedi. Özen yüzey sayısına
+              bölündü ve hiçbirine yetmedi.
+            </p>
+            <p>
+              Cam bunun üstünü örttü. Her yüzeye cam ve her camın üç çeşidi gelince hiyerarşi
+              kayboldu: hangi şeyin önemli olduğunu gösteren tek şey kalmadı. Ucuz görünmesinin
+              nedeni buydu.
+            </p>
+
+            <h3>Elimizde sağlam olan</h3>
+            <p>
+              Görünmeyen kısım iyi durumda ve aynen kalıyor. En uzun süren işler bunlardı, baştan
+              yazmak asıl israf olurdu.
+            </p>
+            <ul>
+              <li>
+                <b>Motor</b> (57 bin satır): sayfa çizimi, işaretlerin standarda uygun yazılması,
+                iki kademeli metin düzenleme (aynı yazı tipini yeniden kullanır, sonucu geri okuyup
+                doğrular), kaydetmeden önce doğrulama.
+              </li>
+              <li>
+                <b>Belge modeli</b> (9 bin satır): sayfa düzeni, sınırsız geri alma, kurtarma.
+              </li>
+              <li>
+                <b>Kalem sistemi</b>: basınca duyarlı mürekkep, kayıtlı kalemler, basılı tutunca
+                şekle çevirme, silgi, gecikmeyi ölçen test, kalem ve parmağı ayıran giriş kuralları.
+              </li>
+              <li><b>Oturum kurtarma</b>: sekme kapansa da belge, değişiklikler ve konum geri gelir.</li>
+            </ul>
+
+            <h3>Bu sefer farklı olan</h3>
+            <ul>
+              <li>
+                <b>Yüzey bütçesi.</b> 1.0'a giren her pencere ve menü sayılır. Bütçe aşağıda
+                yazılı.
+              </li>
+              <li>
+                <b>Tasarım koddan önce.</b> Kararını gerçek ekranlar üzerinde verirsin, kod o
+                karardan sonra yazılır.
+              </li>
+              <li>
+                <b>Tek seferde bir görünür iş.</b> Onaylamadığın iki yığın aynı anda birikmez.
+              </li>
+              <li><b>"Bitti" yazılı.</b> On bir ölçüt var, yayın günü tek tek kanıtıyla işaretlenir.</li>
+              <li>
+                <b>Sıra senin önceliğine göre.</b> Hangi aşamada durursak duralım elimizde bütün bir
+                ürün olur. Üçüncü aşamanın sonunda tam bir "oku ve kalemle işaretle" uygulaması
+                vardır.
+              </li>
+            </ul>
+
+            <h3>Açık söylemem gerekenler</h3>
+            <ul>
+              <li>
+                Gerçek Apple Pencil'ı ve gerçek tableti ben deneyemem. Kalemin hissi senin elinde
+                ölçülür. Bunun için kısa cihaz bakışları planladım.
+              </li>
+              <li>Zevk kararını ben veremem. Seçenekleri hazırlar, tercihimi ve nedenini söylerim.</li>
+              <li>
+                En büyük risk teknik değil: kapsamın yeniden büyümesi. Bunun için bir kural
+                öneriyorum, riskler bölümünde.
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <section id="bitmis">
+          <h2>"Bitmiş" ne demek</h2>
+          <p class="prose">
+            Yayın günü bu on bir maddenin her biri kanıtıyla işaretlenmiş olacak. Biri eksikse
+            yayın yok.
+          </p>
+          <ol class="checks">
+            <li data-n="1">
+              <b>Açıklama gerekmez.</b> İlk kez gelen biri beş saniye içinde kendi PDF'ini açmış
+              ya da örneği denemeye başlamış olur.
+            </li>
+            <li data-n="2">
+              <b>Çıkmaz sokak yok.</b> Her özellik uçtan uca çalışır: aç, değiştir, kaydet, başka
+              bir okuyucuda aç, aynısını gör.
+            </li>
+            <li data-n="3">
+              <b>Yarım iş görünmez.</b> "Yakında" yazısı, tıklanmayan düğme, deneme özelliği yok.
+            </li>
+            <li data-n="4">
+              <b>Her ekranın her hali tasarlanmış.</b> Boş, yükleniyor, hata, çevrimdışı, çok uzun
+              dosya adı, tek sayfa, beş bin sayfa.
+            </li>
+            <li data-n="5">
+              <b>Kalem defter gibi yazar.</b> Tablette kalemi koyduğun an çizer, avuç iz bırakmaz,
+              fark ettiğin bir gecikme olmaz.
+            </li>
+            <li data-n="6">
+              <b>Veri kaybı yok.</b> Bilinen kayıp hatası sıfır. Tarayıcı kapansa da iş geri gelir.
+            </li>
+            <li data-n="7">
+              <b>Her yerde çalışır.</b> Chrome, Edge, Safari (Mac ve iPad), Firefox. İlk açılıştan
+              sonra internetsiz.
+            </li>
+            <li data-n="8">
+              <b>İki dil tam.</b> Türkçe ve İngilizce elle yazılmış gibi, karışık dil yok.
+            </li>
+            <li data-n="9">
+              <b>Erişilebilir.</b> Ana akış klavyeyle ve ekran okuyucuyla tamamlanır, kontrast AA.
+            </li>
+            <li data-n="10">
+              <b>Marka tutarlı.</b> Yazı, renk, simge, paylaşım görseli ve README'deki görseller
+              aynı elden çıkmış görünür.
+            </li>
+            <li data-n="11">
+              <b>Sen bir hafta kendi işinde kullandın.</b> Başka bir araca dönme ihtiyacı
+              duymadın.
+            </li>
+          </ol>
+        </section>
+
+        <section id="kapsam">
+          <h2>1.0'ın kapsamı</h2>
+          <p class="prose">
+            Son mesajına göre güncelledim. Ölçü şu: bir PDF açtığında onun her yönüne en iyi
+            şekilde dokunabilmek. Değişen satırlar işaretli.
+          </p>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>İş</th>
+                  <th>1.0'da</th>
+                  <th>Sonra, anahtarla</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="k">Aç ve oku</td>
+                  <td>
+                    Dosya açma, son dosyalar, örnek PDF, kaydırma ve yakınlaştırma, metin seçme ve
+                    kopyalama, bul, içindekiler, bağlantılar
+                  </td>
+                  <td>İçindekileri düzenleme</td>
+                </tr>
+                <tr>
+                  <td class="k">Kalem ve işaretleme</td>
+                  <td>
+                    Kalem, kayıtlı kalemler, silgi, fosforlu kalem, altını ve üstünü çizme, şekiller,
+                    metin kutusu, not, seçim ve özellikler
+                  </td>
+                  <td>Kement (sıranın başında), damgalar</td>
+                </tr>
+                <tr>
+                  <td class="k">Metin ve görsel</td>
+                  <td>
+                    Var olan metni düzenleme, paragrafı taşıma, bul ve değiştir. Görseli taşıma,
+                    boyutlandırma, değiştirme, ekleme <span class="new">soru 2</span>
+                  </td>
+                  <td></td>
+                </tr>
+                <tr>
+                  <td class="k">Doldur ve imzala</td>
+                  <td>
+                    İmzayı bir kez kaydet, sonra dokun ve yerleştir <span class="new">yeni</span>.
+                    Form doldurma <span class="new">soru 1</span>
+                  </td>
+                  <td></td>
+                </tr>
+                <tr>
+                  <td class="k">Sayfalar</td>
+                  <td>
+                    Sayfa ızgarası, sırala, döndür, sil, çoğalt, çıkar, ekle, belgeleri birleştir,
+                    sekmeler
+                  </td>
+                  <td>Böl, kırp, yeniden boyutlandır</td>
+                </tr>
+                <tr>
+                  <td class="k">Kaydet ve güven</td>
+                  <td>
+                    Kaydet, kopyasını kaydet, paylaş, yazdır, otomatik kayıt ve kurtarma, sınırsız
+                    geri alma, çevrimdışı çalışma, "bu cihazda" göstergesi
+                  </td>
+                  <td>
+                    Karartma, parola, belge bilgisi, küçültülmüş kopya, sayfa numarası ve filigran
+                  </td>
+                </tr>
+                <tr>
+                  <td class="k">Uygulama</td>
+                  <td>Ayarlar (dil, görünüm, hareket), klavye kısayolları</td>
+                  <td>Komut paleti, telefon sürümü</td>
+                </tr>
+                <tr>
+                  <td class="k">Dönüştürme</td>
+                  <td></td>
+                  <td>
+                    Görsellerden PDF, metin ve Markdown'dan PDF, metin tanıma
+                    <span class="new">sona alındı</span>. Office en sonda, sırası gelince yeniden
+                    sorarım
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="prose note">
+            Çıkanlar: yorumlar paneli, form oluşturma, sertifikalı imza, Bates numarası, kamerayla
+            tarama, toplu işler, karşılaştırma, Labs denemeleri, eski cam ve kapaklı kütüphane.
+            Kodları eski uygulamada ve motorda durur, silinmez.
+          </p>
+
+          <h3>Yüzey bütçesi</h3>
+          <div class="scroll">
+            <table class="num">
+              <thead>
+                <tr>
+                  <th></th>
+                  <th>Eski uygulama</th>
+                  <th>1.0 hedefi</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="k">Özellik</td>
+                  <td>45</td>
+                  <td>23</td>
+                </tr>
+                <tr>
+                  <td class="k">Pencere ve iletişim kutusu</td>
+                  <td>27 kadar</td>
+                  <td>en çok 8</td>
+                </tr>
+                <tr>
+                  <td class="k">Menü</td>
+                  <td>10 kadar</td>
+                  <td>en çok 4</td>
+                </tr>
+                <tr>
+                  <td class="k">Araç yüzeyi</td>
+                  <td>palet, şerit, kapsül, dok</td>
+                  <td>tek araç çubuğu, tek kenar çubuğu</td>
+                </tr>
+                <tr>
+                  <td class="k">Metin (dil başına)</td>
+                  <td>3.431</td>
+                  <td>900'ün altı</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="prose note">
+            Hedefler benim koyduğum sınırlar. Tasarım yönü seçilince kesinleşir ve o günden sonra
+            bir şey eklemek için bir şey çıkarmak gerekir.
+          </p>
+        </section>
+
+        <section id="ilkeler">
+          <h2>Zanaat kuralları</h2>
+          <p class="prose">
+            Her tasarım ve kod kararı bu on kurala bakar. İki kural çatışırsa üstteki kazanır.
+          </p>
+          <ol class="checks">
+            <li data-n="1">
+              <b>Kâğıt başrolde.</b> Arayüz belgenin etrafında durur, üstüne çıkmaz. Okurken
+              ekranın büyük kısmı belgenindir.
+            </li>
+            <li data-n="2">
+              <b>Kayıp yok.</b> Her eylem geri alınır. Kaydedilmemiş iş tarayıcı kapansa da durur.
+            </li>
+            <li data-n="3">
+              <b>Kalem bekletmez.</b> Kalemle yazmaya başlamak için mod seçilmez. Çizgi ucun
+              altında başlar.
+            </li>
+            <li data-n="4"><b>Her aracın tek yeri var.</b> Aynı işe giden ikinci bir yol yok, klavye dışında.</li>
+            <li data-n="5"><b>Bir ekranda bir ana eylem.</b> Göz nereye bakacağını bilir.</li>
+            <li data-n="6">
+              <b>Dürüst.</b> Yapılamayan şey açıkça söylenir: yazı tipi eşleşmiyorsa yazmadan önce,
+              imza görselse imza atarken.
+            </li>
+            <li data-n="7">
+              <b>Az süs.</b> Cam kalırsa yalnızca yüzen kontrollerde. Paneller düz. Doku, gren,
+              parıltı yok.
+            </li>
+            <li data-n="8">
+              <b>Hareket anlam taşır.</b> Bir şey nereden geldiğini ve nereye gittiğini gösterir.
+              Süs için hareket yok. Hareketi azalt ayarına uyar.
+            </li>
+            <li data-n="9">
+              <b>Kısa ve somut dil.</b> Düğme ne yapıyorsa onu yazar. Hata ne olduğunu ve ne
+              yapılacağını söyler.
+            </li>
+            <li data-n="10">
+              <b>Belge cihazdan çıkmaz.</b> Sunucu yok, ölçüm yok. Bu görünür ve doğrulanabilir.
+            </li>
+          </ol>
+        </section>
+
+        <section id="asamalar">
+          <h2>Aşamalar</h2>
+          <p class="prose">
+            Sıra senin önceliklerine göre: okuma çerçevesinden sonra kalem, metin düzenleme ve
+            imza gelir. Sayfa işleri onlardan sonra. Süreler tahmin, gün olarak.
+          </p>
+          <div class="scroll">
+            <div class="map">
+              <a href="#a0"
+                ><span class="n">0</span>Temel<span class="d">çoğu bitti</span
+                ><span class="bar now"></span
+              ></a>
+              <a href="#a1"
+                ><span class="n">1</span>Kimlik ve tasarım dili<span class="d">2–4 gün</span
+                ><span class="bar"></span
+              ></a>
+              <a href="#a2"
+                ><span class="n">2</span>Aç ve oku<span class="d">3–5 gün</span
+                ><span class="bar"></span
+              ></a>
+              <a href="#a3"
+                ><span class="n">3</span>Kalem ve işaretleme<span class="d">5–8 gün</span
+                ><span class="bar"></span
+              ></a>
+              <a href="#a4"
+                ><span class="n">4</span>Metin ve görsel<span class="d">4–7 gün</span
+                ><span class="bar"></span
+              ></a>
+              <a href="#a5"
+                ><span class="n">5</span>Doldur ve imzala<span class="d">3–4 gün</span
+                ><span class="bar"></span
+              ></a>
+              <a href="#a6"
+                ><span class="n">6</span>Sayfalar<span class="d">3–5 gün</span
+                ><span class="bar"></span
+              ></a>
+              <a href="#a7"
+                ><span class="n">7</span>Kaydet ve güven<span class="d">3–5 gün</span
+                ><span class="bar"></span
+              ></a>
+              <a href="#a8"
+                ><span class="n">8</span>Cila<span class="d">5–8 gün</span><span class="bar"></span
+              ></a>
+              <a href="#a9"
+                ><span class="n">9</span>Yayın<span class="d">2–3 gün</span
+                ><span class="bar"></span
+              ></a>
+              <a href="#a10"
+                ><span class="n">10</span>1.0'dan sonra<span class="d">dalga dalga</span
+                ><span class="bar"></span
+              ></a>
+            </div>
+          </div>
+
+          <article class="phase" id="a0">
+            <header>
+              <span class="n">0</span>
+              <h3>Temel</h3>
+              <span class="pill">Çoğu bitti</span>
+            </header>
+            <dl>
+              <dt>Amaç</dt>
+              <dd>
+                Yeni uygulamanın eskisinin yanında, ona dokunmadan büyüyebileceği zemin ve ucuz,
+                hızlı bir kontrol düzeni.
+              </dd>
+              <dt>Biten</dt>
+              <dd>
+                <ul>
+                  <li>
+                    Yeni uygulama ve arayüzsüz çekirdek paketi eskisinin yanında kuruldu
+                    (<a href="https://github.com/ErenDenizK/recto/pull/201">PR 201</a>, birleşti).
+                  </li>
+                  <li>
+                    PR kontrolleri 40 dakikadan birkaç dakikaya indi. Eski büyük test takımı
+                    yalnızca elle ve <code>main</code> üzerinde koşar.
+                  </li>
+                  <li>
+                    Motor köprüsü yeni çekirdeğe taşındı: gerçek bir PDF açıp sayfa çiziyor
+                    (<a href="https://github.com/ErenDenizK/recto/pull/202">PR 202</a>, kontrolde).
+                  </li>
+                  <li>Cam incelemesi ve denemesi, marka laboratuvarı, özellik tablosu, karar kayıtları.</li>
+                </ul>
+              </dd>
+              <dt>Süren</dt>
+              <dd>
+                <ul>
+                  <li>Görüntüleyici ve hareket çekirdeği: bitti, denetimde.</li>
+                  <li>Üç yerleşim yönü, üçer ekranla: hazır, bakıp sana gönderiyorum.</li>
+                  <li>Önizleme adresi: <code>erendenizk.github.io/recto/next/</code>, sürüm damgasıyla.</li>
+                  <li>Kendi cam motorumuzun prototipi.</li>
+                </ul>
+              </dd>
+              <dt>Kalan</dt>
+              <dd>
+                Dosya ve çalışma alanı çekirdeği, uygulama içi özellik anahtarları paneli, çeviri
+                iskeleti.
+              </dd>
+              <dt>Bitti sayılır</dt>
+              <dd class="gate">
+                Önizleme adresini tabletinde açarsın, yeni uygulama gelir ve hangi sürüm olduğu
+                yazar.
+              </dd>
+            </dl>
+          </article>
+
+          <article class="phase" id="a1">
+            <header>
+              <span class="n">1</span>
+              <h3>Kimlik ve tasarım dili</h3>
+              <span class="pill later">2–4 gün</span>
+            </header>
+            <dl>
+              <dt>Amaç</dt>
+              <dd>
+                Sonraki her ekran aynı küçük takımdan kurulur. Görünüşü bir kez, gerçek ekranlar
+                üzerinde onaylarsın.
+              </dd>
+              <dt>İçinde</dt>
+              <dd>
+                <ul>
+                  <li>
+                    <b>Yazı:</b> Funnel Display (logo ve başlıklar), Funnel Sans (arayüz). Altı
+                    boyutluk tek ölçek.
+                  </li>
+                  <li>
+                    <b>Renk:</b> Öğle mavisi, maviye hafif dönük griler, açık tema ve gece karşılığı,
+                    dört anlam rengi (tehlike, başarı, uyarı, bilgi).
+                  </li>
+                  <li>
+                    <b>Yerleşim:</b> üç yönden biri (Tek dok, Üst şerit, Yan ray). Her yön açılış,
+                    okuma ve işaretleme ekranlarıyla gelir.
+                  </li>
+                  <li><b>Cam:</b> prototipe bakıp evet ya da hayır. Evetse yalnızca yüzen kontrollerde.</li>
+                  <li>
+                    <b>Ölçüler:</b> tek satır yüksekliği (masaüstünde 40, dokunmatikte 48 piksel), 8
+                    piksellik aralık düzeni, iki köşe yarıçapı, iki gölge.
+                  </li>
+                  <li>
+                    <b>Parçalar:</b> düğme, simge düğmesi, araç çubuğu, menü, açılır kutu, pencere,
+                    metin alanı, kaydırıcı, seçici, bildirim, ipucu. Hepsi bu kadar.
+                  </li>
+                  <li><b>Simgeler:</b> tek aile, tek çizgi kalınlığı, 40 kadar simge. Adaylar yan yana.</li>
+                  <li><b>Hareket:</b> üç yay (hızlı, yumuşak, esnek) ve her birinin sade karşılığı.</li>
+                  <li>
+                    <b>Kalem araç çubuğu:</b> ürünün kalbi olduğu için kalemler, renkler, kalınlık ve
+                    silgi düzeni burada ayrı bir seçenek çalışması olarak gelir.
+                  </li>
+                  <li>
+                    <b>Marka:</b> "recto" sözcüğü, sekme simgesi, uygulama simgesi, paylaşım görseli.
+                  </li>
+                  <li><b>Dil:</b> Türkçe ve İngilizce için kısa yazım kuralları.</li>
+                  <li>
+                    <b>Sistem sayfası:</b> bütün renk, ölçü ve parçalar önizleme uygulamasının içinde
+                    canlı durur. Tek kaynak orasıdır.
+                  </li>
+                </ul>
+              </dd>
+              <dt>Senin bakışın</dt>
+              <dd>
+                Üç: yerleşim yönü ve cam, kalem araç çubuğu ve simgeler, gerçek parçalarla kurulmuş
+                üç ekran.
+              </dd>
+              <dt>Bitti sayılır</dt>
+              <dd class="gate">
+                Üç ana ekranı gerçek parçalarla onayladın. Renk ve ölçü yalnızca tek dosyada
+                tanımlı, kontrol bunu zorluyor. Kontrast iki temada ölçüldü.
+              </dd>
+              <dt>Nasıl yürür</dt>
+              <dd>Seçenekler paralel üretilir. Karar sırayla verilir, biri diğerine dayanır.</dd>
+            </dl>
+          </article>
+
+          <article class="phase" id="a2">
+            <header>
+              <span class="n">2</span>
+              <h3>Aç ve oku</h3>
+              <span class="pill later">3–5 gün</span>
+            </header>
+            <dl>
+              <dt>Amaç</dt>
+              <dd>
+                Bağlantıya tıklayan kişi saniyeler içinde kendi PDF'ini okuyor olur. Bu, diğer her
+                şeyin içine oturacağı çerçevedir.
+              </dd>
+              <dt>İçinde</dt>
+              <dd>
+                <ul>
+                  <li>
+                    <b>Açılış ekranı:</b> sürükle bırak, dosya seç, son dosyalar, örnek PDF. Tanıtım
+                    sayfası yok.
+                  </li>
+                  <li>
+                    <b>Okuma:</b> kesintisiz kaydırma, iki parmakla ve tekerlekle yakınlaştırma,
+                    genişliğe ve sayfaya sığdırma, sayfa göstergesi, sayfaya git.
+                  </li>
+                  <li><b>Metin:</b> seçme ve kopyalama.</li>
+                  <li><b>Bul:</b> sonuç listesi, sonraki ve önceki, sayfada vurgulama.</li>
+                  <li><b>Kenar çubuğu:</b> küçük sayfalar, içindekiler ve bul tek yerde.</li>
+                  <li><b>Bağlantılar:</b> belge içi ve dış.</li>
+                  <li><b>Ayarlar, ilk hali:</b> dil, açık ya da gece ya da sistem, hareketi azalt.</li>
+                  <li><b>Gizlilik göstergesi:</b> "bu cihazda".</li>
+                  <li><b>Zor dosyalar:</b> parolalı, bozuk, çok büyük. Her biri için düzgün bir ekran.</li>
+                  <li><b>Klavye:</b> temel kısayollar.</li>
+                </ul>
+              </dd>
+              <dt>Senin bakışın</dt>
+              <dd>İki: masaüstünde ve tablette.</dd>
+              <dt>Bitti sayılır</dt>
+              <dd class="gate">
+                500 sayfalık bir belgede ilk sayfa 1,5 saniyenin altında gelir. Hızlı kaydırırken
+                boş sayfa görünmez. Yakınlaştırınca sayfa 150 milisaniye içinde keskinleşir.
+                Chrome, Safari ve Firefox'ta aynı. Sayılar hedeftir, ilk ölçümde kesinleşir.
+              </dd>
+              <dt>Nasıl yürür</dt>
+              <dd>
+                Arayüzsüz çekirdek şimdiden taşınıyor (motor, görüntüleyici, dosyalar). Arayüz tek
+                hat.
+              </dd>
+            </dl>
+          </article>
+
+          <article class="phase" id="a3">
+            <header>
+              <span class="n">3</span>
+              <h3>Kalem ve işaretleme</h3>
+              <span class="pill later">5–8 gün</span>
+            </header>
+            <dl>
+              <dt>Amaç</dt>
+              <dd>
+                Elinde kalem varken Recto bir defter uygulaması gibi davranır. Kalem çizer, parmak
+                kaydırır, avuç yok sayılır.
+              </dd>
+              <dt>İçinde</dt>
+              <dd>
+                <ul>
+                  <li>
+                    <b>Giriş kuralı:</b> kalemle mod seçmeden yazılır. Fare ve dokunmatik yüzeyde araç
+                    açıkça seçilir. Eski uygulamanın 22 giriş testi birlikte taşınır.
+                  </li>
+                  <li>
+                    <b>Kalem:</b> basınca göre kalınlık, kayıtlı kalemler, son renkler, damlalık,
+                    basılı tutunca düz çizgi, dikdörtgen, elips ya da oka çevirme.
+                  </li>
+                  <li>
+                    <b>Fosforlu kalem:</b> serbest elle ve seçili metnin üstünde. Altını çizme,
+                    üstünü çizme.
+                  </li>
+                  <li><b>Silgi:</b> çizgi silgisi.</li>
+                  <li><b>Şekiller:</b> dikdörtgen, elips, çizgi, ok.</li>
+                  <li><b>Metin kutusu ve not.</b></li>
+                  <li>
+                    <b>Seçim:</b> dokun, taşı, boyutlandır, renk ve kalınlık değiştir, sil. Seçilen
+                    şeyin yanında tek bir küçük çubuk.
+                  </li>
+                  <li><b>Geri al:</b> her çizgi için.</li>
+                  <li>
+                    <b>İnce kaydet:</b> "kopyasını kaydet" sade haliyle bu aşamada gelir. Çizdiğin
+                    şey dosyada gerçekten vardır.
+                  </li>
+                </ul>
+              </dd>
+              <dt>Senin bakışın</dt>
+              <dd>
+                Üç: ilk gün kalemin hissi (yalnızca çizim, arayüz yok), araç çubuğu, son hali.
+              </dd>
+              <dt>Bitti sayılır</dt>
+              <dd class="gate">
+                iPad'de bir sayfa el yazısı yazarsın: kaybolan çizgi yok, avuç izi yok, fark ettiğin
+                gecikme yok. Kaydedilen dosya Apple Önizleme, Acrobat ve Chrome'da aynı görünür.
+                Araç çubuğuna yatay ve dikey tutuşta tek elle ulaşılır.
+              </dd>
+              <dt>Bilmen gereken</dt>
+              <dd>
+                Bildiğim kadarıyla Safari, Apple Pencil'ın çift dokunma hareketini web
+                uygulamalarına açmıyor. Kalem ve silgi arası geçiş araç çubuğunda tek dokunuş olur.
+              </dd>
+            </dl>
+          </article>
+
+          <article class="phase" id="a4">
+            <header>
+              <span class="n">4</span>
+              <h3>Metin ve görsel düzenleme</h3>
+              <span class="pill later">4–7 gün</span>
+            </header>
+            <dl>
+              <dt>Amaç</dt>
+              <dd>Belgedeki bir cümleyi, yazıldığı yerde, yazıldığı yazı tipiyle düzeltmek.</dd>
+              <dt>İçinde</dt>
+              <dd>
+                <ul>
+                  <li><b>Yerinde düzenleme:</b> metne çift tıkla ya da dokun, yaz.</li>
+                  <li><b>Paragraf:</b> satırlar yeniden akar, paragraf taşınır.</li>
+                  <li>
+                    <b>Yazı tipi:</b> önce belgedeki yazı tipi yeniden kullanılır ve sonuç geri
+                    okunup doğrulanır. Olmuyorsa yedek yazı tipine geçilir ve bu yazmadan önce
+                    söylenir.
+                  </li>
+                  <li><b>Bul ve değiştir.</b></li>
+                  <li>
+                    <b>Görseller</b> (soru 2): seç, taşı, boyutlandır, değiştir, sil, yeni görsel ekle.
+                  </li>
+                  <li>
+                    <b>Sınırlar:</b> düzenlenemeyen metin türleri tek cümleyle reddedilir. Recto bir
+                    kelime işlemci gibi davranmaya çalışmaz.
+                  </li>
+                </ul>
+              </dd>
+              <dt>Senin bakışın</dt>
+              <dd>İki.</dd>
+              <dt>Bitti sayılır</dt>
+              <dd class="gate">
+                Gerçek PDF'lerden oluşan test takımı yeşil. Düzenlenen dosya üç okuyucuda aynı
+                açılır. ğ, ş, İ, ı her kademede doğru yazılır.
+              </dd>
+            </dl>
+          </article>
+
+          <article class="phase" id="a5">
+            <header>
+              <span class="n">5</span>
+              <h3>Doldur ve imzala</h3>
+              <span class="pill later">3–4 gün</span>
+            </header>
+            <dl>
+              <dt>Amaç</dt>
+              <dd>İmzayı bir kez kaydet. Sonra her belgede dokun ve yerleştir.</dd>
+              <dt>İçinde</dt>
+              <dd>
+                <ul>
+                  <li>
+                    <b>İmza oluşturma:</b> kalemle çiz, yaz ya da fotoğrafını yükle. Cihazda saklanır,
+                    birden fazla olabilir, biri varsayılandır.
+                  </li>
+                  <li>
+                    <b>Yerleştirme:</b> imzala düğmesi, sonra sayfada bir dokunuş. Taşınır ve
+                    boyutlanır, her büyütmede keskin kalır.
+                  </li>
+                  <li>
+                    <b>Form doldurma</b> (soru 1): metin alanı, onay kutusu, seçenek, açılır liste.
+                    Alanlar arasında sekmeyle geçiş.
+                  </li>
+                  <li><b>Dürüstlük:</b> bunun görsel bir imza olduğu, sertifikalı olmadığı açıkça yazar.</li>
+                  <li>
+                    <b>Yeni fikir, istersen:</b> paraf. Kayıtlı parafı bütün sayfaların aynı köşesine
+                    tek adımda koyar. Türkiye'deki sözleşmelerde sık gereken bir iş.
+                  </li>
+                </ul>
+              </dd>
+              <dt>Senin bakışın</dt>
+              <dd>Bir.</dd>
+              <dt>Bitti sayılır</dt>
+              <dd class="gate">
+                Kayıtlı imzayla, bir sözleşmeyi açmaktan imzalı kopyayı kaydetmeye kadar en çok beş
+                dokunuş ve 30 saniye. Doldurulan alanlar Acrobat ve Önizleme'de görünür.
+              </dd>
+            </dl>
+          </article>
+
+          <article class="phase" id="a6">
+            <header>
+              <span class="n">6</span>
+              <h3>Sayfalar</h3>
+              <span class="pill later">3–5 gün</span>
+            </header>
+            <dl>
+              <dt>Amaç</dt>
+              <dd>Belgenin sayfalarını masaya yayılmış kâğıtlar gibi düzenlemek.</dd>
+              <dt>İçinde</dt>
+              <dd>
+                <ul>
+                  <li>
+                    <b>Izgara:</b> bütün sayfalar. Tıklayarak, kaydırarak ve çerçeveyle seçim.
+                    Dokunmatikte basılı tutarak.
+                  </li>
+                  <li><b>Sıralama:</b> sürükle, diğer sayfalar yol açar.</li>
+                  <li><b>İşlemler:</b> döndür, sil, çoğalt, yeni belgeye çıkar, boş sayfa ya da dosyadan sayfa ekle.</li>
+                  <li>
+                    <b>Birleştirme:</b> birden çok belge sekmelerde açılır, sayfalar aralarında
+                    taşınır, hepsi tek belgeye birleşir.
+                  </li>
+                  <li><b>Klavye:</b> her işlemin karşılığı.</li>
+                </ul>
+              </dd>
+              <dt>Senin bakışın</dt>
+              <dd>Bir.</dd>
+              <dt>Bitti sayılır</dt>
+              <dd class="gate">
+                200 sayfayı yeniden sıralamak akıcı. Üç dosya birleşince içindekiler, bağlantılar
+                ve form alanları korunur. Her sayfa işlemi geri alınır.
+              </dd>
+            </dl>
+          </article>
+
+          <article class="phase" id="a7">
+            <header>
+              <span class="n">7</span>
+              <h3>Kaydet ve güven</h3>
+              <span class="pill later">3–5 gün</span>
+            </header>
+            <dl>
+              <dt>Amaç</dt>
+              <dd>Kullanıcı işinin kaybolmayacağına ve dosyanın doğru yazıldığına hiç düşünmeden güvenir.</dd>
+              <dt>İçinde</dt>
+              <dd>
+                <ul>
+                  <li>
+                    <b>Kaydet:</b> tarayıcı izin veriyorsa dosyanın üstüne. Kopyasını kaydet, paylaş
+                    (dokunmatikte), yazdır.
+                  </li>
+                  <li>
+                    <b>Doğrulama:</b> dosya teslim edilmeden önce denetlenir. Bir sorun yoksa
+                    görünmez.
+                  </li>
+                  <li>
+                    <b>Otomatik kayıt ve kurtarma:</b> sekme kapanır ya da çöker, geri geldiğinde aynı
+                    belgeler, değişiklikler, geri alma geçmişi ve konum durur.
+                  </li>
+                  <li><b>Bu cihazda saklananlar:</b> görülür ve tek dokunuşla temizlenir.</li>
+                  <li><b>İmzalı dosyalar:</b> kilitli açılır, kilidi açmak uyarır.</li>
+                  <li>
+                    <b>Çevrimdışı:</b> uygulama kurulabilir, ilk açılıştan sonra internetsiz çalışır,
+                    güncelleme "hazır" diye sorar, kendiliğinden değişmez.
+                  </li>
+                </ul>
+              </dd>
+              <dt>Senin bakışın</dt>
+              <dd>Bir.</dd>
+              <dt>Bitti sayılır</dt>
+              <dd class="gate">
+                Testte tarayıcı düzenleme ortasında 20 kez kapatılır, 20 kez iş geri gelir. Kendi
+                adresimiz dışında hiçbir ağ isteği çıkmaz. Çevrimdışı testi yeşil.
+              </dd>
+            </dl>
+          </article>
+
+          <article class="phase" id="a8">
+            <header>
+              <span class="n">8</span>
+              <h3>Cila</h3>
+              <span class="pill later">5–8 gün</span>
+            </header>
+            <dl>
+              <dt>Amaç</dt>
+              <dd>
+                Özenilmiş hissini veren aşama. Eski Recto'da hiç yapılamadı, çünkü yüzey çoktu. Bu
+                aşama kısaltılmaz.
+              </dd>
+              <dt>İçinde</dt>
+              <dd>
+                <ul>
+                  <li>
+                    <b>Durum envanteri:</b> her ekran için boş, yükleniyor, hata, çevrimdışı, uzun ad,
+                    tek sayfa, beş bin sayfa. Tablo halinde, ekran görüntüleriyle.
+                  </li>
+                  <li>
+                    <b>İlk karşılaşma:</b> markanın diliyle tasarlanmış yeni bir örnek PDF. Yaparak
+                    öğretir: "bu cümleyi düzelt", "buraya imza at", "bu sayfayı sil".
+                  </li>
+                  <li>
+                    <b>Küçük etkileşimler:</b> her parçanın üzerine gelme, basma, odak ve sürükleme
+                    hali. Süreler tutarlı.
+                  </li>
+                  <li><b>Hata cümleleri:</b> her hata kodunun bir cümlesi ve bir sonraki adımı var.</li>
+                  <li>
+                    <b>Erişilebilirlik:</b> ana akış klavyeyle baştan sona, ekran okuyucu adları,
+                    kontrast AA, 44 piksellik dokunma alanları, yüksek kontrast modu.
+                  </li>
+                  <li>
+                    <b>Performans bütçeleri:</b> ilk yükleme boyutu, açılış süresi, kaydırma, kalem
+                    gecikmesi ve bellek her kontrol turunda ölçülür.
+                  </li>
+                  <li><b>Tarayıcılar:</b> Chrome, Edge, Safari (Mac ve iPad), Firefox'ta tam test.</li>
+                  <li>
+                    <b>Dil turu:</b> her metin, ekranında, iki dilde okunur.
+                  </li>
+                  <li>
+                    <b>Taze göz:</b> işi yapmamış bağımsız bir eleştirmen her ekranı ölçütlere göre
+                    inceler. Sonra sen.
+                  </li>
+                  <li>
+                    <b>Bir haftalık kullanım:</b> kendi gerçek belgelerinle kullanırsın. Seni başka
+                    araca döndüren her şey yayından önce düzelir.
+                  </li>
+                </ul>
+              </dd>
+              <dt>Senin bakışın</dt>
+              <dd>İki, artı bir haftalık kullanım.</dd>
+              <dt>Bitti sayılır</dt>
+              <dd class="gate">"Bitmiş" listesinin 1'den 10'a kadar olan maddeleri kanıtıyla işaretli.</dd>
+            </dl>
+          </article>
+
+          <article class="phase" id="a9">
+            <header>
+              <span class="n">9</span>
+              <h3>Yayın</h3>
+              <span class="pill later">2–3 gün</span>
+            </header>
+            <dl>
+              <dt>Amaç</dt>
+              <dd>Yeni Recto ana adreste. Etrafındaki her şey ürünle aynı özende.</dd>
+              <dt>İçinde</dt>
+              <dd>
+                <ul>
+                  <li><b>Geçiş:</b> yeni uygulama ana adrese gelir, eskisi kalkar.</li>
+                  <li><b>Telefon:</b> soru 3'teki karara göre.</li>
+                  <li>
+                    <b>README için malzeme:</b> ekran görüntüleri ve kısa bir ekran kaydı. Metni sen
+                    yazarsın, ben yalnızca görselleri ve doğru bilgiyi hazırlarım.
+                  </li>
+                  <li><b>Marka dosyaları:</b> paylaşım görseli, simge takımı, repo açıklaması.</li>
+                  <li>
+                    <b>Repo düzeni:</b> eski belgeler arşive, kısa katkı rehberi, lisans ve üçüncü
+                    taraf bildirimleri (PDFium, yazı tipleri).
+                  </li>
+                  <li><b>Sürüm:</b> 1.0.0 etiketi ve kısa sürüm notu.</li>
+                  <li>
+                    <b>O gün soracaklarım:</b> kendi alan adı ister misin, eski uygulamada cihazda
+                    saklanan belgeler için ne yapalım.
+                  </li>
+                </ul>
+              </dd>
+              <dt>Senin bakışın</dt>
+              <dd>Bir, yayın öncesi son kontrol.</dd>
+              <dt>Bitti sayılır</dt>
+              <dd class="gate">On bir maddenin hepsi işaretli. Bağlantıyı birine gönderirsin.</dd>
+            </dl>
+          </article>
+
+          <article class="phase" id="a10">
+            <header>
+              <span class="n">10</span>
+              <h3>1.0'dan sonra</h3>
+              <span class="pill later">Dalga dalga</span>
+            </header>
+            <dl>
+              <dt>Kural</dt>
+              <dd>
+                Her özellik uygulama içindeki bir anahtarın arkasında gelir. Sen görüp onaylayınca
+                açılır. Aynı anda bir tane.
+              </dd>
+              <dt>Dalga 1</dt>
+              <dd>
+                PDF düzenlemeye en yakın olanlar: kement, karartma, böl, kırp, yeniden
+                boyutlandır, parola, belge bilgisi, içindekileri düzenleme.
+              </dd>
+              <dt>Dalga 2</dt>
+              <dd>
+                Sayfa numarası ve filigran, küçültülmüş kopya, düzleştirme, görsel olarak kaydetme,
+                damgalar, komut paleti.
+              </dd>
+              <dt>Dalga 3</dt>
+              <dd>Telefon sürümü, düzenlemeyle birlikte.</dd>
+              <dt>Dalga 4</dt>
+              <dd>
+                Dönüştürme: görsellerden PDF, metin ve Markdown'dan PDF, metin tanıma. Office en
+                sonda, kalkabilir.
+              </dd>
+            </dl>
+          </article>
+        </section>
+
+        <section id="dilim">
+          <h2>Bir dilim nasıl kapanır</h2>
+          <p class="prose">
+            Görünür her iş bu sekiz adımdan geçmeden "bitti" denmez. Onayından sonra görünüşü
+            değiştiren hiçbir şey sana gösterilmeden birleşmez.
+          </p>
+          <ol class="checks">
+            <li data-n="1">Önizleme adresinde, gerçek bir dosyayla uçtan uca çalışıyor.</li>
+            <li data-n="2">
+              Masaüstü (1440×900) ve tablet (1180×820, dokunmatik) ekran görüntülerine ben baktım.
+            </li>
+            <li data-n="3">Boş, yükleniyor ve hata halleri var.</li>
+            <li data-n="4">Türkçe ve İngilizce tam.</li>
+            <li data-n="5">Klavyeyle yapılabiliyor, adlar ekran okuyucuda doğru.</li>
+            <li data-n="6">Mantığın testi ve akışın uçtan uca bir testi var, kontroller yeşil.</li>
+            <li data-n="7">Bağımsız tasarım eleştirmeni baktı, bulduğu düzeltildi.</li>
+            <li data-n="8">Sen gördün ve evet dedin.</li>
+          </ol>
+        </section>
+
+        <section id="duzen">
+          <h2>Çalışma düzeni</h2>
+          <div class="prose">
+            <p>
+              Cumartesi 07:00'ye kadar, gözünü gerektirmeyen her işi paralel yürütüyorum.
+              Arayüzsüz çekirdekler ve seçenek üretimi böyle işlerdir: biri diğerini beklemez ve
+              senin kararına dokunmaz. Görünür arayüz işleri sırayla yürür, çünkü her biri bir
+              öncekinin onaylanmış tasarımına dayanır ve senin gözün tek.
+            </p>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Hat</th>
+                  <th>Ne taşıyor</th>
+                  <th>Durum</th>
+                  <th>Gözün gerekir mi</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="k">Motor köprüsü</td>
+                  <td>PDF açma ve sayfa çizme</td>
+                  <td><span class="pill ok">Bitti, kontrolde</span></td>
+                  <td>Hayır</td>
+                </tr>
+                <tr>
+                  <td class="k">Görüntüleyici</td>
+                  <td>Kaydırma, yakınlaştırma, arama, hareket ölçüleri</td>
+                  <td><span class="pill ok">Bitti, denetimde</span></td>
+                  <td>Hayır</td>
+                </tr>
+                <tr>
+                  <td class="k">Önizleme adresi</td>
+                  <td>/recto/next/ ve sürüm damgası</td>
+                  <td><span class="pill">Sürüyor</span></td>
+                  <td>Hayır</td>
+                </tr>
+                <tr>
+                  <td class="k">Cam prototipi</td>
+                  <td>Kendi motorumuzla birleşen, ayrılan, esneyen cam</td>
+                  <td><span class="pill">Sürüyor</span></td>
+                  <td>Evet, sonunda</td>
+                </tr>
+                <tr>
+                  <td class="k">Yerleşim yönleri</td>
+                  <td>Üç yön, üçer ekran</td>
+                  <td><span class="pill ok">Hazır</span></td>
+                  <td>Evet, sonunda</td>
+                </tr>
+                <tr>
+                  <td class="k">Dosyalar ve çalışma alanı</td>
+                  <td>Açık belgeler, son dosyalar, sekmeler</td>
+                  <td><span class="pill later">Sıradaki</span></td>
+                  <td>Hayır</td>
+                </tr>
+                <tr>
+                  <td class="k">Mürekkep çekirdeği</td>
+                  <td>Kalem matematiği, kayıtlı kalemler, şekil tanıma, silgi, giriş kuralları</td>
+                  <td><span class="pill later">Sıradaki</span></td>
+                  <td>Hayır</td>
+                </tr>
+                <tr>
+                  <td class="k">İşaret deposu</td>
+                  <td>İşaretler, seçim, geometri, geri alma</td>
+                  <td><span class="pill later">Sıradaki</span></td>
+                  <td>Hayır</td>
+                </tr>
+                <tr>
+                  <td class="k">Metin düzenleme çekirdeği</td>
+                  <td>Düzenleme modeli, satır kırma, imleç eşlemesi</td>
+                  <td><span class="pill later">Sıradaki</span></td>
+                  <td>Hayır</td>
+                </tr>
+                <tr>
+                  <td class="k">İmza deposu</td>
+                  <td>Kayıtlı imzalar, yerleştirme</td>
+                  <td><span class="pill later">Sıradaki</span></td>
+                  <td>Hayır</td>
+                </tr>
+                <tr>
+                  <td class="k">Oturum ve kaydet</td>
+                  <td>Otomatik kayıt, kurtarma, kaydetme ve doğrulama</td>
+                  <td><span class="pill later">Sıradaki</span></td>
+                  <td>Hayır</td>
+                </tr>
+                <tr>
+                  <td class="k">Sayfa düzeni çekirdeği</td>
+                  <td>Izgara mantığı, sürükleme geometrisi, sayfa işlemleri</td>
+                  <td><span class="pill later">Sıradaki</span></td>
+                  <td>Hayır</td>
+                </tr>
+                <tr>
+                  <td class="k">Seçenek üretimi</td>
+                  <td>Kalem araç çubuğu, simge adayları, örnek PDF taslağı</td>
+                  <td><span class="pill later">Yön seçilince</span></td>
+                  <td>Evet</td>
+                </tr>
+                <tr>
+                  <td class="k">Arayüz dilimleri</td>
+                  <td>Aşama 2'den 9'a, sırayla</td>
+                  <td><span class="pill later">Tasarım onayından sonra</span></td>
+                  <td>Evet, her biri</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="prose">
+            <h3>Bütçe</h3>
+            <ul>
+              <li>Cumartesi 07:00'den sonra aynı anda bir ya da iki ajan.</li>
+              <li>
+                Her ajan tek bir sonuçla ve sahip olduğu dosyalarla çalışır. Sonucu yazılamayan iş
+                başlatılmaz.
+              </li>
+              <li>Yapan ajanlar yapım katmanında, okuyanlar okuma katmanında. Ben planlar, denetler, birleştiririm.</li>
+              <li>
+                PR kontrolü birkaç dakika. Üç tarayıcılı tam test yalnızca <code>main</code>
+                üzerinde ve istenince.
+              </li>
+            </ul>
+            <h3>Hafıza</h3>
+            <p>
+              Kararlar ve bu yol haritası repoda <code>docs/restart/</code> altında durur. Her
+              aşama kapanınca orası güncellenir. Yeni bir oturum yalnızca o klasörü okuyarak
+              kaldığımız yerden devam edebilir.
+            </p>
+          </div>
+        </section>
+
+        <section id="riskler">
+          <h2>Riskler</h2>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Risk</th>
+                  <th>Önlem</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="k">Kapsam yeniden büyür</td>
+                  <td>
+                    1.0 listesi onayınla donar. Yeni fikir "sonra" listesine yazılır. Bir şeyin
+                    1.0'a girmesi için bir şeyin çıkması gerekir.
+                  </td>
+                </tr>
+                <tr>
+                  <td class="k">Proje yarım kalır</td>
+                  <td>
+                    Her aşama önizleme adresinde kullanılabilir bir halle biter. Sıra önceliklerine
+                    göre olduğu için nerede durursak duralım elde bütün bir ürün vardır.
+                  </td>
+                </tr>
+                <tr>
+                  <td class="k">Tasarım oturmaz</td>
+                  <td>
+                    Seçenekler gerçek ekran olarak, iki ya da üç tane gelir. İki turda oturmazsa
+                    yöntemi değiştiririm: beğendiğin uygulamaları gösterirsin, oradan kurarım.
+                  </td>
+                </tr>
+                <tr>
+                  <td class="k">iPad'de kalem gecikir</td>
+                  <td>
+                    Üçüncü aşamanın ilk günü, arayüz kurulmadan önce senin cihazında ölçülür. Sorun
+                    varsa çözüm o gün aranır, sona kalmaz.
+                  </td>
+                </tr>
+                <tr>
+                  <td class="k">Gerçek cihazı deneyemem</td>
+                  <td>
+                    Kısa cihaz bakışların ve sürüm damgası. Ben dokunmatik öykünmesiyle ve WebKit
+                    testleriyle çalışırım, kalanını sen görürsün.
+                  </td>
+                </tr>
+                <tr>
+                  <td class="k">Metin düzenleme beklentisi</td>
+                  <td>
+                    Sınırlar arayüzde açıkça söylenir. Gerçek PDF'lerden oluşan test takımı her
+                    değişiklikte koşar.
+                  </td>
+                </tr>
+                <tr>
+                  <td class="k">Cam yavaşlatır</td>
+                  <td>
+                    Karar prototipi kendi tabletinde gördükten sonra. Camsız hal de baştan
+                    tasarlanmış bir seçenektir, yedek görünüm değil.
+                  </td>
+                </tr>
+                <tr>
+                  <td class="k">Eski koddan borç taşınır</td>
+                  <td>
+                    Kod dilim dilim kopyalanır ve temizlenir. Yeni uygulama eskisinden hiçbir şey
+                    içe aktarmaz. Riskli taşımalara bağımsız bir inceleme bakar.
+                  </td>
+                </tr>
+                <tr>
+                  <td class="k">İki uygulama aynı adreste</td>
+                  <td>
+                    Ayrı saklama anahtarları kuruldu. Eski uygulamanın önbelleğinin önizlemeyi
+                    örtmemesi önizleme hattının işi.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="payin">
+          <h2>Senin payın</h2>
+          <p class="prose">
+            Elle iş bırakmıyorum. Senden istediğim bakmak, seçmek ve cihazda denemek.
+          </p>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Aşama</th>
+                  <th>Neye bakarsın</th>
+                  <th>Kaç bakış</th>
+                </tr>
+              </thead>
+              <tbody class="num">
+                <tr>
+                  <td class="k">1</td>
+                  <td>Yerleşim yönü ve cam, kalem araç çubuğu ve simgeler, üç gerçek ekran</td>
+                  <td>3</td>
+                </tr>
+                <tr>
+                  <td class="k">2</td>
+                  <td>Açılış ve okuma, masaüstü ve tablet</td>
+                  <td>2</td>
+                </tr>
+                <tr>
+                  <td class="k">3</td>
+                  <td>Kalemin hissi, araç çubuğu, son hali</td>
+                  <td>3</td>
+                </tr>
+                <tr>
+                  <td class="k">4</td>
+                  <td>Metin düzenleme, görseller</td>
+                  <td>2</td>
+                </tr>
+                <tr>
+                  <td class="k">5, 6, 7</td>
+                  <td>İmza ve form, sayfalar, kaydet</td>
+                  <td>3</td>
+                </tr>
+                <tr>
+                  <td class="k">8</td>
+                  <td>Cila turu, sonra bir hafta kendi işinde kullanım</td>
+                  <td>2</td>
+                </tr>
+                <tr>
+                  <td class="k">9</td>
+                  <td>Yayın öncesi son kontrol</td>
+                  <td>1</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="prose note">
+            Bunların dışında yalnızca README senin. Bir şey yanlış göründüğünde ekran görüntüsü ve
+            bir cümle yeter. Hangi sürüme baktığını damgadan ben anlarım.
+          </p>
+        </section>
+
+        <section id="sorular">
+          <h2>Sorular ve onay</h2>
+          <div class="q">
+            <h3>1. Form doldurma 1.0'da olsun mu?</h3>
+            <ol>
+              <li>
+                <span class="pick">Evet, imzayla aynı aşamada (önerim).</span> İmzalanan belgelerin
+                çoğunda doldurulacak alan da olur. Motor tarafı sağlam, arayüzü orta boy bir iş.
+              </li>
+              <li>Sonra, anahtarla.</li>
+            </ol>
+          </div>
+          <div class="q">
+            <h3>2. Görselleri düzenleme 1.0'da olsun mu?</h3>
+            <ol>
+              <li>
+                <span class="pick">Evet (önerim).</span> "Her yönüne dokunmak" metni ve sayfaları
+                kapsıyorsa görseli de kapsar: taşı, boyutlandır, değiştir, ekle.
+              </li>
+              <li>Sonra, anahtarla.</li>
+            </ol>
+          </div>
+          <div class="q">
+            <h3>3. Yayın günü telefondan gelen ne görsün?</h3>
+            <ol>
+              <li>
+                <span class="pick">Yeni tasarımla aç, oku, bul (önerim).</span> Düzenleme yok.
+                Okuma çerçevesi zaten dar ekrana uyacak şekilde kurulacağı için ek maliyeti düşük.
+                Telefonun tam sürümü dalga 3'te gelir.
+              </li>
+              <li>Eski telefon sürümü bir süre daha kalsın.</li>
+              <li>"Tablette ya da bilgisayarda aç" diyen tek bir ekran.</li>
+            </ol>
+          </div>
+
+          <div class="prose">
+            <h3>İtirazın yoksa böyle varsayıyorum</h3>
+            <ul>
+              <li>Yazı: Funnel Display ve Funnel Sans. Mavi: Öğle. Önce açık tema, gece karşılığıyla.</li>
+              <li>Kement 1.0'dan sonra, ilk dalganın başında.</li>
+              <li>Metin tanıma en son dalgada, kamerayla tarama çıktı.</li>
+              <li>Aşama sırası yukarıdaki gibi: okuma, kalem, metin, imza, sayfalar, kaydet.</li>
+            </ul>
+            <h3>Onaylarsan</h3>
+            <ol>
+              <li>Bu yol haritasını repoya kaydederim ve 1.0 listesini dondururum.</li>
+              <li>"Sıradaki" yazan çekirdek hatlarını Cumartesi 07:00'ye kadar paralel yürütürüm.</li>
+              <li>İlk bakışın: üç yerleşim yönü ve cam prototipi. İkisi de bugün gelir.</li>
+            </ol>
+          </div>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>
