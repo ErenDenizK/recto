@@ -92,3 +92,16 @@ describe('solve: the analytic solution', () => {
     }
   });
 });
+
+describe('mass (MOT-18)', () => {
+  it('normalises mass: k, c and m move exactly as k / m and c / m', () => {
+    const heavy: Spring = { stiffness: 2 * 305, damping: 2 * 34.9, mass: 2 };
+    const unit: Spring = { stiffness: 305, damping: 34.9 };
+    for (const t of [0.01, 0.1, 0.3]) {
+      const [xh, vh] = solve(heavy, 1, -4, t);
+      const [xu, vu] = solve(unit, 1, -4, t);
+      expect(xh).toBeCloseTo(xu, 12);
+      expect(vh).toBeCloseTo(vu, 12);
+    }
+  });
+});
