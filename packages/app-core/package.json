@@ -11,9 +11,9 @@
       "types": "./src/index.ts",
       "import": "./src/index.ts"
     },
-    "./engine": {
-      "types": "./src/engine/index.ts",
-      "import": "./src/engine/index.ts"
+    "./*": {
+      "types": "./src/*/index.ts",
+      "import": "./src/*/index.ts"
     }
   },
   "scripts": {
@@ -23,6 +23,10 @@
   },
   "dependencies": {
     "@pdf-editor/document-model": "workspace:*",
-    "@pdf-editor/engine": "workspace:*"
+    "@pdf-editor/engine": "workspace:*",
+    "zustand": "^5.0.15"
+  },
+  "devDependencies": {
+    "@embedpdf/pdfium": "2.15.1"
   }
 }

@@ -1,0 +1,722 @@
+/**
+ * Workspace state: the document model (`@pdf-editor/document-model`, ADR-0005) is the source of
+ * truth. The store holds the undo `History`; `workspace` is always `history.present.workspace`.
+ * Every mutating action pushes a labelled history entry. One vanilla store (`zustand/vanilla`,
+ * no React binding; the app subscribes its own way).
+ *
+ * Next to the model, the store keeps the original file facts the model deliberately does not
+ * carry (name, size, modified date). They never change once known, so they live outside
+ * history.
+ *
+ * Engine lifetime: a source stays open in the PDFium worker while any history entry
+ * references it (undo can bring it back); it is closed once history no longer does. A source
+ * that only history references (a closed document) is parked: closed in the worker with its
+ * bytes kept, and opened again when undo shows it (PF-18).
+ *
+ * Composed operations (`applyComposed`) run an async prelude first (open files in the engine,
+ * ask the user something) and then commit one model operation as a single history entry:
+ * dropping a PDF into a document is one undo step, not "open" plus "insert".
+ *
+ * Work in progress: a source opened by an operation that has not committed yet is in no
+ * history entry, so garbage collection (run by every commit, including other operations'
+ * commits) would drop it. The operation that creates it owns a `ProtectionLease`;
+ * `loadSources` protects each id it creates under the caller's lease the moment it exists,
+ * and only that lease's `release()` lifts it. The protections are reference counts, so one
+ * operation finishing never unprotects what another one is still preparing.
+ *
+ * History labels are words the app shows (the History list, "Undo Rotate"), so the app gives
+ * them (`setHistoryWording`); this module only says what happened (`HistoryLabel`).
+ *
+ * Ported from the old app's `state/workspace-store.ts` without the Lock (no Lock in the new
+ * app's features), the per-document colour tags (old design), image pages and their blobs
+ * (PDF from images is Later; the images lane adds its own blobs here) and stamp blobs (stamps
+ * are Later).
+ */
+import {
+  addSource,
+  closeDocument as closeDocumentOp,
+  createHistory,
+  createRandomIdGenerator,
+  createWorkspace,
+  DEFAULT_COALESCE_WINDOW_MS,
+  deletePages as deletePagesOp,
+  type DocumentId,
+  duplicatePages as duplicatePagesOp,
+  type EngineEdit,
+  type History,
+  historyMetaOf,
+  type IdGenerator,
+  jumpTo as jumpToOp,
+  movePages as movePagesOp,
+  type PageId,
+  type PageTarget,
+  pushHistory,
+  redo as redoOp,
+  removeSourceIfUnreferenced,
+  rotatePages as rotatePagesOp,
+  setActiveDocument,
+  type SourceId,
+  type SourceInput,
+  undo as undoOp,
+  type VirtualDocument,
+  type Workspace,
+} from '@pdf-editor/document-model';
+import { createStore } from 'zustand/vanilla';
+
+import { type EngineFailure, getEngineService, type OpenedSource } from '../engine';
+
+export interface SourceFileInfo {
+  readonly name: string;
+  readonly size: number;
+  readonly lastModified: number;
+}
+
+export interface OpenFilesReport {
+  readonly opened: readonly { readonly name: string; readonly documentId: DocumentId }[];
+  /** Files that did not open, with the engine's failure code (the app words it). */
+  readonly skipped: readonly { readonly name: string; readonly error: EngineFailure }[];
+}
+
+/** What a history entry the store makes itself records; the app words it. */
+export type HistoryLabel =
+  | { readonly kind: 'start' }
+  | { readonly kind: 'open' | 'close'; readonly name: string }
+  | { readonly kind: 'move' | 'rotate' | 'delete' | 'duplicate'; readonly count: number };
+
+/** Until the app gives its words: a stable code, e.g. `open:report.pdf`, `rotate:2`. */
+const codeWording = (label: HistoryLabel): string =>
+  label.kind === 'start'
+    ? 'start'
+    : `${label.kind}:${'name' in label ? label.name : String(label.count)}`;
+
+let wording: (label: HistoryLabel) => string = codeWording;
+
+/**
+ * Sets how the store words the history entries it makes (the app's translated messages).
+ * Entries already made keep their words; null goes back to the codes.
+ */
+export function setHistoryWording(words: ((label: HistoryLabel) => string) | null): void {
+  wording = words ?? codeWording;
+}
+
+/**
+ * Garbage-collection protection held by one operation for the sources it created but has not
+ * committed yet (see the module comment). `openFiles` and `applyComposed` create one per run
+ * and release it after their commit (or when they give up).
+ */
+export interface ProtectionLease {
+  /** True once released; ids created under a released lease are not protected. */
+  readonly released: boolean;
+  /** Lifts every protection this lease holds (idempotent). */
+  release(): void;
+}
+
+/** Files opened by the engine but not yet added to the model (see `loadSources`). */
+export interface LoadedSources {
+  readonly loaded: readonly { readonly file: File; readonly source: OpenedSource }[];
+  readonly skipped: readonly { readonly name: string; readonly error: EngineFailure }[];
+}
+
+export interface WorkspaceState {
+  readonly history: History;
+  /** Always `history.present.workspace`. */
+  readonly workspace: Workspace;
+  /** File facts of every source the store holds (open, parked or protected). */
+  readonly files: Readonly<Record<SourceId, SourceFileInfo>>;
+  /** Files being read or opened by the engine right now. */
+  readonly opening: number;
+  /**
+   * Sources whose engine document currently holds at least one engine edit (annotations, text
+   * and image edits), so save serializes them through the engine rather than reusing the
+   * original bytes. `applyEngineEdit` adds the sources of a committed edit; whoever runs engine
+   * edits keeps the set equal to the sources it holds edits for (with `setState`), so a
+   * source leaves it once every edit was undone in the engine, and when it is closed.
+   */
+  readonly dirtySources: ReadonlySet<SourceId>;
+
+  /**
+   * Opens files as documents, one history entry ("open") and one document each, in the given
+   * order, and makes the first one active. A password-protected file asks through the engine's
+   * password prompt (`setPasswordPrompt`; `requestPassword` queues the questions for the app),
+   * and is skipped as `password-cancelled` when the person skips it (`password-required` with no
+   * prompt set); a file that does not open is in `skipped` with its failure code.
+   */
+  openFiles: (files: readonly File[]) => Promise<OpenFilesReport>;
+  /**
+   * Opens files in the engine and registers their file facts, without touching the model or
+   * history. Each opened source is protected under `lease` as soon as it is registered; add it
+   * with `addLoadedSource` inside an operation (usually the `applyComposed` that owns the
+   * lease). Sources never added are closed once the lease is released.
+   */
+  loadSources: (
+    files: readonly File[],
+    lease: ProtectionLease,
+    options?: {
+      /**
+       * The id to open each file under (by position), instead of a new one: a session restore
+       * reopens kept sources under the ids their snapshot refers to.
+       */
+      readonly sourceIds?: readonly (SourceId | undefined)[];
+    },
+  ) => Promise<LoadedSources>;
+  /**
+   * Replaces the whole history (a session restore, ADR-0032 §2.5): the sources it refers to
+   * must be loaded and protected first.
+   */
+  replaceHistory: (history: History) => void;
+  /**
+   * Runs `task` with a fresh protection lease (for `loadSources` outside an `applyComposed`),
+   * released after it, when garbage collection runs.
+   */
+  withLease: <T>(task: (lease: ProtectionLease) => Promise<T>) => Promise<T>;
+  /** Closes a document (one history entry: undo brings it back). */
+  closeDocument: (id: DocumentId) => void;
+  /** Makes a document the active one (not a history step). */
+  setActive: (id: DocumentId) => void;
+  /**
+   * Moves document `id` to position `to` of `documentOrder`. Order is UI state kept in the
+   * snapshot, not a history step. Returns whether it moved.
+   */
+  reorderDocuments: (id: DocumentId, to: number) => boolean;
+  movePages: (
+    pageIds: readonly PageId[],
+    target: PageTarget,
+    options?: { readonly label?: string; readonly coalesceKey?: string },
+  ) => boolean;
+  rotatePages: (pageIds: readonly PageId[], delta: number) => boolean;
+  deletePages: (pageIds: readonly PageId[]) => boolean;
+  duplicatePages: (pageIds: readonly PageId[]) => boolean;
+  /**
+   * Commits any model operation (or a composition of several) as one labelled history entry.
+   * The operation receives the store's id generator for new pages and documents. A label
+   * function is called after the operation ran, for labels that depend on the outcome.
+   * Returns false when the operation threw or changed nothing.
+   */
+  applyOperation: (
+    operation: (ws: Workspace, ids: IdGenerator) => Workspace,
+    label: string | (() => string),
+    options?: { readonly coalesceKey?: string },
+  ) => boolean;
+  /**
+   * `applyOperation` with an async prelude: awaits `prelude` (open files, ask the user), then
+   * commits `operation` with the prelude's result as one history entry. A prelude that
+   * resolves to `undefined` cancels. The prelude receives the operation's lease: pass it to
+   * `loadSources` so what the prelude opens survives other operations' commits until this one
+   * has committed. Resolves to whether a change was committed.
+   */
+  applyComposed: <P>(
+    prelude: (lease: ProtectionLease) => Promise<P | undefined>,
+    operation: (ws: Workspace, ids: IdGenerator, prelude: P) => Workspace,
+    label: string | ((prelude: P) => string),
+  ) => Promise<boolean>;
+  /**
+   * Records content edits the engine has already executed (annotations, text edits) as one
+   * labelled history entry: appends them, each with its `inverse`, to `Workspace.engineEdits`
+   * and marks their sources dirty. Undo and redo move between snapshots; whoever executes
+   * engine edits replays the difference through the engine. With `coalesceKey`, a push that
+   * coalesces with the present entry (same key within the 800 ms window) may replace the
+   * present entry's last edit by `merge(last, next)`. `coalesceWindowMs` replaces the 800 ms
+   * window for callers that decide on joining themselves (a pen burst). Returns false when
+   * nothing was committed.
+   */
+  applyEngineEdit: (
+    edits: EngineEdit | readonly EngineEdit[],
+    label: string,
+    options?: {
+      readonly coalesceKey?: string;
+      readonly coalesceWindowMs?: number;
+      readonly merge?: (previous: EngineEdit, next: EngineEdit) => EngineEdit | undefined;
+    },
+  ) => boolean;
+  /** Steps back; returns the label of the step undone, or undefined when there was none. */
+  undo: () => string | undefined;
+  /** Steps forward; returns the label of the step redone, or undefined when there was none. */
+  redo: () => string | undefined;
+  jumpTo: (index: number) => void;
+}
+
+const ids: IdGenerator = createRandomIdGenerator();
+
+/**
+ * Sources protected by running operations, with the number of leases holding each. Garbage
+ * collection keeps every id in here.
+ */
+const protections = new Map<SourceId, number>();
+
+function protect(id: SourceId): void {
+  protections.set(id, (protections.get(id) ?? 0) + 1);
+}
+
+function unprotect(id: SourceId): void {
+  const count = protections.get(id);
+  if (count === undefined) return;
+  if (count <= 1) protections.delete(id);
+  else protections.set(id, count - 1);
+}
+
+class Lease implements ProtectionLease {
+  private readonly held: SourceId[] = [];
+  private done = false;
+
+  get released(): boolean {
+    return this.done;
+  }
+
+  /** Protects `id` for this lease's owner; false when the lease was already released. */
+  hold(id: SourceId): boolean {
+    if (this.done) return false;
+    protect(id);
+    this.held.push(id);
+    return true;
+  }
+
+  release(): void {
+    if (this.done) return;
+    this.done = true;
+    for (const id of this.held) unprotect(id);
+    this.held.length = 0;
+  }
+}
+
+/** Only leases made by this store can hold ids. */
+function asLease(lease: ProtectionLease): Lease {
+  if (!(lease instanceof Lease)) throw new Error('Not a workspace store lease');
+  return lease;
+}
+
+/** Stable key for a set of pages; used to coalesce repeated edits of one selection. */
+function selectionKey(pageIds: readonly PageId[]): string {
+  return [...pageIds].sort().join(',');
+}
+
+function toSourceInput(opened: OpenedSource): SourceInput {
+  const doc = opened.document;
+  return {
+    name: opened.name,
+    byteLength: opened.byteLength,
+    pageCount: doc.pageCount,
+    pages: doc.pages,
+    fingerprint: doc.fingerprint,
+    flags: doc.flags,
+    metadata: doc.metadata,
+    outline: doc.outline,
+  };
+}
+
+function initialHistory(): History {
+  return createHistory(createWorkspace(), wording({ kind: 'start' }), Date.now());
+}
+
+/**
+ * Adds a loaded source to the model (inside an operation). Returns the new workspace and the
+ * document that shows the source's pages.
+ */
+export function addLoadedSource(
+  ws: Workspace,
+  source: OpenedSource,
+  idGenerator: IdGenerator,
+): { readonly workspace: Workspace; readonly documentId: DocumentId } {
+  // The engine's id is the handle to the open document (and its retained bytes).
+  const r = addSource(ws, toSourceInput(source), idGenerator, { sourceId: source.id });
+  return { workspace: r.workspace, documentId: r.documentId };
+}
+
+/** Sources referenced by a document, in page order of first appearance. */
+export function documentSources(doc: VirtualDocument): SourceId[] {
+  const seen = new Set<SourceId>();
+  for (const page of doc.pages) if (page.ref.kind === 'source') seen.add(page.ref.source);
+  return [...seen];
+}
+
+/** Sources being opened again after an undo showed them (one reopen per source at a time). */
+const reopening = new Set<SourceId>();
+
+export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
+  /** Applies a model operation; model misuse is reported, never thrown into the UI. */
+  const commit = (
+    operation: (ws: Workspace) => Workspace,
+    label: string,
+    coalesceKey?: string,
+    coalesceWindowMs?: number,
+  ): boolean => {
+    const { history, workspace } = get();
+    let next: Workspace;
+    try {
+      next = operation(workspace);
+    } catch (error) {
+      console.warn(`${label} failed`, error);
+      return false;
+    }
+    if (next === workspace) return false;
+    // Where the step happened, for undo's reveal and the History list.
+    const meta = historyMetaOf(workspace, next);
+    const pushed = pushHistory(history, next, label, {
+      ...(coalesceKey === undefined ? {} : { coalesceKey }),
+      ...(coalesceWindowMs === undefined ? {} : { coalesceWindowMs }),
+      ...(Object.keys(meta).length === 0 ? {} : { meta }),
+    });
+    set({ history: pushed, workspace: pushed.present.workspace });
+    collectGarbage();
+    return true;
+  };
+
+  /** Replaces the present snapshot without an undo step (tab activation, tab order). */
+  const replacePresent = (next: Workspace): void => {
+    const { history, workspace } = get();
+    if (next === workspace) return;
+    set({
+      history: { ...history, present: { ...history.present, workspace: next } },
+      workspace: next,
+    });
+  };
+
+  const moveHistory = (next: History): boolean => {
+    if (next === get().history) return false;
+    set({ history: next, workspace: next.present.workspace });
+    collectGarbage();
+    return true;
+  };
+
+  /** Every source some history entry or a running operation still needs. */
+  const liveSources = (): Set<string> => {
+    const { history } = get();
+    const live = new Set<string>(protections.keys());
+    for (const entry of [...history.past, history.present, ...history.future]) {
+      for (const id of Object.keys(entry.workspace.sources)) live.add(id);
+    }
+    return live;
+  };
+
+  /**
+   * Sources only history references (a closed document undo can bring back) are parked:
+   * closed in the engine, bytes kept (PF-18). A parked source the workspace shows again is
+   * opened again at once rather than on its first render.
+   * The source's engine edits are not replayed here yet: the markup lane adds that, as the old
+   * app's `annotations/edit-runner.ts` did (`scheduleReconcile`).
+   */
+  const syncParking = (): void => {
+    const held = Object.keys(get().files) as SourceId[];
+    // No file, nothing to park: the engine is not asked for (nor needed: it may not be set up).
+    if (held.length === 0) return;
+    const engine = getEngineService();
+    const live = liveSources();
+    const shown = get().workspace.sources;
+    for (const id of held) {
+      if (protections.has(id)) continue;
+      if (!(id in shown)) {
+        if (live.has(id)) void engine.park(id);
+      } else if (engine.isParked(id) && !reopening.has(id)) {
+        reopening.add(id);
+        void engine
+          .ensureOpen(id)
+          .then(
+            (reopened) => {
+              if (!reopened.ok) console.warn(`Reopening ${id} failed`, reopened.error);
+              // A redo closed the document again while it reopened: park it again.
+              else if (get().workspace.sources[id] === undefined && get().files[id] !== undefined) {
+                void engine.park(id);
+              }
+            },
+            (error: unknown) => console.warn(`Reopening ${id} failed`, error),
+          )
+          // Whatever happened, a later commit may try again.
+          .finally(() => reopening.delete(id));
+      }
+    }
+  };
+
+  /** Closes engine sources that no history entry references any more; parks the rest. */
+  const collectGarbage = (): void => {
+    const { files } = get();
+    const live = liveSources();
+    const dead = (Object.keys(files) as SourceId[]).filter((id) => !live.has(id));
+    if (dead.length > 0) {
+      for (const id of dead) void getEngineService().close(id);
+      const deadSet = new Set<string>(dead);
+      const dirty = get().dirtySources;
+      set({
+        files: Object.fromEntries(Object.entries(files).filter(([id]) => !deadSet.has(id))),
+        ...(dead.some((id) => dirty.has(id))
+          ? { dirtySources: new Set([...dirty].filter((id) => !deadSet.has(id))) }
+          : {}),
+      });
+    }
+    syncParking();
+  };
+
+  const loadSources = async (
+    files: readonly File[],
+    protection: ProtectionLease,
+    options: { readonly sourceIds?: readonly (SourceId | undefined)[] } = {},
+  ): Promise<LoadedSources> => {
+    const lease = asLease(protection);
+    if (files.length === 0) return { loaded: [], skipped: [] };
+    const service = getEngineService();
+    set((s) => ({ opening: s.opening + files.length }));
+    // Open in parallel; report in the order the files were given.
+    const pending = files.map((file, index) => ({
+      file,
+      result: service.open(file, undefined, options.sourceIds?.[index]),
+    }));
+    const loaded: { file: File; source: OpenedSource }[] = [];
+    const skipped: { name: string; error: EngineFailure }[] = [];
+    for (const { file, result: promise } of pending) {
+      const result = await promise;
+      set((s) => ({ opening: Math.max(0, s.opening - 1) }));
+      if (!result.ok) {
+        skipped.push({ name: file.name, error: result.error });
+        continue;
+      }
+      const source = result.value;
+      // Not in any history entry yet: protect it from garbage collection for the owner of the
+      // lease (openFiles, applyComposed) until it has committed or given up.
+      const held = lease.hold(source.id);
+      set((s) => ({
+        files: {
+          ...s.files,
+          [source.id]: {
+            name: source.name,
+            size: source.byteLength,
+            lastModified: source.lastModified,
+          },
+        },
+      }));
+      loaded.push({ file, source });
+      // The owner already gave up (its prelude failed while this file was opening).
+      if (!held) collectGarbage();
+    }
+    return { loaded, skipped };
+  };
+
+  return {
+    history: initialHistory(),
+    workspace: createWorkspace(),
+    files: {},
+    opening: 0,
+    dirtySources: new Set(),
+
+    openFiles: async (files) => {
+      if (files.length === 0) return { opened: [], skipped: [] };
+      const lease = new Lease();
+      const opened: { name: string; documentId: DocumentId }[] = [];
+      const skipped: { name: string; error: EngineFailure }[] = [];
+      try {
+        const result = await loadSources(files, lease);
+        skipped.push(...result.skipped);
+        // Each loaded source is its own document and its own "open" step, in the given order.
+        for (const { file, source } of result.loaded) {
+          let documentId: DocumentId | undefined;
+          const added = commit(
+            (ws) => {
+              const r = addLoadedSource(ws, source, ids);
+              documentId = r.documentId;
+              return r.workspace;
+            },
+            wording({ kind: 'open', name: source.name }),
+          );
+          if (!added || documentId === undefined) {
+            skipped.push({
+              name: file.name,
+              error: { code: 'internal', message: 'The document model rejected the file' },
+            });
+            continue;
+          }
+          opened.push({ name: source.name, documentId });
+        }
+      } finally {
+        lease.release();
+        collectGarbage();
+      }
+      // Activate the first new document, as dropping several files reads left to right.
+      const first = opened[0];
+      if (first !== undefined && get().workspace.documents[first.documentId] !== undefined) {
+        replacePresent(setActiveDocument(get().workspace, first.documentId));
+      }
+      return { opened, skipped };
+    },
+
+    loadSources,
+
+    replaceHistory: (history) => {
+      set({ history, workspace: history.present.workspace });
+      collectGarbage();
+    },
+
+    withLease: async (task) => {
+      const lease = new Lease();
+      try {
+        return await task(lease);
+      } finally {
+        lease.release();
+        collectGarbage();
+      }
+    },
+
+    closeDocument: (id) => {
+      const doc = get().workspace.documents[id];
+      if (doc === undefined) return;
+      const sources = documentSources(doc);
+      commit(
+        (ws) => {
+          let next = closeDocumentOp(ws, id);
+          for (const source of sources) next = removeSourceIfUnreferenced(next, source);
+          return next;
+        },
+        wording({ kind: 'close', name: doc.title }),
+      );
+    },
+
+    setActive: (id) => {
+      const { workspace } = get();
+      if (workspace.documents[id] === undefined) return;
+      replacePresent(setActiveDocument(workspace, id));
+    },
+
+    reorderDocuments: (id, to) => {
+      const { workspace } = get();
+      const from = workspace.documentOrder.indexOf(id);
+      if (from < 0) return false;
+      const order = workspace.documentOrder.filter((other) => other !== id);
+      const index = Math.max(0, Math.min(order.length, to));
+      if (index === from) return false;
+      order.splice(index, 0, id);
+      replacePresent({ ...workspace, documentOrder: order });
+      return true;
+    },
+
+    movePages: (pageIds, target, options = {}) =>
+      pageIds.length > 0 &&
+      commit(
+        (ws) => movePagesOp(ws, { pageIds, target }),
+        options.label ?? wording({ kind: 'move', count: pageIds.length }),
+        options.coalesceKey,
+      ),
+
+    rotatePages: (pageIds, delta) =>
+      pageIds.length > 0 &&
+      commit(
+        (ws) => rotatePagesOp(ws, pageIds, delta),
+        wording({ kind: 'rotate', count: pageIds.length }),
+        `rotate:${selectionKey(pageIds)}`,
+      ),
+
+    deletePages: (pageIds) =>
+      pageIds.length > 0 &&
+      commit(
+        (ws) => deletePagesOp(ws, pageIds),
+        wording({ kind: 'delete', count: pageIds.length }),
+      ),
+
+    duplicatePages: (pageIds) =>
+      pageIds.length > 0 &&
+      commit(
+        (ws) => duplicatePagesOp(ws, pageIds, ids),
+        wording({ kind: 'duplicate', count: pageIds.length }),
+      ),
+
+    applyOperation: (operation, label, options = {}) => {
+      if (typeof label === 'string') {
+        return commit((ws) => operation(ws, ids), label, options.coalesceKey);
+      }
+      let next: Workspace;
+      try {
+        next = operation(get().workspace, ids);
+      } catch (error) {
+        console.warn('Operation failed', error);
+        return false;
+      }
+      return commit(() => next, label(), options.coalesceKey);
+    },
+
+    applyComposed: async (prelude, operation, label) => {
+      // Whatever the prelude creates is protected under this lease, and only this lease:
+      // other operations finishing meanwhile never lift it (see the module comment).
+      const lease = new Lease();
+      try {
+        let result: Awaited<ReturnType<typeof prelude>>;
+        try {
+          result = await prelude(lease);
+        } catch (error) {
+          console.warn('Operation prelude failed', error);
+          result = undefined;
+        }
+        if (result === undefined) return false;
+        const value = result;
+        let next: Workspace;
+        try {
+          next = operation(get().workspace, ids, value);
+        } catch (error) {
+          console.warn('Operation failed', error);
+          return false;
+        }
+        return commit(() => next, typeof label === 'string' ? label : label(value));
+      } finally {
+        lease.release();
+        collectGarbage();
+      }
+    },
+
+    applyEngineEdit: (input, label, options = {}) => {
+      const edits: readonly EngineEdit[] = Array.isArray(input) ? input : [input as EngineEdit];
+      if (edits.length === 0) return false;
+      const { history } = get();
+      const { coalesceKey, coalesceWindowMs, merge } = options;
+      const now = Date.now();
+      const present = history.present;
+      const coalesces =
+        coalesceKey !== undefined &&
+        present.coalesceKey === coalesceKey &&
+        history.future.length === 0 &&
+        now - present.at >= 0 &&
+        now - present.at <= (coalesceWindowMs ?? DEFAULT_COALESCE_WINDOW_MS);
+      const committed = commit(
+        (ws) => {
+          const previous = ws.engineEdits[ws.engineEdits.length - 1];
+          const only = edits.length === 1 ? edits[0] : undefined;
+          const merged = coalesces && merge && previous && only ? merge(previous, only) : undefined;
+          const engineEdits = merged
+            ? [...ws.engineEdits.slice(0, -1), merged]
+            : [...ws.engineEdits, ...edits];
+          return { ...ws, engineEdits };
+        },
+        label,
+        coalesceKey,
+        coalesceWindowMs,
+      );
+      if (committed) {
+        const dirty = get().dirtySources;
+        if (edits.some((edit) => !dirty.has(edit.source))) {
+          set({ dirtySources: new Set([...dirty, ...edits.map((edit) => edit.source)]) });
+        }
+      }
+      return committed;
+    },
+
+    undo: () => {
+      const label = get().history.present.label;
+      return moveHistory(undoOp(get().history)) ? label : undefined;
+    },
+    redo: () => (moveHistory(redoOp(get().history)) ? get().history.present.label : undefined),
+    jumpTo: (index) => {
+      try {
+        moveHistory(jumpToOp(get().history, index));
+      } catch (error) {
+        console.warn('History jump failed', error);
+      }
+    },
+  };
+});
+
+/** Resets to an empty workspace (tests). Open engine sources are closed. */
+export function resetWorkspace(): void {
+  const { files } = workspaceStore.getState();
+  protections.clear();
+  for (const id of Object.keys(files) as SourceId[]) void getEngineService().close(id);
+  workspaceStore.setState({
+    history: initialHistory(),
+    workspace: createWorkspace(),
+    files: {},
+    opening: 0,
+    dirtySources: new Set(),
+  });
+}
