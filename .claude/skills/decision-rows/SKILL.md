@@ -18,11 +18,10 @@ The id is claimed when the brief is written, not when the row is.
 
 ## The lane, recording a row
 
-1. Use only the ids your brief reserved. None reserved and you must decide: stop and ask
-   (implementer), or take the area's last id on a fresh `git fetch origin develop` plus one and say
+1. Use only the ids your brief reserved. None reserved and you must decide: stop and ask, or take the area's last id on a fresh `git fetch origin develop` plus one and say
    so in the report.
 2. Full row in `decisions/<area>.md`: `| ID | **Rule in bold.** Detail. | date | source | status |`.
-   The source names who decided ("owner, 2026-10-26" or "lead, owner's delegation (PRC-24)").
+   The source names who decided ("owner, 2026-10-26" or "lead, 2026-12-10").
 3. Its one line in `decisions.md`, in that area's table:
    `| [ID](decisions/<area>.md) | decision in at most 120 characters | status | date |`.
 4. A row it replaces: status "Superseded by ID" in both files. Never delete or reword old rows.

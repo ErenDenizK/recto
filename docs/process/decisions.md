@@ -1,5 +1,9 @@
 # Decisions log
 
+**The restart (2026-12-10).** For the new app (`apps/recto`, `packages/app-core`) the restart
+rows take precedence over every older row: PRD-43, PRD-44, DSN-99, DSN-100, GLS-28 and PRC-37
+to PRC-39. Start at [`restart/README.md`](../restart/README.md).
+
 One place for every decision the owner or the lead has made, so the work stays consistent when
 context resets or an outside brief arrives. Each row names its source. **The source wins over
 this log.** If they disagree, fix the log.
@@ -88,7 +92,7 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PRD-39](decisions/product.md) | Intent bar: the palette reads sentences (TR/EN, chained), previews each step, runs only what was shown; no model; an exact command title is never a sentence | In force | 2026-10-31 |
 | [PRD-40](decisions/product.md) | Save a copy takes a request from the palette (images, text, size target); the bar never writes a file itself | In force | 2026-10-31 |
 | [PRD-41](decisions/product.md) | My info UI: chip plus one-line suggestion, ghost-value preview, one profile with a save chip; a portable module | In force behind Labs | 2026-10-31 |
-| [PRD-42](decisions/product.md) | Dark only: the Theme setting, the light theme and `theme.js` are removed; supersedes ADR-0022 §2.4, DSN-83, GLS-27 | In force | 2026-11-10 |
+| [PRD-42](decisions/product.md) | Dark only: the Theme setting, the light theme and `theme.js` are removed; supersedes ADR-0022 §2.4, DSN-83, GLS-27 | Superseded by DSN-99 for the new app; in `apps/web`: In force | 2026-11-10 |
 | [PRD-14](decisions/product.md) | W0-q findings are assigned to waves: signed fixture opens locked and saves byte-identical (W1-a/W1-b), truncated.pdf… | In force; W1-b and W1-g merged | 2026-10-09 |
 | [PF-18](decisions/product.md) | A closed document's source is parked; the engine worker ends when none is open | In force | 2026-10-22 |
 | [PF-19](decisions/product.md) | Read mode's whole-page bitmap is capped at 4 MP on every edition; tiles keep the visible page 1:1 | In force | 2026-10-22 |
@@ -98,6 +102,9 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PF-24](decisions/product.md) | The engine starts when the first screen is idle (full edition), and Read-mode page renders go ahead of the app's other calls to the PDFium worker (a call gate on the main thread; the worker is unchanged) | In force | 2026-11-10 |
 | [PF-25](decisions/product.md) | The Smaller save keeps fflate level 9 for its palette and grey candidates: native zlib was tried and taken out because the encoding choice depends on those sizes | Tried, taken out | 2026-11-10 |
 | [PF-26](decisions/product.md) | The read-only second PDFium worker (PF-16) was built and measured: pixels identical, thumbnails unchanged, zoom 200 → 184 ms, +68 MB; not built into the app because PF-24 meets every target alone | Measured, not built | 2026-11-10 |
+| [PRD-43](decisions/product.md) | The restart: full redesign, simpler product; earlier visual and brand rows void for the new app; old app not developed | In force | 2026-12-10 |
+| [PRD-44](decisions/product.md) | New app's features per `docs/restart/features.md`; text editing is core; each behind a switch, off until approved | In force | 2026-12-10 |
+| [PRD-45](decisions/product.md) | 1.0 roadmap approved; form filling waits, image editing is in, a phone gets reading only on launch day | In force | 2026-12-10 |
 
 ## Design
 
@@ -106,33 +113,33 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | Id | Decision | Status | Date |
 |---|---|---|---|
 | [DSN-1](decisions/design.md) | The visual design system comes first | In force | 2026-10-09 |
-| [DSN-2](decisions/design.md) | Recto Glass: content is solid, controls are glass, light lives beneath glass | In force; the light theme retired by PRD-42 | 2026-10-04 |
-| [DSN-3](decisions/design.md) | Colour roles: one lime #c8fb3d for accent, focus and brand | In force | 2026-10-04 |
-| [DSN-4](decisions/design.md) | Glass: five tiers (M1 chip to M5 sheet) plus lit glass | In force; "no grain" was a misrecording, see DSN-22 | 2026-10-04, amended 2026-10-10 |
-| [DSN-5](decisions/design.md) | Light: an in-house aurora that is still by default and answers events | In force | 2026-10-04 |
-| [DSN-6](decisions/design.md) | Type and icons: Inter as 'Inter Recto', sentence case, tabular numbers | In force | 2026-10-04 |
+| [DSN-2](decisions/design.md) | Recto Glass: content is solid, controls are glass, light lives beneath glass | Superseded by DSN-99 for the new app; in `apps/web`: In force; the light theme retired by PRD-42 | 2026-10-04 |
+| [DSN-3](decisions/design.md) | Colour roles: one lime #c8fb3d for accent, focus and brand | Superseded by DSN-99 for the new app; in `apps/web`: In force | 2026-10-04 |
+| [DSN-4](decisions/design.md) | Glass: five tiers (M1 chip to M5 sheet) plus lit glass | Superseded by DSN-99 for the new app; in `apps/web`: In force; "no grain" was a misrecording, see DSN-22 | 2026-10-04, amended 2026-10-10 |
+| [DSN-5](decisions/design.md) | Light: an in-house aurora that is still by default and answers events | Superseded by DSN-99 for the new app; in `apps/web`: In force | 2026-10-04 |
+| [DSN-6](decisions/design.md) | Type and icons: Inter as 'Inter Recto', sentence case, tabular numbers | Superseded by DSN-99 for the new app; in `apps/web`: In force | 2026-10-04 |
 | [DSN-7](decisions/design.md) | Taste: the concept is approved (labelled dock from medium width up, lime fills, light on the empty Library, Phosphor) | In force | 2026-10-04 |
 | [DSN-8](decisions/design.md) | Floating glass pieces | Done | 2026-10-08 |
 | [DSN-9](decisions/design.md) | Pop-ups fit | In force | 2026-10-08 |
 | [DSN-10](decisions/design.md) | Pages grid selection follows Photos | Done | 2026-10-08 |
-| [DSN-11](decisions/design.md) | Brand in the app: the mark on the Library tab, the favicon and the PWA icons (logo a2, 2026-10-25) | Done | 2026-10-08 |
+| [DSN-11](decisions/design.md) | Brand in the app: the mark on the Library tab, the favicon and the PWA icons (logo a2, 2026-10-25) | Superseded by DSN-99 for the new app; in `apps/web`: Done | 2026-10-08 |
 | [DSN-12](decisions/design.md) | One size scale for every floating piece | Done | 2026-10-09 |
 | [DSN-13](decisions/design.md) | The Library title | In force | 2026-10-09 |
 | [DSN-14](decisions/design.md) | Glass gloss is a hairline | In force | 2026-10-09 |
-| [DSN-15](decisions/design.md) | The reader background glow is on by default | In force; supersedes R11's first lead note (default off) | 2026-10-09 |
-| [DSN-16](decisions/design.md) | Selection uses the app's lime accent | In force | 2026-10-09 |
-| [DSN-17](decisions/design.md) | Light-theme focus: option A | In force | 2026-10-09 |
+| [DSN-15](decisions/design.md) | The reader background glow is on by default | Superseded by DSN-99 for the new app; in `apps/web`: In force; supersedes R11's first lead note (default off) | 2026-10-09 |
+| [DSN-16](decisions/design.md) | Selection uses the app's lime accent | Superseded by DSN-99 for the new app; in `apps/web`: In force | 2026-10-09 |
+| [DSN-17](decisions/design.md) | Light-theme focus: option A | Superseded by DSN-99 for the new app; in `apps/web`: In force | 2026-10-09 |
 | [DSN-18](decisions/design.md) | Light glass: lower the M1/M2 light tints toward the tokens.test.ts floor | In force | 2026-10-09 |
-| [DSN-19](decisions/design.md) | Selected vs current: selected = lime ring and filled badge | In force | 2026-10-09 |
+| [DSN-19](decisions/design.md) | Selected vs current: selected = lime ring and filled badge | Superseded by DSN-99 for the new app; in `apps/web`: In force | 2026-10-09 |
 | [DSN-20](decisions/design.md) | The final system | In force (lane work in progress) | 2026-10-09 |
 | [DSN-22](decisions/design.md) | Grain is not banned (option B) | In force | 2026-10-10 |
 | [DSN-23](decisions/design.md) | Settings opens in the centre | In force | 2026-10-10 |
-| [DSN-24](decisions/design.md) | The background light is always behind the app | In force | 2026-10-10 |
+| [DSN-24](decisions/design.md) | The background light is always behind the app | Superseded by DSN-99 for the new app; in `apps/web`: In force | 2026-10-10 |
 | [DSN-25](decisions/design.md) | Fewer, flatter controls | In force | 2026-10-10 |
 | [DSN-21](decisions/design.md) | Accessibility gates: A-1 to A-24 as CI gates | In force; the extra items of PRD-3 are not V1 | 2026-10-04 |
 | [DSN-26](decisions/design.md) | The sidebar is one floating glass panel | In force | 2026-10-10 |
 | [DSN-27](decisions/design.md) | The pill's Contents row never does nothing | In force | 2026-10-10 |
-| [DSN-28](decisions/design.md) | The maker's credits line at About's foot | In force | 2026-10-10 |
+| [DSN-28](decisions/design.md) | The maker's credits line at About's foot | Superseded by DSN-99 for the new app; in `apps/web`: In force | 2026-10-10 |
 | [DSN-29](decisions/design.md) | The page pill's menu is small glass | In force | 2026-10-11 |
 | [DSN-30](decisions/design.md) | Floating chrome is glass; solid only with a reason | In force | 2026-10-11 |
 | [DSN-31](decisions/design.md) | The phone Library is a composed home, not a button on an empty canvas | In force | 2026-10-11 |
@@ -179,27 +186,30 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-64](decisions/design.md) | Opening in light: no Read page is ever bare white (cached bitmap, else a soft quarter-scale render, else paper tone); behind `?open=light` a card's sheet grows on `glide` and the light pulses once per session | In force; flag | 2026-10-23 |
 | [DSN-67](decisions/design.md) | The save receipt: Save a copy's sizes show at once (approximate, then exact); behind `?receipt=1` the changed pages, size bars, the page's flight to the tab and the "never left this device" toast | Size fix in force; receipt behind `?receipt=1` | 2026-10-23 |
 | [DSN-74](decisions/design.md) | Turkish copy rules: *siz* in sentences, bare imperatives on controls, past passives in history; *karart* means redaction only (Dim pages is "Sayfa parlaklığını azalt"); ’ before suffixes on names and abbreviations | In force | 2026-10-23 |
-| [DSN-80](decisions/design.md) | Colour spot fixes: `--sign-hint` at 0.75, Review glyph darkened in light, Dim pages disabled state already exposed | In force | 2026-10-25 |
+| [DSN-80](decisions/design.md) | Colour spot fixes: `--sign-hint` at 0.75, Review glyph darkened in light, Dim pages disabled state already exposed | Superseded by DSN-99 for the new app; in `apps/web`: In force | 2026-10-25 |
 | [DSN-76](decisions/design.md) | A visible Tools entry on the dock (no flag): Redact, OCR, Compare, Combine, Split, Compress as doorways to the title menu's own commands (DSN-46) | In force (owner board yes, 25 Oct) | 2026-10-24 |
 | [DSN-81](decisions/design.md) | Stamps and signatures are upright to the viewer on rotated pages: content counter-rotated by /Rotate in the appearance (IM-19) | In force | 2026-10-26 |
 | [DSN-77](decisions/design.md) | A success toast clears that action's earlier errors (same key); Use signature shows a placement hint; the phone's Delete pill keeps off form fields | In force | 2026-10-25 |
 | [DSN-75](decisions/design.md) | Fill & sign gets its own short bar (field stepping, Signature, Date, Done) (no flag), replacing the shared palette on that door | In force (owner board yes, 25 Oct) | 2026-10-24 |
-| [DSN-79](decisions/design.md) | Dark text ladder lifted for APCA: dark n9/n10/n11 and danger step up, light n10 darker, APCA floor test (colour audit 25 Oct 2026) | In force | 2026-10-25 |
+| [DSN-79](decisions/design.md) | Dark text ladder lifted for APCA: dark n9/n10/n11 and danger step up, light n10 darker, APCA floor test (colour audit 25 Oct 2026) | Superseded by DSN-99 for the new app; in `apps/web`: In force | 2026-10-25 |
 | [DSN-83](decisions/design.md) | Light theme: lime is a fill with ink on it and a lime-800 edge; accent text is lime-900; amends ADR-0023 §2.3 | Superseded by PRD-42 (no light theme) | 2026-10-26 |
 | [DSN-78](decisions/design.md) | Scan lives as a Library launcher button and ⌘K "Scan document…" (one home, not Tools); one overlay sheet holds camera, review and corner editor | Prototype behind `?scan=1`; owner taste open | 2026-10-25 |
 | [DSN-82](decisions/design.md) | A Labs panel in Settings (revealed by five taps on the version) toggles every feature flag; address, then Labs toggle, then the flag's own value, then default | In force | 2026-10-26 |
 | [DSN-84](decisions/design.md) | The Text view's reading surface: scale, measure, spacing, `--reader-*` themes at 7:1; amends "page never themed" for it | In force behind Labs | 2026-10-26 |
 | [DSN-87](decisions/design.md) | Masa: Home becomes a desk (Continue, intents, Recent as covers); lands on Continue at launch | In force behind Labs `desk` | 2026-10-31 |
 | [DSN-88](decisions/design.md) | Fener colour system: one theme colour, tinted-glass controls, gradient only in the glow; amends DSN-3, DSN-83 | Superseded by DSN-90 | 2026-10-31 |
-| [DSN-89](decisions/design.md) | Colophon: serif titles, new type scale and weights, smoked glass, solid tooltips, radius-10 buttons, new greys | In force | 2026-11-10 |
-| [DSN-90](decisions/design.md) | Fener retires: lime is the only accent; mint and teal are atmosphere; supersedes DSN-88 | In force | 2026-11-10 |
-| [DSN-91](decisions/design.md) | The capsule shows glyphs, not words; at most one word per bar ("Done"); 56/44/22 desktop, 60/48/24 phone | In force | 2026-11-10 |
-| [DSN-92](decisions/design.md) | Privacy is a frame status: "On this device" in the Home strip, a lock glyph in the editor; amends DSN-46 | In force | 2026-11-10 |
-| [DSN-93](decisions/design.md) | Colophon Home replaces the Library on every edition; the desk is the default; Labs flags of DSN-64, 66, 87 retire | In force | 2026-11-10 |
-| [DSN-94](decisions/design.md) | Home's light is a static CSS beam of three layers; degrades at 3 and 4 and under Solid; Aura becomes two lobes | In force | 2026-11-10 |
-| [DSN-95](decisions/design.md) | Phosphor sizes: 16 carets, 20 strip, 22 desktop capsule, 24 Home actions and phone bars; amends I-3 | In force | 2026-11-10 |
-| [DSN-93a](decisions/design.md) | Colophon Home build details: Continue text placement, one-row shelves with Show all, cover-and-title tiles, no blur on the panel or lobes | In force | 2026-11-10 |
+| [DSN-89](decisions/design.md) | Colophon: serif titles, new type scale and weights, smoked glass, solid tooltips, radius-10 buttons, new greys | Superseded by DSN-99 for the new app; in `apps/web`: In force | 2026-11-10 |
+| [DSN-90](decisions/design.md) | Fener retires: lime is the only accent; mint and teal are atmosphere; supersedes DSN-88 | Superseded by DSN-99 for the new app; in `apps/web`: In force | 2026-11-10 |
+| [DSN-91](decisions/design.md) | The capsule shows glyphs, not words; at most one word per bar ("Done"); 56/44/22 desktop, 60/48/24 phone | Superseded by DSN-99 for the new app; in `apps/web`: In force | 2026-11-10 |
+| [DSN-92](decisions/design.md) | Privacy is a frame status: "On this device" in the Home strip, a lock glyph in the editor; amends DSN-46 | Superseded by DSN-99 for the new app; in `apps/web`: In force | 2026-11-10 |
+| [DSN-93](decisions/design.md) | Colophon Home replaces the Library on every edition; the desk is the default; Labs flags of DSN-64, 66, 87 retire | Superseded by DSN-99 for the new app; in `apps/web`: In force | 2026-11-10 |
+| [DSN-94](decisions/design.md) | Home's light is a static CSS beam of three layers; degrades at 3 and 4 and under Solid; Aura becomes two lobes | Superseded by DSN-99 for the new app; in `apps/web`: In force | 2026-11-10 |
+| [DSN-95](decisions/design.md) | Phosphor sizes: 16 carets, 20 strip, 22 desktop capsule, 24 Home actions and phone bars; amends I-3 | Superseded by DSN-99 for the new app; in `apps/web`: In force | 2026-11-10 |
+| [DSN-93a](decisions/design.md) | Colophon Home build details: Continue text placement, one-row shelves with Show all, cover-and-title tiles, no blur on the panel or lobes | Superseded by DSN-99 for the new app; in `apps/web`: In force | 2026-11-10 |
 | [DSN-98](decisions/design.md) | No about page; the README is the only presentation | In force | 2026-11-11 |
+| [DSN-99](decisions/design.md) | Logo is the word "recto" in the app's typeface; Funnel leads; deeper sky blue; light first; old brand rows void | In force; typeface and blue pending | 2026-12-10 |
+| [DSN-100](decisions/design.md) | Rejected where stated: texture on glass, long intros, about pages, template READMEs, ornate or machine-made text | In force | 2026-12-10 |
+| [DSN-101](decisions/design.md) | Side rail layout; rail docks left or bottom, movable; modes are an icon pill at the top; one proportion system for all pieces | In force | 2026-12-10 |
 
 ## Motion
 
@@ -260,6 +270,8 @@ Full rows: [`decisions/glass.md`](decisions/glass.md).
 | [GLS-25](decisions/glass.md) | Glass buttons: a lens of the same glass (owner, R21 brief B-11: "buttons that suit the glass … hover and click") | In force | 2026-10-16 |
 | [GLS-26](decisions/glass.md) | A scroll bar worth having: one overlay of the glass for every scroller (owner, R22 brief C-10: "the point is that it… | In force (amends GLS-24) | 2026-10-17 |
 | [GLS-27](decisions/glass.md) | The light theme's hover is a soft ink wash (lead's call, R22 brief C-7; owner: "a dark shade could work; I never use… | Superseded by PRD-42 (no light theme) | 2026-10-17 |
+| [GLS-28](decisions/glass.md) | New app's glass: own WebGL glass with the reference's rules and behaviours, not its library; ships if the owner agrees | In force; the owner agreed to ship glass (GLS-29) | 2026-12-10 |
+| [GLS-29](decisions/glass.md) | Glass is in, on floating controls only; solid fallback with the same shapes | In force | 2026-12-10 |
 
 ## Ink
 
@@ -315,8 +327,8 @@ Full rows: [`decisions/editions.md`](decisions/editions.md).
 | [EDN-26](decisions/editions.md) | The Text view loads on intent; lease held only while open; the static door stays under 1 KB with the flag off | In force behind Labs | 2026-10-26 |
 | [EDN-27](decisions/editions.md) | OCR on the phone starts only from the Text view's scanned-page card; opt-in pack download with its size, one undo step | In force behind Labs | 2026-10-26 |
 | [EDN-28](decisions/editions.md) | The first phone stroke after picking Pen or Highlight draws; phone Save a copy shows the success toast | In force; amends EDN-18 | 2026-10-26 |
-| [EDN-29](decisions/editions.md) | The phone takes Colophon: brand header, Continue cover, Recent shelf, Open dock; single capsule by default | In force | 2026-11-10 |
-| [EDN-30](decisions/editions.md) | The phone's Colophon details: Undo and Redo chips beside the tray, Edit text in the capsule, the dock offset, the sample on the shelf | In force | 2026-11-10 |
+| [EDN-29](decisions/editions.md) | The phone takes Colophon: brand header, Continue cover, Recent shelf, Open dock; single capsule by default | Superseded by DSN-99 for the new app; in `apps/web`: In force | 2026-11-10 |
+| [EDN-30](decisions/editions.md) | The phone's Colophon details: Undo and Redo chips beside the tray, Edit text in the capsule, the dock offset, the sample on the shelf | Superseded by DSN-99 for the new app; in `apps/web`: In force | 2026-11-10 |
 
 ## Phone work
 
@@ -409,7 +421,7 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PRC-4](decisions/process.md) | Commits: Conventional Commits with a header of at most 100 characters and a lower-case subject, using the session's… | In force | 2026-09-26, restated 2026-10-09 |
 | [PRC-5](decisions/process.md) | Two branches per project: dev and main | In force; ADR-0006's PR rule for `main` is not used until a release | 2026-10-09, restated 2026-10-10 |
 | [PRC-6](decisions/process.md) | Language: the owner is addressed in Turkish | In force | 2026-10-09 |
-| [PRC-7](decisions/process.md) | No new dependencies | In force | 2026-09-26 on |
+| [PRC-7](decisions/process.md) | No new dependencies | In force; its dependency rule superseded by PRC-37 for the new app | 2026-09-26 on |
 | [PRC-8](decisions/process.md) | Mechanical work on a lighter model | In force | 2026-10-09 |
 | [PRC-9](decisions/process.md) | Each deploy ends with an owner task script for the iPad | In force | 2026-10-09 |
 | [PRC-10](decisions/process.md) | Work moves to production without delay | In force | 2026-10-04 |
@@ -425,21 +437,25 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PRC-20](decisions/process.md) | What the first paint loads, and how a growth is traced (R22 bundle lane, C-9 B1/B3) | In force | 2026-10-17 |
 | [PRC-21](decisions/process.md) | An e2e wait names the condition it stands for, never a fixed pause | In force | 2026-10-17 |
 | [PRC-22](decisions/process.md) | One copy of the tiny helpers; dead exports go; observers and listeners audited (R22 X1–X3) | In force | 2026-10-17 |
-| [PRC-23](decisions/process.md) | Model routing for agent lanes (owner) | In force | 2026-10-17 |
-| [PRC-24](decisions/process.md) | Recto runs itself; the owner is the board | In force; the "unattended cycles never dispatch a deploy" part superseded by PRC-31 | 2026-10-18 |
+| [PRC-23](decisions/process.md) | Model routing for agent lanes (owner) | Superseded by PRC-39 for now; was: In force | 2026-10-17 |
+| [PRC-24](decisions/process.md) | Recto runs itself; the owner is the board | Superseded by PRC-39 for now; was: In force; the "unattended cycles never dispatch a deploy" part superseded by PRC-31 | 2026-10-18 |
 | [PRC-25](decisions/process.md) | Minor quality changes ship without asking; major ones wait for the owner | In force; "owner deploys" part superseded by PRC-31 (visible features and redesigns still wait) | 2026-10-20 |
 | [PRC-26](decisions/process.md) | The Office package in CI and the deploy: cached fetch, a required-package build, a 100 MB file gate, its own e2e job | In force | 2026-10-21 |
 | [PRC-27](decisions/process.md) | Company reports in English; one small HQ improvement a day | In force | 2026-10-21 |
-| [PRC-28](decisions/process.md) | Major work runs as epics; deep cycles, heartbeats and lane-sized check-ins; a daily fresh-eyes check | In force | 2026-10-21 |
+| [PRC-28](decisions/process.md) | Major work runs as epics; deep cycles, heartbeats and lane-sized check-ins; a daily fresh-eyes check | Superseded by PRC-39 for now; was: In force | 2026-10-21 |
 | [PRC-29](decisions/process.md) | Agent skills adopted as our own texts (lean-change, verify-before-done, root-cause); Graphify skipped | In force | 2026-10-21 |
 | [PF-20](decisions/process.md) | The service worker registers after the first page has rendered, or 5 s after the Library shows | In force | 2026-10-22 |
 | [PRC-30](decisions/process.md) | The media clips record the Library's aura holding still, so a GIF's size no longer follows the capture's timing | In force | 2026-10-25 |
 | [PRC-31](decisions/process.md) | Deploys are the CEO's: dispatched whenever develop is green and ahead of live, result checked within the hour | In force | 2026-10-25 |
-| [PRC-32](decisions/process.md) | Pace x2 this week: up to 10 agents at once, a deep cycle hires 4 build and 2 research lanes | In force | 2026-10-25 |
-| [PRC-33](decisions/process.md) | Deep cycles research big companies' moves; the console keeps two ranked lists (improvements, big moves); briefs carry visuals and live in an expandable HQ | In force | 2026-10-25 |
+| [PRC-32](decisions/process.md) | Pace x2 this week: up to 10 agents at once, a deep cycle hires 4 build and 2 research lanes | Superseded by PRC-39 for now; was: In force | 2026-10-25 |
+| [PRC-33](decisions/process.md) | Deep cycles research big companies' moves; the console keeps two ranked lists (improvements, big moves); briefs carry visuals and live in an expandable HQ | Superseded by PRC-39 for now; was: In force | 2026-10-25 |
 | [PRC-34](decisions/process.md) | Workflow skills from our own lessons: repo-gates, decision-rows, merge-queue, hq-report; no external skill adopted | In force | 2026-10-26 |
-| [PRC-35](decisions/process.md) | Every lane measured, every failure a lesson row; no model below the builder tier; effort chosen per task | In force | 2026-10-31 |
+| [PRC-35](decisions/process.md) | Every lane measured, every failure a lesson row; no model below the builder tier; effort chosen per task | Superseded by PRC-39 for now; was: In force | 2026-10-31 |
 | [PRC-36](decisions/process.md) | CI runs once per pull request: pushes run it only on develop and main | In force | 2026-11-11 |
+| [PRC-37](decisions/process.md) | `apps/web` frozen; new work in `apps/recto` and `packages/app-core`; `recto2:` keys; dependencies there with a row | In force | 2026-12-10 |
+| [PRC-38](decisions/process.md) | PRs and develop run `pr.yml` (one `ok` job); old suite and engine matrix on main and by hand; README out of link check | In force | 2026-12-10 |
+| [PRC-39](decisions/process.md) | Owner decides taste, lead technique; one maker per lane; owner sees changes first; HQ, heartbeats, metrics retired | In force | 2026-12-10 |
+| [PRC-40](decisions/process.md) | The restart's working system: `docs/restart/working.md`, the `maker` agent, old operating docs kept as record | In force | 2026-12-10 |
 
 ## Foundations (ADR titles)
 

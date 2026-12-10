@@ -1,5 +1,8 @@
 # Roadmap
 
+> Superseded for the restart (2026-12-10): the plan in force is
+> [`docs/restart/roadmap.md`](restart/roadmap.md). This file is the old app's record.
+
 > **Superseded from M9 on by [`docs/company/roadmap.md`](company/roadmap.md)** (PRC-24) with
 > [`docs/process/decisions.md`](process/decisions.md). The M9 rows below are the 2026-10-04 plan;
 > most of it has shipped. M0–M8 stay as the record. Kept in place because the About page, the

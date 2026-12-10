@@ -30,7 +30,7 @@ No fix before the cause is proven. A fix for a symptom moves the bug and costs a
 - Prove or kill it with the smallest test or probe that changes one thing.
 - Killed: drop it and form the next one from the evidence; do not stack changes.
 - After three killed hypotheses, stop and report what you tried and what the evidence shows; the
-  lead decides the next step (charter: a lane parks after two fix rounds).
+  lead decides the next step.
 
 ## E2E red on one engine only (WebKit, Firefox)
 

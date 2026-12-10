@@ -10,11 +10,19 @@
     ".": {
       "types": "./src/index.ts",
       "import": "./src/index.ts"
+    },
+    "./engine": {
+      "types": "./src/engine/index.ts",
+      "import": "./src/engine/index.ts"
     }
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "test": "vitest run",
     "build": "echo 'source package; built by the consuming app'"
+  },
+  "dependencies": {
+    "@pdf-editor/document-model": "workspace:*",
+    "@pdf-editor/engine": "workspace:*"
   }
 }

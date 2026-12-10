@@ -1,5 +1,8 @@
 # Roadmap
 
+> Superseded for the restart (PRC-40, 2026-12-10): kept as the record of the October 2026
+> operating system. The rules in force are in `docs/restart/working.md`.
+
 Owned by the CEO (PRC-24); re-ranked every Sunday. Ranked by value to the person using Recto per
 unit of effort. An item moves to "Now" only with a done condition. Board items wait for the owner.
 
