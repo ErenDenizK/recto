@@ -8,7 +8,11 @@ full rows.
 - The old app, `apps/web`, is frozen. It stays buildable and live at
   erendenizk.github.io/recto. Nobody edits it except to keep it building.
 - The new app, `apps/recto`, and its UI-free core, `packages/app-core`, are being built beside it.
-- Pull requests and `develop` run the checks in `pr.yml`.
+- PR #201 is merged: the scaffold and the fast checks. Pull requests and `develop` run the checks
+  in `pr.yml`.
+- Open: the engine bridge (PR #202) and the viewer and motion core (PR #203).
+- In progress: the preview deploy lane and the glass prototype.
+- With the owner: three layout directions.
 
 ## Decided
 
@@ -24,38 +28,37 @@ full rows.
   row.
 - PRC-38: the checks (`pr.yml`, the old suite and the engine matrix on `main`).
 - PRC-39: how the restart is run.
+- The 1.0 roadmap: the lead's plan of 2026-12-10, in force unless the owner changes it
+  ([roadmap.md](roadmap.md)).
 
 ## Waiting on the owner
 
-- The typeface and the blue, from [brand lab 2](brand-lab-2/index.html).
-- One of three layout directions.
+- One of three layout directions, from [directions/](directions/index.html).
 - Glass yes or no, after seeing the prototype.
+- The roadmap's three questions: form filling in 1.0, image editing in 1.0, what a phone sees on
+  launch day. Until the owner answers, the lead's defaults stand.
+
+Assumed: Funnel Display, Funnel Sans and the "Öğle" blue, from
+[brand lab 2](brand-lab-2/index.html). The owner liked the direction and gave no further
+feedback.
 
 ## Order of work
 
-1. Brand.
-2. Three screens and the glass.
-3. The skeleton.
-4. The core flow: open, read, organise pages, mark up, edit text, export.
-5. The remaining features one by one, behind in-app switches.
-6. Phone last.
+The phases, their exit gates and the owner's looks are in [roadmap.md](roadmap.md).
 
 ## How we work
 
-- The owner decides taste; the lead decides technique and records it.
-- The lead plans and briefs; one maker carries a lane end to end in its own worktree.
-- One independent check where the risk warrants it; the lead looks at raw screenshots itself.
-- Nothing that changes what the owner approved merges before the owner has seen it.
-- Taste options are real frames or working pages, two or three at a time, with the lead's pick
-  and reason.
-- Builders on the builder tier, readers on the reader tier; the top tier for the lead and for
-  unknown-cause problems.
-- One or two agents at a time after Saturday 2026-12-12 19:00 (Istanbul).
-- A rule is written with what, why, where it applies and when to look again.
+See [working.md](working.md).
 
 ## Files
 
-- [features.md](features.md): the 45 features, Core, Later or Out.
-- [feature-table/](feature-table/index.html): the page the owner marked.
-- [brand-lab-2/](brand-lab-2/index.html): typeface and colour candidates.
+- [roadmap.md](roadmap.md): the 1.0 roadmap, in English.
+- [working.md](working.md): how the work is run (lanes, agents, budget).
+- [features.md](features.md): every feature, Core, Later or Out.
+- [handoff/](handoff/README.md): the old app as of 2026-12-10, the map for porting code.
+- Pages for the owner, in Turkish:
+  - [roadmap/](roadmap/index.html): the roadmap.
+  - [directions/](directions/index.html): the three layout directions.
+  - [brand-lab-2/](brand-lab-2/index.html): typeface and colour candidates.
+  - [feature-table/](feature-table/index.html): the page the owner marked.
 - [Decisions index](../process/decisions.md).
