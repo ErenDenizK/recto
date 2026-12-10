@@ -2,7 +2,7 @@
  * Text markup geometry (spec §3), as far as the Highlighter needs it: the page's lines and the
  * quads a set of glyphs covers. Everything is in absolute, unrotated PDF user space, like the
  * engine's glyph boxes, so rotated pages need no special case here. (The old app's
- * `annotations/quads.ts`; its selection helpers come with text selection.)
+ * `annotations/quads.ts`, with `glyphsInRects`, the glyphs a text selection covers.)
  *
  * One quad per line: the boxes of the selected glyphs of a run are united, then runs that
  * sit on the same line and touch are merged (the engine may split one printed line into
@@ -110,6 +110,26 @@ export function textLines(runs: readonly TextRun[]): TextLine[] {
     }
   });
   return lines;
+}
+
+/**
+ * Glyphs whose centre lies inside any of `rects` (user space): the client rects of a text
+ * selection mapped onto the page.
+ */
+export function glyphsInRects(runs: readonly TextRun[], rects: readonly Rect[]): GlyphRef[] {
+  const out: GlyphRef[] = [];
+  runs.forEach((run, r) => {
+    run.glyphs.forEach((glyph, g) => {
+      const cx = glyph.rect.x + glyph.rect.width / 2;
+      const cy = glyph.rect.y + glyph.rect.height / 2;
+      if (
+        rects.some((q) => cx >= q.x && cx <= q.x + q.width && cy >= q.y && cy <= q.y + q.height)
+      ) {
+        out.push({ run: r, glyph: g });
+      }
+    });
+  });
+  return out;
 }
 
 /** Quads (one per line) for a set of selected glyphs, in reading order. */

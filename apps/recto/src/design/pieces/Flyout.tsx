@@ -1,0 +1,85 @@
+/**
+ * A flyout: the piece that buds out of a rail control (the pen's colours and widths), placed by
+ * `flyout()` in system.ts: beside a side rail on its opener's centre line, above a bottom rail
+ * within the rail's ends (DSN-101 item 3). It melts out of the rail when opened and back in when
+ * closed. Escape closes it and returns focus to its opener, as does a press outside it.
+ *
+ * Not a Base UI popover: it is part of the rail's tool surface, not a layer above the page, its
+ * place is the proportion system's (a popover's positioner would round it to device pixels and
+ * move it on collision), and its glass is one body with the rail. Its opener carries
+ * `aria-controls` with the flyout's `id` and `aria-expanded`.
+ */
+import { type ReactNode, useEffect } from 'react';
+
+import { type Dock, flyout, type Item, type Rect } from '../system';
+import { Piece } from './Piece';
+import { useStage } from './stage';
+
+interface FlyoutProps {
+  /** Its opener's `aria-controls`. */
+  id: string;
+  label: string;
+  open: boolean;
+  onClose: () => void;
+  rail: Rect;
+  opener: Rect;
+  dock: Dock;
+  items: readonly Item[];
+  selected?: readonly (number | null)[] | undefined;
+  children: ReactNode;
+}
+
+export function Flyout({
+  id,
+  label,
+  open,
+  onClose,
+  rail,
+  opener,
+  dock,
+  items,
+  selected,
+  children,
+}: FlyoutProps) {
+  const { sys, stage } = useStage();
+  const rect = flyout(sys, rail, opener, dock, items);
+
+  useEffect(() => {
+    if (!open) return;
+    const openerEl = () => stage.current?.querySelector<HTMLElement>(`[aria-controls="${id}"]`);
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const inside = document.getElementById(id)?.contains(document.activeElement) ?? false;
+      onClose();
+      if (inside) openerEl()?.focus();
+    };
+    const press = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (document.getElementById(id)?.contains(t) || openerEl()?.contains(t)) return;
+      onClose();
+    };
+    document.addEventListener('keydown', key);
+    document.addEventListener('pointerdown', press);
+    return () => {
+      document.removeEventListener('keydown', key);
+      document.removeEventListener('pointerdown', press);
+    };
+  }, [open, id, onClose, stage]);
+
+  return (
+    <Piece
+      id={id}
+      name="flyout"
+      group="rail"
+      layer={1}
+      label={label}
+      rect={rect}
+      items={items}
+      selected={selected}
+      tipSide={dock === 'bottom' ? 'top' : 'bottom'}
+      bud={{ open, rail, opener, dock }}
+    >
+      {children}
+    </Piece>
+  );
+}

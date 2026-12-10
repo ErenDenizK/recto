@@ -25,7 +25,12 @@
  * operation finishing never unprotects what another one is still preparing.
  *
  * History labels are words the app shows (the History list, "Undo Rotate"), so the app gives
- * them (`setHistoryWording`); this module only says what happened (`HistoryLabel`).
+ * them (`setHistoryWording`); this module only says what happened (`HistoryLabel`), for its
+ * own steps and for every page operation (`pages/operations.ts` labels its steps here).
+ *
+ * An operation that changes nothing says why (`OperationResult`): `no-change`, the document
+ * model's refusal code, `cancelled` (a composed operation's prelude gave up) or `failed` (an
+ * error that is not the model's, logged).
  *
  * Ported from the old app's `state/workspace-store.ts` without the Lock (no Lock in the new
  * app's features), the per-document colour tags (old design), image pages and their blobs
@@ -41,11 +46,13 @@ import {
   DEFAULT_COALESCE_WINDOW_MS,
   deletePages as deletePagesOp,
   type DocumentId,
+  type DocumentModelErrorCode,
   duplicatePages as duplicatePagesOp,
   type EngineEdit,
   type History,
   historyMetaOf,
   type IdGenerator,
+  isDocumentModelError,
   jumpTo as jumpToOp,
   movePages as movePagesOp,
   type PageId,
@@ -77,17 +84,49 @@ export interface OpenFilesReport {
   readonly skipped: readonly { readonly name: string; readonly error: EngineFailure }[];
 }
 
-/** What a history entry the store makes itself records; the app words it. */
+/** What a history entry of the workspace or a page operation records; the app words it. */
 export type HistoryLabel =
   | { readonly kind: 'start' }
-  | { readonly kind: 'open' | 'close'; readonly name: string }
-  | { readonly kind: 'move' | 'rotate' | 'delete' | 'duplicate'; readonly count: number };
+  /** Files opened as documents (one step per file, or files meant for a closed document). */
+  | { readonly kind: 'open'; readonly names: readonly string[] }
+  | { readonly kind: 'close'; readonly name: string }
+  | { readonly kind: 'rotate' | 'delete'; readonly count: number }
+  /**
+   * Pages moved or copied; to `position` (1-based) and into the document titled `to` when it is
+   * another one, where the operation knows them.
+   */
+  | {
+      readonly kind: 'move' | 'duplicate';
+      readonly count: number;
+      readonly position?: number;
+      readonly to?: string;
+    }
+  | { readonly kind: 'insert-blank'; readonly position: number }
+  /** Pages inserted from the files named `from`. */
+  | { readonly kind: 'insert-pages'; readonly count: number; readonly from: readonly string[] }
+  /** Pages moved (or copied, `keep`) into the new document `title`. */
+  | {
+      readonly kind: 'extract';
+      readonly count: number;
+      readonly keep: boolean;
+      readonly title: string;
+    };
 
 /** Until the app gives its words: a stable code, e.g. `open:report.pdf`, `rotate:2`. */
-const codeWording = (label: HistoryLabel): string =>
-  label.kind === 'start'
-    ? 'start'
-    : `${label.kind}:${'name' in label ? label.name : String(label.count)}`;
+const codeWording = (label: HistoryLabel): string => {
+  switch (label.kind) {
+    case 'start':
+      return 'start';
+    case 'open':
+      return `open:${label.names.join(',')}`;
+    case 'close':
+      return `close:${label.name}`;
+    case 'insert-blank':
+      return `insert-blank:${String(label.position)}`;
+    default:
+      return `${label.kind}:${String(label.count)}`;
+  }
+};
 
 let wording: (label: HistoryLabel) => string = codeWording;
 
@@ -97,6 +136,32 @@ let wording: (label: HistoryLabel) => string = codeWording;
  */
 export function setHistoryWording(words: ((label: HistoryLabel) => string) | null): void {
   wording = words ?? codeWording;
+}
+
+/** A label as given: the app's own words, or what happened for `setHistoryWording` to word. */
+export type LabelInput = string | HistoryLabel;
+
+const worded = (label: LabelInput): string => (typeof label === 'string' ? label : wording(label));
+
+/**
+ * Why an operation changed nothing: `no-change` (the result would be the workspace as it is),
+ * the document model's refusal (`unknown-page`, `invalid-argument`…), `cancelled` (a composed
+ * operation's prelude gave up) or `failed` (an error that is not the model's).
+ */
+export type OperationRefusalCode = 'no-change' | 'cancelled' | 'failed' | DocumentModelErrorCode;
+
+export type OperationResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly code: OperationRefusalCode };
+
+const DONE: OperationResult = { ok: true };
+const refused = (code: OperationRefusalCode): OperationResult => ({ ok: false, code });
+
+/** The refusal an operation's error stands for; an error that is not the model's is logged. */
+function refusalOf(error: unknown, label: string): OperationResult {
+  if (isDocumentModelError(error)) return refused(error.code);
+  console.warn(`${label} failed`, error);
+  return refused('failed');
 }
 
 /**
@@ -181,34 +246,34 @@ export interface WorkspaceState {
   movePages: (
     pageIds: readonly PageId[],
     target: PageTarget,
-    options?: { readonly label?: string; readonly coalesceKey?: string },
-  ) => boolean;
-  rotatePages: (pageIds: readonly PageId[], delta: number) => boolean;
-  deletePages: (pageIds: readonly PageId[]) => boolean;
-  duplicatePages: (pageIds: readonly PageId[]) => boolean;
+    options?: { readonly label?: LabelInput; readonly coalesceKey?: string },
+  ) => OperationResult;
+  rotatePages: (pageIds: readonly PageId[], delta: number) => OperationResult;
+  deletePages: (pageIds: readonly PageId[]) => OperationResult;
+  duplicatePages: (pageIds: readonly PageId[]) => OperationResult;
   /**
    * Commits any model operation (or a composition of several) as one labelled history entry.
    * The operation receives the store's id generator for new pages and documents. A label
    * function is called after the operation ran, for labels that depend on the outcome.
-   * Returns false when the operation threw or changed nothing.
+   * Answers why not when the operation threw (the model's code) or changed nothing.
    */
   applyOperation: (
     operation: (ws: Workspace, ids: IdGenerator) => Workspace,
-    label: string | (() => string),
+    label: LabelInput | (() => LabelInput),
     options?: { readonly coalesceKey?: string },
-  ) => boolean;
+  ) => OperationResult;
   /**
    * `applyOperation` with an async prelude: awaits `prelude` (open files, ask the user), then
    * commits `operation` with the prelude's result as one history entry. A prelude that
-   * resolves to `undefined` cancels. The prelude receives the operation's lease: pass it to
-   * `loadSources` so what the prelude opens survives other operations' commits until this one
-   * has committed. Resolves to whether a change was committed.
+   * resolves to `undefined` (or fails) cancels. The prelude receives the operation's lease: pass
+   * it to `loadSources` so what the prelude opens survives other operations' commits until this
+   * one has committed. Resolves to the commit's result.
    */
   applyComposed: <P>(
     prelude: (lease: ProtectionLease) => Promise<P | undefined>,
     operation: (ws: Workspace, ids: IdGenerator, prelude: P) => Workspace,
-    label: string | ((prelude: P) => string),
-  ) => Promise<boolean>;
+    label: LabelInput | ((prelude: P) => LabelInput),
+  ) => Promise<OperationResult>;
   /**
    * Records content edits the engine has already executed (annotations, text edits) as one
    * labelled history entry: appends them, each with its `inverse`, to `Workspace.engineEdits`
@@ -332,32 +397,32 @@ export function documentSources(doc: VirtualDocument): SourceId[] {
 const reopening = new Set<SourceId>();
 
 export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
-  /** Applies a model operation; model misuse is reported, never thrown into the UI. */
+  /** Applies a model operation; a refusal is answered with its code, never thrown into the UI. */
   const commit = (
     operation: (ws: Workspace) => Workspace,
-    label: string,
+    label: LabelInput,
     coalesceKey?: string,
     coalesceWindowMs?: number,
-  ): boolean => {
+  ): OperationResult => {
     const { history, workspace } = get();
+    const words = worded(label);
     let next: Workspace;
     try {
       next = operation(workspace);
     } catch (error) {
-      console.warn(`${label} failed`, error);
-      return false;
+      return refusalOf(error, words);
     }
-    if (next === workspace) return false;
+    if (next === workspace) return refused('no-change');
     // Where the step happened, for undo's reveal and the History list.
     const meta = historyMetaOf(workspace, next);
-    const pushed = pushHistory(history, next, label, {
+    const pushed = pushHistory(history, next, words, {
       ...(coalesceKey === undefined ? {} : { coalesceKey }),
       ...(coalesceWindowMs === undefined ? {} : { coalesceWindowMs }),
       ...(Object.keys(meta).length === 0 ? {} : { meta }),
     });
     set({ history: pushed, workspace: pushed.present.workspace });
     collectGarbage();
-    return true;
+    return DONE;
   };
 
   /** Replaces the present snapshot without an undo step (tab activation, tab order). */
@@ -391,8 +456,8 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
    * Sources only history references (a closed document undo can bring back) are parked:
    * closed in the engine, bytes kept (PF-18). A parked source the workspace shows again is
    * opened again at once rather than on its first render.
-   * The source's engine edits are not replayed here yet: the markup lane adds that, as the old
-   * app's `annotations/edit-runner.ts` did (`scheduleReconcile`).
+   * The source's engine edits are replayed by `annotations/edit-runner.ts`, not here: a park
+   * makes it forget what the engine holds, and its reconcile reopens the source and applies them.
    */
   const syncParking = (): void => {
     const held = Object.keys(get().files) as SourceId[];
@@ -512,9 +577,9 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
               documentId = r.documentId;
               return r.workspace;
             },
-            wording({ kind: 'open', name: source.name }),
+            { kind: 'open', names: [source.name] },
           );
-          if (!added || documentId === undefined) {
+          if (!added.ok || documentId === undefined) {
             skipped.push({
               name: file.name,
               error: { code: 'internal', message: 'The document model rejected the file' },
@@ -562,7 +627,7 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
           for (const source of sources) next = removeSourceIfUnreferenced(next, source);
           return next;
         },
-        wording({ kind: 'close', name: doc.title }),
+        { kind: 'close', name: doc.title },
       );
     },
 
@@ -585,45 +650,45 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
     },
 
     movePages: (pageIds, target, options = {}) =>
-      pageIds.length > 0 &&
-      commit(
-        (ws) => movePagesOp(ws, { pageIds, target }),
-        options.label ?? wording({ kind: 'move', count: pageIds.length }),
-        options.coalesceKey,
-      ),
+      pageIds.length === 0
+        ? refused('no-change')
+        : commit(
+            (ws) => movePagesOp(ws, { pageIds, target }),
+            options.label ?? { kind: 'move', count: pageIds.length },
+            options.coalesceKey,
+          ),
 
     rotatePages: (pageIds, delta) =>
-      pageIds.length > 0 &&
-      commit(
-        (ws) => rotatePagesOp(ws, pageIds, delta),
-        wording({ kind: 'rotate', count: pageIds.length }),
-        `rotate:${selectionKey(pageIds)}`,
-      ),
+      pageIds.length === 0
+        ? refused('no-change')
+        : commit(
+            (ws) => rotatePagesOp(ws, pageIds, delta),
+            { kind: 'rotate', count: pageIds.length },
+            `rotate:${selectionKey(pageIds)}`,
+          ),
 
     deletePages: (pageIds) =>
-      pageIds.length > 0 &&
-      commit(
-        (ws) => deletePagesOp(ws, pageIds),
-        wording({ kind: 'delete', count: pageIds.length }),
-      ),
+      pageIds.length === 0
+        ? refused('no-change')
+        : commit((ws) => deletePagesOp(ws, pageIds), { kind: 'delete', count: pageIds.length }),
 
     duplicatePages: (pageIds) =>
-      pageIds.length > 0 &&
-      commit(
-        (ws) => duplicatePagesOp(ws, pageIds, ids),
-        wording({ kind: 'duplicate', count: pageIds.length }),
-      ),
+      pageIds.length === 0
+        ? refused('no-change')
+        : commit((ws) => duplicatePagesOp(ws, pageIds, ids), {
+            kind: 'duplicate',
+            count: pageIds.length,
+          }),
 
     applyOperation: (operation, label, options = {}) => {
-      if (typeof label === 'string') {
+      if (typeof label !== 'function') {
         return commit((ws) => operation(ws, ids), label, options.coalesceKey);
       }
       let next: Workspace;
       try {
         next = operation(get().workspace, ids);
       } catch (error) {
-        console.warn('Operation failed', error);
-        return false;
+        return refusalOf(error, 'Operation');
       }
       return commit(() => next, label(), options.coalesceKey);
     },
@@ -640,16 +705,15 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
           console.warn('Operation prelude failed', error);
           result = undefined;
         }
-        if (result === undefined) return false;
+        if (result === undefined) return refused('cancelled');
         const value = result;
         let next: Workspace;
         try {
           next = operation(get().workspace, ids, value);
         } catch (error) {
-          console.warn('Operation failed', error);
-          return false;
+          return refusalOf(error, 'Operation');
         }
-        return commit(() => next, typeof label === 'string' ? label : label(value));
+        return commit(() => next, typeof label === 'function' ? label(value) : label);
       } finally {
         lease.release();
         collectGarbage();
@@ -682,7 +746,7 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
         label,
         coalesceKey,
         coalesceWindowMs,
-      );
+      ).ok;
       if (committed) {
         const dirty = get().dirtySources;
         if (edits.some((edit) => !dirty.has(edit.source))) {

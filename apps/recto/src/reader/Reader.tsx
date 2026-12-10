@@ -1,0 +1,483 @@
+/**
+ * The reader: the workspace's active document as a column of pages, with no chrome of its own
+ * (the frame lays its pieces over it). It fills its parent.
+ *
+ * - **Native scrolling.** The viewport is an ordinary scroll container, so the platform keeps its
+ *   momentum, rubber band and keyboard scrolling; script never drives the scroll, except to keep a
+ *   point in place when the zoom changes and to bring back the remembered page.
+ * - **Virtualised.** Only pages within a screen of the viewport are mounted (`mountedPages`), so a
+ *   long file holds a handful of canvases; the engine's bitmap cache keeps what scrolled away.
+ *   Pages in view render first (`RENDER_PRIORITY.page`), their neighbours next (`visible`).
+ * - **Zoom.** Pinch, the trackpad pinch and Mod+wheel go through app-core's zoom controller: the
+ *   column is scaled by `transform` while the gesture runs (nothing lays out), and the zoom is
+ *   committed once at rest with the point under the fingers or the cursor kept where it showed.
+ *   Mod with `+`, `-` and `0` steps the zoom about the viewport's centre (`0`: fit width). Fit
+ *   width is the starting zoom; the limits are the core's (`MIN_ZOOM`, `MAX_ZOOM`).
+ * - **Remembered.** The page and the zoom are kept per document fingerprint (app-core's
+ *   navigation) and come back when the file is opened again.
+ */
+import { RENDER_PRIORITY } from '@pdf-editor/app-core/engine';
+import { attachPinch, attachWheelZoom } from '@pdf-editor/app-core/motion';
+import {
+  createZoomController,
+  documentFingerprint,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  pageFrame,
+  type Point,
+  recallPosition,
+  rememberPosition,
+  setDocumentReader,
+  viewStore,
+  type ZoomRest,
+} from '@pdf-editor/app-core/viewer';
+import {
+  activeDocument,
+  pageGeometry,
+  type VirtualDocument,
+  type Workspace,
+  workspaceDocumentReader,
+  workspaceStore,
+} from '@pdf-editor/app-core/workspace';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+
+import { m } from '../i18n';
+import {
+  type Anchor,
+  anchorAt,
+  type ColumnLayout,
+  fitZooms,
+  layoutColumn,
+  mostVisiblePage,
+  mountedPages,
+  PAD_Y,
+  type PageRange,
+  pagesInBand,
+  pointOf,
+  scrollToShow,
+} from './layout';
+import { PageSheet } from './PageSheet';
+import styles from './Reader.module.css';
+import { useStore } from './use-store';
+
+/** The page and zoom are written this long after they last changed (and on leaving the page). */
+const REMEMBER_DELAY_MS = 600;
+
+const clampZoom = (zoom: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+
+/** The reader of the workspace's active document; nothing while no document is open. */
+export function Reader() {
+  const ws = useStore(workspaceStore, (s) => s.workspace);
+  // The viewer's overlays read the open document through app-core's reader.
+  useEffect(() => {
+    setDocumentReader(workspaceDocumentReader());
+  }, []);
+  const doc = activeDocument(ws);
+  if (doc === undefined) return null;
+  return <DocumentColumn key={doc.id} ws={ws} doc={doc} />;
+}
+
+/** A point kept in place across a zoom change: a page anchor shown at a viewport position. */
+interface KeptPoint {
+  readonly anchor: Anchor;
+  readonly at: Point;
+}
+
+interface Ranges {
+  readonly mounted: PageRange;
+  readonly visible: PageRange;
+}
+
+const NO_RANGES: Ranges = { mounted: { first: 0, last: -1 }, visible: { first: 0, last: -1 } };
+
+function DocumentColumn({ ws, doc }: { readonly ws: Workspace; readonly doc: VirtualDocument }) {
+  const zoom = useStore(viewStore, (s) => s.zoom);
+  const fitMode = useStore(viewStore, (s) => s.fitMode);
+  const currentPage = useStore(viewStore, (s) => s.currentPage);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const layerRef = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [dpr, setDpr] = useState(() => window.devicePixelRatio || 1);
+  const [ranges, setRanges] = useState<Ranges>(NO_RANGES);
+
+  const geometry = useMemo(() => doc.pages.map((page) => pageGeometry(ws, page)), [ws, doc]);
+  const sizes = useMemo(() => geometry.map((page) => page.size), [geometry]);
+  const fits = fitZooms(sizes, size.width, size.height);
+  const shownZoom = fitMode === 'width' ? fits.width : fitMode === 'page' ? fits.page : zoom;
+  const layout = useMemo(
+    () => layoutColumn(sizes, shownZoom, dpr, size.width),
+    [sizes, shownZoom, dpr, size.width],
+  );
+  const fingerprint = documentFingerprint(ws, doc);
+
+  // What the event handlers and the zoom controller read: this render's values.
+  const live = useRef({ layout, sizes, size, dpr, shownZoom, fits });
+  useLayoutEffect(() => {
+    live.current = { layout, sizes, size, dpr, shownZoom, fits };
+  });
+
+  /** The point a zoom change keeps in place; else the viewport's centre (`centre`). */
+  const kept = useRef<KeptPoint | null>(null);
+  const centre = useRef<KeptPoint | null>(null);
+  /** The page to come back to and the zoom it waits for, until the column has laid out at it. */
+  const restore = useRef<{ page: number; fit: typeof fitMode; zoom: number } | null>(null);
+  /** The layout the scroll position was last matched to. */
+  const applied = useRef<ColumnLayout | null>(null);
+  /** The smallest scale a running zoom gesture can show (1 at rest): more pages are mounted. */
+  const cover = useRef(1);
+  /** Writes the page and zoom now (debounced, flushed when the page goes away). */
+  const remember = useRef<{ timer: number; flush: () => void } | null>(null);
+
+  /** Reads the scroll position: mounted and visible pages, the current page, the centre anchor. */
+  const sync = useCallback(() => {
+    const el = viewportRef.current;
+    const { layout: now, size: box } = live.current;
+    // Until the remembered page is back, the position is not the reader's.
+    if (!el || now.boxes.length === 0 || box.width === 0 || restore.current !== null) return;
+    const top = el.scrollTop;
+    const height = el.clientHeight;
+    const mounted = mountedPages(now.boxes, top, height, cover.current);
+    const visible = pagesInBand(now.boxes, top, top + height);
+    setRanges((was) =>
+      was.mounted.first === mounted.first &&
+      was.mounted.last === mounted.last &&
+      was.visible.first === visible.first &&
+      was.visible.last === visible.last
+        ? was
+        : { mounted, visible },
+    );
+    const at = { x: el.clientWidth / 2, y: height / 2 };
+    centre.current = {
+      anchor: anchorAt(now, { x: el.scrollLeft + at.x, y: top + at.y }),
+      at,
+    };
+    const view = viewStore.getState();
+    view.setCurrentPage(mostVisiblePage(now.boxes, top, top + height));
+    view.setVisibleRange(visible.first, visible.last);
+  }, []);
+
+  /** Sets the scroll so `point` shows at its viewport position in `next`. */
+  const show = useCallback((next: ColumnLayout, point: KeptPoint) => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const target = scrollToShow(next, pointOf(next, point.anchor), point.at, {
+      width: el.clientWidth,
+      height: el.clientHeight,
+    });
+    el.scrollLeft = target.left;
+    el.scrollTop = target.top;
+  }, []);
+
+  /** Drops a zoom gesture's transform and extra pages. */
+  const settleLayer = useCallback(() => {
+    const layer = layerRef.current;
+    layer?.style.removeProperty('transform');
+    layer?.style.removeProperty('will-change');
+    cover.current = 1;
+  }, []);
+
+  // The viewport's size and the screen's pixel ratio, measured before the first paint.
+  useLayoutEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const measure = () => {
+      setSize((was) =>
+        was.width === el.clientWidth && was.height === el.clientHeight
+          ? was
+          : { width: el.clientWidth, height: el.clientHeight },
+      );
+      setDpr(window.devicePixelRatio || 1);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, []);
+
+  // A document arrives (this column is keyed by it): its remembered zoom and page, else fit width
+  // from the first page.
+  useLayoutEffect(() => {
+    const remembered = fingerprint === undefined ? undefined : recallPosition(fingerprint);
+    const zoomed = remembered?.zoom;
+    const page = remembered?.page;
+    const fit = zoomed === undefined ? 'width' : zoomed.fit;
+    const at = clampZoom(zoomed?.zoom ?? viewStore.getState().zoom);
+    viewStore.setState({ fitMode: fit, zoom: at });
+    viewStore.getState().resetView();
+    restore.current = { page: Math.min(page ?? 0, doc.pages.length - 1), fit, zoom: at };
+    viewportRef.current?.focus({ preventScroll: true });
+    // Once per document: the column is keyed by it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Fit width and fit page follow the viewport: the store holds the zoom they come to. Only from
+  // a measured render whose fit mode is still the store's: the first render (no size yet) would
+  // otherwise write the minimum zoom over a remembered one.
+  useEffect(() => {
+    if (size.width === 0 || fitMode === null || viewStore.getState().fitMode !== fitMode) return;
+    if (Math.abs(zoom - shownZoom) > 1e-9) viewStore.getState().applyFitZoom(shownZoom);
+  }, [size.width, fitMode, zoom, shownZoom]);
+
+  // The scroll position follows the layout: the remembered page once it is laid out at its zoom,
+  // then, on every zoom or width change, the kept point (a gesture's, a key's) or the centre.
+  useLayoutEffect(() => {
+    const el = viewportRef.current;
+    if (!el || size.width === 0) return;
+    const back = restore.current;
+    if (back !== null && fitMode === back.fit && (back.fit !== null || zoom === back.zoom)) {
+      restore.current = null;
+      const box = layout.boxes[back.page];
+      el.scrollTop = box === undefined ? 0 : box.top - PAD_Y;
+      el.scrollLeft = Math.max(0, (layout.width - el.clientWidth) / 2);
+      applied.current = layout;
+      sync();
+      return;
+    }
+    if (applied.current === layout) return;
+    const point = applied.current === null ? null : (kept.current ?? centre.current);
+    kept.current = null;
+    applied.current = layout;
+    if (point !== null) show(layout, point);
+    settleLayer();
+    sync();
+  });
+
+  // Scrolling: the mounted pages and the current page, once a frame.
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    let frame = 0;
+    const onScroll = () => {
+      if (frame === 0) {
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          sync();
+        });
+      }
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      cancelAnimationFrame(frame);
+    };
+  }, [sync]);
+
+  // The remembered page and zoom: written once they settle, and when the page goes away.
+  useEffect(() => {
+    if (fingerprint === undefined || restore.current !== null) return;
+    const write = () => {
+      remember.current = null;
+      rememberPosition(fingerprint, {
+        page: currentPage,
+        zoom: { zoom: clampZoom(shownZoom), fit: fitMode },
+      });
+    };
+    if (remember.current !== null) window.clearTimeout(remember.current.timer);
+    remember.current = { timer: window.setTimeout(write, REMEMBER_DELAY_MS), flush: write };
+  }, [fingerprint, currentPage, shownZoom, fitMode]);
+  useEffect(() => {
+    const flush = () => {
+      if (remember.current === null) return;
+      window.clearTimeout(remember.current.timer);
+      remember.current.flush();
+    };
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      flush();
+    };
+  }, []);
+
+  // Zoom: gestures through app-core's controller, and the keyboard.
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    /** Column coordinates of a viewport point now (the scroll does not move in a gesture). */
+    const toViewport = (p: Point): Point => ({ x: p.x - el.scrollLeft, y: p.y - el.scrollTop });
+    const controller = createZoomController({
+      bounds: () => {
+        const { shownZoom: now, fits: fit } = live.current;
+        return { zoom: now, min: MIN_ZOOM, max: MAX_ZOOM, fitWidth: fit.width, fitPage: fit.page };
+      },
+      toLayer: (client) => {
+        const rect = el.getBoundingClientRect();
+        return {
+          x: client.x - rect.left + el.scrollLeft,
+          y: client.y - rect.top + el.scrollTop,
+        };
+      },
+      prepare: (minScale) => {
+        layerRef.current?.style.setProperty('will-change', 'transform');
+        cover.current = minScale;
+        sync();
+      },
+      transform: (t) => {
+        if (t === null) {
+          settleLayer();
+          sync();
+          return;
+        }
+        layerRef.current?.style.setProperty(
+          'transform',
+          `translate(${t.x}px, ${t.y}px) scale(${t.scale})`,
+        );
+      },
+      landing: (to, p, at) => {
+        const { layout: now, sizes: pages, dpr: ratio, size: box } = live.current;
+        const next = layoutColumn(pages, to, ratio, box.width);
+        const point = pointOf(next, anchorAt(now, p));
+        const target = scrollToShow(next, point, toViewport(at), box);
+        return { x: point.x - target.left + el.scrollLeft, y: point.y - target.top + el.scrollTop };
+      },
+      commit: (rest: ZoomRest, p, at) => {
+        const { layout: now, shownZoom: shown } = live.current;
+        const point = { anchor: anchorAt(now, p), at: toViewport(at) };
+        const next = clampZoom(rest.zoom);
+        if (Math.abs(next - shown) < 1e-9) {
+          // Nothing to lay out: the layer goes back to rest where it is.
+          show(now, point);
+          settleLayer();
+          sync();
+        } else {
+          kept.current = point;
+        }
+        viewStore.setState({ zoom: next, fitMode: rest.fit });
+      },
+      // No detent chip and no Pages grid in the reader yet: a pinch past fit page settles back.
+      chip: () => undefined,
+      enterGrid: () => {
+        settleLayer();
+        sync();
+      },
+    });
+
+    // Two touches: the app's pinch, not the browser's pan or zoom.
+    const guard = (event: TouchEvent) => {
+      if (event.touches.length >= 2 && event.cancelable) event.preventDefault();
+    };
+    // A second finger lands: prepare now, so the pinch's first frame lays nothing out.
+    const touches = new Set<number>();
+    const onDown = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch') return;
+      touches.add(event.pointerId);
+      if (touches.size === 2) controller.ready();
+    };
+    const onLift = (event: PointerEvent) => {
+      if (touches.delete(event.pointerId) && touches.size === 0) controller.release();
+    };
+    const onResize = () => {
+      if (controller.busy) controller.stop();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest('input, textarea, [contenteditable]')) {
+        return;
+      }
+      const view = viewStore.getState();
+      let change: (() => void) | undefined;
+      if (event.key === '+' || event.key === '=') change = view.zoomIn;
+      else if (event.key === '-' || event.key === '_') change = view.zoomOut;
+      else if (event.key === '0') change = view.zoomFit;
+      if (change === undefined) return;
+      event.preventDefault();
+      controller.stop();
+      sync();
+      kept.current = centre.current;
+      change();
+    };
+
+    const detachPinch = attachPinch(el, {
+      onStart: (origin) => controller.start(origin, touches.size >= 2),
+      onChange: (scale, origin) => controller.change(scale, origin),
+      onEnd: (scale, velocity, origin) => controller.end(scale, velocity, origin),
+    });
+    const detachWheel = attachWheelZoom(el, {
+      onStart: (origin) => controller.start(origin),
+      onChange: (scale, origin) => controller.change(scale, origin),
+      onEnd: (scale, velocity, origin) => controller.end(scale, velocity, origin),
+      onNotch: (direction, origin, t) => controller.notch(direction, origin, t),
+    });
+    const capture = { capture: true, passive: true } as const;
+    el.addEventListener('touchstart', guard, { passive: false });
+    el.addEventListener('touchmove', guard, { passive: false });
+    el.addEventListener('pointerdown', onDown, capture);
+    window.addEventListener('pointerup', onLift, capture);
+    window.addEventListener('pointercancel', onLift, capture);
+    window.addEventListener('resize', onResize);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      detachPinch();
+      detachWheel();
+      el.removeEventListener('touchstart', guard);
+      el.removeEventListener('touchmove', guard);
+      el.removeEventListener('pointerdown', onDown, capture);
+      window.removeEventListener('pointerup', onLift, capture);
+      window.removeEventListener('pointercancel', onLift, capture);
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('keydown', onKey);
+      controller.stop(false);
+    };
+  }, [sync, show, settleLayer]);
+
+  const sheets = [];
+  for (let i = ranges.mounted.first; i <= ranges.mounted.last; i++) {
+    const page = doc.pages[i];
+    const box = layout.boxes[i];
+    const pt = sizes[i];
+    if (page === undefined || box === undefined || pt === undefined) continue;
+    const source = page.ref.kind === 'source' ? page.ref : undefined;
+    const frame = pageFrame({
+      sourceId: source?.source,
+      sourceIndex: source?.index ?? 0,
+      sizePt: pt,
+      rotation: geometry[i]?.rotation ?? page.rotation,
+      cssScale: box.width / pt.width,
+      page,
+    });
+    const inView = i >= ranges.visible.first && i <= ranges.visible.last;
+    sheets.push(
+      <PageSheet
+        key={page.id}
+        sourceId={source?.source}
+        index={source?.index ?? 0}
+        rotation={page.rotation}
+        frame={frame}
+        widthPt={pt.width}
+        heightPt={pt.height}
+        box={box}
+        dpr={dpr}
+        priority={inView ? RENDER_PRIORITY.page : RENDER_PRIORITY.visible}
+        pageNumber={i + 1}
+        label={m.reader_page({ number: i + 1, count: doc.pages.length })}
+      />,
+    );
+  }
+
+  return (
+    <div
+      ref={viewportRef}
+      className={styles.viewport}
+      data-reader-viewport
+      data-document={doc.id}
+      data-zoom={shownZoom}
+      data-fit={fitMode ?? 'none'}
+      data-current-page={currentPage}
+      role="region"
+      aria-label={m.reader_pages({ title: doc.title })}
+      // The pages scroll from the keyboard: the region takes focus (WCAG 2.1.1).
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+      tabIndex={0}
+    >
+      <div className={styles.sizer} style={{ width: layout.width, height: layout.height }}>
+        <div ref={layerRef} className={styles.layer}>
+          {sheets}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,47 @@
+/*
+ * Funnel Display and Funnel Sans (SIL Open Font License 1.1, OFL.txt), self-hosted: the CSP allows
+ * fonts from 'self' only. Each family is two variable woff2 files, subset with fontTools from the
+ * Google Fonts builds of 2026-12-10: Latin (ASCII, Latin-1, ı and the common punctuation) and
+ * the five Turkish letters Latin-1 lacks (Ğ ğ İ Ş ş), which load only when a page uses them.
+ *
+ * `font-display: block`: text waits up to 3 s for the right face rather than showing the wrong
+ * one and reflowing; a screen that measures text waits for `document.fonts.load` first.
+ */
+@font-face {
+  font-family: 'Funnel Display';
+  font-style: normal;
+  font-weight: 500 700;
+  font-display: block;
+  src: url('./FunnelDisplay-latin.woff2') format('woff2');
+  unicode-range:
+    U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC,
+    U+2013-2014, U+2018-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+20AC, U+2122,
+    U+2190-2193, U+2212;
+}
+@font-face {
+  font-family: 'Funnel Display';
+  font-style: normal;
+  font-weight: 500 700;
+  font-display: block;
+  src: url('./FunnelDisplay-tr.woff2') format('woff2');
+  unicode-range: U+011E-011F, U+0130, U+015E-015F;
+}
+@font-face {
+  font-family: 'Funnel Sans';
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: block;
+  src: url('./FunnelSans-latin.woff2') format('woff2');
+  unicode-range:
+    U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC,
+    U+2013-2014, U+2018-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+20AC, U+2122,
+    U+2190-2193, U+2212;
+}
+@font-face {
+  font-family: 'Funnel Sans';
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: block;
+  src: url('./FunnelSans-tr.woff2') format('woff2');
+  unicode-range: U+011E-011F, U+0130, U+015E-015F;
+}

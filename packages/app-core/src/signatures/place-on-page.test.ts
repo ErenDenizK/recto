@@ -1,14 +1,9 @@
-/// <reference types="vite/client" />
 // A saved drawn signature placed through the real engine (PDFium in its worker) and read back.
 import type { InkAnnotation } from '@pdf-editor/engine';
-// The worker and wasm as apps/recto's boot registers them; the wasm by path, since only the
-// engine package depends on PDFium.
-import PdfiumWorker from '@pdf-editor/engine/pdfium.worker?worker';
 import { expect, test } from 'vitest';
 
-import simpleTextUrl from '../../../../test/fixtures/simple-text.pdf?url';
-import wasmUrl from '../../../engine/node_modules/@embedpdf/pdfium/dist/pdfium.wasm?url';
-import { configureEngine, getEngineService } from '../engine';
+import { getEngineService } from '../engine';
+import { bootTestEngine, fixtureFile } from '../workspace/test-engine';
 import { moveSignature, placeSignature, signatureAppearance } from './placement';
 import { createSavedSignatures, memorySignatureBackend } from './saved-signatures';
 import { drawnInk } from './signature-ink';
@@ -16,10 +11,7 @@ import { drawnInk } from './signature-ink';
 const close = (actual: number, expected: number) => expect(actual).toBeCloseTo(expected, 1);
 
 test('places a saved drawn signature as an ink the engine keeps, and moves it', async () => {
-  configureEngine({
-    pdfiumWorker: () => new PdfiumWorker({ name: 'signature test pdfium' }),
-    pdfiumWasmUrl: wasmUrl,
-  });
+  bootTestEngine();
   const saved = createSavedSignatures(memorySignatureBackend());
   const signature = await saved.save(
     drawnInk([
@@ -38,8 +30,7 @@ test('places a saved drawn signature as an ink the engine keeps, and moves it', 
   if (!signature) throw new Error('not saved');
 
   const service = getEngineService();
-  const bytes = await (await fetch(simpleTextUrl)).arrayBuffer();
-  const opened = await service.open(new File([bytes], 'simple-text.pdf'));
+  const opened = await service.open(await fixtureFile('simple-text.pdf'));
   if (!opened.ok) throw new Error(`open failed: ${opened.error.message}`);
   const { id } = opened.value;
   const editor = await service.editor();
@@ -73,5 +64,4 @@ test('places a saved drawn signature as an ink the engine keeps, and moves it', 
   close(after.rect.width, listed.rect.width);
 
   expect((await service.close(id)).ok).toBe(true);
-  await service.destroy();
 });
