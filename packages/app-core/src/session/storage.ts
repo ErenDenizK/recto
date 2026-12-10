@@ -1,0 +1,314 @@
+/**
+ * Where sessions live: one IndexedDB database (`SESSION_DB_NAME`) with two object stores,
+ *
+ * - `MANIFESTS_STORE`: one record per tab, keyed by its id: the manifest's JSON text and the ids
+ *   of the sources it names;
+ * - `SOURCES_STORE`: the bytes of each source as opened, once per source, keyed by its id
+ *   (sources never change, so a source is written once however often the manifest is).
+ *
+ * Every change is one readwrite transaction over both stores (`commit`): the new sources, the
+ * manifest, the manifests it replaces and the removal of every source no manifest names any
+ * more. IndexedDB applies a transaction whole or not at all, so a write the browser refuses
+ * for space (`QuotaExceededError`), or a tab killed while it writes, leaves the previous state
+ * as it was: nothing is ever half written. The old app kept sessions in OPFS and needed a
+ * worker and `.tmp` copies for the same guarantee on WebKit; IndexedDB gives it on every
+ * engine, and stores a source's `Blob` without copying it into script memory.
+ *
+ * Every name starts with `STORAGE_PREFIX`: the old app's session (`pdf-editor-session-v1` in
+ * OPFS) is on the same origin and is never opened here.
+ */
+import type { SourceId } from '@pdf-editor/document-model';
+
+import { STORAGE_PREFIX } from '../index';
+
+export const SESSION_DB_NAME = `${STORAGE_PREFIX}session:v1`;
+export const MANIFESTS_STORE = `${STORAGE_PREFIX}manifests`;
+export const SOURCES_STORE = `${STORAGE_PREFIX}sources`;
+const SESSION_DB_VERSION = 1;
+
+/** Why a write did not land: `quota` (the browser refused the space), `failed` (anything else). */
+export type StorageFailureCode = 'quota' | 'failed';
+
+export class SessionStorageError extends Error {
+  override readonly name = 'SessionStorageError';
+  constructor(
+    readonly code: StorageFailureCode,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** A tab's manifest as stored. */
+export interface StoredManifest {
+  readonly tabId: string;
+  readonly text: string;
+  /** The sources the manifest names; absent in a record that is not ours. */
+  readonly sources?: readonly string[];
+}
+
+/** One transaction's work (`commit`). */
+export interface SessionChange {
+  /**
+   * Manifests to write, each with the sources it names (each must be stored after this): this
+   * tab's, and what is left of a session partly restored into it.
+   */
+  readonly put?: readonly {
+    readonly tabId: string;
+    readonly text: string;
+    readonly sources: readonly SourceId[];
+  }[];
+  /** Manifests to delete (a discarded session, one restored into this tab). */
+  readonly remove?: readonly string[];
+  /** Source bytes not stored yet. */
+  readonly sources?: readonly { readonly id: SourceId; readonly blob: Blob }[];
+}
+
+/** What is stored, in bytes: source bytes plus manifest text. */
+export interface StorageUsage {
+  readonly bytes: number;
+  readonly sources: number;
+  readonly manifests: number;
+}
+
+export interface SessionStorage {
+  /** The ids of the sources whose bytes are stored. */
+  storedSources(): Promise<ReadonlySet<string>>;
+  /** Applies `change` and drops the sources no manifest names: all of it or nothing. */
+  commit(change: SessionChange): Promise<void>;
+  manifests(): Promise<readonly StoredManifest[]>;
+  readSource(id: SourceId): Promise<Blob | undefined>;
+  usage(): Promise<StorageUsage>;
+  /** Deletes every manifest and every source (Forget everything). */
+  clear(): Promise<void>;
+  /** Closes the connection (tests; another tab deleting the database). */
+  close(): void;
+}
+
+function request<T>(req: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error('IndexedDB request failed'));
+  });
+}
+
+function transactionDone(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
+    tx.onerror = () => reject(tx.error ?? new Error('IndexedDB transaction failed'));
+  });
+}
+
+/** The failure code of an IndexedDB error: a refusal for space is `quota`. */
+export function failureOf(error: unknown): SessionStorageError {
+  if (error instanceof SessionStorageError) return error;
+  const name = (error as { name?: unknown } | null)?.name;
+  const message = error instanceof Error ? error.message : String(error);
+  return new SessionStorageError(name === 'QuotaExceededError' ? 'quota' : 'failed', message);
+}
+
+/** The text size of a manifest in UTF-8 bytes. */
+const textBytes = (text: string): number => new Blob([text]).size;
+
+/**
+ * The session store over the connections `connect` makes. It connects again after the
+ * connection was closed (another tab upgrading or deleting the database).
+ */
+function sessionStorageOver(connect: () => Promise<IDBDatabase>): SessionStorage {
+  let connection: Promise<IDBDatabase> | undefined;
+  const db = (): Promise<IDBDatabase> => {
+    connection ??= connect().then(
+      (opened) => {
+        const drop = () => {
+          opened.close();
+          connection = undefined;
+        };
+        opened.onversionchange = drop;
+        opened.onclose = () => {
+          connection = undefined;
+        };
+        return opened;
+      },
+      (error: unknown) => {
+        connection = undefined;
+        throw error;
+      },
+    );
+    return connection;
+  };
+  const read = async <T>(store: string, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> =>
+    request(run((await db()).transaction(store, 'readonly').objectStore(store)));
+
+  return {
+    storedSources: async () =>
+      new Set((await read(SOURCES_STORE, (s) => s.getAllKeys())).map(String)),
+
+    commit: async (change) => {
+      const tx = (await db()).transaction([MANIFESTS_STORE, SOURCES_STORE], 'readwrite');
+      const done = transactionDone(tx);
+      let missing: string | undefined;
+      try {
+        const manifests = tx.objectStore(MANIFESTS_STORE);
+        const sources = tx.objectStore(SOURCES_STORE);
+        for (const source of change.sources ?? []) {
+          sources.put({ blob: source.blob, size: source.blob.size }, source.id);
+        }
+        for (const tabId of change.remove ?? []) manifests.delete(tabId);
+        const puts = change.put ?? [];
+        for (const put of puts) {
+          const record: StoredManifest = { tabId: put.tabId, text: put.text, sources: put.sources };
+          manifests.put(record, put.tabId);
+        }
+        // Inside the same transaction: every source the new manifest names is there (another
+        // tab's Forget everything may have run since they were counted), and the sources no
+        // manifest names go. A record whose sources are unknown keeps every source.
+        const all = manifests.getAll() as IDBRequest<StoredManifest[]>;
+        all.onsuccess = () => {
+          const named = new Set<string>();
+          let unknown = false;
+          for (const record of all.result) {
+            if (Array.isArray(record.sources)) for (const s of record.sources) named.add(String(s));
+            else unknown = true;
+          }
+          const keys = sources.getAllKeys();
+          keys.onsuccess = () => {
+            const stored = new Set(keys.result.map(String));
+            missing = puts.flatMap((p) => p.sources).find((s) => !stored.has(s));
+            if (missing !== undefined) {
+              tx.abort();
+              return;
+            }
+            if (unknown) return;
+            for (const key of stored) if (!named.has(key)) sources.delete(key);
+          };
+        };
+      } catch (error) {
+        done.catch(() => undefined);
+        tx.abort();
+        throw failureOf(error);
+      }
+      try {
+        await done;
+      } catch (error) {
+        if (missing !== undefined) {
+          throw new SessionStorageError('failed', `Source ${missing} is not stored`);
+        }
+        throw failureOf(error);
+      }
+    },
+
+    manifests: () => read(MANIFESTS_STORE, (s) => s.getAll() as IDBRequest<StoredManifest[]>),
+
+    readSource: async (id) => {
+      const value = (await read(SOURCES_STORE, (s) => s.get(id))) as { blob?: unknown } | undefined;
+      return value?.blob instanceof Blob ? value.blob : undefined;
+    },
+
+    usage: async () => {
+      const sources = (await read(SOURCES_STORE, (s) => s.getAll())) as { size?: unknown }[];
+      const manifests = await read(
+        MANIFESTS_STORE,
+        (s) => s.getAll() as IDBRequest<StoredManifest[]>,
+      );
+      const sourceBytes = sources.reduce(
+        (sum, v) => sum + (typeof v.size === 'number' ? v.size : 0),
+        0,
+      );
+      const manifestBytes = manifests.reduce(
+        (sum, m) => sum + (typeof m.text === 'string' ? textBytes(m.text) : 0),
+        0,
+      );
+      return {
+        bytes: sourceBytes + manifestBytes,
+        sources: sources.length,
+        manifests: manifests.length,
+      };
+    },
+
+    clear: async () => {
+      const tx = (await db()).transaction([MANIFESTS_STORE, SOURCES_STORE], 'readwrite');
+      const done = transactionDone(tx);
+      tx.objectStore(MANIFESTS_STORE).clear();
+      tx.objectStore(SOURCES_STORE).clear();
+      try {
+        await done;
+      } catch (error) {
+        throw failureOf(error);
+      }
+    },
+
+    close: () => {
+      void connection?.then((opened) => opened.close()).catch(() => undefined);
+      connection = undefined;
+    },
+  };
+}
+
+/** Opens (and on first use creates) the session database. */
+function openDatabase(factory: IDBFactory, name: string): Promise<IDBDatabase> {
+  return new Promise<IDBDatabase>((resolve, reject) => {
+    const open = factory.open(name, SESSION_DB_VERSION);
+    open.onupgradeneeded = () => {
+      const has = (store: string) => open.result.objectStoreNames.contains(store);
+      if (!has(MANIFESTS_STORE)) open.result.createObjectStore(MANIFESTS_STORE);
+      if (!has(SOURCES_STORE)) open.result.createObjectStore(SOURCES_STORE);
+    };
+    open.onsuccess = () => resolve(open.result);
+    open.onerror = () => reject(open.error ?? new Error('IndexedDB open failed'));
+    open.onblocked = () => reject(new Error('IndexedDB open blocked'));
+  });
+}
+
+/** Why nothing is kept: no IndexedDB, storage refused (some private windows), no answer. */
+export type StorageUnavailable = 'unsupported' | 'refused' | 'timeout';
+
+export type OpenStorageResult =
+  | { readonly ok: true; readonly storage: SessionStorage }
+  | { readonly ok: false; readonly reason: StorageUnavailable };
+
+/** How long the first open may take before the session gives up keeping anything. */
+const OPEN_TIMEOUT_MS = 5000;
+
+/**
+ * Opens the session store, once, as a probe: where the browser refuses storage the app says
+ * changes are not kept in this window, and the session keeps nothing.
+ */
+export async function openSessionStorage(
+  options: {
+    readonly factory?: IDBFactory | undefined;
+    readonly name?: string;
+    readonly timeoutMs?: number;
+  } = {},
+): Promise<OpenStorageResult> {
+  const factory =
+    'factory' in options ? options.factory : (globalThis as { indexedDB?: IDBFactory }).indexedDB;
+  if (factory === undefined) return { ok: false, reason: 'unsupported' };
+  const name = options.name ?? SESSION_DB_NAME;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), options.timeoutMs ?? OPEN_TIMEOUT_MS);
+  });
+  try {
+    const first = openDatabase(factory, name);
+    const answer = await Promise.race([first, timeout]);
+    if (answer === 'timeout') {
+      // An open that answers late still closes.
+      void first.then((db) => db.close()).catch(() => undefined);
+      return { ok: false, reason: 'timeout' };
+    }
+    let reused: IDBDatabase | undefined = answer;
+    return {
+      ok: true,
+      storage: sessionStorageOver(() => {
+        const db = reused;
+        reused = undefined;
+        return db === undefined ? openDatabase(factory, name) : Promise.resolve(db);
+      }),
+    };
+  } catch {
+    return { ok: false, reason: 'refused' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
