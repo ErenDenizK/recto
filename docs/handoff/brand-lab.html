@@ -1,0 +1,145 @@
+<title>Recto Brand Lab</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="A type and colour picker for a PDF editor's new brand. Each candidate typeface sets the wordmark, a UI line with Turkish characters and a button; clicking one, and a sky-blue palette, restyles a small app preview with a glass bar over a sky. Like a brand specimen sheet.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&family=Chakra+Petch:wght@400;500;600&family=Bai+Jamjuree:wght@400;500;600&family=Oxanium:wght@400;500;600&family=Tomorrow:wght@400;500;600&family=Saira:wght@400;500;600&family=Titillium+Web:wght@400;600&family=Geist:wght@400;500;600&family=Sora:wght@400;500;600&family=Exo+2:wght@400;500;600&family=Rajdhani:wght@500;600&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* VOICE work: a specimen sheet the owner picks from
+   IDEA a type foundry specimen card, each face setting the wordmark itself
+   PICTURE a live app preview: sky, glass bar, wordmark, page
+   COLOUR sky blue ramps, deepened; ink near-navy
+   TYPE each candidate sets its own card; the sheet itself in Inter
+   LAYOUT preview band on top, palettes row, grid of specimen cards */
+:root{color-scheme:light dark;
+--bg:light-dark(#f6f8fc,#0a0f1a);--ink:light-dark(#0d1626,#e8eef8);--mute:light-dark(#5a6678,#93a0b5);
+--card:light-dark(#ffffff,#111a2a);--line:light-dark(#dfe5ee,#1f2a3d);
+--sky:#4a8fe0;--sky-deep:#1f5fc4;--sky-pale:#dbe9fb;--sky-night:#0b1a2e;--face:'Space Grotesk'}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px));max-width:1320px;margin-inline:auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;letter-spacing:-.02em;margin:0 0 6px;text-wrap:balance}
+h2{font-size:20px;margin:0 0 12px;letter-spacing:-.01em}
+p.lead{color:var(--mute);margin:0;max-width:62ch}
+.top{display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.top{grid-template-columns:minmax(0,5fr) minmax(0,4fr);align-items:end}}
+.sel{display:flex;flex-wrap:wrap;gap:8px 16px;color:var(--mute);font-size:14px}
+.sel b{color:var(--ink);font-weight:600}
+/* preview */
+.stage{position:relative;height:clamp(320px,44vw,460px);border-radius:24px;overflow:hidden;margin-top:24px;
+background:radial-gradient(120% 70% at 20% 110%,#ffffffee 0 30%,transparent 60%),radial-gradient(90% 60% at 85% 100%,#ffffffcc 0 25%,transparent 60%),linear-gradient(180deg,var(--sky-deep),var(--sky) 55%,var(--sky-pale))}
+.stage.night{background:radial-gradient(120% 70% at 20% 110%,#ffffff22 0 30%,transparent 60%),linear-gradient(180deg,var(--sky-night),color-mix(in oklab,var(--sky-deep) 55%,var(--sky-night)) 70%,color-mix(in oklab,var(--sky) 40%,var(--sky-night)))}
+.bar{position:absolute;left:50%;top:18px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:8px 10px 8px 18px;border-radius:999px;
+background:#ffffff33;backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) saturate(1.6);border:1px solid #ffffff66;box-shadow:inset 0 1px 0 #ffffffaa,0 8px 24px #0b1a2e22;color:#fff;white-space:nowrap}
+.night .bar{background:#0b1a2e55;border-color:#ffffff2a}
+.mark{font-family:var(--face),Inter,sans-serif;font-weight:600;font-size:22px;letter-spacing:-.02em}
+.chip{font:500 13px/1 var(--face),Inter,sans-serif;padding:9px 14px;border-radius:999px;background:#fff;color:var(--sky-deep)}
+.page{position:absolute;left:50%;top:84px;bottom:-40px;width:min(62%,420px);transform:translateX(-50%);background:#fff;border-radius:6px;box-shadow:0 20px 50px #0b1a2e44;padding:28px 30px;color:#1b2436}
+.page h3{font:600 22px/1.15 var(--face),Inter,sans-serif;letter-spacing:-.015em;margin:0 0 10px}
+.page p{font:14px/1.5 var(--face),Inter,sans-serif;margin:0 0 8px;color:#465165}
+.hl{background:color-mix(in oklab,var(--sky) 30%,#fff);padding:0 2px}
+.dock{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:6px;padding:6px;border-radius:999px;background:#ffffff40;backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) saturate(1.6);border:1px solid #ffffff66;box-shadow:inset 0 1px 0 #ffffffaa}
+.night .dock{background:#0b1a2e66;border-color:#ffffff2a}
+.dock span{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:#fff;font:600 15px var(--face),Inter,sans-serif}
+.dock span.on{background:#fff;color:var(--sky-deep)}
+.mode{position:absolute;right:14px;top:14px;display:none}
+@media(min-width:700px){.mode{display:block}}
+.btn{font:500 13px Inter,sans-serif;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:8px 14px;cursor:pointer}
+.btn:focus-visible,.card:focus-visible,.pal:focus-visible{outline:2px solid var(--sky-deep);outline-offset:2px}
+/* palettes */
+.pals{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+.pal{border:1px solid var(--line);background:var(--card);border-radius:16px;padding:12px;cursor:pointer;text-align:left;color:var(--ink);font:inherit}
+.pal[aria-pressed=true]{border-color:var(--sky-deep);box-shadow:0 0 0 2px var(--sky-deep)}
+.ramp{display:flex;height:44px;border-radius:10px;overflow:hidden;margin-bottom:8px}
+.ramp i{flex:1}
+.pal b{display:block;font-size:15px}.pal small{color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums}
+/* specimens */
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr))}
+.card{border:1px solid var(--line);background:var(--card);border-radius:16px;padding:18px;cursor:pointer;text-align:left;color:var(--ink);display:flex;flex-direction:column;gap:10px}
+.card[aria-pressed=true]{border-color:var(--sky-deep);box-shadow:0 0 0 2px var(--sky-deep)}
+.card .wm{font-size:52px;line-height:1;letter-spacing:-.03em;font-weight:600}
+.card .ui{font-size:15px;line-height:1.4}
+.card .row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.card .name{font:600 13px Inter,sans-serif;color:var(--mute)}
+.card .pill{font-size:13px;font-weight:500;padding:7px 12px;border-radius:999px;background:var(--sky-deep);color:#fff}
+.card .note{font:13px/1.4 Inter,sans-serif;color:var(--mute)}
+.foot{color:var(--mute);font-size:14px}
+@media(max-width:600px){.page{width:84%;padding:20px}.card .wm{font-size:44px}}
+</style>
+
+<div class="band">
+  <div class="top">
+    <div>
+      <h1>Recto marka laboratuvarı</h1>
+      <p class="lead">Bir font ve bir mavi seç; üstteki önizleme hemen değişir. Logo ayrı bir çizim değil, seçtiğin fontla yazılmış "recto" kelimesi.</p>
+    </div>
+    <div class="sel" aria-live="polite">Font: <b id="sf">Space Grotesk</b> Palet: <b id="sp">Öğle göğü</b></div>
+  </div>
+
+  <div class="stage" id="stage">
+    <button class="btn mode" id="mode" type="button">Gece</button>
+    <div class="bar"><span class="mark">recto</span><span class="chip">Dışa aktar</span></div>
+    <div class="page">
+      <h3>Kira sözleşmesi, ek 2</h3>
+      <p>Taraflar, işbu ekte belirtilen <span class="hl">ödeme takvimine</span> uymayı kabul eder.</p>
+      <p>İmza: Ağustos 2026 · Şişli, İstanbul · Sayfa 3 / 12</p>
+    </div>
+    <div class="dock"><span class="on">A</span><span>✎</span><span>T</span><span>✓</span></div>
+  </div>
+</div>
+
+<div class="band">
+  <h2>Gökyüzü paletleri</h2>
+  <div class="pals" id="pals"></div>
+</div>
+
+<div class="band">
+  <h2>Aday fontlar</h2>
+  <div class="grid" id="grid"></div>
+  <p class="foot">Hepsi Google Fonts'ta, açık lisanslı ve Türkçe karakterleri destekliyor. Hiçbiri aradığın değilse adını ya da bir ekran görüntüsünü at; sayfaya eklerim.</p>
+</div>
+
+<script>
+{
+const fonts=[
+ ['Space Grotesk','Geometrik, hafif tuhaf köşeler; teknik ama sıcak.'],
+ ['Chakra Petch','Kesik köşeli; en "köşeli" aday, Tay kökenli tasarım.'],
+ ['Bai Jamjuree','Yumuşak köşeli; köşeli ile normal arası, okunaklı.'],
+ ['Oxanium','Kare formlu, kesik uçlu; daha mühendislik hissi.'],
+ ['Tomorrow','Düz kesimli, kareye yakın; sade ve modern.'],
+ ['Saira','Hafif sıkışık, düz omuzlu; arayüzde çok net.'],
+ ['Titillium Web','Klasik "teknik" sans; köşeli ama sakin.'],
+ ['Geist','Temiz grotesk; köşesiz, referans olsun diye.'],
+ ['Sora','Geniş geometrik; yuvarlak tarafta.'],
+ ['Exo 2','Hafif fütüristik; dinamik açılı kesimler.'],
+ ['Rajdhani','Dar ve köşeli; logo için güçlü, metinde zor.']
+];
+const pals=[
+ ['Öğle göğü','#4a8fe0','#1f5fc4','#dbe9fb','#0b1a2e'],
+ ['Derin gök','#3577d4','#173f8f','#d6e3f7','#081326'],
+ ['Lavanta gök','#7f88f2','#4a4fc9','#e3e6fd','#0e1033'],
+ ['Kuzey göğü','#4aa3d8','#1b6a9c','#d8edf8','#07192a']
+];
+const root=document.documentElement.style,grid=document.getElementById('grid'),pw=document.getElementById('pals');
+let face='Space Grotesk',pal=0;
+try{const s=JSON.parse(localStorage.getItem('rbl')||'{}');if(s.face)face=s.face;if(s.pal!=null)pal=s.pal}catch(e){}
+const save=()=>{try{localStorage.setItem('rbl',JSON.stringify({face,pal}))}catch(e){}};
+grid.innerHTML=fonts.map(([f,n])=>`<button class="card" type="button" data-f="${f}" style="font-family:'${f}',Inter,sans-serif">
+<span class="wm">recto</span><span class="ui">Sayfaları düzenle, imzala, paylaş. Ğğ Şş İı Çç Öö Üü 0123</span>
+<span class="row"><span class="name">${f}</span><span class="pill">PDF aç</span></span><span class="note">${n}</span></button>`).join('');
+pw.innerHTML=pals.map((p,i)=>`<button class="pal" type="button" data-i="${i}"><span class="ramp"><i style="background:${p[3]}"></i><i style="background:${p[1]}"></i><i style="background:${p[2]}"></i><i style="background:${p[4]}"></i></span><b>${p[0]}</b><small>${p[1]} · ${p[2]}</small></button>`).join('');
+const apply=()=>{
+ root.setProperty('--face',`'${face}'`);
+ const p=pals[pal];root.setProperty('--sky',p[1]);root.setProperty('--sky-deep',p[2]);root.setProperty('--sky-pale',p[3]);root.setProperty('--sky-night',p[4]);
+ document.getElementById('sf').textContent=face;document.getElementById('sp').textContent=p[0];
+ grid.querySelectorAll('.card').forEach(c=>c.setAttribute('aria-pressed',c.dataset.f===face));
+ pw.querySelectorAll('.pal').forEach(c=>c.setAttribute('aria-pressed',+c.dataset.i===pal));
+ save();
+};
+grid.addEventListener('click',e=>{const c=e.target.closest('.card');if(c){face=c.dataset.f;apply();document.getElementById('stage').scrollIntoView({behavior:'smooth',block:'nearest'})}});
+pw.addEventListener('click',e=>{const c=e.target.closest('.pal');if(c){pal=+c.dataset.i;apply()}});
+const st=document.getElementById('stage'),mb=document.getElementById('mode');
+mb.addEventListener('click',()=>{const n=st.classList.toggle('night');mb.textContent=n?'Gündüz':'Gece'});
+apply();
+}
+</script>
