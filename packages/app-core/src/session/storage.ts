@@ -1,16 +1,22 @@
 /**
- * Where sessions live: one IndexedDB database (`SESSION_DB_NAME`) with two object stores,
+ * Where sessions live: one IndexedDB database (`SESSION_DB_NAME`) with three object stores,
  *
  * - `MANIFESTS_STORE`: one record per tab, keyed by its id: the manifest's JSON text and the ids
  *   of the sources it names;
  * - `SOURCES_STORE`: the bytes of each source as opened, once per source, keyed by its id
- *   (sources never change, so a source is written once however often the manifest is).
+ *   (sources never change, so a source is written once however often the manifest is);
+ * - `VIEWS_STORE` (PF-28): at most one small view record per tab, keyed by its id, written alone
+ *   when only the view changed (`putView`), so a page turn never rewrites the manifest and the
+ *   image bytes its history carries (PF-27).
  *
- * Every change is one readwrite transaction over both stores (`commit`): the new sources, the
- * manifest, the manifests it replaces and the removal of every source no manifest names any
- * more. IndexedDB applies a transaction whole or not at all, so a write the browser refuses
- * for space (`QuotaExceededError`), or a tab killed while it writes, leaves the previous state
- * as it was: nothing is ever half written. The old app kept sessions in OPFS and needed a
+ * Every change of the manifests is one readwrite transaction over all three stores (`commit`):
+ * the new sources, the manifest, the manifests it replaces, the removal of the view record of
+ * each manifest written or removed (the manifest then holds its facts), and the removal of
+ * every source no manifest names any more. A view record is written only while its tab's
+ * manifest is stored, in a transaction that checks it, so none outlives its manifest.
+ * IndexedDB applies a transaction whole or not at all, so a write the browser refuses for space
+ * (`QuotaExceededError`), or a tab killed while it writes, leaves the previous state as it was:
+ * nothing is ever half written. The old app kept sessions in OPFS and needed a
  * worker and `.tmp` copies for the same guarantee on WebKit; IndexedDB gives it on every
  * engine, and stores a source's `Blob` without copying it into script memory.
  *
@@ -24,7 +30,9 @@ import { STORAGE_PREFIX } from '../index';
 export const SESSION_DB_NAME = `${STORAGE_PREFIX}session:v1`;
 export const MANIFESTS_STORE = `${STORAGE_PREFIX}manifests`;
 export const SOURCES_STORE = `${STORAGE_PREFIX}sources`;
-const SESSION_DB_VERSION = 1;
+export const VIEWS_STORE = `${STORAGE_PREFIX}views`;
+/** 2 added `VIEWS_STORE`; a database of version 1 is upgraded in place, its records kept. */
+const SESSION_DB_VERSION = 2;
 
 /** Why a write did not land: `quota` (the browser refused the space), `failed` (anything else). */
 export type StorageFailureCode = 'quota' | 'failed';
@@ -45,6 +53,8 @@ export interface StoredManifest {
   readonly text: string;
   /** The sources the manifest names; absent in a record that is not ours. */
   readonly sources?: readonly string[];
+  /** The text of the tab's view record, when one is stored (`putView`). */
+  readonly view?: string;
 }
 
 /** One transaction's work (`commit`). */
@@ -64,7 +74,7 @@ export interface SessionChange {
   readonly sources?: readonly { readonly id: SourceId; readonly blob: Blob }[];
 }
 
-/** What is stored, in bytes: source bytes plus manifest text. */
+/** What is stored, in bytes: source bytes plus manifest and view text. */
 export interface StorageUsage {
   readonly bytes: number;
   readonly sources: number;
@@ -76,10 +86,15 @@ export interface SessionStorage {
   storedSources(): Promise<ReadonlySet<string>>;
   /** Applies `change` and drops the sources no manifest names: all of it or nothing. */
   commit(change: SessionChange): Promise<void>;
+  /**
+   * Writes the view record of tab `tabId` when its manifest is stored; resolves to false, and
+   * writes nothing, when it is not (another tab forgot everything meanwhile).
+   */
+  putView(tabId: string, text: string): Promise<boolean>;
   manifests(): Promise<readonly StoredManifest[]>;
   readSource(id: SourceId): Promise<Blob | undefined>;
   usage(): Promise<StorageUsage>;
-  /** Deletes every manifest and every source (Forget everything). */
+  /** Deletes every manifest, view record and source (Forget everything). */
   clear(): Promise<void>;
   /** Closes the connection (tests; another tab deleting the database). */
   close(): void;
@@ -145,20 +160,28 @@ function sessionStorageOver(connect: () => Promise<IDBDatabase>): SessionStorage
       new Set((await read(SOURCES_STORE, (s) => s.getAllKeys())).map(String)),
 
     commit: async (change) => {
-      const tx = (await db()).transaction([MANIFESTS_STORE, SOURCES_STORE], 'readwrite');
+      const tx = (await db()).transaction(
+        [MANIFESTS_STORE, SOURCES_STORE, VIEWS_STORE],
+        'readwrite',
+      );
       const done = transactionDone(tx);
       let missing: string | undefined;
       try {
         const manifests = tx.objectStore(MANIFESTS_STORE);
         const sources = tx.objectStore(SOURCES_STORE);
+        const views = tx.objectStore(VIEWS_STORE);
         for (const source of change.sources ?? []) {
           sources.put({ blob: source.blob, size: source.blob.size }, source.id);
         }
-        for (const tabId of change.remove ?? []) manifests.delete(tabId);
+        for (const tabId of change.remove ?? []) {
+          manifests.delete(tabId);
+          views.delete(tabId);
+        }
         const puts = change.put ?? [];
         for (const put of puts) {
           const record: StoredManifest = { tabId: put.tabId, text: put.text, sources: put.sources };
           manifests.put(record, put.tabId);
+          views.delete(put.tabId);
         }
         // Inside the same transaction: every source the new manifest names is there (another
         // tab's Forget everything may have run since they were counted), and the sources no
@@ -198,7 +221,38 @@ function sessionStorageOver(connect: () => Promise<IDBDatabase>): SessionStorage
       }
     },
 
-    manifests: () => read(MANIFESTS_STORE, (s) => s.getAll() as IDBRequest<StoredManifest[]>),
+    putView: async (tabId, text) => {
+      const tx = (await db()).transaction([MANIFESTS_STORE, VIEWS_STORE], 'readwrite');
+      const done = transactionDone(tx);
+      let kept = false;
+      const manifest = tx.objectStore(MANIFESTS_STORE).getKey(tabId);
+      manifest.onsuccess = () => {
+        if (manifest.result === undefined) return;
+        kept = true;
+        tx.objectStore(VIEWS_STORE).put({ tabId, text }, tabId);
+      };
+      try {
+        await done;
+      } catch (error) {
+        throw failureOf(error);
+      }
+      return kept;
+    },
+
+    manifests: async () => {
+      const tx = (await db()).transaction([MANIFESTS_STORE, VIEWS_STORE], 'readonly');
+      const [records, views] = await Promise.all([
+        request(tx.objectStore(MANIFESTS_STORE).getAll() as IDBRequest<StoredManifest[]>),
+        request(
+          tx.objectStore(VIEWS_STORE).getAll() as IDBRequest<{ tabId: string; text: string }[]>,
+        ),
+      ]);
+      const viewOf = new Map(views.map((v) => [v.tabId, v.text]));
+      return records.map((record) => {
+        const view = viewOf.get(record.tabId);
+        return view === undefined ? record : { ...record, view };
+      });
+    },
 
     readSource: async (id) => {
       const value = (await read(SOURCES_STORE, (s) => s.get(id))) as { blob?: unknown } | undefined;
@@ -211,26 +265,25 @@ function sessionStorageOver(connect: () => Promise<IDBDatabase>): SessionStorage
         MANIFESTS_STORE,
         (s) => s.getAll() as IDBRequest<StoredManifest[]>,
       );
+      const views = await read(VIEWS_STORE, (s) => s.getAll() as IDBRequest<{ text?: unknown }[]>);
       const sourceBytes = sources.reduce(
         (sum, v) => sum + (typeof v.size === 'number' ? v.size : 0),
         0,
       );
-      const manifestBytes = manifests.reduce(
-        (sum, m) => sum + (typeof m.text === 'string' ? textBytes(m.text) : 0),
-        0,
-      );
+      const textOf = (records: readonly { text?: unknown }[]) =>
+        records.reduce((sum, m) => sum + (typeof m.text === 'string' ? textBytes(m.text) : 0), 0);
       return {
-        bytes: sourceBytes + manifestBytes,
+        bytes: sourceBytes + textOf(manifests) + textOf(views),
         sources: sources.length,
         manifests: manifests.length,
       };
     },
 
     clear: async () => {
-      const tx = (await db()).transaction([MANIFESTS_STORE, SOURCES_STORE], 'readwrite');
+      const stores = [MANIFESTS_STORE, SOURCES_STORE, VIEWS_STORE];
+      const tx = (await db()).transaction(stores, 'readwrite');
       const done = transactionDone(tx);
-      tx.objectStore(MANIFESTS_STORE).clear();
-      tx.objectStore(SOURCES_STORE).clear();
+      for (const store of stores) tx.objectStore(store).clear();
       try {
         await done;
       } catch (error) {
@@ -253,6 +306,7 @@ function openDatabase(factory: IDBFactory, name: string): Promise<IDBDatabase> {
       const has = (store: string) => open.result.objectStoreNames.contains(store);
       if (!has(MANIFESTS_STORE)) open.result.createObjectStore(MANIFESTS_STORE);
       if (!has(SOURCES_STORE)) open.result.createObjectStore(SOURCES_STORE);
+      if (!has(VIEWS_STORE)) open.result.createObjectStore(VIEWS_STORE);
     };
     open.onsuccess = () => resolve(open.result);
     open.onerror = () => reject(open.error ?? new Error('IndexedDB open failed'));

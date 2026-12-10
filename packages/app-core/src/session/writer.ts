@@ -8,10 +8,14 @@
  *   pushes the write past `maxWaitMs` after the first unwritten change. The session also flushes
  *   at once when the page is hidden or left, where a phone may kill it. Both delays are options,
  *   so a test passes its own rather than waiting.
- * - **What.** The tab's manifest (`build`) and, in the same transaction, the bytes of each
- *   source it names that are not stored yet (asked of the store each time, so a Forget
- *   everything in another tab is noticed), the manifests this one replaces (`retire`) and the
- *   removal of sources nothing names. The transaction lands whole or not at all.
+ * - **What.** After a change to the documents (`content`): the tab's manifest (`build`) and, in
+ *   the same transaction, the bytes of each source it names that are not stored yet (asked of
+ *   the store each time, so a Forget everything in another tab is noticed), the manifests this
+ *   one replaces (`retire`) and the removal of sources nothing names. The transaction lands
+ *   whole or not at all. After a change of the view alone (a page turned, another document
+ *   made active, a save): only the view record (`buildView`, PF-28), a few hundred bytes, so
+ *   scrolling never rewrites the history and the image bytes it carries (PF-27). Where the
+ *   manifest is gone (another tab forgot everything), that write keeps the manifest instead.
  * - **Failure.** A refused write leaves the stored state as it was, reports `quota` or `failed`
  *   in the status and is tried again with the next change or flush.
  * - **Forget everything** (`clearAll`) deletes every session of every tab and is final: writes
@@ -24,7 +28,7 @@
  */
 import type { SourceId } from '@pdf-editor/document-model';
 
-import type { SessionManifest } from './format';
+import type { SessionManifest, SessionView } from './format';
 import { failureOf, type SessionStorage, type StorageFailureCode } from './storage';
 
 /** Debounce after a change, and the most a write may wait ("within 2 s"). */
@@ -36,6 +40,8 @@ export interface WriterDeps {
   readonly tabId: string;
   /** The manifest of the stores' state now, or undefined when no document is open. */
   readonly build: (savedAt: number) => SessionManifest | undefined;
+  /** The view record of the stores' state now, without the history; undefined as `build`. */
+  readonly buildView: (savedAt: number) => SessionView | undefined;
   /** A source's bytes as opened (the engine keeps them while any history entry needs them). */
   readonly sourceBytes: (id: SourceId) => Promise<Blob | undefined>;
   readonly now?: () => number;
@@ -85,6 +91,8 @@ export class SnapshotWriter {
   private unsaved = false;
   /** Something changed since the last write was queued. */
   private dirty = false;
+  /** The documents changed since the manifest was last written: the next write rewrites it. */
+  private contentChanged = false;
   /** Queued or running tasks (writes, clears). */
   private running = 0;
   private savedAt: number | null = null;
@@ -111,7 +119,10 @@ export class SnapshotWriter {
     const wasIdle = this.idle;
     this.changes += 1;
     this.dirty = true;
-    if (kind === 'content') this.unsaved = true;
+    if (kind === 'content') {
+      this.unsaved = true;
+      this.contentChanged = true;
+    }
     if (wasIdle || kind === 'content') this.report();
     const now = this.now();
     this.firstPendingAt ??= now;
@@ -184,6 +195,7 @@ export class SnapshotWriter {
       if (this.changes === asked) {
         this.dirty = false;
         this.unsaved = false;
+        this.contentChanged = false;
       }
       this.writeFailed = null;
       this.report();
@@ -233,12 +245,25 @@ export class SnapshotWriter {
     if (this.stopped) return;
     const { storage, tabId } = this.deps;
     const startedUnsaved = this.unsaved;
+    const startedChanged = this.contentChanged;
     const retiring = [...this.retiring];
     const removed = retiring.flatMap(([id, rest]) => (rest === undefined ? [id] : []));
     const kept = retiring.flatMap(([, rest]) => (rest === undefined ? [] : [record(rest)]));
     // A change after this point marks the state unsaved again.
     this.unsaved = false;
+    this.contentChanged = false;
     try {
+      if (
+        !startedChanged &&
+        this.hasManifest &&
+        retiring.length === 0 &&
+        (await this.writeView())
+      ) {
+        this.savedAt = this.now();
+        this.writeFailed = null;
+        this.report();
+        return;
+      }
       const manifest = this.deps.build(this.now());
       if (manifest === undefined) {
         if (this.hasManifest || retiring.length > 0) {
@@ -270,10 +295,23 @@ export class SnapshotWriter {
       console.warn('Keeping the documents on this device failed', error);
       this.writeFailed = failureOf(error).code;
       this.unsaved ||= startedUnsaved;
+      this.contentChanged ||= startedChanged;
       // Tried again with the next change, or the next flush.
       this.dirty = true;
     }
     this.report();
+  }
+
+  /**
+   * Writes the view record alone; false when there is none to write (no document open) or the
+   * manifest is gone, so the manifest is written instead.
+   */
+  private async writeView(): Promise<boolean> {
+    const view = this.deps.buildView(this.now());
+    if (view === undefined) return false;
+    if (await this.deps.storage.putView(this.deps.tabId, JSON.stringify(view))) return true;
+    this.hasManifest = false;
+    return false;
   }
 
   /** Asks for persistent storage once; the answer arrives whenever the browser gives it. */

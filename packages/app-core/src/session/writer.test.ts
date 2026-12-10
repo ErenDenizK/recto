@@ -1,8 +1,9 @@
 /**
  * The session writer over the real IndexedDB store: within 2 s of a change, sources written
- * once, `persist()` asked once, a refused write tried again, and a Forget everything that is
- * final. Ported from the old app's `session/writer.test.ts` (which ran over a memory store)
- * without kept records, retention and blobs.
+ * once, `persist()` asked once, a refused write tried again, a Forget everything that is
+ * final, and a page turned that writes only the small view record (PF-28). Ported from the old
+ * app's `session/writer.test.ts` (which ran over a memory store) without kept records,
+ * retention and blobs.
  */
 import {
   addSource,
@@ -12,6 +13,7 @@ import {
   createWorkspace,
   deserializeHistoryTail,
   type DocumentId,
+  type EngineEdit,
   type History,
   pushHistory,
   rotatePages,
@@ -21,8 +23,9 @@ import {
 } from '@pdf-editor/document-model';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { parseSessionManifest, type SessionManifest } from './format';
-import { buildSessionManifest } from './snapshot';
+import { parseSessionManifest, parseSessionView, type SessionManifest, withView } from './format';
+import { listSessions, readKeptManifests } from './restore';
+import { buildSessionManifest, buildSessionView, type SnapshotState } from './snapshot';
 import { openSessionStorage, type SessionStorage } from './storage';
 import { SNAPSHOT_MAX_WAIT_MS, SnapshotWriter, type WriterDeps } from './writer';
 
@@ -79,6 +82,7 @@ interface Harness {
   readonly persist: ReturnType<typeof vi.fn>;
   history: History;
   changed: boolean;
+  page: number;
 }
 
 function harness(history: History, overrides: Partial<WriterDeps> = {}): Harness {
@@ -89,23 +93,21 @@ function harness(history: History, overrides: Partial<WriterDeps> = {}): Harness
     persist,
     history,
     changed: true,
+    page: 2,
     writer: undefined as unknown as SnapshotWriter,
   };
+  const state = (): SnapshotState => ({
+    history: h.history,
+    files: {},
+    page: () => h.page,
+    changed: () => h.changed,
+    facts: () => ({ origin: null, writtenOver: false }),
+  });
   (h as { writer: SnapshotWriter }).writer = new SnapshotWriter({
     storage,
     tabId: 'tab-1',
-    build: (savedAt) =>
-      buildSessionManifest(
-        {
-          history: h.history,
-          files: {},
-          page: () => 2,
-          changed: () => h.changed,
-          facts: () => ({ origin: null, writtenOver: false }),
-        },
-        'tab-1',
-        savedAt,
-      ),
+    build: (savedAt) => buildSessionManifest(state(), 'tab-1', savedAt),
+    buildView: (savedAt) => buildSessionView(state(), savedAt),
     sourceBytes: (id) => {
       sourceReads.push(id);
       return Promise.resolve(new Blob([`%PDF-${id}`]));
@@ -116,9 +118,12 @@ function harness(history: History, overrides: Partial<WriterDeps> = {}): Harness
   return h;
 }
 
+/** This tab's manifest as a reload reads it: with its view record over it. */
 async function manifest(): Promise<SessionManifest | undefined> {
   const record = (await storage.manifests()).find((m) => m.tabId === 'tab-1');
-  return record === undefined ? undefined : parseSessionManifest(record.text);
+  if (record === undefined) return undefined;
+  const kept = parseSessionManifest(record.text);
+  return record.view === undefined ? kept : withView(kept, parseSessionView(record.view));
 }
 
 describe('SnapshotWriter', () => {
@@ -353,5 +358,90 @@ describe('SnapshotWriter', () => {
     expect(usage.sources).toBe(1);
     expect(usage.bytes).toBeGreaterThan(size);
     expect(usage.bytes - size).toBeLessThan(64 * 1024);
+  });
+  it('turns 30 pages over three 4 MB photos without rewriting the manifest', async () => {
+    const { ws } = open(['photos.pdf']);
+    const source = Object.keys(ws.sources)[0] as SourceId;
+    // Three replaced photos, their bytes inline as base64 (PF-27): about 16 MB of manifest.
+    const photo = 'A'.repeat(Math.ceil((4 * 1024 * 1024) / 3) * 4);
+    const photos: EngineEdit[] = [0, 1, 2].map((pageIndex) => ({
+      id: `photo-${String(pageIndex)}`,
+      source,
+      pageIndex,
+      kind: 'image.replace',
+      payload: { data: photo },
+    }));
+    const h = harness(createHistory({ ...ws, engineEdits: photos }, 'Replace', 0));
+    h.writer.noteChange('content');
+    await h.writer.flush();
+    const commit = vi.spyOn(storage, 'commit');
+    const putView = vi.spyOn(storage, 'putView');
+    for (let i = 1; i <= 30; i++) {
+      h.page = i % 3;
+      h.writer.noteChange('view');
+      await h.writer.flush();
+    }
+    expect(commit).not.toHaveBeenCalled();
+    expect(putView).toHaveBeenCalledTimes(30);
+    for (const [, text] of putView.mock.calls) expect(new Blob([text]).size).toBeLessThan(1024);
+    // A reload reads the manifest written with the photos, on the page turned to last.
+    const kept = await manifest();
+    expect(kept?.documents.map((d) => d.page)).toEqual([0]);
+    expect(deserializeHistoryTail(kept?.history).present.workspace.engineEdits).toHaveLength(3);
+  });
+
+  it('a change to the documents after a page turn rewrites the manifest, view and all', async () => {
+    const { ws, docs } = open(['a.pdf']);
+    const h = harness(createHistory(ws, 'Open', 0));
+    h.writer.noteChange('content');
+    await h.writer.flush();
+    h.page = 1;
+    h.writer.noteChange('view');
+    await h.writer.flush();
+    expect((await storage.manifests())[0]?.view).toBeDefined();
+    const page = ws.documents[docs[0] as DocumentId]?.pages[0]?.id;
+    if (!page) throw new Error('no page');
+    h.history = pushHistory(h.history, rotatePages(ws, [page], 90), 'Rotate', { now: 1 });
+    h.page = 0;
+    h.writer.noteChange('content');
+    await h.writer.flush();
+    const [record] = await storage.manifests();
+    expect(record?.view).toBeUndefined();
+    expect(parseSessionManifest(record?.text).documents[0]?.page).toBe(0);
+  });
+
+  it('a view record that cannot be read is ignored: the manifest’s own facts stand', async () => {
+    const { ws } = open(['a.pdf']);
+    const h = harness(createHistory(ws, 'Open', 0));
+    h.writer.noteChange('content');
+    await h.writer.flush();
+    // A tab killed mid-write never leaves this (a transaction lands whole), but a damaged
+    // record must not keep a session from restoring.
+    expect(await storage.putView('tab-1', '{"format":1,"savedAt":')).toBe(true);
+    const record = (await storage.manifests())[0];
+    if (record === undefined) throw new Error('nothing kept');
+    expect(() => parseSessionView(record.view ?? '')).toThrow();
+    const listed = await listSessions(storage, new Set());
+    expect(listed.damaged).toEqual([]);
+    expect(listed.sessions[0]?.documents).toHaveLength(1);
+    const restored = await readKeptManifests(storage, new Set());
+    expect(restored.manifests[0]?.documents[0]?.page).toBe(2);
+  });
+
+  it('Forget everything also clears the view record', async () => {
+    const { ws } = open(['a.pdf']);
+    const h = harness(createHistory(ws, 'Open', 0));
+    h.writer.noteChange('content');
+    await h.writer.flush();
+    h.page = 0;
+    h.writer.noteChange('view');
+    await h.writer.flush();
+    expect((await storage.manifests())[0]?.view).toBeDefined();
+    expect(await h.writer.clearAll()).toBe(true);
+    expect(await storage.manifests()).toEqual([]);
+    expect(await storage.usage()).toEqual({ bytes: 0, sources: 0, manifests: 0 });
+    // No view record is ever written without its manifest.
+    expect(await storage.putView('tab-1', '{}')).toBe(false);
+    expect(await storage.manifests()).toEqual([]);
   });
 });
