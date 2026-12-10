@@ -461,8 +461,9 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PRC-38](decisions/process.md) | PRs and develop run `pr.yml` (one `ok` job); old suite and engine matrix on main and by hand; README out of link check | In force | 2026-12-10 |
 | [PRC-39](decisions/process.md) | Owner decides taste, lead technique; one maker per lane; owner sees changes first; HQ, heartbeats, metrics retired | In force | 2026-12-10 |
 | [PRC-40](decisions/process.md) | The restart's working system: `docs/restart/working.md`, the `maker` agent, old operating docs kept as record | In force | 2026-12-10 |
-| [PRC-41](decisions/process.md) | Every push to `develop` deploys; old app at the root, new app under `next/` with a build stamp; media by hand | In force | 2026-12-10 |
+| [PRC-41](decisions/process.md) | Every push to `develop` deploys; old app at the root, new app under `next/` with a build stamp; media by hand | In force; amended by PRC-43 | 2026-12-10 |
 | [PRC-42](decisions/process.md) | Until Saturday 2026-12-12 07:00 the budget is the lead's within reason; lanes of a wave are proven together before the next | In force | 2026-12-10 |
+| [PRC-43](decisions/process.md) | One unmerged visible lane at a time at `preview/`, pushed there by the lead; shares `recto2:` storage with `next/` | In force | 2026-12-10 |
 
 ## Foundations (ADR titles)
 

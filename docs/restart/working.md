@@ -54,6 +54,11 @@ cause nobody has found after one honest attempt.
 - **Why:** he decides fast and visually, and a pile of unseen work is where the old product
   drifted.
 - **Where:** everything under `apps/recto` that renders.
+- **How a lane reaches him:** the lead pushes the lane's head to the branch `preview` (no one
+  else does); the deploy serves it at `<site>/preview/`, beside `next/`, and he opens it on his
+  tablet. The lane merges after his word, and the next lane takes the slot. The lane must
+  contain the deploy's `preview` trigger, and one that changes a stored format is weighed
+  first: it shares the `recto2:` storage with `next/` (PRC-43).
 - **Look again:** if he asks for more to look at per sitting.
 
 ### 2. One maker, one outcome, its own files

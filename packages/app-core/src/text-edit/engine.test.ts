@@ -18,6 +18,7 @@ import fontsUrl from '../../../../test/fixtures/text-edit-fonts.pdf?url';
 import { resetEditRunner, whenIdle } from '../annotations/edit-runner';
 import { configureEngine } from '../engine/engine-config';
 import { type EngineService, getEngineService } from '../engine/engine-service';
+import { handPdf } from '../search/hand-pdf';
 import { applyParagraphEdit, applyRunEdit, moveParagraph } from './apply';
 import { outcomeOf, verdictOf } from './model';
 import { type TextEditEngine, TextEditPages } from './pages';
@@ -215,10 +216,14 @@ describe('replace-all on the real engine', () => {
   /** Opens a fixture as a document of the workspace: replace-all commits to its history. */
   async function openDocument(url: string, name: string): Promise<SourceId> {
     const bytes = await (await fetch(url)).arrayBuffer();
-    const report = await model().openFiles([new File([bytes], name, { type: 'application/pdf' })]);
+    return openFile(new File([bytes], name, { type: 'application/pdf' }));
+  }
+
+  async function openFile(file: File): Promise<SourceId> {
+    const report = await model().openFiles([file]);
     const id = report.opened.at(-1)?.documentId as DocumentId;
     const first = model().workspace.documents[id]?.pages[0];
-    if (first?.ref.kind !== 'source') throw new Error(`open failed: ${name}`);
+    if (first?.ref.kind !== 'source') throw new Error(`open failed: ${file.name}`);
     return first.ref.source;
   }
 
@@ -256,6 +261,21 @@ describe('replace-all on the real engine', () => {
     model().redo();
     await whenIdle();
     expect(await exactText(source)).toBe(edited);
+  });
+
+  it('replaces a word stored decomposed whole, its mark with it, and leaves its neighbours', async () => {
+    // W is a g with a combining breve: the line reads "Bu dag\u0306 yolu", dağ decomposed.
+    const source = await openFile(handPdf(['(Bu daW yolu) Tj'], { W: 'g\u0306' }));
+    expect(await exactText(source)).toBe('Bu dag\u0306 yolu');
+    const target = [{ source, pageIndex: 0 }];
+    const options = { matchCase: false, wholeWord: true };
+    // Too wide for its line: refused as before, the match spanning the letter and its mark.
+    const long = await replaceAll(pages, target, 'DAĞ', 'tepe '.repeat(30), options);
+    expect(long).toMatchObject({ replaced: 0, skippedMatches: { 'does-not-fit': 1 } });
+    expect(long.skipped[0]?.matches).toEqual([{ start: 3, end: 7 }]);
+    const report = await replaceAll(pages, target, 'DAĞ', 'tepe', options);
+    expect(report).toMatchObject({ replaced: 1, skipped: [], skippedMatches: {} });
+    expect(await exactText(source)).toBe('Bu tepe yolu');
   });
 
   it('skips text that needs a bundled face unless the caller allows it', async () => {
