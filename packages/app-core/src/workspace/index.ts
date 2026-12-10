@@ -1,5 +1,18 @@
-// The public surface of the workspace: the open documents, their history and the password queue.
+// The public surface of the workspace: the open documents, their history, what a view reads of
+// their pages, and the password queue.
 export { workspaceDocumentReader } from './document-reader';
+export {
+  activeDocument,
+  type DocumentId,
+  type PageId,
+  pageGeometry,
+  type Rotation,
+  type Size,
+  type SourceId,
+  type VirtualDocument,
+  type VirtualPage,
+  type Workspace,
+} from './pages';
 export {
   answerPassword,
   type PasswordRequest,

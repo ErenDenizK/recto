@@ -31,7 +31,14 @@ import {
   viewStore,
   type ZoomRest,
 } from '@pdf-editor/app-core/viewer';
-import { workspaceDocumentReader, workspaceStore } from '@pdf-editor/app-core/workspace';
+import {
+  activeDocument,
+  pageGeometry,
+  type VirtualDocument,
+  type Workspace,
+  workspaceDocumentReader,
+  workspaceStore,
+} from '@pdf-editor/app-core/workspace';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { m } from '../i18n';
@@ -49,7 +56,6 @@ import {
   pointOf,
   scrollToShow,
 } from './layout';
-import { activeDocument, pageGeometry, type VirtualDocument, type Workspace } from './model';
 import { PageSheet } from './PageSheet';
 import styles from './Reader.module.css';
 import { useStore } from './use-store';
