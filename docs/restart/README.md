@@ -8,11 +8,14 @@ full rows.
 - The old app, `apps/web`, is frozen. It stays buildable and live at
   erendenizk.github.io/recto. Nobody edits it except to keep it building.
 - The new app, `apps/recto`, and its UI-free core, `packages/app-core`, are being built beside it.
-- PR #201 is merged: the scaffold and the fast checks. Pull requests and `develop` run the checks
-  in `pr.yml`.
-- Open: the engine bridge (PR #202) and the viewer and motion core (PR #203).
-- In progress: the preview deploy lane and the glass prototype.
-- With the owner: three layout directions.
+- Merged: the scaffold and the fast checks (#201), the engine bridge (#202), the working system
+  and this memory (#204). Pull requests and `develop` run the checks in `pr.yml`.
+- Every push to `develop` deploys: the old app at the site root, the new app at `/recto/next/`
+  with a build stamp on `<html data-build>` (PRC-41).
+- Open: the viewer and motion core (#203), in follow-up after review.
+- In progress, core lanes with no visible surface: workspace and files, ink, text editing,
+  saved signatures.
+- In progress, for the owner's eye: the side rail screen with glass on one proportion system.
 
 ## Decided
 
@@ -33,6 +36,7 @@ full rows.
 - DSN-101: the side rail layout; the tool rail docks left or bottom and the user can move it;
   the modes are an icon-only pill at the top; one proportion system for every piece and menu.
 - GLS-29: glass is in, on floating controls only.
+- PRC-41: every push to `develop` deploys; the new app is previewed under `next/`.
 - PRC-40: the working system in [working.md](working.md); the old operating documents are a
   record and are not followed.
 
