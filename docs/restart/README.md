@@ -28,17 +28,18 @@ full rows.
   row.
 - PRC-38: the checks (`pr.yml`, the old suite and the engine matrix on `main`).
 - PRC-39: how the restart is run.
-- The 1.0 roadmap: the lead's plan of 2026-12-10, in force unless the owner changes it
-  ([roadmap.md](roadmap.md)).
+- PRD-45: the 1.0 roadmap, approved with the owner's answers ([roadmap.md](roadmap.md)): form
+  filling waits, image editing is in, a phone gets reading only on launch day.
+- DSN-101: the side rail layout; the tool rail docks left or bottom and the user can move it;
+  the modes are an icon-only pill at the top; one proportion system for every piece and menu.
+- GLS-29: glass is in, on floating controls only.
 - PRC-40: the working system in [working.md](working.md); the old operating documents are a
   record and are not followed.
 
 ## Waiting on the owner
 
-- One of three layout directions, from [directions/](directions/index.html).
-- Glass yes or no, after seeing the prototype.
-- The roadmap's three questions: form filling in 1.0, image editing in 1.0, what a phone sees on
-  launch day. Until the owner answers, the lead's defaults stand.
+- A second look at the chosen layout with glass and the proportion system applied (DSN-101,
+  GLS-29).
 
 Assumed: Funnel Display, Funnel Sans and the "Öğle" blue, from
 [brand lab 2](brand-lab-2/index.html). The owner liked the direction and gave no further

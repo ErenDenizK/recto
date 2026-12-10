@@ -1,7 +1,8 @@
 # Recto 1.0 roadmap
 
-Lead's plan of 2026-12-10, in force. The owner read it and told the lead to run the work by it;
-the three questions are unanswered, so the lead's defaults stand until the owner says otherwise.
+Lead's plan of 2026-12-10, approved by the owner the same day with his answers to the three
+questions (PRD-45): form filling waits, image editing is in 1.0, a phone gets reading only on
+launch day. Layout and glass: DSN-101, GLS-29.
 
 This is the English text of the owner-facing page [roadmap/](roadmap/index.html), which is in
 Turkish. Where the two differ, the page is the source. How the work is run day to day (lanes,
@@ -105,8 +106,8 @@ aspect of it in the best way. Changed items are marked.
 | --------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | Open and read   | Opening a file, recent files, the sample PDF, scrolling and zoom, selecting and copying text, find, the outline, links  | Outline editing                                                                                                         |
 | Pen and markup  | Pen, saved pens, eraser, highlighter, underline and strikethrough, shapes, text box, note, selection and properties     | Lasso (first in line), stamps                                                                                           |
-| Text and images | Editing existing text, moving a paragraph, find and replace. Moving, resizing, replacing and adding images (question 2) |                                                                                                                         |
-| Fill and sign   | Save the signature once, then tap and place (new). Form filling (question 1)                                            |                                                                                                                         |
+| Text and images | Editing existing text, moving a paragraph, find and replace. Moving, resizing, replacing and adding images |                                                                                                                         |
+| Fill and sign   | Save the signature once, then tap and place (new)                                            |                                                                                                                         |
 | Pages           | Page grid, reorder, rotate, delete, duplicate, extract, insert, merge documents, tabs                                   | Split, crop, resize                                                                                                     |
 | Save and trust  | Save, save a copy, share, print, autosave and recovery, unlimited undo, working offline, the "on this device" indicator | Redaction, password, document info, smaller copy, page numbers and watermark                                            |
 | App             | Settings (language, appearance, motion), keyboard shortcuts                                                             | Command palette, phone edition                                                                                          |
@@ -305,7 +306,7 @@ gesture to web apps. Switching between pen and eraser is one tap on the toolbar.
 - Font: the document's font is reused first and the result is read back and verified. If that
   fails, a fallback font is used, and this is said before typing.
 - Find and replace.
-- Images (question 2): select, move, resize, replace, delete, add a new image.
+- Images: select, move, resize, replace, delete, add a new image.
 - Limits: text kinds that cannot be edited are refused in one sentence. Recto does not try to
   act like a word processor.
 
@@ -324,7 +325,6 @@ readers. ğ, ş, İ, ı are written correctly at every tier.
   can be several; one is the default.
 - Placing: the sign button, then one tap on the page. It moves and resizes, and stays sharp at
   every zoom.
-- Form filling (question 1): text field, checkbox, option, dropdown. Tab moves between fields.
 - Honesty: it says plainly that this is a visual signature, not a certified one.
 - A new idea, if the owner wants it: initials. Puts the saved initials in the same corner of
   every page in one step. A common need in contracts in Turkey.
@@ -412,7 +412,7 @@ product.
 **Contents.**
 
 - Switch-over: the new app comes to the main address; the old one is removed.
-- Phone: as decided in question 3.
+- Phone: open, read and find in the new design; no editing (PRD-45).
 - Material for the README: screenshots and a short screen recording. The owner writes the text;
   the lead only prepares the images and the correct facts.
 - Brand files: the share image, the icon set, the repository description.
@@ -485,7 +485,7 @@ The lead leaves no manual work to the owner. What it asks is to look, choose and
 | 2       | Opening and reading, desktop and tablet                                   | 2     |
 | 3       | The pen's feel, the toolbar, the final state                              | 3     |
 | 4       | Text editing, images                                                      | 2     |
-| 5, 6, 7 | Signature and forms, pages, save                                          | 3     |
+| 5, 6, 7 | Signature, pages, save                                                    | 3     |
 | 8       | The polish pass, then a week of use in their own work                     | 2     |
 | 9       | The last check before launch                                              | 1     |
 
@@ -494,28 +494,13 @@ sentence are enough; the lead reads from the stamp which version the owner was l
 
 ## Questions
 
-Unanswered. Where the owner does not answer, the lead goes ahead with its recommendation.
+Answered by the owner on 2026-12-10 (PRD-45).
 
-### 1. Form filling in 1.0?
-
-- **Yes, in the same phase as the signature.** Lead default, owner has not answered. Most
-  documents that get signed also have fields to fill. The engine side is solid; the interface
-  is a medium-sized job.
-- Later, behind a switch.
-
-### 2. Image editing in 1.0?
-
-- **Yes.** Lead default, owner has not answered. If "touch every aspect" covers text and pages,
-  it covers images too: move, resize, replace, add.
-- Later, behind a switch.
-
-### 3. What does someone arriving on a phone see on launch day?
-
-- **Open, read and find in the new design; no editing.** Lead default, owner has not answered.
-  The reading frame is built to fit a narrow screen anyway, so the extra cost is low. The full
-  phone edition comes in wave 3.
-- The old phone edition stays a while longer.
-- A single screen that says "open on a tablet or a computer".
+1. **Form filling in 1.0?** No. It waits, behind a switch, in the first wave after 1.0. The owner
+   is not at ease with it yet.
+2. **Image editing in 1.0?** Yes, definitely: move, resize, replace, add.
+3. **What does a phone see on launch day?** Reading only: open, read and find in the new design.
+   Editing on the phone comes later.
 
 ## Assumptions
 
@@ -526,10 +511,3 @@ Unless the owner objects, the lead assumes:
 - Lasso after 1.0, at the start of the first wave.
 - OCR in the last wave; camera scan is out.
 - The phase order as above: reading, pen, text, signature, pages, save.
-
-If the owner approves, the lead:
-
-- records this roadmap in the repository and freezes the 1.0 list;
-- runs the core lanes marked "next" in parallel until Saturday 2026-12-12 07:00 (Istanbul);
-- brings the owner's first look: the three layout directions and the glass prototype, both the
-  same day.

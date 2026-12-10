@@ -104,6 +104,7 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PF-26](decisions/product.md) | The read-only second PDFium worker (PF-16) was built and measured: pixels identical, thumbnails unchanged, zoom 200 → 184 ms, +68 MB; not built into the app because PF-24 meets every target alone | Measured, not built | 2026-11-10 |
 | [PRD-43](decisions/product.md) | The restart: full redesign, simpler product; earlier visual and brand rows void for the new app; old app not developed | In force | 2026-12-10 |
 | [PRD-44](decisions/product.md) | New app's features per `docs/restart/features.md`; text editing is core; each behind a switch, off until approved | In force | 2026-12-10 |
+| [PRD-45](decisions/product.md) | 1.0 roadmap approved; form filling waits, image editing is in, a phone gets reading only on launch day | In force | 2026-12-10 |
 
 ## Design
 
@@ -208,6 +209,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-98](decisions/design.md) | No about page; the README is the only presentation | In force | 2026-11-11 |
 | [DSN-99](decisions/design.md) | Logo is the word "recto" in the app's typeface; Funnel leads; deeper sky blue; light first; old brand rows void | In force; typeface and blue pending | 2026-12-10 |
 | [DSN-100](decisions/design.md) | Rejected where stated: texture on glass, long intros, about pages, template READMEs, ornate or machine-made text | In force | 2026-12-10 |
+| [DSN-101](decisions/design.md) | Side rail layout; rail docks left or bottom, movable; modes are an icon pill at the top; one proportion system for all pieces | In force | 2026-12-10 |
 
 ## Motion
 
@@ -268,7 +270,8 @@ Full rows: [`decisions/glass.md`](decisions/glass.md).
 | [GLS-25](decisions/glass.md) | Glass buttons: a lens of the same glass (owner, R21 brief B-11: "buttons that suit the glass … hover and click") | In force | 2026-10-16 |
 | [GLS-26](decisions/glass.md) | A scroll bar worth having: one overlay of the glass for every scroller (owner, R22 brief C-10: "the point is that it… | In force (amends GLS-24) | 2026-10-17 |
 | [GLS-27](decisions/glass.md) | The light theme's hover is a soft ink wash (lead's call, R22 brief C-7; owner: "a dark shade could work; I never use… | Superseded by PRD-42 (no light theme) | 2026-10-17 |
-| [GLS-28](decisions/glass.md) | New app's glass: own WebGL glass with the reference's rules and behaviours, not its library; ships if the owner agrees | In force; shipping glass awaits the owner | 2026-12-10 |
+| [GLS-28](decisions/glass.md) | New app's glass: own WebGL glass with the reference's rules and behaviours, not its library; ships if the owner agrees | In force; the owner agreed to ship glass (GLS-29) | 2026-12-10 |
+| [GLS-29](decisions/glass.md) | Glass is in, on floating controls only; solid fallback with the same shapes | In force | 2026-12-10 |
 
 ## Ink
 

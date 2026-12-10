@@ -33,12 +33,12 @@ prototype or a Labs trial in the old app.
 | Text box and note                                                 | medium               | **Core**                                                    | lead, owner did not object                                |
 | Selection and properties                                          | medium               | **Core**                                                    | lead, owner did not object                                |
 | Comments panel (Yorumlar paneli)                                  | medium               | **Out**                                                     | owner                                                     |
-| Images: move, resize, replace, add                                | medium               | **Core**                                                    | lead default, owner has not answered (roadmap question 2) |
+| Images: move, resize, replace, add                                | medium               | **Core**                                                    | owner, 2026-12-10 (PRD-45)                                |
 | Stamps                                                            | medium               | **Later**                                                   | lead, owner did not object                                |
 | Lasso (Kement)                                                    | medium               | **Later**, first in line                                    | owner                                                     |
 | **Text and forms** (Metin ve formlar)                             |                      |                                                             |                                                           |
 | Text editing, of existing text (Metin düzenleme)                  | large                | **Core**                                                    | owner                                                     |
-| Form filling                                                      | medium               | **Core**                                                    | lead default, owner has not answered (roadmap question 1) |
+| Form filling                                                      | medium               | **Later**                                                   | owner, 2026-12-10 (PRD-45)                                |
 | Form creation                                                     | medium               | **Out**                                                     | lead, owner did not object                                |
 | **Signing and security** (İmza ve güvenlik)                       |                      |                                                             |                                                           |
 | Signature (fill and sign)                                         | medium               | **Core**                                                    | owner (2026-12-10: "save it once, then tap to place")     |
@@ -80,7 +80,7 @@ The roadmap's phase order ([roadmap.md](roadmap.md), phases 2 to 7).
 2. Pen and markup: pen and eraser; highlighter and text marks; shapes; text box and note;
    selection and properties.
 3. Text and images: text editing of existing text; images (move, resize, replace, add).
-4. Fill and sign: signature; form filling.
+4. Sign: signature, saved once and placed with a tap.
 5. Pages: page grid; page operations; merge and tabs.
 6. Save and trust: save, save a copy, print.
 7. Cross-cutting, built along the way: privacy and offline; undo, history, autosave; settings
