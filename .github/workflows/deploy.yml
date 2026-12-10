@@ -1,18 +1,22 @@
-# Deploys the site to GitHub Pages (ADR-0004, ADR-0016): the app and the
-# README media and social preview under media/ (docs/specs/presentation.md §2.6).
+# Deploys the site to GitHub Pages (ADR-0004, ADR-0016): the frozen old app (apps/web) at the
+# site root, the new app (apps/recto) under next/, and the README media and social preview
+# under media/ (docs/specs/presentation.md §2.6).
 # Actions are pinned to major tags here; Renovate (helpers:pinGitHubActionDigests) rewrites
 # them to commit digests with the tag kept as a comment.
 #
-# Branches: ADR-0017 §7 builds the public site from `main` only, which always holds the
-# latest release. Until the first release (1.0.0-beta.0) creates `main`, the owner
-# dispatches this workflow from `develop`. In the release commit, add
-#   if: github.ref == 'refs/heads/main'
-# to the `deploy` job so that a dispatch from any other branch is refused.
+# Branches: every push to `develop` deploys (the restart's preview, PRC-41, which supersedes
+# ADR-0017 §7's "public site from main only"); a dispatch deploys the branch it is run on.
+#
+# Two apps on one origin: the old app's service worker has scope <base>, so it also controls
+# <base>next/, but its navigation fallback answers only <base> and <base>index.html
+# (apps/web/vite.config.ts, navigateFallbackAllowlist, there since its first build). A
+# navigation to next/ therefore always reaches the network and gets the new app's own page.
+# The new app registers no service worker yet. Proof: tools/dev/preview-sw-check.js.
 name: Deploy
 
 on:
   push:
-    branches: [main]
+    branches: [develop]
   workflow_dispatch:
 
 permissions:
@@ -57,13 +61,27 @@ jobs:
         run: node --experimental-strip-types --no-warnings=ExperimentalWarning packages/engine/office/fetch.ts
 
       # Project sites live under /<repository>/. With a custom domain (repository variable
-      # CUSTOM_DOMAIN), the site is served from the domain root instead.
+      # CUSTOM_DOMAIN), the site is served from the domain root instead. Every workspace but
+      # the new app, which is built next under its own base.
       - name: Build
-        run: pnpm build
+        run: pnpm -r --workspace-concurrency=1 --filter '!@pdf-editor/recto' build
         env:
           VITE_BASE_PATH: ${{ vars.CUSTOM_DOMAIN && '/' || format('/{0}/', github.event.repository.name) }}
           # A deploy never ships without the package (assets.ts fails instead of skipping).
           RECTO_OFFICE_REQUIRED: '1'
+
+      # The new app at <base>next/. Its page carries the build stamp
+      # (`<html data-build="<sha> <time>">`, apps/recto/src/build.ts).
+      - name: Build new app
+        run: pnpm --filter @pdf-editor/recto build
+        env:
+          VITE_BASE_PATH: ${{ vars.CUSTOM_DOMAIN && '/next/' || format('/{0}/next/', github.event.repository.name) }}
+
+      - name: Add new app under next/
+        run: |
+          set -euo pipefail
+          test ! -e apps/web/dist/next
+          cp -R apps/recto/dist apps/web/dist/next
 
       # Not the Pages artifact yet: the `pages` job adds media/ to it first.
       - name: Upload site
@@ -77,6 +95,9 @@ jobs:
   media:
     name: Media
     needs: build
+    # Only on a dispatch: the media shows the frozen old app, so a push carries the published
+    # media over instead (see `pages`), which saves about six minutes per deploy.
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     # Optional: a failed or timed-out media job never stops the deploy (see `pages`).
     continue-on-error: true
     # A plain runner, not the Playwright container (its ffmpeg is stripped).
@@ -117,7 +138,7 @@ jobs:
   pages:
     name: Pages artifact
     needs: [build, media]
-    # Runs whether media succeeded, failed or timed out; only a failed build stops it.
+    # Runs whether media succeeded, failed, timed out or was skipped; only a failed build stops it.
     if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -144,15 +165,19 @@ jobs:
           name: media
           path: site/media
 
-      # Fallback: copy every file in budgets.json from the live site, so the README and
-      # social preview keep working. Missing files are warned about, never fatal.
+      # A push's path, and a dispatch's fallback: copy every file in budgets.json from the
+      # live site, so the README and social preview keep working. Missing files are warned
+      # about, never fatal.
       - name: Carry over published media
         if: ${{ steps.media.outcome != 'success' }}
         env:
           LIVE_URL: ${{ vars.CUSTOM_DOMAIN && format('https://{0}', vars.CUSTOM_DOMAIN) || format('https://{0}.github.io/{1}', github.repository_owner, github.event.repository.name) }}
+          MEDIA_RESULT: ${{ needs.media.result }}
         run: |
           set -euo pipefail
-          echo "::warning title=Media not refreshed::The media job failed or timed out, so this deploy carries the previously published media from $LIVE_URL/media/."
+          if [ "$MEDIA_RESULT" != skipped ]; then
+            echo "::warning title=Media not refreshed::The media job failed or timed out, so this deploy carries the previously published media from $LIVE_URL/media/."
+          fi
           mkdir -p site/media
           got=0
           for f in $(jq -r '.files | keys[]' tools/media/budgets.json); do
