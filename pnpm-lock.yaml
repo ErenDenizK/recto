@@ -184,7 +184,14 @@ importers:
         specifier: ^1.3.0
         version: 1.3.0(vite@8.3.1(@types/node@22.20.4)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))(workbox-build@7.4.1)(workbox-window@7.4.1)
 
-  packages/app-core: {}
+  packages/app-core:
+    dependencies:
+      '@pdf-editor/document-model':
+        specifier: workspace:*
+        version: link:../document-model
+      '@pdf-editor/engine':
+        specifier: workspace:*
+        version: link:../engine
 
   packages/document-model: {}
 
