@@ -41,7 +41,13 @@ import { viewStore } from '../viewer/view-store';
 import { fixtureFile } from '../workspace/test-engine';
 import { resetWorkspace, workspaceStore } from '../workspace/workspace-store';
 import { openSession, type Session } from './session';
-import { MANIFESTS_STORE, openSessionStorage, SESSION_DB_NAME, SOURCES_STORE } from './storage';
+import {
+  MANIFESTS_STORE,
+  openSessionStorage,
+  SESSION_DB_NAME,
+  SOURCES_STORE,
+  VIEWS_STORE,
+} from './storage';
 import { claimTabLock, claimThisTab, TAB_ID_KEY } from './tabs';
 import { listSessions } from './restore';
 
@@ -251,6 +257,110 @@ describe('the session', { timeout: 40_000 }, () => {
     const after = await second.list();
     expect(after.sessions).toEqual([]);
     expect((await rawCounts()).manifests).toBe(1);
+  });
+
+  it('a page turned or another document shown rewrites only the view record', async () => {
+    const first = await load();
+    const [a, b] = (await openFixtures()) as [DocumentId, DocumentId];
+    rotate(a, 1);
+    await first.flush();
+    // Every record written from here, at the storage seam.
+    const stores: string[] = [];
+    const putRecord = Object.getOwnPropertyDescriptor(IDBObjectStore.prototype, 'put')?.value as (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['put']>
+    ) => IDBRequest<IDBValidKey>;
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['put']>
+    ) {
+      stores.push(this.name);
+      return putRecord.apply(this, args);
+    });
+    viewStore.getState().setCurrentPage(2);
+    await first.flush();
+    model().setActive(b);
+    viewStore.getState().setCurrentPage(1);
+    await first.flush();
+    vi.restoreAllMocks();
+    expect(stores).toEqual([VIEWS_STORE, VIEWS_STORE]);
+
+    // A reload brings back the view as it was last, over the manifest written before it.
+    const second = await reload(first);
+    expect(await second.restore(first.tabId)).toMatchObject({ ok: true, restored: [a, b] });
+    expect(model().workspace.activeDocument).toBe(b);
+    expect(viewStore.getState().currentPage).toBe(1);
+    const docA = model().workspace.documents[a];
+    const print = docA && documentFingerprint(model().workspace, docA);
+    expect(print && recallPosition(print)).toEqual({ page: 2 });
+    expect(isInFile(model().workspace, a)).toBe(false);
+  });
+
+  it('restores a session kept in a database of version 1, before the view record', async () => {
+    const first = await load();
+    const [a, b] = (await openFixtures()) as [DocumentId, DocumentId];
+    rotate(a, 2);
+    model().setActive(b);
+    viewStore.getState().setCurrentPage(1);
+    await first.flush();
+    // What an earlier build kept: the same records, in a database without the view store.
+    const opened = await openSessionStorage({ name: dbName });
+    if (!opened.ok) throw new Error('no storage');
+    const [record] = await opened.storage.manifests();
+    if (record?.sources === undefined) throw new Error('nothing kept');
+    const sources = await Promise.all(
+      record.sources.map(async (id) => ({
+        id,
+        blob: await opened.storage.readSource(id as SourceId),
+      })),
+    );
+    opened.storage.close();
+    await first.stop();
+    resetWorkspace();
+    resetEditRunner();
+    resetSavedMarks();
+    resetSave();
+    viewStore.getState().resetView();
+    await new Promise((resolve) => {
+      const req = indexedDB.deleteDatabase(dbName);
+      req.onsuccess = req.onerror = req.onblocked = resolve;
+    });
+    const old = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open(dbName, 1);
+      req.onupgradeneeded = () => {
+        req.result.createObjectStore(MANIFESTS_STORE);
+        req.result.createObjectStore(SOURCES_STORE);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error ?? new Error('open failed'));
+    });
+    await new Promise((resolve, reject) => {
+      const tx = old.transaction([MANIFESTS_STORE, SOURCES_STORE], 'readwrite');
+      const { tabId, text } = record;
+      tx.objectStore(MANIFESTS_STORE).put({ tabId, text, sources: record.sources }, tabId);
+      for (const { id, blob } of sources) {
+        tx.objectStore(SOURCES_STORE).put({ blob, size: blob?.size }, id);
+      }
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error ?? new Error('write failed'));
+    });
+    old.close();
+
+    const second = await load();
+    expect(await second.restore(first.tabId)).toEqual({
+      ok: true,
+      restored: [a, b],
+      failed: [],
+      withHistory: true,
+      replayFailed: [],
+    });
+    expect(model().workspace.activeDocument).toBe(b);
+    expect(viewStore.getState().currentPage).toBe(1);
+    expect(model().workspace.documents[a]?.pages[0]?.rotation).toBe(180);
+    // Its next write keeps the documents under this tab; the old record goes with it.
+    await second.flush();
+    expect((await second.list()).sessions).toEqual([]);
+    expect(await rawCounts()).toEqual({ manifests: 1, sources: 2 });
   });
 
   it('replays the kept marks on restore, undoable as before', async () => {
