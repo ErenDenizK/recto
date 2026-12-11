@@ -102,6 +102,11 @@
   --type-small: 400 13px / 18px var(--font-ui);
   --type-brand: 600 24px / 1 var(--font-brand);
   --type-brand-tracking: -0.03em;
+  /* The wordmark set in its line box sits low: its x-height's middle was 3 px under a piece's
+     middle and 1.75 under the labels' beside it. Raised 2 (text lands on whole px anyway), its
+     x-height's middle is within 0.25 of theirs and its baseline 0.5 above the icons' foot
+     (DSN-107, measured at 4x). */
+  --type-brand-shift: -2px;
   /* Motion: a quick fade (tooltips, a pressed button) and a short one; springs are in
      glass/look.ts. Reduced motion drops both. */
   --dur-quick: 120ms;

@@ -15,11 +15,14 @@ export const GAP_IN = 4;
 export const GAP_OUT = 8;
 export const EDGE = 16;
 /**
- * Optical correction, CSS px a side: a glass body is drawn this much inside its box. Light, rimmed
- * glass beside the dark solid button reads larger at the same size (irradiation); this is the
- * one number off the u grid, and the measuring test checks it as drawn.
+ * Optical correction, CSS px a side: a glass body is drawn this much inside its box. DSN-102 set
+ * 0.5, when a wide shadow halo made glass read larger than the solid button beside it; on the one
+ * shadow recipe the glass's visible edge already falls inside its box (its rim light starts
+ * inside the edge), and at 0.5 it read 0.5 to 1 px short of the solid button on every side.
+ * Measured at 4x, at 0 the two agree within 0.5 px over the ground and over paper, day and night
+ * (DSN-107). The measuring test checks it as drawn.
  */
-export const OPTICAL_GLASS_INSET = 0.5;
+export const OPTICAL_GLASS_INSET = 0;
 export const HAIR = 1;
 export const ICON = 20;
 export const SWATCH = 20;

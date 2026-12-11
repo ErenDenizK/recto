@@ -45,6 +45,8 @@
   white-space: nowrap;
 }
 .wordmark {
+  position: relative;
+  top: var(--type-brand-shift);
   flex: none;
   margin: 0;
   font: var(--type-brand);
