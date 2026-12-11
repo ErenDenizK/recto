@@ -30,24 +30,26 @@ describe('piecePlace', () => {
   const left = { rect: rail(s, 'left', RAIL_ITEMS), dock: 'left' as const };
   const bottom = { rect: rail(s, 'bottom', RAIL_ITEMS), dock: 'bottom' as const };
 
-  test('sits 8 above the block, at its left edge', () => {
+  test('sits 8 below the block, at its left edge', () => {
     const anchor = { x: 400, y: 300, w: 400, h: 60 };
     expect(piecePlace(s, anchor, 200, left)).toEqual({
       x: 400,
-      y: 300 - GAP_OUT - s.T,
+      y: 300 + 60 + GAP_OUT,
       w: 200,
       h: s.T,
     });
   });
 
-  test('goes 8 below the block when the top band leaves no room above', () => {
-    const anchor = { x: 400, y: 90, w: 400, h: 40 };
-    expect(piecePlace(s, anchor, 200, left).y).toBe(90 + 40 + GAP_OUT);
+  test('goes 8 above the block when the bottom band leaves no room below', () => {
+    const anchor = { x: 400, y: 760, w: 400, h: 40 };
+    expect(piecePlace(s, anchor, 200, left).y).toBe(760 - GAP_OUT - s.T);
   });
 
   test('never goes under the top band', () => {
-    const anchor = { x: 400, y: -500, w: 400, h: 200 };
-    expect(piecePlace(s, anchor, 200, left).y).toBe(EDGE + s.T + GAP_OUT);
+    const tall = { x: 400, y: -500, w: 400, h: 2000 };
+    expect(piecePlace(s, tall, 200, left).y).toBe(EDGE + s.T + GAP_OUT);
+    const high = { x: 400, y: -500, w: 400, h: 520 };
+    expect(piecePlace(s, high, 200, left).y).toBe(EDGE + s.T + GAP_OUT);
   });
 
   test('keeps 8 clear of a left rail and 16 from the right edge', () => {
@@ -56,8 +58,10 @@ describe('piecePlace', () => {
     expect(piecePlace(s, { x: 1400, y: 400, w: 30, h: 20 }, 200, left).x).toBe(s.W - EDGE - 200);
   });
 
-  test('stays above a bottom rail', () => {
+  test('stays above a bottom rail and the page pill', () => {
     const p = piecePlace(s, { x: 400, y: 880, w: 400, h: 15 }, 200, bottom);
     expect(p.y + p.h).toBeLessThanOrEqual(bottom.rect.y - GAP_OUT);
+    const q = piecePlace(s, { x: 1200, y: 790, w: 200, h: 15 }, 200, left);
+    expect(q.y + q.h).toBeLessThanOrEqual(s.H - EDGE - s.T - GAP_OUT);
   });
 });

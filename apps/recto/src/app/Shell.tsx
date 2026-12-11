@@ -184,11 +184,13 @@ export function Shell() {
       .finally(() => window.location.reload());
   };
   const flush = () => appSession().then((session) => session.flush());
+  // Without a document the same menu holds what makes sense without one (no copy, no close).
   const menuRows = moreRows({
     appearance,
-    onSaveCopy: copy,
+    shown: theme,
+    onSaveCopy: doc === undefined ? undefined : copy,
     onForget: () => setQuestion({ kind: 'forget' }),
-    onClose: close,
+    onClose: doc === undefined ? undefined : close,
     beforeReload: flush,
   });
 
@@ -363,9 +365,10 @@ export function Shell() {
           launching ? null : (
             <Opening
               recents={recents}
-              covered={request !== undefined}
+              covered={request !== undefined || question !== undefined}
               noticed={notice !== undefined}
               returned={returned}
+              menuRows={menuRows}
               onOpen={pick}
               onSample={sample}
               onRecent={reopen}

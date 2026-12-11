@@ -3,7 +3,13 @@ import { STORAGE_PREFIX } from '@pdf-editor/app-core';
 import { afterEach, expect, test } from 'vitest';
 
 import { LOCALE_KEY } from '../i18n';
-import { APPEARANCE_KEY, forgetPreferences, otherLocale, setAppearance } from './preferences';
+import {
+  APPEARANCE_KEY,
+  appearanceChoices,
+  forgetPreferences,
+  otherLocale,
+  setAppearance,
+} from './preferences';
 
 afterEach(() => localStorage.clear());
 
@@ -22,6 +28,13 @@ test('forgetting removes the language and the appearance', () => {
   forgetPreferences();
   expect(localStorage.getItem(LOCALE_KEY)).toBeNull();
   expect(localStorage.getItem(APPEARANCE_KEY)).toBeNull();
+});
+
+test('the menu offers the look that does not show, and the device’s while a look is chosen', () => {
+  expect(appearanceChoices('system', 'day')).toEqual(['night']);
+  expect(appearanceChoices('system', 'night')).toEqual(['light']);
+  expect(appearanceChoices('light', 'day')).toEqual(['night', 'system']);
+  expect(appearanceChoices('night', 'night')).toEqual(['light', 'system']);
 });
 
 test('the menu offers the other language', () => {

@@ -19,10 +19,16 @@ import {
   CTL,
   DIV,
   EDGE,
+  GAP_OUT,
   IconFile,
   IconLock,
+  IconMore,
   IconSample,
+  itemRect,
+  Menu,
+  type MenuRow,
   PAD,
+  Piece,
   type Rect,
   runLength,
   snap,
@@ -49,7 +55,12 @@ interface OpeningProps {
   readonly onOpen: () => void;
   readonly onSample: () => void;
   readonly onRecent: (entry: RecentEntry) => void;
+  /** The more menu's rows without a document. */
+  readonly menuRows: readonly MenuRow[];
 }
+
+/** The more menu's piece: its control alone. */
+const MORE_ITEMS = ctls(1);
 
 /** The drop hint's line height, under the card. */
 const HINT_H = 20;
@@ -84,6 +95,7 @@ export function Opening({
   onOpen,
   onSample,
   onRecent,
+  menuRows,
 }: OpeningProps) {
   const { sys: s } = useStage();
   const open = useRef<HTMLButtonElement>(null);
@@ -96,6 +108,11 @@ export function Opening({
   const shown = recents.slice(0, RECENTS_SHOWN);
   const card = openingCard(s, shown.length);
   const openW = buttonLength(textWidth(m.reader_open()));
+  const openX = s.W - EDGE - openW;
+  const moreW = runLength(s, MORE_ITEMS);
+  const more = { x: openX - GAP_OUT - moreW, y: EDGE, w: moreW, h: s.T };
+  // The open menu's opener carries a fill, as in the reading frame.
+  const [menuOpen, setMenuOpen] = useState(false);
   // "Today" and "Yesterday" are as of when the screen arrived (it mounts anew after a close).
   const [now] = useState(() => Date.now());
   const locale = getLocale();
@@ -107,10 +124,27 @@ export function Opening({
           <span className={styles.wordmarkText}>{m.wordmark()}</span>
         </h1>
       </div>
+      <Piece
+        name="cluster"
+        label={m.more()}
+        rect={more}
+        items={MORE_ITEMS}
+        selected={[menuOpen ? 0 : null]}
+      >
+        <Menu
+          label={m.more()}
+          icon={<IconMore />}
+          piece={more}
+          pieceName="cluster"
+          opener={itemRect(s, more, MORE_ITEMS, 0, false)}
+          rows={menuRows}
+          onOpenChange={setMenuOpen}
+        />
+      </Piece>
       <Button
         ref={open}
         className={styles.placed}
-        style={{ left: s.W - EDGE - openW, top: EDGE, width: openW }}
+        style={{ left: openX, top: EDGE, width: openW }}
         quiet={covered}
         onClick={onOpen}
       >

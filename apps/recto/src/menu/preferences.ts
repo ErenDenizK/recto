@@ -47,6 +47,16 @@ export function setAppearance(next: Appearance): void {
   for (const listener of listeners) listener();
 }
 
+/**
+ * The appearances the more menu offers: the look that does not show, and the device's own
+ * while a look is chosen. So every one of the three is a row away, none is offered that would
+ * change nothing on screen or in storage, and the look shown says which is current.
+ */
+export function appearanceChoices(chosen: Appearance, shown: 'day' | 'night'): Appearance[] {
+  const other = shown === 'night' ? 'light' : 'night';
+  return chosen === 'system' ? [other] : [other, 'system'];
+}
+
 /** The appearance chosen, re-rendering when it changes. */
 export const useAppearance = (): Appearance => useSyncExternalStore(subscribe, () => appearance);
 
