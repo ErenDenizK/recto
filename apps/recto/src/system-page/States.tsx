@@ -1,7 +1,9 @@
 /**
  * The state sheet: a control in each of its states (rest, hover, pressed, selected, disabled,
  * focus, with its tooltip) and the primary button in its, each on its own small piece over a
- * sample page, so every state is seen on glass as well as on the ground.
+ * sample page, so every state is seen on glass as well as on the ground. Under them the
+ * legibility floor (GLS-31): a piece with text, an icon and a disabled icon over the darkest page
+ * and over a white one, where the system page's checks measure the contrast.
  */
 import { Fragment } from 'react';
 
@@ -9,17 +11,23 @@ import {
   Button,
   buttonLength,
   CTL,
+  capLength,
   IconButton,
   IconPen,
+  IconSearch,
+  type Item,
   Piece,
+  runLength,
   type Size,
   Stage,
   sys as makeSys,
+  snap,
   textWidth,
 } from '../design';
+import pieceStyles from '../design/pieces/pieces.module.css';
 import { m } from '../i18n';
 import { PH, PW } from './sample';
-import { SamplePage } from './SamplePage';
+import { FlatPage, SamplePage } from './SamplePage';
 import styles from './system-page.module.css';
 
 const ONE = [CTL];
@@ -29,6 +37,13 @@ const TOP = 64;
 const CAPTION_W = 120;
 const CAPTION_GAP = 12;
 const PAGE_W = 640;
+/** The floor row's pages: the darkest paper and white, side by side under the sample page. */
+const FLATS = [
+  { name: 'floor-dark', colour: '#000000' },
+  { name: 'floor-white', colour: '#ffffff' },
+] as const;
+const FLAT_W = 320;
+const FLAT_M = 40;
 
 type ControlState = 'rest' | 'hover' | 'pressed' | 'selected' | 'disabled' | 'focus' | 'tooltip';
 type ButtonState = 'rest' | 'pressed' | 'disabled' | 'focus';
@@ -59,8 +74,12 @@ export function StatesStage({ size, night }: { size: Size; night: boolean }) {
   const s = makeSys(size);
   const buttonW = buttonLength(textWidth(m.export()));
   const row2 = TOP + s.T + 72;
-  const height = row2 + s.T + 64;
   const pageH = PAGE_W * (PH / PW);
+  const row3 = snap((2 * pageH) / 3 + 32 + FLAT_M);
+  const height = row3 + s.T + FLAT_M + 64;
+  const flatCaption = (name: (typeof FLATS)[number]['name']) =>
+    name === 'floor-dark' ? m.state_floor_dark() : m.state_floor_white();
+  const flatX = (i: number) => s.W / 2 + (i === 0 ? -FLAT_W - 16 : 16);
 
   return (
     <Stage
@@ -69,7 +88,21 @@ export function StatesStage({ size, night }: { size: Size; night: boolean }) {
       size={size}
       theme={night ? 'night' : 'day'}
       height={height}
-      backdrop={<SamplePage n={4} x={(s.W - PAGE_W) / 2} y={-pageH / 3} w={PAGE_W} h={pageH} />}
+      backdrop={
+        <>
+          <SamplePage n={4} x={(s.W - PAGE_W) / 2} y={-pageH / 3} w={PAGE_W} h={pageH} />
+          {FLATS.map((flat, i) => (
+            <FlatPage
+              key={flat.name}
+              colour={flat.colour}
+              x={flatX(i)}
+              y={row3 - FLAT_M}
+              w={FLAT_W}
+              h={s.T + 2 * FLAT_M}
+            />
+          ))}
+        </>
+      }
     >
       {CONTROL_STATES.map((state, i) => {
         const x = LEFT + i * STEP;
@@ -123,6 +156,30 @@ export function StatesStage({ size, night }: { size: Size; night: boolean }) {
               {caption(state)}
             </span>
           </Fragment>
+        );
+      })}
+      {FLATS.map((flat, i) => {
+        const cap = capLength(textWidth(flatCaption(flat.name)));
+        const items: Item[] = [{ kind: 'cap', len: cap }, CTL, CTL];
+        const w = runLength(s, items);
+        return (
+          <Piece
+            key={flat.name}
+            name={flat.name}
+            label={flatCaption(flat.name)}
+            rect={{ x: snap(flatX(i) + (FLAT_W - w) / 2), y: row3, w, h: s.T }}
+            items={items}
+          >
+            <span className={pieceStyles.cap} data-cap="" style={{ width: cap }}>
+              {flatCaption(flat.name)}
+            </span>
+            <IconButton label={m.tool_pen()}>
+              <IconPen />
+            </IconButton>
+            <IconButton label={m.find()} disabled>
+              <IconSearch />
+            </IconButton>
+          </Piece>
         );
       })}
     </Stage>

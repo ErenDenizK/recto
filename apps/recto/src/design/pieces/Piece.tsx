@@ -8,7 +8,9 @@
  * Motion (GLS-30): a new rect is reached on a spring (the rail's dock on the slower `dock`
  * spring); a press swells it and lets light in; selection fills ("pucks") slide between
  * controls; a piece with `bud` grows out of its rail when opened and melts back when closed.
- * Under reduced motion every spring jumps and a bud fades instead.
+ * A piece given `present` fades its body in and out with it while its content stays (the name
+ * block, plain on the ground until a page is beneath it, DSN-105). Under reduced motion every
+ * spring jumps and a bud fades instead.
  */
 import { Toolbar } from '@base-ui/react/toolbar';
 import {
@@ -28,7 +30,6 @@ import {
   FROST,
   flyoutShape,
   fromOmega,
-  type Ink,
   LIGHT,
   type Shape,
   shapeOf,
@@ -40,7 +41,7 @@ import {
   type Tone,
 } from '../../glass';
 import { reducedMotion, spring } from '@pdf-editor/app-core/motion';
-import { type Dock, type Item, PAD, type Rect, run, type Side, type Sys } from '../system';
+import { type Dock, type Item, PAD, type Rect, run, type Side } from '../system';
 import styles from './pieces.module.css';
 import { type GlassPart, useGlassEntry, useStage } from './stage';
 
@@ -95,6 +96,11 @@ interface PieceProps {
   settle?: 'slide' | 'dock';
   /** Grows out of a rail (a flyout). */
   bud?: PieceBud;
+  /**
+   * Whether its body shows; its content shows either way. The body fades in and out, the first
+   * value is taken as it is. Leave it out for a piece that always shows.
+   */
+  present?: boolean | undefined;
   /** Shows the pressed state at rest: for the system page's state sheet only. */
   preview?: 'pressed' | undefined;
   id?: string;
@@ -118,9 +124,9 @@ export function Piece(props: PieceProps) {
     part: (tone: Tone) => motion.partLive(tone),
   }));
 
-  // The frame loop reads the piece as it is now: its element, fills, props and system.
+  // The frame loop reads the piece as it is now: its element, fills and props.
   useLayoutEffect(() => {
-    motion.sync(elRef.current, puckRefs.current, props, sys);
+    motion.sync(elRef.current, puckRefs.current, props);
   });
 
   // A new rect (or a new size of the system) is sprung to; the first is jumped to.
@@ -148,6 +154,13 @@ export function Piece(props: PieceProps) {
     motion.setBud(budOpen);
     wake();
   }, [motion, budOpen, wake]);
+
+  const present = props.present;
+  useLayoutEffect(() => {
+    if (present === undefined) return;
+    motion.setPresent(present);
+    wake();
+  }, [motion, present, wake]);
 
   useLayoutEffect(() => {
     motion.setPreview(props.preview === 'pressed');
@@ -177,6 +190,7 @@ export function Piece(props: PieceProps) {
     if (!el) return;
     const down = (e: PointerEvent) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (motion.absent()) return;
       const [px, py] = toStage(e.clientX, e.clientY);
       motion.press(px, py, !motion.budding());
       wake();
@@ -212,6 +226,7 @@ export function Piece(props: PieceProps) {
         data-piece={props.name}
         data-vertical={vertical || undefined}
         data-glass-mode={mode}
+        data-present={present === undefined ? undefined : String(present)}
         inert={closedBud || undefined}
         onPointerDown={props.onPointerDown}
         onKeyDown={props.onKeyDown}
@@ -251,22 +266,18 @@ class PieceMotion {
   private readonly bud = new Spring(0, fromOmega(SPRINGS.budOut));
   private readonly budFade = new Fade();
   private hasBud = false;
+  private readonly presence = new Fade();
+  private hasPresence = false;
 
   private live: {
     el: HTMLElement | null;
     pucks: (HTMLSpanElement | null)[];
     props: PieceProps;
-    sys: Sys;
   } | null = null;
 
   /** The piece as rendered last: what the frame loop steps and draws. */
-  sync(
-    el: HTMLElement | null,
-    pucks: (HTMLSpanElement | null)[],
-    props: PieceProps,
-    sys: Sys,
-  ): void {
-    this.live = { el, pucks, props, sys };
+  sync(el: HTMLElement | null, pucks: (HTMLSpanElement | null)[], props: PieceProps): void {
+    this.live = { el, pucks, props };
   }
 
   /** Whether the piece grows out of a rail (a bud lets light in but does not swell). */
@@ -281,7 +292,7 @@ class PieceMotion {
 
   partLive(tone: Tone): GlassPart | null {
     const l = this.live;
-    return l ? this.part(tone, l.props, l.sys, l.el) : null;
+    return l ? this.part(tone, l.props, l.el) : null;
   }
 
   setRest(r: Rect, spec: SpringSpec): void {
@@ -298,6 +309,19 @@ class PieceMotion {
       else if (!this.held || s === this.hw || s === this.hh) s.to(v, spec);
     }
     this.laid = true;
+  }
+
+  setPresent(on: boolean): void {
+    if (!this.hasPresence) {
+      this.hasPresence = true;
+      this.presence.x = on ? 1 : 0;
+    }
+    this.presence.target = on ? 1 : 0;
+  }
+
+  /** Its body is gone (or going): a press does not swell it. */
+  absent(): boolean {
+    return this.hasPresence && this.presence.target === 0;
   }
 
   hold(cx: number, cy: number): void {
@@ -375,6 +399,7 @@ class PieceMotion {
     }
     for (const p of this.pucks) if (p.at.step(dt)) moving = true;
     if (this.budFade.step(dt)) moving = true;
+    if (this.presence.step(dt)) moving = true;
     if (!el) return moving;
     const vertical = props.vertical ?? false;
     if (this.hasBud) {
@@ -423,7 +448,7 @@ class PieceMotion {
     return { cx: this.cx.x, cy: this.cy.x, hw, hh, r: Math.min(hw, hh) };
   }
 
-  part(tone: Tone, props: PieceProps, sys: Sys, el: HTMLElement | null): GlassPart | null {
+  part(tone: Tone, props: PieceProps, el: HTMLElement | null): GlassPart | null {
     const now = this.shapeNow(props);
     const reduced = reducedMotion();
     if (props.bud && el) {
@@ -435,9 +460,8 @@ class PieceMotion {
         el.style.clipPath = settledShape(now, this.rest) ? '' : clipTo(this.rest, now);
       }
     }
-    if (!now) return null;
+    if (!now || (this.hasPresence && this.presence.x === 0)) return null;
     const content = props.bud ? (reduced ? this.budFade.x : smooth(0.75, 1, this.bud.x)) : 1;
-    const inks = inksOf(sys, props, this.rest, now, content);
     let light: [number, number, number, number] = [0, 0, 0, 0];
     if (this.light.x > 0.001) {
       const radius = Math.min(
@@ -461,10 +485,10 @@ class PieceMotion {
         sigma: FROST.sigma,
         tintAlpha: tone.tintAlpha,
       },
-      inks,
+      ink: content,
       light,
       bud: props.bud !== undefined,
-      alpha: props.bud && reduced ? this.budFade.x : undefined,
+      alpha: props.bud && reduced ? this.budFade.x : this.hasPresence ? this.presence.x : undefined,
     };
   }
 }
@@ -481,26 +505,4 @@ function clipTo(rest: Rect, s: Shape): string {
   return `inset(${px(s.cy - s.hh - rest.y)} ${px(rest.x + rest.w - (s.cx + s.hw))} ${px(
     rest.y + rest.h - (s.cy + s.hh),
   )} ${px(s.cx - s.hw - rest.x)} round ${s.r.toFixed(2)}px)`;
-}
-
-/**
- * Label areas (icons, capsule text) of the piece's items, scaled with its shape now: where the
- * legibility floor holds. An icon's area is 24 square; a capsule's its text line.
- */
-function inksOf(sys: Sys, props: PieceProps, rest: Rect, now: Shape, alpha: number): Ink[] {
-  const vertical = props.vertical ?? false;
-  const sx = now.hw / Math.max(rest.w / 2, 1e-3);
-  const sy = now.hh / Math.max(rest.h / 2, 1e-3);
-  const out: Ink[] = [];
-  run(sys, props.items).forEach((r, i) => {
-    const it = props.items[i];
-    if (!it || it.kind === 'div') return;
-    const along = r.at + r.len / 2 - (vertical ? rest.h : rest.w) / 2;
-    const dx = vertical ? 0 : along;
-    const dy = vertical ? along : 0;
-    const hw = it.kind === 'ctl' ? 12 : r.len / 2 - 8;
-    const hh = it.kind === 'ctl' ? 12 : 11;
-    out.push({ cx: now.cx + dx * sx, cy: now.cy + dy * sy, hw: hw * sx, hh: hh * sy, alpha });
-  });
-  return out;
 }

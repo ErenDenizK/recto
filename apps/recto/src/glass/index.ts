@@ -8,7 +8,7 @@
  * - Each frame the app calls `draw(groups, pages, tone, dpr)`: the shapes of every piece (a group
  *   is one body; its shapes melt together), the page canvases behind them with their boxes and
  *   revisions, and the tone from the stage's custom properties (`readTone`). It draws refraction,
- *   rim light, frost, the press light, a legibility floor under label areas, and the drop shadow
+ *   rim light, frost, the press light, a legibility floor over each body with labels, and the drop shadow
  *   on the one recipe solid pieces use (`--shadow-piece`). Every body is drawn
  *   `OPTICAL_GLASS_INSET` (design/system.ts) inside its shape.
  * - `setGround(ground)` gives the stage's ground as one more source when it is not flat; without
@@ -23,7 +23,7 @@ import { type GroundSource, GlassRenderer, type PageSource } from './renderer';
 import type { GlassGroup, Tone } from './shapes';
 
 export type { GroundSource, PageSource } from './renderer';
-export type { GlassGroup, GlassShape, Ink, Shape, Tone } from './shapes';
+export type { GlassGroup, GlassShape, Shape, Tone } from './shapes';
 export {
   budNeck,
   flyoutShape,
@@ -107,6 +107,8 @@ export function readTone(el: Element): Tone {
   return {
     ground: str(s, '--ground'),
     label: str(s, '--ink'),
+    label2: str(s, '--ink-2'),
+    labelOff: str(s, '--ink-off'),
     tint: str(s, '--glass-tint'),
     tintAlpha: num(s, '--glass-tint-alpha'),
     menuAlpha: num(s, '--glass-menu-alpha'),

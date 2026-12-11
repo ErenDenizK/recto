@@ -14,6 +14,7 @@ import {
   pagesInBand,
   pointOf,
   scrollToShow,
+  startFit,
 } from './layout';
 
 const LETTER = { width: 612, height: 792 };
@@ -68,8 +69,21 @@ describe('fitZooms', () => {
   });
 });
 
+describe('startFit', () => {
+  test('a document starts at 100 % where its widest page fits, else at fit width', () => {
+    // A4 at 100 % is 793.7 CSS px: it fits 1440 and 1180, not a 600 px window.
+    const A4 = { width: 595.28, height: 841.89 };
+    expect(startFit([A4], 1440)).toBeNull();
+    expect(startFit([A4], 1180)).toBeNull();
+    expect(startFit([A4], 600)).toBe('width');
+    // The widest page decides, with the column's side room.
+    expect(startFit([LETTER, LANDSCAPE], 792 * CSS_PX_PER_PT + 2 * PAD_X)).toBeNull();
+    expect(startFit([LETTER, LANDSCAPE], 792 * CSS_PX_PER_PT + 2 * PAD_X - 1)).toBe('width');
+  });
+});
+
 describe('the pages in a band', () => {
-  // Pages 100 px tall from y = 24, 16 px apart: page i spans 24 + 116i … 124 + 116i.
+  // Pages 100 px tall from y = 24, 40 px apart: page i spans 24 + 140i … 124 + 140i.
   const boxes = layoutColumn(
     Array.from({ length: 10 }, () => ({ width: 75, height: 75 })),
     1,
@@ -79,12 +93,12 @@ describe('the pages in a band', () => {
 
   test('a band over pages gives every page it touches', () => {
     expect(pagesInBand(boxes, 0, 130)).toEqual({ first: 0, last: 0 });
-    expect(pagesInBand(boxes, 100, 260)).toEqual({ first: 0, last: 2 });
-    expect(pagesInBand(boxes, 100, 250)).toEqual({ first: 0, last: 1 });
+    expect(pagesInBand(boxes, 100, 310)).toEqual({ first: 0, last: 2 });
+    expect(pagesInBand(boxes, 100, 300)).toEqual({ first: 0, last: 1 });
   });
 
   test('a band in a gap gives the page below; past either end, the nearest', () => {
-    expect(pagesInBand(boxes, 126, 138)).toEqual({ first: 1, last: 1 });
+    expect(pagesInBand(boxes, 126, 160)).toEqual({ first: 1, last: 1 });
     expect(pagesInBand(boxes, -500, -10)).toEqual({ first: 0, last: 0 });
     expect(pagesInBand(boxes, 9000, 9500)).toEqual({ first: 9, last: 9 });
     expect(pagesInBand([], 0, 100)).toEqual({ first: 0, last: -1 });
@@ -93,8 +107,8 @@ describe('the pages in a band', () => {
   test('mounted pages reach a screen beyond the viewport each way', () => {
     // Viewport 0…232 shows pages 0 and 1; a screen more each way reaches page 3.
     expect(mountedPages(boxes, 0, 232)).toEqual({ first: 0, last: 3 });
-    // Mid-document: one screen above and below.
-    expect(mountedPages(boxes, 580, 116)).toEqual({ first: 3, last: 6 });
+    // Mid-document: one screen above and below (464 … 812 reaches pages 3 to 5).
+    expect(mountedPages(boxes, 580, 116)).toEqual({ first: 3, last: 5 });
   });
 
   test('pages taller than the screen still have both neighbours mounted', () => {
@@ -106,7 +120,8 @@ describe('the pages in a band', () => {
   });
 
   test('a zoom gesture shrinking the column mounts what the shrunk view needs', () => {
-    expect(mountedPages(boxes, 580, 116, 0.5)).toEqual({ first: 2, last: 7 });
+    // At half scale two screens each way: 348 … 928 reaches pages 2 to 6.
+    expect(mountedPages(boxes, 580, 116, 0.5)).toEqual({ first: 2, last: 6 });
   });
 
   test('a long document mounts a few pages wherever it is scrolled', () => {

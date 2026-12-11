@@ -28,21 +28,14 @@ export interface GlassShape extends Shape {
   tintAlpha: number;
 }
 
-/** A label area (an icon or a line of text): the legibility floor holds under it. */
-export interface Ink {
-  cx: number;
-  cy: number;
-  hw: number;
-  hh: number;
-  alpha: number;
-}
-
 /** The glass's tone, read from the stage's custom properties (design/tokens.css). */
 export interface Tone {
   /** Ground between pages (the stage's background). */
   readonly ground: string;
-  /** Label colour on the glass: the legibility floor keeps 4.5:1 against it. */
+  /** Label inks on the glass, and a disabled label's: the floor keeps 4.5:1 and 3:1 (GLS-31). */
   readonly label: string;
+  readonly label2: string;
+  readonly labelOff: string;
   /** The tint laid over what shows through, its cover, and the grown menu's cover. */
   readonly tint: string;
   readonly tintAlpha: number;
@@ -59,12 +52,13 @@ export interface Tone {
   readonly press: number;
 }
 
-/** One draw: shapes that melt into one body, their label areas and the press light. */
+/** One draw: shapes that melt into one body, whether it carries labels, and the press light. */
 export interface GlassGroup {
   /** A stable name, so a group whose shapes and backdrop did not change is not redrawn. */
   key: string;
   shapes: GlassShape[];
-  inks: Ink[];
+  /** How much the body carries labels now, 0–1: the floor holds over all of it this much. */
+  ink: number;
   /** Press light: centre (CSS px), radius, whiteness (0: none). */
   light: [number, number, number, number];
   /** The whole group's opacity (a reduced-motion fade). */

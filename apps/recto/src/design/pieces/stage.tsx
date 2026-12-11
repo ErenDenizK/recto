@@ -27,7 +27,6 @@ import {
   GlassLayer,
   type GlassMode,
   type GlassShape,
-  type Ink,
   meltGroup,
   OPTICS,
   type PageSource,
@@ -50,7 +49,8 @@ import styles from './pieces.module.css';
 /** One piece's glass this frame. */
 export interface GlassPart {
   shape: GlassShape;
-  inks: Ink[];
+  /** How much it carries labels now, 0–1 (its content's opacity): the floor holds this much. */
+  ink: number;
   /** Press light: centre, radius, whiteness (0: none). */
   light: [number, number, number, number];
   /** A bud melts into its group's first shape with the softer BUD neck. */
@@ -82,7 +82,7 @@ interface StageApi {
   /** Asks for a frame (a state changed that the springs do not know about). */
   readonly wake: () => void;
   readonly register: (entry: GlassEntry) => () => void;
-  readonly registerPage: (page: () => PageSource | null) => () => void;
+  readonly registerPage: (page: () => PageSources) => () => void;
 }
 
 const StageContext = createContext<StageApi | null>(null);
@@ -99,8 +99,11 @@ export function useGlassEntry(entry: GlassEntry): void {
   useEffect(() => register(entry), [register, entry]);
 }
 
-/** Registers a page canvas the glass refracts. `read` returns it as it is now. */
-export function usePageSource(read: () => PageSource | null): void {
+/** What a page source gives the glass each frame: one canvas, several (a reader's), or none. */
+export type PageSources = PageSource | readonly PageSource[] | null;
+
+/** Registers page canvases the glass refracts. `read` returns them as they are now. */
+export function usePageSource(read: () => PageSources): void {
   const { registerPage } = useStage();
   useEffect(() => registerPage(read), [registerPage, read]);
 }
@@ -258,7 +261,7 @@ class FrameLoop {
   scale = 1;
   lastShapes: Record<string, Shape> = {};
   private readonly entries = new Set<GlassEntry>();
-  private readonly pages = new Set<() => PageSource | null>();
+  private readonly pages = new Set<() => PageSources>();
   private raf = 0;
   private last = 0;
   private dirty = true;
@@ -274,7 +277,7 @@ class FrameLoop {
     };
   };
 
-  registerPage = (page: () => PageSource | null): (() => void) => {
+  registerPage = (page: () => PageSources): (() => void) => {
     this.pages.add(page);
     this.wake();
     return () => {
@@ -352,7 +355,7 @@ class FrameLoop {
         solo.push({
           key: e.name,
           shapes: [part.shape],
-          inks: part.inks,
+          ink: part.ink,
           light: part.light,
           alpha: part.alpha,
         });
@@ -378,7 +381,7 @@ class FrameLoop {
       groups.push({
         key,
         shapes: glass,
-        inks: parts.flatMap((p) => p.inks),
+        ink: Math.max(...parts.map((p) => p.ink)),
         light: parts.find((p) => p.light[3] > 0)?.light ?? [0, 0, 0, 0],
         alpha: 1,
       });
@@ -387,7 +390,8 @@ class FrameLoop {
     const pages: PageSource[] = [];
     for (const read of this.pages) {
       const p = read();
-      if (p) pages.push(p);
+      if (Array.isArray(p)) pages.push(...(p as readonly PageSource[]));
+      else if (p) pages.push(p as PageSource);
     }
     layer.draw(groups, pages, tone, (globalThis.devicePixelRatio || 1) * Math.max(this.scale, 0.5));
   }

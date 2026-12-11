@@ -38,18 +38,20 @@ export const OPTICS = {
   /** The lens: magnification at its middle, and the ramp in from its edge (CSS px). */
   lensMagnify: 1.12,
   lensRamp: 7,
-  /** Label areas: feather of the legibility mask, CSS px. */
-  inkFeather: 4,
 } as const;
 
-/** Frost: Gaussian σ in CSS px for clear glass, under labels, and for the grown menu. */
+/** Frost: Gaussian σ in CSS px for clear glass, for a body with labels, and the grown menu. */
 export const FROST = { sigma: 4, sigmaInk: 6, sigmaMenu: 10 } as const;
 
 /** Frost taps per pixel; each tap reads a mip as wide as the gap between taps. */
 export const FROST_TAPS = 6;
 
-/** Text needs 4.5:1 against the glass under it; icons are held to the same bar. */
+/**
+ * The legibility floor (GLS-31): text needs 4.5:1 against the glass under it, and icons, in the
+ * same ink, get the same; a disabled icon (`--ink-off`) needs 3:1.
+ */
 export const CONTRAST = 4.5;
+export const CONTRAST_OFF = 3;
 
 /**
  * Springs. press, slide, budOut and budIn are the reference's SPRINGS (Liquid Glass UI,

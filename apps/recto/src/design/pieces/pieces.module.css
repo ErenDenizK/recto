@@ -70,6 +70,17 @@
     inset 0 0 0 1px var(--hair),
     var(--shadow-piece);
 }
+/* A piece whose body comes and goes (`present`): solid, it fades as the glass does. */
+.piece[data-present] {
+  transition:
+    background-color var(--dur) linear,
+    box-shadow var(--dur) linear,
+    border-color var(--dur) linear;
+}
+.stage[data-glass='solid'] .piece[data-present='false'] {
+  background-color: transparent;
+  box-shadow: none;
+}
 
 /* The selection fill: a circle of C under the selected control, sliding along the axis. */
 .puck {
@@ -105,8 +116,9 @@
 .control[aria-expanded='true'] {
   color: var(--puck-ink);
 }
+/* Disabled: its own ink, 3:1 against the glass's floor and the solid surface (GLS-31). */
 .control[data-disabled] {
-  opacity: 0.36;
+  color: var(--ink-off);
   cursor: default;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -192,6 +204,17 @@
   opacity: 0.36;
   cursor: default;
 }
+/* Quiet while a card in front holds the screen's primary: the same place and size, no fill. */
+.button[data-quiet] {
+  background: none;
+  color: var(--ink);
+  box-shadow: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .button[data-quiet]:hover {
+    background: var(--hover);
+  }
+}
 
 /* A menu: MENU_W wide, padding 4, rows C tall and 4 apart, radius T/2. */
 .menuPositioner {
@@ -260,5 +283,8 @@
   .stage[data-glass='solid'] .piece,
   .stage[data-glass='solid'] .menu {
     border: 1px solid CanvasText;
+  }
+  .stage[data-glass='solid'] .piece[data-present='false'] {
+    border-color: transparent;
   }
 }

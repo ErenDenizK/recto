@@ -6,7 +6,6 @@ export const SHADOW_REACH = OPTICS.shadowY + OPTICS.shadowSpread + OPTICS.shadow
 
 export const MAX_SHAPES = 4;
 export const MAX_PAGES = 4;
-export const MAX_INK = 16;
 
 const f = (n: number): string => (Number.isInteger(n) ? `${n}.0` : String(n));
 
@@ -24,8 +23,10 @@ void main() { gl_Position = vec4(a, 0.0, 1.0); }`;
  *   backdrop (taps on a golden-angle spiral, each from a mip about as wide as the gap between
  *   taps: the reference's `frosted`, MIT), dispersion at the bezel only, saturate and
  *   brightness, the tint, a soft two-lobe rim light and fresnel glow (Recto's GLS-22), the press
- *   light (the reference's LIGHT), and last the legibility floor under label areas (Recto's
- *   GLS-14): mixed towards the floor tone until 4.5:1 holds.
+ *   light (the reference's LIGHT), and last the legibility floor over the whole body while it
+ *   carries labels (GLS-31): each pixel mixed towards the floor tone just as far as the
+ *   bound needs, so text keeps 4.5:1 and a disabled icon 3:1 whatever is beneath, in the body's
+ *   own shape.
  * - the backdrop is the page canvases mapped by their on-stage boxes over the ground (its colour,
  *   or a texture when the app gives one).
  */
@@ -33,7 +34,6 @@ export const GLASS = `#version 300 es
 precision highp float;
 #define MAX_SHAPES ${MAX_SHAPES}
 #define MAX_PAGES ${MAX_PAGES}
-#define MAX_INK ${MAX_INK}
 #define FROST_TAPS ${FROST_TAPS}
 const float BEZEL = ${f(OPTICS.bezel)};
 const float IOR = ${f(OPTICS.ior)};
@@ -46,7 +46,6 @@ const float SHADOW_Y = ${f(OPTICS.shadowY)};
 const float SHADOW_SIGMA = ${f(OPTICS.shadowBlur / 2)};
 const float SHADOW_SPREAD = ${f(OPTICS.shadowSpread)};
 const float SHADOW_REACH = ${f(SHADOW_REACH)};
-const float INK_FEATHER = ${f(OPTICS.inkFeather)};
 const float SIGMA_INK = ${f(FROST.sigmaInk)};
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
@@ -64,9 +63,8 @@ uniform vec4 u_rect[MAX_SHAPES];
 uniform vec4 u_melt[MAX_SHAPES];
 uniform vec4 u_look[MAX_SHAPES];
 
-uniform int u_inkCount;
-uniform vec4 u_ink[MAX_INK];
-uniform float u_inkAlpha[MAX_INK];
+// How much the body carries labels now (0: none; a bud's content as it shows).
+uniform float u_ink;
 
 uniform vec3 u_tint;
 uniform vec3 u_solid;
@@ -241,15 +239,8 @@ void main() {
   vec3 n = normalize(vec3(g * bezelSlope(inward), 1.0));
   vec2 look = material(p);
 
-  // Label areas: where the floor holds, and where the frost is a little deeper.
-  float ink = 0.0;
-  for (int i = 0; i < MAX_INK; i++) {
-    if (i >= u_inkCount) break;
-    vec4 r = u_ink[i];
-    vec2 q = abs(p - r.xy) - r.zw;
-    float di = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
-    ink = max(ink, u_inkAlpha[i] * (1.0 - smoothstep(0.0, INK_FEATHER, di)));
-  }
+  // A body with labels frosts a little deeper, all of it, so no label sits on a patch.
+  float ink = u_ink;
   float sigma = mix(look.x, max(look.x, SIGMA_INK), ink);
 
   vec2 q = p + pull(n, IOR);
@@ -282,14 +273,22 @@ void main() {
     col = mix(col, vec3(1.0), min(white, 1.0));
   }
 
-  // The legibility floor, last: under labels, never lighter (light text) or darker (dark text)
-  // than the bound that keeps 4.5:1, mixing towards the floor tone (Recto GLS-14).
+  // The legibility floor, last, over the whole body: never lighter (light labels) or darker
+  // (dark labels) than the bound, mixing towards the floor tone by the least that holds it,
+  // found by halving (luminance is not linear in the mix) (GLS-31).
   if (ink > 0.0) {
+    bool lightInk = u_floor.y > 0.5;
     float lum = luma(col);
-    float over = u_floor.y > 0.5 ? lum - u_floor.x : u_floor.x - lum;
-    if (over > 0.0) {
-      float t = clamp(over / max(abs(lum - luma(u_solid)), 1e-3) * 1.1, 0.0, 1.0);
-      col = mix(col, mix(col, u_solid, t), ink);
+    if (lightInk ? lum > u_floor.x : lum < u_floor.x) {
+      float lo = 0.0;
+      float hi = 1.0;
+      for (int i = 0; i < 10; i++) {
+        float mid = 0.5 * (lo + hi);
+        float l = luma(mix(col, u_solid, mid));
+        if (lightInk ? l <= u_floor.x : l >= u_floor.x) hi = mid;
+        else lo = mid;
+      }
+      col = mix(col, mix(col, u_solid, hi), ink);
     }
   }
   float alpha = fill + shade * (1.0 - fill);

@@ -8,6 +8,8 @@ import { shapeOf } from './shapes';
 const TONE: Tone = {
   ground: '#dbe9fb',
   label: '#0b1a2e',
+  label2: '#44566e',
+  labelOff: '#727c8d',
   tint: '#f6f9fe',
   tintAlpha: 0.36,
   menuAlpha: 0.7,
@@ -45,7 +47,7 @@ test('a lost context turns the layer solid for good and says so', async () => {
   const group = {
     key: 'pill',
     shapes: [{ ...shape, neckW: 0, sigma: 4, tintAlpha: 0.36 }],
-    inks: [],
+    ink: 1,
     light: [0, 0, 0, 0] as [number, number, number, number],
     alpha: 1,
   };

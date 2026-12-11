@@ -16,8 +16,8 @@ export const CSS_PX_PER_PT = 96 / 72;
 export const PAD_X = 24;
 /** Room above the first page and below the last, CSS px. */
 export const PAD_Y = 24;
-/** Space between pages, CSS px. */
-export const GAP = 16;
+/** Space between pages, CSS px: the approved frame's (DSN-102, DSN-105). */
+export const GAP = 40;
 /**
  * Pages mounted beyond the viewport, in viewport heights above and below: the neighbours
  * render before they scroll in, and everything further away gives its canvas back.
@@ -91,6 +91,17 @@ export function fitZooms(
   const byWidth = (viewportWidth - 2 * PAD_X) / (widest * CSS_PX_PER_PT);
   const byHeight = (viewportHeight - 2 * PAD_Y) / (tallest * CSS_PX_PER_PT);
   return { width: clamp(byWidth), page: clamp(Math.min(byWidth, byHeight)) };
+}
+
+/**
+ * How a document opened for the first time is shown (DSN-105): at 100 %, its pages at their
+ * printed size, unless the widest page at 100 % does not fit the viewport's width; then fit
+ * width. A remembered zoom wins over this (`Reader.tsx`).
+ */
+export function startFit(sizes: readonly PageSize[], viewportWidth: number): 'width' | null {
+  let widest = 1;
+  for (const size of sizes) widest = Math.max(widest, size.width);
+  return widest * CSS_PX_PER_PT + 2 * PAD_X > viewportWidth ? 'width' : null;
 }
 
 /** The first page whose bottom edge is below `y` (binary search; `boxes.length` when none). */

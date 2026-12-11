@@ -5,8 +5,8 @@
  * last frame is not redrawn: the drawing buffer is preserved between frames.
  */
 import { OPTICAL_GLASS_INSET } from '../design/system';
-import { CONTRAST, MAX_DPR, OPTICS } from './look';
-import { GLASS, MAX_INK, MAX_PAGES, MAX_SHAPES, SHADOW_REACH, VERTEX } from './shader';
+import { CONTRAST, CONTRAST_OFF, MAX_DPR, OPTICS } from './look';
+import { GLASS, MAX_PAGES, MAX_SHAPES, SHADOW_REACH, VERTEX } from './shader';
 import type { GlassGroup, Tone } from './shapes';
 
 /** A page as the app exposes it: its canvas, the revision of its bitmap and its box on the stage. */
@@ -56,10 +56,24 @@ export function luminance([r, g, b]: Rgb): number {
   return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
 }
 
-/** The glass luminance bound that keeps `ratio` against text of luminance `text`, and whether the text is light. */
-export function legibilityBound(text: number, ratio: number): [number, boolean] {
-  const light = text > 0.4;
-  const bound = light ? (text + 0.05) / ratio - 0.05 : ratio * (text + 0.05) - 0.05;
+/**
+ * The legibility floor (GLS-31): the glass luminance bound that keeps 4.5:1 against the label
+ * inks (the first and the second) and 3:1 against the disabled ink, the strictest of the three,
+ * and whether the labels are light (the glass must then stay darker than the bound, else lighter).
+ */
+export function floorBound(tone: Pick<Tone, 'label' | 'label2' | 'labelOff'>): [number, boolean] {
+  const light = luminance(hexRgb(tone.label)) > 0.4;
+  // A twentieth over each ratio: the drawn pixels are rounded to 8 bits.
+  const keep = (colour: string, ratio: number) => {
+    const l = luminance(hexRgb(colour));
+    return light ? (l + 0.05) / (ratio + 0.05) - 0.05 : (ratio + 0.05) * (l + 0.05) - 0.05;
+  };
+  const bounds = [
+    keep(tone.label, CONTRAST),
+    keep(tone.label2, CONTRAST),
+    keep(tone.labelOff, CONTRAST_OFF),
+  ];
+  const bound = light ? Math.min(...bounds) : Math.max(...bounds);
   return [Math.min(1, Math.max(0, bound)), light];
 }
 
@@ -271,7 +285,7 @@ export class GlassRenderer {
     gl.uniform2f(this.u('u_groundOn'), groundTex ? 1 : 0, ground ? Math.log2(ground.scale) : 0);
     gl.uniform3f(this.u('u_paper'), 1, 1, 1);
     gl.uniform2f(this.u('u_lightDir'), Math.sin(OPTICS.light), -Math.cos(OPTICS.light));
-    const [bound, light] = legibilityBound(luminance(hexRgb(tone.label)), CONTRAST);
+    const [bound, light] = floorBound(tone);
     gl.uniform3fv(this.u('u_tint'), hexRgb(tone.tint));
     gl.uniform3fv(this.u('u_solid'), hexRgb(tone.floor));
     gl.uniform2f(this.u('u_floor'), bound, light ? 1 : 0);
@@ -339,16 +353,7 @@ export class GlassRenderer {
     gl.uniform4fv(this.u('u_melt'), melt);
     gl.uniform4fv(this.u('u_look'), look);
 
-    const inks = group.inks.filter((x) => x.alpha > 0.001).slice(0, MAX_INK);
-    const ink = new Float32Array(MAX_INK * 4);
-    const inkAlpha = new Float32Array(MAX_INK);
-    inks.forEach((x, i) => {
-      ink.set([x.cx, x.cy, x.hw, x.hh], i * 4);
-      inkAlpha[i] = x.alpha;
-    });
-    gl.uniform1i(this.u('u_inkCount'), inks.length);
-    gl.uniform4fv(this.u('u_ink'), ink);
-    gl.uniform1fv(this.u('u_inkAlpha'), inkAlpha);
+    gl.uniform1f(this.u('u_ink'), group.ink);
 
     gl.uniform4fv(this.u('u_light'), group.light);
     gl.uniform1f(this.u('u_alpha'), group.alpha);

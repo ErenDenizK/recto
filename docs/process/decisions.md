@@ -215,6 +215,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-102](decisions/design.md) | Frame approved: side rail with glass as in the second look; glass and solid pieces calibrated by eye; atmosphere shown as options | In force | 2026-12-10 |
 | [DSN-103](decisions/design.md) | New app's tokens in tokens.css, measures in system.ts; one shadow for glass and solid; Funnel self-hosted | In force | 2026-12-10 |
 | [DSN-104](decisions/design.md) | The pieces: React components on Base UI, shown at #system; flyout placed by system.ts, not a Base UI popover | In force | 2026-12-10 |
+| [DSN-105](decisions/design.md) | First screen and reading frame at the root as the prototype; start at 100 % (fit width only when narrower); the name a piece only over a page; unbuilt modes and find disabled, never faked | In force | 2026-12-10 |
 
 ## Motion
 
@@ -277,7 +278,8 @@ Full rows: [`decisions/glass.md`](decisions/glass.md).
 | [GLS-27](decisions/glass.md) | The light theme's hover is a soft ink wash (lead's call, R22 brief C-7; owner: "a dark shade could work; I never use… | Superseded by PRD-42 (no light theme) | 2026-10-17 |
 | [GLS-28](decisions/glass.md) | New app's glass: own WebGL glass with the reference's rules and behaviours, not its library; ships if the owner agrees | In force; the owner agreed to ship glass (GLS-29) | 2026-12-10 |
 | [GLS-29](decisions/glass.md) | Glass is in, on floating controls only; solid fallback with the same shapes | In force | 2026-12-10 |
-| [GLS-30](decisions/glass.md) | Glass engine: GlassLayer.draw(groups, pages, tone, dpr), ground as a source; solid when no WebGL2, lost or asked | In force | 2026-12-10 |
+| [GLS-30](decisions/glass.md) | Glass engine: GlassLayer.draw(groups, pages, tone, dpr), ground as a source; solid when no WebGL2, lost or asked | In force; its floor under label areas changed by GLS-31 | 2026-12-10 |
+| [GLS-31](decisions/glass.md) | Legibility floor over the whole body: 4.5:1 for text, 3:1 for disabled ink, light and night; solid too | In force | 2026-12-10 |
 
 ## Ink
 

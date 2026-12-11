@@ -47,3 +47,33 @@ export function SamplePage({ n, x, y, w, h }: SamplePageProps) {
     </div>
   );
 }
+
+/** A page of one colour (the darkest or the whitest paper), for the legibility floor's row. */
+export function FlatPage({ colour, x, y, w, h }: { colour: string } & Omit<SamplePageProps, 'n'>) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const box = useRef({ x, y, w, h });
+  const { wake } = useStage();
+
+  useLayoutEffect(() => {
+    box.current = { x, y, w, h };
+    const ctx = canvasRef.current?.getContext('2d', { alpha: false });
+    if (!ctx) return;
+    ctx.canvas.width = Math.round(w);
+    ctx.canvas.height = Math.round(h);
+    ctx.fillStyle = colour;
+    ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    wake();
+  }, [colour, x, y, w, h, wake]);
+
+  const read = () => {
+    const canvas = canvasRef.current;
+    return canvas ? { canvas, revision: 1, box: box.current } : null;
+  };
+  usePageSource(read);
+
+  return (
+    <div className={styles.paper} style={{ left: x, top: y, width: w, height: h }}>
+      <canvas ref={canvasRef} className={styles.paperCanvas} aria-hidden="true" />
+    </div>
+  );
+}
