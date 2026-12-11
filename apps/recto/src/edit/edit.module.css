@@ -227,3 +227,205 @@
 .file {
   display: none;
 }
+
+/* The sign tool (DSN-114). The page takes a tap to sign; a finger still scrolls it. */
+.signSurface {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+/* A signature on the page: the same quiet outline as an image or a text target. */
+.signTarget {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: auto;
+  cursor: move;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: box-shadow var(--dur-quick) var(--ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .signTarget:hover {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-mid) 70%, transparent);
+  }
+}
+.signTarget:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent-mid);
+}
+/* The signature as painted, moving with the box: multiplied, so its paper does not show. */
+.signGhost {
+  mix-blend-mode: multiply;
+}
+
+/* The signature card: the password card's surface, radius and padding (app/shell.module.css,
+   `.form`), its rows C tall and 4 apart, so each control is concentric with its corners. */
+.signCard {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-in);
+  padding: var(--pad);
+  border-radius: calc(var(--T) / 2);
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--hair),
+    var(--shadow-piece);
+  color: var(--ink);
+  outline: none;
+}
+@media (forced-colors: active) {
+  .signCard {
+    border: 1px solid CanvasText;
+  }
+}
+/* The pad: paper in both themes, as the page is, with the field's hairline; the core's ratio. */
+.signArea {
+  position: relative;
+  aspect-ratio: 440 / 160;
+  overflow: hidden;
+  border-radius: calc(var(--C) / 2);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.signArea:focus-within {
+  box-shadow: inset 0 0 0 2px var(--accent-mid);
+}
+.signPad {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+/* The typed way: the name in the typed face, in the signature's ink, centred on the pad. */
+.signTyped {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0 var(--C);
+  border: 0;
+  outline: none;
+  background: none;
+  text-align: center;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.signPhoto {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: var(--C);
+  object-fit: contain;
+}
+/* A row: quiet text actions whose text starts 20 in (the sentence starts there too), the end
+   action or the primary at its right end. */
+.signRow {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-in);
+  min-height: var(--C);
+}
+.signRow > button {
+  flex: none;
+  height: var(--C);
+  border-radius: calc(var(--C) / 2);
+}
+.signQuiet {
+  height: var(--C);
+  padding: 0 var(--button-side);
+  border: 0;
+  border-radius: calc(var(--C) / 2);
+  background: none;
+  color: var(--ink);
+  font: var(--type-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.signQuiet:disabled {
+  color: var(--ink-off);
+  cursor: default;
+}
+@media (hover: hover) and (pointer: fine) {
+  .signQuiet:hover:not(:disabled),
+  .signPick:hover {
+    background: var(--hover);
+  }
+}
+.signQuiet:focus-visible,
+.signPick:focus-visible {
+  outline: 2px solid var(--accent-mid);
+  outline-offset: 2px;
+}
+.signEnd {
+  margin-inline-start: auto;
+}
+.signNote {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding-inline: var(--button-side) 16px;
+  color: var(--ink-2);
+  font: var(--type-small);
+  text-wrap: pretty;
+}
+/* The list: a row is the default's check in a C-wide column, the ink after it, and Remove. */
+.signList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-in);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.signItem {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-in);
+}
+.signPick {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: var(--C) minmax(0, 1fr);
+  align-items: center;
+  min-width: 0;
+  height: var(--C);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--C) / 2);
+  background: none;
+  color: var(--ink);
+  text-align: start;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.signPick > svg {
+  justify-self: center;
+}
+.signPreview {
+  display: flex;
+  align-items: center;
+  height: calc(var(--C) - 2 * var(--pad));
+  overflow: hidden;
+  white-space: nowrap;
+}
+.signPreview > svg {
+  width: auto;
+  max-width: 100%;
+  height: 100%;
+}
+/* A picture's ink drawn in the interface's ink: its alpha is the mask. */
+.signMask {
+  height: 100%;
+  max-width: 100%;
+  background: currentColor;
+  mask-position: left center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+}
