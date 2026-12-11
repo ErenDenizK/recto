@@ -281,14 +281,19 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
                 : 'missing';
             return { ok: false, code, failed: [] } as const;
           }
-          const { outcome, remainder } = await restoreSession(storage, manifest);
           // Its manifest goes in the same write that keeps its documents under this tab, or is
           // replaced there by what is left of it: the documents that may open on another try.
-          if (outcome.ok) active.retire(id, remainder);
-          if (outcome.ok) {
-            active.noteChange('content');
-            await active.flush();
-          }
+          // Retired from the moment they are in the workspace, so a write during the replay
+          // (the debounce, the leave) takes the session over too and never lists it twice.
+          const outcome = await restoreSession(storage, manifest, (remainder) =>
+            active.retire(id, remainder),
+          );
+          // The restored history is a change noted like any other: written by now if the replay
+          // took longer than the settle (PF-31), and then not written again.
+          if (outcome.ok) await active.flush();
+          // A write that was running then and failed is tried again before the lock goes: the
+          // flush only waited for it, and the kept manifest is still stored.
+          if (outcome.ok && status.getState().writeFailed !== null) await active.flush();
           await release();
           return outcome;
         } catch (error) {

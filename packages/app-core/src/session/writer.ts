@@ -5,10 +5,15 @@
  * outcome).
  *
  * - **When.** Within 2 s of a change: a change starts a short debounce (`debounceMs`) that never
- *   pushes the write past `maxWaitMs` after the first unwritten change. The session also flushes
- *   at once when the page is about to be left (`beforeunload`: a write begun at `pagehide` never
- *   lands, PF-30) or hidden, where a phone may kill it. Both delays are options,
- *   so a test passes its own rather than waiting.
+ *   pushes the write past `maxWaitMs` after the first unwritten change. A change to the documents
+ *   after a quiet spell (none waiting, no write running, no manifest written within
+ *   `debounceMs`) waits only `SNAPSHOT_SETTLE_MS` (PF-31), so a crash then loses at most that
+ *   and the write itself; the changes after it wait as before, so a burst writes the manifest
+ *   once more, at its start, and that write never begins within `debounceMs` of the end of
+ *   another manifest write (a write at the `maxWaitMs` cap can still queue behind a long one,
+ *   as before). The session also flushes at once when the page is about to be left
+ *   (`beforeunload`: a write begun at `pagehide` never lands, PF-30) or hidden, where a phone
+ *   may kill it. Both delays are options, so a test passes its own rather than waiting.
  * - **What.** After a change to the documents (`content`): the tab's manifest (`build`) and, in
  *   the same transaction, the bytes of each source it names that are not stored yet (asked of
  *   the store each time, so a Forget everything in another tab is noticed), the manifests this
@@ -40,6 +45,12 @@ import {
 /** Debounce after a change, and the most a write may wait ("within 2 s"). */
 export const SNAPSHOT_DEBOUNCE_MS = 700;
 export const SNAPSHOT_MAX_WAIT_MS = 1800;
+/**
+ * The wait of a change to the documents after a quiet spell (PF-31): the steps of one operation
+ * are written together, and the frame that shows the change paints before the write's
+ * serialising (about 100 ms for a 16.8 MB manifest) holds the thread.
+ */
+export const SNAPSHOT_SETTLE_MS = 100;
 
 export interface WriterDeps {
   readonly storage: SessionStorage;
@@ -87,11 +98,18 @@ export class SnapshotWriter {
   private queue: Promise<unknown> = Promise.resolve();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private firstPendingAt: number | undefined;
+  /** The timer is a settle's (PF-31): later changes do not push it back. */
+  private settling = false;
   /**
    * Manifests the next write replaces in its transaction (sessions restored into this tab):
    * deleted, or replaced by what is left of them (`retire`).
    */
   private retiring = new Map<string, SessionManifest | undefined>();
+  /**
+   * The change of the running write as `commitNow` can write it (no source bytes, nothing
+   * retired), for a leave that comes while it waits for an answer (`leave`).
+   */
+  private inflight: LeaveChange | undefined;
   /** Changes noted so far: a Forget everything keeps one noted after it was asked. */
   private changes = 0;
   private unsaved = false;
@@ -109,6 +127,8 @@ export class SnapshotWriter {
   /** Queued or running tasks (writes, clears). */
   private running = 0;
   private savedAt: number | null = null;
+  /** When the last write that was not a view record's alone ended (PF-31's quiet spell). */
+  private manifestWrittenAt = Number.NEGATIVE_INFINITY;
   private writeFailed: StorageFailureCode | null = null;
   private persisted: boolean | null = null;
   private persistAsked = false;
@@ -133,6 +153,14 @@ export class SnapshotWriter {
   noteChange(kind: 'content' | 'view'): void {
     if (this.stopped) return;
     const wasIdle = this.idle;
+    // A change to the documents after a quiet spell (PF-31): none waits to be written, no write
+    // runs, and no manifest was written within the debounce, so this write is never back to back.
+    const debounce = this.deps.debounceMs ?? SNAPSHOT_DEBOUNCE_MS;
+    const quiet =
+      kind === 'content' &&
+      !this.contentChanged &&
+      this.running === 0 &&
+      this.now() - this.manifestWrittenAt >= debounce;
     this.changes += 1;
     this.dirty = true;
     if (kind === 'content') {
@@ -140,13 +168,14 @@ export class SnapshotWriter {
       this.contentChanged = true;
     }
     if (wasIdle || kind === 'content') this.report();
+    // The write due at the end of a settle stays due then: what follows within it joins it.
+    if (this.settling) return;
+    this.settling = quiet;
     const now = this.now();
     this.firstPendingAt ??= now;
     const maxWait = this.deps.maxWaitMs ?? SNAPSHOT_MAX_WAIT_MS;
-    const delay = Math.max(
-      0,
-      Math.min(this.deps.debounceMs ?? SNAPSHOT_DEBOUNCE_MS, this.firstPendingAt + maxWait - now),
-    );
+    const wait = quiet ? Math.min(SNAPSHOT_SETTLE_MS, debounce) : debounce;
+    const delay = Math.max(0, Math.min(wait, this.firstPendingAt + maxWait - now));
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = undefined;
@@ -180,9 +209,15 @@ export class SnapshotWriter {
    * meanwhile never reaches. Where it cannot write at once (a source not named by this tab's
    * stored manifest, a restore being taken over, no connection open), it writes as usual,
    * reading first. Either may be lost; `pending` stays true until it lands, so the leave
-   * question covers it.
+   * question covers it. A write already running with nothing new since it began (PF-31's
+   * settle makes that common just after a change) has its own change opened at once as well,
+   * where it can be: the running one reads first and dies with the page. Both write the same
+   * records, so their order does not matter.
    */
   leave(): void {
+    if (!this.dirty && this.inflight !== undefined) {
+      this.deps.storage.commitNow(this.inflight)?.catch(() => undefined);
+    }
     void this.flushWith(true);
   }
 
@@ -191,6 +226,7 @@ export class SnapshotWriter {
       clearTimeout(this.timer);
       this.timer = undefined;
     }
+    this.settling = false;
     this.firstPendingAt = undefined;
     if (!this.dirty) return this.whenIdle();
     this.dirty = false;
@@ -211,6 +247,7 @@ export class SnapshotWriter {
       clearTimeout(this.timer);
       this.timer = undefined;
     }
+    this.settling = false;
     this.firstPendingAt = undefined;
     this.dirty = false;
     this.retiring.clear();
@@ -286,43 +323,51 @@ export class SnapshotWriter {
     const { storage, tabId } = this.deps;
     const startedUnsaved = this.unsaved;
     const startedChanged = this.contentChanged;
-    const retiring = [...this.retiring];
-    const removed = retiring.flatMap(([id, rest]) => (rest === undefined ? [id] : []));
-    const kept = retiring.flatMap(([, rest]) => (rest === undefined ? [] : [record(rest)]));
-    // Leaving: the transaction is opened at once where it can be (PF-30).
-    const atOnce =
-      leaving && retiring.length === 0
-        ? (change: LeaveChange) => storage.commitNow(change)
-        : undefined;
     // A change after this point marks the state unsaved again.
     this.unsaved = false;
     this.landing = startedUnsaved;
     this.contentChanged = false;
+    let manifestWrite = false;
     try {
       if (
         !startedChanged &&
         this.hasManifest &&
-        retiring.length === 0 &&
-        (await this.writeView(atOnce))
+        this.retiring.size === 0 &&
+        (await this.writeView(leaving ? (change) => storage.commitNow(change) : undefined))
       ) {
         this.savedAt = this.now();
         this.writeFailed = null;
         return;
       }
+      // A view write that found no manifest leaves no change for a leave to repeat.
+      this.inflight = undefined;
+      manifestWrite = true;
+      // Read in the same step as `build`: a manifest that holds a restored session's documents
+      // always retires that session in its transaction, as `retire` is called in the step that
+      // puts them in the workspace (PF-30).
+      const retiring = [...this.retiring];
+      const removed = retiring.flatMap(([id, rest]) => (rest === undefined ? [id] : []));
+      const kept = retiring.flatMap(([, rest]) => (rest === undefined ? [] : [record(rest)]));
+      // Leaving: the transaction is opened at once where it can be (PF-30).
+      const atOnce =
+        leaving && retiring.length === 0
+          ? (change: LeaveChange) => storage.commitNow(change)
+          : undefined;
       const manifest = this.deps.build(this.now());
       if (manifest === undefined) {
         if (this.hasManifest || retiring.length > 0) {
           const change = { remove: [...(this.hasManifest ? [tabId] : []), ...removed], put: kept };
+          if (retiring.length === 0) this.inflight = change;
           await (atOnce?.(change) ?? storage.commit(change));
         }
         this.hasManifest = false;
         this.stored = new Set();
       } else {
         // At once only when no source bytes are to be written: they come from the engine.
-        const landing =
-          atOnce && manifest.sources.every((s) => this.stored.has(s.id))
-            ? atOnce({ put: [record(manifest)] })
-            : undefined;
+        const put = record(manifest);
+        const known = manifest.sources.every((s) => this.stored.has(s.id));
+        if (known && retiring.length === 0) this.inflight = { put: [put] };
+        const landing = atOnce && known ? atOnce({ put: [put] }) : undefined;
         if (landing) await landing;
         else {
           const stored = await storage.storedSources();
@@ -333,7 +378,7 @@ export class SnapshotWriter {
             if (blob === undefined) throw new Error(`The bytes of ${facts.id} are not available`);
             sources.push({ id: facts.id, blob });
           }
-          await storage.commit({ put: [record(manifest), ...kept], remove: removed, sources });
+          await storage.commit({ put: [put, ...kept], remove: removed, sources });
         }
         this.hasManifest = true;
         // The commit swept every source no manifest names: only this manifest's are sure.
@@ -353,6 +398,8 @@ export class SnapshotWriter {
       // Tried again with the next change, or the next flush.
       this.dirty = true;
     } finally {
+      if (manifestWrite) this.manifestWrittenAt = this.now();
+      this.inflight = undefined;
       this.landing = false;
       this.report();
     }
@@ -373,6 +420,7 @@ export class SnapshotWriter {
       await landing;
       return true;
     }
+    this.inflight = { view: { tabId: this.deps.tabId, text } };
     if (await this.deps.storage.putView(this.deps.tabId, text)) return true;
     this.hasManifest = false;
     return false;
