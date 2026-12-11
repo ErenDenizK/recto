@@ -6,12 +6,14 @@
  * and more with the solid Export at the top right, the page and zoom pill at the bottom right.
  * Glass registers with the stage as the pieces mount; the reader's canvases are its backdrop.
  *
- * What is not built yet is shown disabled, never faked (DSN-105): marking and pages in the mode
- * pill, and find, each named in its tooltip; their lanes enable them. The more menu holds only
- * what works: Close document. The page pill's zoom steps as the prototype's does (`nextPillZoom`).
+ * The mode pill's middle button opens the edit mode (DSN-109), which brings its rail and
+ * leaves any open editor before reading comes back. What is not built yet is shown disabled,
+ * never faked (DSN-105): pages in the mode pill, and find, each named in its tooltip; their
+ * lanes enable them. The more menu holds only what works: Close document. The page pill's zoom
+ * steps as the prototype's does (`nextPillZoom`).
  */
 import { MAX_ZOOM, viewStore } from '@pdf-editor/app-core/viewer';
-import { type CSSProperties, useEffect, useState } from 'react';
+import { type CSSProperties, lazy, Suspense, useEffect, useState } from 'react';
 
 import {
   Button,
@@ -45,6 +47,9 @@ import { getLocale, m } from '../i18n';
 import { useStore } from '../reader/use-store';
 import styles from './shell.module.css';
 import { brandRoom, nextPillZoom } from './words';
+
+/** The edit mode loads when it is first opened: reading never waits for it. */
+const EditMode = lazy(() => import('../edit').then((edit) => ({ default: edit.EditMode })));
 
 const CLUSTER_ITEMS = ctls(2);
 
@@ -133,6 +138,16 @@ export function ReadingFrame({
   const zoom = useStore(viewStore, (v) => v.zoom);
   // The open menu's opener carries a fill, as the prototype's does.
   const [menuOpen, setMenuOpen] = useState(false);
+  const [mode, setMode] = useState<'read' | 'mark'>('read');
+  // Reading comes back once the editor is left (it stays when it still asks something).
+  const switchMode = (next: 'read' | 'mark' | 'pages') => {
+    if (next === 'mark') setMode('mark');
+    else if (next === 'read' && mode === 'mark') {
+      void import('../edit')
+        .then((edit) => edit.finishEditing())
+        .then((left) => left && setMode('read'));
+    }
+  };
 
   // The capsules are as long as their longest text, so the pill keeps its size as pages turn.
   const pillItems = pagePillItems(`${pageCount} / ${pageCount}`, percent(MAX_ZOOM));
@@ -174,13 +189,11 @@ export function ReadingFrame({
       <ModePill
         label={m.mode_label()}
         rect={f.mode}
-        value="read"
-        onChange={() => {
-          // Reading is the only mode built; the others are disabled.
-        }}
+        value={mode}
+        onChange={switchMode}
         modes={[
           { value: 'read', label: m.mode_read(), icon: <IconRead /> },
-          { value: 'mark', label: m.mode_mark(), icon: <IconMark />, disabled: true },
+          { value: 'mark', label: m.mode_mark(), icon: <IconMark /> },
           { value: 'pages', label: m.mode_pages(), icon: <IconPages />, disabled: true },
         ]}
       />
@@ -225,6 +238,12 @@ export function ReadingFrame({
         zoomLabel={m.zoom()}
         onZoom={() => viewStore.getState().setZoom(nextPillZoom(zoom))}
       />
+
+      {mode === 'mark' ? (
+        <Suspense fallback={null}>
+          <EditMode />
+        </Suspense>
+      ) : null}
     </>
   );
 }

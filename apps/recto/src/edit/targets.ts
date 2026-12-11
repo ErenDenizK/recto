@@ -1,0 +1,61 @@
+/**
+ * What edit text can point at on a page (DSN-109): each detected paragraph that takes the
+ * paragraph editor, as one target over its box, and each line outside such a paragraph, as one
+ * target over its line box (a line that cannot be edited still is one, and says why). A
+ * paragraph's own lines are not targets of their own: a page printed one glyph per run would
+ * otherwise be a target per glyph.
+ */
+import { blockerOfRun, runKey, type TextRefusal } from '@pdf-editor/app-core/text-edit';
+import type { LocatedRun, ParagraphBlock } from '@pdf-editor/engine';
+
+export type Target =
+  | { readonly kind: 'paragraph'; readonly key: string; readonly block: ParagraphBlock }
+  | {
+      readonly kind: 'line';
+      readonly key: string;
+      readonly run: LocatedRun;
+      /** Set when the line cannot be edited at all. */
+      readonly refusal?: TextRefusal;
+    };
+
+type Rect = ParagraphBlock['box'];
+
+/** A run's line box centre lies in `box` (1 pt of slop). */
+function inside(box: Rect, run: LocatedRun): boolean {
+  const x = run.lineBox.x + run.lineBox.width / 2;
+  const y = run.lineBox.y + run.lineBox.height / 2;
+  return (
+    x >= box.x - 1 && x <= box.x + box.width + 1 && y >= box.y - 1 && y <= box.y + box.height + 1
+  );
+}
+
+export function targetsOf(
+  blocks: readonly ParagraphBlock[],
+  runs: readonly LocatedRun[],
+): Target[] {
+  const open = blocks.filter((block) => block.refusal === undefined);
+  const out: Target[] = open.map((block) => ({
+    kind: 'paragraph',
+    key: `p${block.ref.index}`,
+    block,
+  }));
+  for (const run of runs) {
+    if (run.text.trim() === '' || open.some((block) => inside(block.box, run))) continue;
+    const refusal = blockerOfRun(run);
+    out.push({
+      kind: 'line',
+      key: `r${runKey(run)}`,
+      run,
+      ...(refusal === undefined ? {} : { refusal }),
+    });
+  }
+  return out;
+}
+
+/** The first words of a target, for its accessible name. */
+export function targetText(target: Target, max = 48): string {
+  const text = (target.kind === 'paragraph' ? target.block.text : target.run.text)
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
+}

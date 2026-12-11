@@ -216,6 +216,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-103](decisions/design.md) | New app's tokens in tokens.css, measures in system.ts; one shadow for glass and solid; Funnel self-hosted | In force | 2026-12-10 |
 | [DSN-104](decisions/design.md) | The pieces: React components on Base UI, shown at #system; flyout placed by system.ts, not a Base UI popover | In force | 2026-12-10 |
 | [DSN-105](decisions/design.md) | First screen and reading frame at the root as the prototype; start at 100 % (fit width only when narrower); the name a piece only over a page; unbuilt modes and find disabled, never faked | In force | 2026-12-10 |
+| [DSN-109](decisions/design.md) | Edit mode: rail with every phase 3–5 tool, only edit text works; undo walks content edits; piece shows notes only | In force | 2026-12-11 |
 
 ## Motion
 

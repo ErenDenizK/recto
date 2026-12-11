@@ -1,0 +1,145 @@
+/**
+ * Edit text (DSN-109), against the built app: the mode pill's middle button opens the edit mode
+ * with its rail (every tool shown, only edit text working), a paragraph opens under a press and
+ * from the keyboard, typed Turkish letters the font lacks are said in one line, Escape commits,
+ * undo and redo step through the edit one action at a time, and reading again keeps it.
+ *
+ * Edit text is the engine's work (its paragraphs, its dry run, its writes), so this spec runs it.
+ */
+import { readFileSync } from 'node:fs';
+
+import { expect, type Page, test } from '@playwright/test';
+
+import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
+
+/** Headless Chromium draws WebGL2 through SwiftShader. */
+const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+const FIXTURE = new URL('../../../test/fixtures/markdown-source.pdf', import.meta.url);
+
+test.use({
+  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
+  deviceScaleFactor: 1,
+  locale: 'en-US',
+  viewport: { width: 1440, height: 900 },
+});
+
+const targets = (page: Page) => page.locator('[data-edit-target]');
+const heading = (page: Page) => page.getByRole('button', { name: /^Edit text: Working with PDF/ });
+const rail = (page: Page) => page.locator('[data-piece="rail"]');
+const editor = (page: Page) => page.locator('[data-edit-editor]');
+
+/** Opens the fixture by a drop, as a drag from the desktop would, and waits for its first page. */
+async function openFixture(page: Page): Promise<void> {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Open the sample' }).waitFor();
+  await page.evaluate((data) => {
+    const transfer = new DataTransfer();
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    transfer.items.add(new File([bytes], 'markdown-source.pdf', { type: 'application/pdf' }));
+    document.body.dispatchEvent(
+      new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }),
+    );
+  }, readFileSync(FIXTURE).toString('base64'));
+  await expect(page.locator('[data-page-index="0"] canvas[data-layer="page"]')).toHaveAttribute(
+    'data-state',
+    'rendered',
+    { timeout: 30_000 },
+  );
+}
+
+/** The committed editor is gone once the page shows the change. */
+async function committed(page: Page): Promise<void> {
+  await expect(editor(page)).toHaveCount(0, { timeout: 20_000 });
+}
+
+test('the edit mode shows every tool and only edit text works', async ({ page }) => {
+  await openFixture(page);
+  await expect(rail(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Mark up', exact: true }).click();
+  await expect(rail(page)).toBeVisible();
+
+  const tools = rail(page).locator('[data-tool]');
+  await expect(tools).toHaveCount(9);
+  const text = rail(page).locator('[data-tool="text"]');
+  await expect(text).toHaveAttribute('aria-pressed', 'true');
+  await expect(text).toBeEnabled();
+  for (const tool of [
+    'pen',
+    'highlighter',
+    'textbox',
+    'shapes',
+    'eraser',
+    'select',
+    'image',
+    'sign',
+  ]) {
+    await expect(rail(page).locator(`[data-tool="${tool}"]`)).toBeDisabled();
+  }
+  // Nothing to undo yet: opening the file is not an edit.
+  await expect(rail(page).getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+  await expect(rail(page).getByRole('button', { name: 'Redo', exact: true })).toBeDisabled();
+
+  await page.getByRole('button', { name: 'Read', exact: true }).click();
+  await expect(rail(page)).toHaveCount(0);
+  await expect(targets(page)).toHaveCount(0);
+});
+
+test('a heading takes Turkish letters, commits, undoes, redoes and stays', async ({ page }) => {
+  await openFixture(page);
+  await page.getByRole('button', { name: 'Mark up', exact: true }).click();
+  await expect(heading(page)).toBeVisible({ timeout: 30_000 });
+
+  // A press at the heading's end puts the caret there.
+  const box = await heading(page).boundingBox();
+  if (!box) throw new Error('The heading has no box');
+  await page.mouse.click(box.x + box.width - 3, box.y + box.height / 2);
+  await expect(page.locator('[data-edit-field]')).toBeFocused();
+  await page.keyboard.type(' ğşıİ');
+  // The heading's font has none of them: one line says which, and the face they are set in.
+  await expect(page.locator('[data-edit-note]')).toContainText('This font has no');
+  await expect(page.locator('[data-edit-preview]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await committed(page);
+  await expect(heading(page)).toHaveAccessibleName('Edit text: Working with PDF Fixtures ğşıİ');
+
+  const undo = rail(page).getByRole('button', { name: 'Undo', exact: true });
+  const redo = rail(page).getByRole('button', { name: 'Redo', exact: true });
+  await expect(undo).toBeEnabled();
+  await undo.click();
+  await expect(heading(page)).toHaveAccessibleName('Edit text: Working with PDF Fixtures');
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeEnabled();
+  await page.keyboard.press('Control+Shift+Z');
+  await expect(heading(page)).toHaveAccessibleName('Edit text: Working with PDF Fixtures ğşıİ');
+  await expect(redo).toBeDisabled();
+
+  // Reading again keeps the edit; coming back finds it.
+  await page.getByRole('button', { name: 'Read', exact: true }).click();
+  await expect(rail(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Mark up', exact: true }).click();
+  await expect(heading(page)).toHaveAccessibleName('Edit text: Working with PDF Fixtures ğşıİ');
+});
+
+test('the keyboard opens a paragraph, and text no font has is refused in one line', async ({
+  page,
+}) => {
+  await openFixture(page);
+  await page.getByRole('button', { name: 'Mark up', exact: true }).click();
+  const body = page.getByRole('button', { name: /^Edit text: Test fixtures are small/ });
+  await expect(body).toBeVisible({ timeout: 30_000 });
+  await body.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-edit-field]')).toBeFocused();
+  await page.keyboard.type('漢');
+  await expect(page.locator('[data-edit-note]')).toHaveText('This font cannot write 漢.');
+  await expect(page.getByRole('status').filter({ hasText: 'This font cannot write' })).toHaveCount(
+    1,
+  );
+  // Escape cannot write it: the editor stays, with the line. Undo drops the draft instead.
+  await page.keyboard.press('Escape');
+  await expect(editor(page)).toHaveCount(1);
+  await page.keyboard.press('Control+Z');
+  await committed(page);
+  await expect(body).toHaveAccessibleName(/^Edit text: Test fixtures are small/);
+  await expect(page.locator('[data-edit-note]')).toHaveCount(0);
+});

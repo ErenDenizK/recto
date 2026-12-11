@@ -810,6 +810,18 @@ export function toTextSpace(
 }
 
 /**
+ * A text-space point in user space (the inverse of `toTextSpace`): where the interface draws
+ * the caret and the selection of `caretLines` on the page.
+ */
+export function fromTextSpace(
+  block: Pick<ParagraphBlock, 'direction'>,
+  point: { readonly x: number; readonly y: number },
+): { x: number; y: number } {
+  const d = block.direction;
+  return { x: point.x * d.x - point.y * d.y, y: point.x * d.y + point.y * d.x };
+}
+
+/**
  * The caret offset nearest to a user-space point from the block's own geometry (before the
  * layout input arrives): the nearest line, characters spread evenly over each span.
  */

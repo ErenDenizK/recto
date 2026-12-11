@@ -17,6 +17,7 @@ import {
   caretLines,
   deleteBackward,
   deleteForward,
+  fromTextSpace,
   initialState,
   insertText,
   type LayoutFunctions,
@@ -33,6 +34,7 @@ import {
   selectionOf,
   selectionRects,
   stylesOf,
+  toTextSpace,
   wordRange,
 } from './paragraph-model';
 
@@ -400,5 +402,21 @@ describe('paragraphOfRun', () => {
     expect(paragraphOfRun([block], run, 2)?.offset).toBe(3);
     expect(paragraphOfRun([block], run, 4)?.offset).toBe(5);
     expect(paragraphOfRun([block], run, 1)?.offset).toBe(1);
+  });
+});
+
+describe('text space', () => {
+  it('maps text space back to user space on a turned line (the caret drawn on the page)', () => {
+    const turned = { direction: { x: Math.SQRT1_2, y: Math.SQRT1_2 } };
+    const upright = { direction: { x: 1, y: 0 } };
+    const down = { direction: { x: 0, y: -1 } };
+    const point = { x: 120, y: 640 };
+    for (const block of [turned, upright, down]) {
+      const back = fromTextSpace(block, toTextSpace(block, point));
+      expect(back.x).toBeCloseTo(point.x, 9);
+      expect(back.y).toBeCloseTo(point.y, 9);
+    }
+    // Ten points along a line written downwards are ten points down the page.
+    expect(fromTextSpace(down, { x: 10, y: 0 })).toEqual({ x: 0, y: -10 });
   });
 });
