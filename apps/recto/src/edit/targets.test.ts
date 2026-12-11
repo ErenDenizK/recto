@@ -2,7 +2,7 @@
 import type { LocatedRun, ParagraphBlock } from '@pdf-editor/engine';
 import { describe, expect, test } from 'vitest';
 
-import { targetsOf, targetText } from './targets';
+import { pageRefusal, targetsOf, targetText } from './targets';
 
 type Rect = ParagraphBlock['box'];
 
@@ -15,7 +15,13 @@ function block(index: number, box: Rect, text: string, refusal?: string): Paragr
   } as unknown as ParagraphBlock;
 }
 
-function run(charStart: number, lineBox: Rect, text: string, font = 'truetype'): LocatedRun {
+function run(
+  charStart: number,
+  lineBox: Rect,
+  text: string,
+  font = 'truetype',
+  textClip = false,
+): LocatedRun {
   return {
     charStart,
     objectPath: [3],
@@ -24,6 +30,7 @@ function run(charStart: number, lineBox: Rect, text: string, font = 'truetype'):
     font: { kind: font },
     renderMode: 0,
     vertical: false,
+    textClip,
   } as unknown as LocatedRun;
 }
 
@@ -49,6 +56,23 @@ describe('targetsOf', () => {
   test('a refused paragraph gives way to its lines', () => {
     const refused = block(1, para.box, para.text, 'mixed-styles');
     expect(targetsOf([refused], [inPara]).map((t) => t.key)).toEqual(['r3:0']);
+  });
+});
+
+describe('pageRefusal', () => {
+  const box = { x: 72, y: 100, width: 200, height: 12 };
+  const clipped = (at: number) => run(at, box, 'Margin', 'truetype', true);
+
+  test('names the one reason every line of a page is refused for', () => {
+    expect(pageRefusal(targetsOf([], [clipped(0), clipped(10)]))).toBe('text-clip');
+  });
+
+  test('is none when one line can be edited, the reasons differ, or there is no text', () => {
+    const free = run(20, box, 'Page 1');
+    const stamp = run(30, box, 'ABBA', 'type3');
+    expect(pageRefusal(targetsOf([], [clipped(0), free]))).toBeUndefined();
+    expect(pageRefusal(targetsOf([], [clipped(0), stamp]))).toBeUndefined();
+    expect(pageRefusal([])).toBeUndefined();
   });
 });
 

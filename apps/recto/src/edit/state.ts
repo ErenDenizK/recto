@@ -66,9 +66,11 @@ export interface EditState {
   readonly editor: Editor | null;
   /** Text that cannot be edited, last pointed at: where, which run, and why. */
   readonly refused: (Place & { readonly run: LocatedRun; readonly reason: TextRefusal }) | null;
+  /** Pages in view whose text is all refused, by page index, with the reason (`pageRefusal`). */
+  readonly refusedPages: ReadonlyMap<number, TextRefusal>;
 }
 
-let state: EditState = { editor: null, refused: null };
+let state: EditState = { editor: null, refused: null, refusedPages: new Map() };
 const listeners = new Set<() => void>();
 
 function set(next: Partial<EditState>): void {
@@ -92,11 +94,16 @@ export function textPages(): TextEditPages {
   return pages;
 }
 
-/** The one line the editor shows now, and its choices: the open editor's, else a refusal's. */
+/**
+ * The one line the editor shows now, and its choices: the open editor's, else a refusal's,
+ * else that of a page in view that cannot be edited at all.
+ */
 export function noteNow(s: EditState = state): Note | null {
   const editor = s.editor;
   if (editor === null) {
-    return s.refused === null ? null : noteOfRefusal(s.refused.reason);
+    if (s.refused !== null) return noteOfRefusal(s.refused.reason);
+    const [page] = s.refusedPages.values();
+    return page === undefined ? null : noteOfRefusal(page);
   }
   if (editor.settling) return null;
   if (editor.ask !== null) return editor.ask;
@@ -307,7 +314,16 @@ export function refuse(place: Place, run: LocatedRun, reason: TextRefusal): void
   set({ refused: { ...place, run, reason } });
 }
 
-/** Forgets the editor and the refusal (the mode is left or the document closed). */
+/** A page whose text is all refused for `reason` came into view, or left it (`null`). */
+export function notePageRefused(pageIndex: number, reason: TextRefusal | null): void {
+  if (state.refusedPages.get(pageIndex) === (reason ?? undefined)) return;
+  const refusedPages = new Map(state.refusedPages);
+  if (reason === null) refusedPages.delete(pageIndex);
+  else refusedPages.set(pageIndex, reason);
+  set({ refusedPages });
+}
+
+/** Forgets the editor and the refusals (the mode is left or the document closed). */
 export function resetEditing(): void {
-  set({ editor: null, refused: null });
+  set({ editor: null, refused: null, refusedPages: new Map() });
 }

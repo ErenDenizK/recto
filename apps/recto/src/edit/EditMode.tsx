@@ -251,7 +251,9 @@ function NotePiece({ pill }: { readonly pill: Rect }) {
   const dock = useDock();
   const edit = useStore(editStore, (state) => state);
   const note = noteNow(edit);
-  const anchor = useAnchor(note !== null);
+  // A page's own refusal speaks for no block: it shows while the page is in view.
+  const anchored = edit.editor !== null || edit.refused !== null;
+  const anchor = useAnchor(note !== null && anchored);
   const words = note === null ? null : noteWords(note);
   const message = words?.message ?? '';
 
@@ -269,7 +271,7 @@ function NotePiece({ pill }: { readonly pill: Rect }) {
       <p className={styles.status} role="status">
         {message}
       </p>
-      {words !== null && anchor !== null ? (
+      {words !== null && (anchor !== null || !anchored) ? (
         <Piece
           name="edit"
           label={m.edit_piece()}

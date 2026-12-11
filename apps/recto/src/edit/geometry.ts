@@ -158,11 +158,11 @@ export function bitmapPlace(
  * room for it. Over a bottom rail it runs along the rail, centred on it, 8 above it (as a
  * flyout does). When the block being edited reaches the rows of that place (scrolled to the
  * window's foot), the piece stands 8 under the top bar instead, centred, away from where the
- * person works.
+ * person works. A whole page's note speaks for no block (`anchor` null).
  */
 export function piecePlace(
   s: Sys,
-  anchor: StageRect,
+  anchor: StageRect | null,
   width: number,
   pill: StageRect,
   rail: { readonly rect: StageRect; readonly dock: Dock },
@@ -189,6 +189,9 @@ export function piecePlace(
         : { x: centred(0, s.W), y: pill.y - GAP_OUT - h, w: width, h };
   }
   // The block reaches the place's rows: the person works there, whatever lies beside it.
-  const near = anchor.y < place.y + place.h + GAP_OUT && anchor.y + anchor.h > place.y - GAP_OUT;
+  const near =
+    anchor !== null &&
+    anchor.y < place.y + place.h + GAP_OUT &&
+    anchor.y + anchor.h > place.y - GAP_OUT;
   return near ? { x: centred(0, s.W), y: EDGE + s.T + GAP_OUT, w: width, h } : place;
 }
