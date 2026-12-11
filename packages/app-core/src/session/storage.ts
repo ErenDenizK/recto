@@ -13,7 +13,9 @@
  * the new sources, the manifest, the manifests it replaces, the removal of the view record of
  * each manifest written or removed (the manifest then holds its facts), and the removal of
  * every source no manifest names any more. A view record is written only while its tab's
- * manifest is stored, in a transaction that checks it, so none outlives its manifest.
+ * manifest is stored, in a transaction that checks it, so none outlives its manifest. One
+ * exception (PF-30): `commitNow`, for a page about to be left, writes without reading first and
+ * trusts the writer's knowledge of what is stored; the next `commit` sweeps what it left.
  * IndexedDB applies a transaction whole or not at all, so a write the browser refuses for space
  * (`QuotaExceededError`), or a tab killed while it writes, leaves the previous state as it was:
  * nothing is ever half written. The old app kept sessions in OPFS and needed a
@@ -74,6 +76,14 @@ export interface SessionChange {
   readonly sources?: readonly { readonly id: SourceId; readonly blob: Blob }[];
 }
 
+/** What `commitNow` writes for a page about to be left: no source bytes. */
+export interface LeaveChange {
+  readonly put?: SessionChange['put'];
+  readonly remove?: readonly string[];
+  /** A view record to write; its tab's manifest is stored (the writer knows it). */
+  readonly view?: { readonly tabId: string; readonly text: string };
+}
+
 /** What is stored, in bytes: source bytes plus manifest and view text. */
 export interface StorageUsage {
   readonly bytes: number;
@@ -91,6 +101,15 @@ export interface SessionStorage {
    * writes nothing, when it is not (another tab forgot everything meanwhile).
    */
   putView(tabId: string, text: string): Promise<boolean>;
+  /**
+   * For a page about to be left (PF-30): applies `change` in one transaction opened in this task
+   * and committed at once, so it lands without another task of this page; a write that reads
+   * first is lost when the page goes before the answer. So it checks nothing: the caller knows
+   * every source a manifest names is stored and the view's manifest is there, and the sources
+   * no manifest names stay until the next `commit`. Undefined, and nothing started, when no
+   * connection is open.
+   */
+  commitNow(change: LeaveChange): Promise<void> | undefined;
   manifests(): Promise<readonly StoredManifest[]>;
   readSource(id: SourceId): Promise<Blob | undefined>;
   usage(): Promise<StorageUsage>;
@@ -132,17 +151,22 @@ const textBytes = (text: string): number => new Blob([text]).size;
  */
 function sessionStorageOver(connect: () => Promise<IDBDatabase>): SessionStorage {
   let connection: Promise<IDBDatabase> | undefined;
+  /** The connection once open, for `commitNow`, which may not wait for it. */
+  let open: IDBDatabase | undefined;
   const db = (): Promise<IDBDatabase> => {
     connection ??= connect().then(
       (opened) => {
         const drop = () => {
           opened.close();
           connection = undefined;
+          open = undefined;
         };
         opened.onversionchange = drop;
         opened.onclose = () => {
           connection = undefined;
+          open = undefined;
         };
+        open = opened;
         return opened;
       },
       (error: unknown) => {
@@ -239,6 +263,38 @@ function sessionStorageOver(connect: () => Promise<IDBDatabase>): SessionStorage
       return kept;
     },
 
+    commitNow: (change) => {
+      if (open === undefined) return undefined;
+      let tx: IDBTransaction;
+      try {
+        // Relaxed: the write must reach the browser before the page goes; a power cut losing
+        // the last change is the same loss the leave risks anyway.
+        tx = open.transaction([MANIFESTS_STORE, VIEWS_STORE], 'readwrite', {
+          durability: 'relaxed',
+        });
+      } catch {
+        // The connection is closing: nothing started.
+        return undefined;
+      }
+      const done = transactionDone(tx).catch((error: unknown) => {
+        throw failureOf(error);
+      });
+      const manifests = tx.objectStore(MANIFESTS_STORE);
+      const views = tx.objectStore(VIEWS_STORE);
+      for (const tabId of change.remove ?? []) {
+        manifests.delete(tabId);
+        views.delete(tabId);
+      }
+      for (const put of change.put ?? []) {
+        const record: StoredManifest = { tabId: put.tabId, text: put.text, sources: put.sources };
+        manifests.put(record, put.tabId);
+        views.delete(put.tabId);
+      }
+      if (change.view) views.put(change.view, change.view.tabId);
+      tx.commit();
+      return done;
+    },
+
     manifests: async () => {
       const tx = (await db()).transaction([MANIFESTS_STORE, VIEWS_STORE], 'readonly');
       const [records, views] = await Promise.all([
@@ -294,6 +350,7 @@ function sessionStorageOver(connect: () => Promise<IDBDatabase>): SessionStorage
     close: () => {
       void connection?.then((opened) => opened.close()).catch(() => undefined);
       connection = undefined;
+      open = undefined;
     },
   };
 }
