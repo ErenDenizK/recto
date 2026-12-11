@@ -55,7 +55,7 @@ async function committed(page: Page): Promise<void> {
 test('the edit mode shows every tool and only edit text works', async ({ page }) => {
   await openFixture(page);
   await expect(rail(page)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Mark up', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(rail(page)).toBeVisible();
 
   const tools = rail(page).locator('[data-tool]');
@@ -86,7 +86,7 @@ test('the edit mode shows every tool and only edit text works', async ({ page })
 
 test('a heading takes Turkish letters, commits, undoes, redoes and stays', async ({ page }) => {
   await openFixture(page);
-  await page.getByRole('button', { name: 'Mark up', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(heading(page)).toBeVisible({ timeout: 30_000 });
 
   // A press at the heading's end puts the caret there.
@@ -116,7 +116,7 @@ test('a heading takes Turkish letters, commits, undoes, redoes and stays', async
   // Reading again keeps the edit; coming back finds it.
   await page.getByRole('button', { name: 'Read', exact: true }).click();
   await expect(rail(page)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Mark up', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(heading(page)).toHaveAccessibleName('Edit text: Working with PDF Fixtures ğşıİ');
 });
 
@@ -124,7 +124,7 @@ test('the keyboard opens a paragraph, and text no font has is refused in one lin
   page,
 }) => {
   await openFixture(page);
-  await page.getByRole('button', { name: 'Mark up', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
   const body = page.getByRole('button', { name: /^Edit text: Test fixtures are small/ });
   await expect(body).toBeVisible({ timeout: 30_000 });
   await body.focus();
