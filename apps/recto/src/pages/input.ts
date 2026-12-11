@@ -1,0 +1,91 @@
+/**
+ * The pages grid's input rules (DSN-108), apart from the DOM so they can be tested: which key
+ * does what, how far a press travels before it is a drag, how long a finger holds before a page
+ * lifts, and how far the grid scrolls to bring a row into the room the frame's pieces leave.
+ */
+import type { GridKey } from '@pdf-editor/app-core/pages';
+
+/** A mouse press that travels this far (CSS px) is a drag or a marquee, not a click. */
+export const MOUSE_SLOP = 4;
+/** A finger that travels this far before it has held long enough is scrolling. */
+export const TOUCH_SLOP = 8;
+/** A finger held this long on a page lifts it: it is selected and can be dragged (ms). */
+export const LONG_PRESS_MS = 450;
+/** How far each page beside the insertion bar steps aside while pages are dragged (CSS px). */
+export const MAKE_WAY = 8;
+
+export interface KeyInput {
+  readonly key: string;
+  readonly shift: boolean;
+  /** Ctrl, or Cmd on macOS. */
+  readonly mod: boolean;
+  readonly alt: boolean;
+}
+
+export type GridAction =
+  /** Focus moves (Shift: the selection grows with it). */
+  | { readonly kind: 'focus'; readonly key: GridKey; readonly extend: boolean }
+  /** The selected pages (else the focused one) move by one place or one row (`by`: columns). */
+  | { readonly kind: 'move'; readonly by: 'one' | 'row'; readonly forward: boolean }
+  | {
+      readonly kind:
+        | 'toggle'
+        | 'open'
+        | 'all'
+        | 'delete'
+        | 'rotate'
+        | 'duplicate'
+        | 'undo'
+        | 'redo'
+        | 'escape';
+    };
+
+const ARROWS: readonly string[] = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+
+/** What a key pressed in the grid does, or undefined for a key it leaves alone. */
+export function gridAction({ key, shift, mod, alt }: KeyInput): GridAction | undefined {
+  if (ARROWS.includes(key) && alt && !mod) {
+    return {
+      kind: 'move',
+      by: key === 'ArrowUp' || key === 'ArrowDown' ? 'row' : 'one',
+      forward: key === 'ArrowRight' || key === 'ArrowDown',
+    };
+  }
+  if ((ARROWS.includes(key) || key === 'Home' || key === 'End') && !alt && !mod) {
+    return { kind: 'focus', key: key as GridKey, extend: shift };
+  }
+  const lower = key.toLowerCase();
+  if (mod && !alt) {
+    if (lower === 'a' && !shift) return { kind: 'all' };
+    if (lower === 'd' && !shift) return { kind: 'duplicate' };
+    if (lower === 'z') return { kind: shift ? 'redo' : 'undo' };
+    if (lower === 'y' && !shift) return { kind: 'redo' };
+    return undefined;
+  }
+  if (alt) return undefined;
+  if (key === ' ') return { kind: 'toggle' };
+  if (key === 'Enter') return { kind: 'open' };
+  if (key === 'Delete' || key === 'Backspace') return { kind: 'delete' };
+  if (lower === 'r' && !shift) return { kind: 'rotate' };
+  if (key === 'Escape') return { kind: 'escape' };
+  return undefined;
+}
+
+/**
+ * The scroll offset that shows a row from `top` to `bottom` (table px) in a viewport
+ * `height` tall whose ends the frame covers by `inset`: unchanged when it already shows, else
+ * the least scroll that brings it in.
+ */
+export function scrollToShow(
+  top: number,
+  bottom: number,
+  scrollTop: number,
+  height: number,
+  inset: number,
+): number {
+  const clearTop = scrollTop + inset;
+  const clearBottom = scrollTop + height - inset;
+  if (top < clearTop) return Math.max(0, top - inset);
+  if (bottom > clearBottom) return bottom - height + inset;
+  return scrollTop;
+}

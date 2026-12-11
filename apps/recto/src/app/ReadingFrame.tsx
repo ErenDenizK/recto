@@ -6,9 +6,10 @@
  * and more with the solid Export at the top right, the page and zoom pill at the bottom right.
  * Glass registers with the stage as the pieces mount; the reader's canvases are its backdrop.
  *
- * What is not built yet is shown disabled, never faked (DSN-105): marking and pages in the mode
- * pill, and find, each named in its tooltip; their lanes enable them. The more menu holds only
- * what works: Close document. The page pill's zoom steps as the prototype's does (`nextPillZoom`).
+ * What is not built yet is shown disabled, never faked (DSN-105): marking in the mode pill, and
+ * find, each named in its tooltip; their lanes enable them. Pages opens the pages mode, whose
+ * pieces stand where the page pill does (DSN-108). The more menu holds only what works: Close
+ * document. The page pill's zoom steps as the prototype's does (`nextPillZoom`).
  */
 import { MAX_ZOOM, viewStore } from '@pdf-editor/app-core/viewer';
 import { type CSSProperties, useEffect, useState } from 'react';
@@ -42,6 +43,7 @@ import {
   useStage,
 } from '../design';
 import { getLocale, m } from '../i18n';
+import { PagesFrame } from '../pages';
 import { useStore } from '../reader/use-store';
 import styles from './shell.module.css';
 import { brandRoom, nextPillZoom } from './words';
@@ -115,6 +117,9 @@ const percent = (zoom: number) =>
 interface ReadingFrameProps {
   readonly title: string;
   readonly pageCount: number;
+  /** Reading, or the pages mode (DSN-108), which shows its own pieces in the page pill's place. */
+  readonly mode: 'read' | 'pages';
+  readonly onMode: (mode: 'read' | 'pages') => void;
   /** An export is running: the button waits. */
   readonly exporting: boolean;
   readonly onExport: () => void;
@@ -124,6 +129,8 @@ interface ReadingFrameProps {
 export function ReadingFrame({
   title,
   pageCount,
+  mode,
+  onMode,
   exporting,
   onExport,
   onClose,
@@ -174,14 +181,14 @@ export function ReadingFrame({
       <ModePill
         label={m.mode_label()}
         rect={f.mode}
-        value="read"
-        onChange={() => {
-          // Reading is the only mode built; the others are disabled.
+        value={mode}
+        onChange={(next) => {
+          if (next !== 'mark') onMode(next);
         }}
         modes={[
           { value: 'read', label: m.mode_read(), icon: <IconRead /> },
           { value: 'mark', label: m.mode_mark(), icon: <IconMark />, disabled: true },
-          { value: 'pages', label: m.mode_pages(), icon: <IconPages />, disabled: true },
+          { value: 'pages', label: m.mode_pages(), icon: <IconPages /> },
         ]}
       />
 
@@ -215,16 +222,20 @@ export function ReadingFrame({
         {m.export()}
       </Button>
 
-      <PagePill
-        label={m.page_label()}
-        rect={f.pagePill}
-        items={pillItems}
-        page={page + 1}
-        count={pageCount}
-        zoom={percent(zoom)}
-        zoomLabel={m.zoom()}
-        onZoom={() => viewStore.getState().setZoom(nextPillZoom(zoom))}
-      />
+      {mode === 'pages' ? (
+        <PagesFrame />
+      ) : (
+        <PagePill
+          label={m.page_label()}
+          rect={f.pagePill}
+          items={pillItems}
+          page={page + 1}
+          count={pageCount}
+          zoom={percent(zoom)}
+          zoomLabel={m.zoom()}
+          onZoom={() => viewStore.getState().setZoom(nextPillZoom(zoom))}
+        />
+      )}
     </>
   );
 }

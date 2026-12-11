@@ -84,5 +84,18 @@
   "on_device": "Bu cihazda kalır",
   "export_failed": "{name} dışa aktarılamadı. Tekrar deneyin.",
   "notice_retry": "Tekrar deneyin",
-  "notice_close": "Kapat"
+  "notice_close": "Kapat",
+  "pages_selection": "Seçili sayfalar",
+  "pages_selected": "{count} seçili",
+  "pages_select_all": "Tümünü seç",
+  "pages_rotate": "Döndür",
+  "pages_duplicate": "Çoğalt",
+  "pages_extract": "Yeni dosyaya çıkar",
+  "pages_extract_title": "{title} (çıkarılan sayfalar)",
+  "pages_delete": "Sil",
+  "pages_clear": "Seçimi kaldır",
+  "pages_actions": "Sayfa işlemleri",
+  "pages_insert": "PDF’ten sayfa ekle",
+  "pages_every_page": "Belgede en az bir sayfa kalmalı.",
+  "pages_insert_failed": "{name} eklenemedi."
 }

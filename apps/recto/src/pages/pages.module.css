@@ -1,0 +1,160 @@
+/*
+ * The pages mode (DSN-108): the grid on the stage's ground, as the approved frame's pages screen
+ * draws it. Pages are plain paper with the reader's page shadow, their numbers in the secondary
+ * ink; a selected page is ringed in the app's blue and its number takes the blue. Sizes are the
+ * stage's custom properties, colours the tokens. Moves ease over --dur, zero under reduced motion.
+ */
+
+.layer,
+.grid {
+  position: absolute;
+  inset: 0;
+}
+/*
+ * The selection ring and the insertion bar: the accent by day; by night the accent is too dark
+ * on the ground (under 3:1), so they take the mid blue. A token for the design lane to fold in.
+ */
+.layer {
+  --pages-ring: var(--accent);
+}
+:global([data-theme='night']) .layer {
+  --pages-ring: var(--accent-mid);
+}
+
+/* Scrolled natively by a finger, a wheel or the keys; the pieces float over its ends. */
+.scroller {
+  position: absolute;
+  inset: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  contain: strict;
+  touch-action: pan-y;
+  scrollbar-width: none;
+  outline: none;
+  -webkit-touch-callout: none;
+}
+
+.sizer {
+  position: relative;
+  overflow: clip;
+}
+
+/* A cell: the page and its number, 8 padding round them for the focus ring and the press. */
+.cell {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  border-radius: 16px;
+  outline: none;
+  transition: transform var(--dur) var(--ease);
+  -webkit-tap-highlight-color: transparent;
+}
+.cell:focus-visible {
+  outline: 2px solid var(--accent-mid);
+  outline-offset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .cell:hover {
+    background: var(--hover);
+  }
+}
+
+.sheet {
+  position: absolute;
+  background: var(--paper);
+  box-shadow: var(--shadow-paper);
+  transition: transform var(--dur) var(--ease);
+}
+.cell[aria-selected='true'] .sheet {
+  outline: 2px solid var(--pages-ring);
+  outline-offset: 4px;
+}
+/* A held finger has lifted the page. */
+.cell[data-lifted] .sheet {
+  transform: scale(1.04);
+}
+/* Being dragged: its place stays, faint, until the drop. */
+.cell[data-dragging] {
+  opacity: 0.4;
+}
+
+.canvas {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.number {
+  position: absolute;
+  left: 0;
+  right: 0;
+  color: var(--ink-2);
+  font: var(--type-ui);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  pointer-events: none;
+}
+.cell[aria-selected='true'] .number {
+  color: var(--puck-ink);
+}
+
+/* Where dragged or inserted pages land: 2 px in the gutter, as tall as the pages. */
+.bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--pages-ring);
+  pointer-events: none;
+}
+
+.marquee {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--accent-mid);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent-mid) 12%, transparent);
+  pointer-events: none;
+}
+
+/* The dragged page under the pointer, over the grid and under the glass. */
+.preview {
+  position: absolute;
+  left: 0;
+  top: 0;
+  background: var(--paper);
+  box-shadow: var(--shadow-paper);
+  pointer-events: none;
+}
+/* How many pages are being dragged, when more than one. */
+.count {
+  position: absolute;
+  top: -12px;
+  right: -12px;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 12px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: var(--type-small);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The selection bar's holder: it adds no box, only `inert` while the bar waits off stage. */
+.contents {
+  display: contents;
+}
+
+@media (forced-colors: active) {
+  .cell[aria-selected='true'] .sheet {
+    outline-color: Highlight;
+  }
+}
