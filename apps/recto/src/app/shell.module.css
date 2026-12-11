@@ -280,6 +280,8 @@
   margin: 0;
   color: var(--ink-2);
   overflow-wrap: anywhere;
+  /* No last line of one word ("are."). */
+  text-wrap: pretty;
 }
 .formRow {
   display: flex;
