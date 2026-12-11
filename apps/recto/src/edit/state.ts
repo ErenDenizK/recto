@@ -35,6 +35,7 @@ import type { SourceId } from '@pdf-editor/app-core/workspace';
 import type { LocatedRun, ParagraphBlock, TextEditability } from '@pdf-editor/engine';
 
 import { m } from '../i18n';
+import { type Target, targetsOf } from './targets';
 import { type Choice, type Note, noteOfRefusal, noteOfVerdict } from './words';
 
 /** Where an editor is: the source page, and the page's place in the document. */
@@ -62,7 +63,11 @@ export type Editor =
       readonly check: { readonly text: string; readonly result: TextEditability } | null;
     });
 
+/** The tools of the edit mode that work (`BUILT`): edit text, the default, and images. */
+export type EditTool = 'text' | 'image';
+
 export interface EditState {
+  readonly tool: EditTool;
   readonly editor: Editor | null;
   /** Text that cannot be edited, last pointed at: where, which run, and why. */
   readonly refused: (Place & { readonly run: LocatedRun; readonly reason: TextRefusal }) | null;
@@ -70,7 +75,7 @@ export interface EditState {
   readonly refusedPages: ReadonlyMap<number, TextRefusal>;
 }
 
-let state: EditState = { editor: null, refused: null, refusedPages: new Map() };
+let state: EditState = { tool: 'text', editor: null, refused: null, refusedPages: new Map() };
 const listeners = new Set<() => void>();
 
 function set(next: Partial<EditState>): void {
@@ -92,6 +97,19 @@ let pages: TextEditPages | null = null;
 export function textPages(): TextEditPages {
   pages ??= new TextEditPages(getEngineService());
   return pages;
+}
+
+/** The text targets of a source page at its current revision (none where reading fails). */
+export async function pageTargets(source: SourceId, index: number): Promise<Target[]> {
+  const pages = textPages();
+  const [blocks, runs] = await Promise.allSettled([
+    pages.pageParagraphs(source, index),
+    pages.pageRuns(source, index),
+  ]);
+  return targetsOf(
+    blocks.status === 'fulfilled' ? blocks.value : [],
+    runs.status === 'fulfilled' ? runs.value : [],
+  );
 }
 
 /**
@@ -193,6 +211,15 @@ export function commit(choice?: Choice): Promise<boolean> {
 /** Leaves before something else happens (another mode); true when nothing is left open. */
 export function finishEditing(): Promise<boolean> {
   return commit();
+}
+
+/**
+ * Turns another tool on, once the open editor is left (it stays, with its question, when it
+ * cannot be). The text tool's refusals go with it.
+ */
+export async function chooseTool(tool: EditTool): Promise<void> {
+  if (state.tool === tool || !(await finishEditing())) return;
+  set({ tool, editor: null, refused: null, refusedPages: new Map() });
 }
 
 /** Closes the open editor without writing (its draft is dropped). */
@@ -323,7 +350,10 @@ export function notePageRefused(pageIndex: number, reason: TextRefusal | null): 
   set({ refusedPages });
 }
 
-/** Forgets the editor and the refusals (the mode is left or the document closed). */
+/**
+ * Forgets the editor and the refusals (the mode is left or the document closed). The tool
+ * stays: the mode opens again with the one last used.
+ */
 export function resetEditing(): void {
   set({ editor: null, refused: null, refusedPages: new Map() });
 }

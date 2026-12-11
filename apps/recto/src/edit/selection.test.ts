@@ -1,0 +1,60 @@
+// The selection box's drags (DSN-112): the body moves within the page, a corner keeps the
+// ratio, a side stretches.
+import { describe, expect, test } from 'vitest';
+
+import { dragBox, isCorner, keepCentreIn } from './selection';
+
+const box = { left: 100, top: 100, width: 200, height: 100 };
+const page = { left: 0, top: 0, width: 600, height: 800 };
+
+describe('dragBox', () => {
+  test('moves the box with the body', () => {
+    expect(dragBox(box, 'body', 30, -20, page)).toEqual({ ...box, left: 130, top: 80 });
+  });
+
+  test('keeps the centre on the page, however far the body goes', () => {
+    expect(dragBox(box, 'body', -1000, 2000, page)).toEqual({
+      left: -100,
+      top: 750,
+      width: 200,
+      height: 100,
+    });
+    // A box that may leave partly, but never wholly.
+    expect(dragBox(box, 'body', 395, 0, page).left).toBe(495);
+    expect(dragBox(box, 'body', 395, 0).left).toBe(495);
+  });
+
+  test('keeps the ratio from a corner', () => {
+    const r = dragBox(box, 'se', 100, 0);
+    expect(r).toEqual({ left: 100, top: 100, width: 300, height: 150 });
+    const nw = dragBox(box, 'nw', 50, 50);
+    expect(nw.width / nw.height).toBeCloseTo(2, 6);
+    // The opposite corner stays.
+    expect(nw.left + nw.width).toBeCloseTo(300, 6);
+    expect(nw.top + nw.height).toBeCloseTo(200, 6);
+  });
+
+  test('stretches from a side, the other axis untouched', () => {
+    expect(dragBox(box, 'e', 40, 25)).toEqual({ ...box, width: 240 });
+    expect(dragBox(box, 'n', 40, -25)).toEqual({ ...box, top: 75, height: 125 });
+  });
+
+  test('never turns a box inside out', () => {
+    const r = dragBox(box, 'w', 500, 0);
+    expect(r.width).toBeGreaterThan(0);
+    expect(r.left + r.width).toBe(300);
+  });
+});
+
+describe('the handles', () => {
+  test('four corners keep the ratio, four sides do not', () => {
+    expect((['nw', 'ne', 'se', 'sw'] as const).every(isCorner)).toBe(true);
+    expect((['n', 'e', 's', 'w'] as const).some(isCorner)).toBe(false);
+  });
+});
+
+describe('keepCentreIn', () => {
+  test('leaves a box whose centre is inside as it is', () => {
+    expect(keepCentreIn(box, page)).toBe(box);
+  });
+});

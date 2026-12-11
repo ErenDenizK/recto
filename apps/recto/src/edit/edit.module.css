@@ -144,3 +144,86 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* The image tool (DSN-112). An image that can be selected: the same quiet outline as a text
+   target. A finger dragged on it scrolls the page; a mouse moves it at once. */
+.imageTarget {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: auto;
+  cursor: move;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: box-shadow var(--dur-quick) var(--ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .imageTarget:hover {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-mid) 70%, transparent);
+  }
+}
+.imageTarget:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent-mid);
+}
+
+/* The selection box: the open editor's outline, eight small marks, and the finger's. */
+.selectionBox {
+  --hit: 16px;
+  position: absolute;
+  box-sizing: border-box;
+  box-shadow: 0 0 0 1px var(--accent-mid);
+  pointer-events: auto;
+  touch-action: none;
+  cursor: move;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+:global([data-size='touch']) .selectionBox {
+  --hit: var(--C);
+}
+.selectionBox:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent-mid);
+}
+/* A handle's hit area, centred on its point; its mark is drawn inside. */
+.handle {
+  position: absolute;
+  width: var(--hit);
+  height: var(--hit);
+  transform: translate(-50%, -50%);
+  touch-action: none;
+}
+.handle::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  box-sizing: border-box;
+  border: 1px solid var(--accent-mid);
+  border-radius: 50%;
+  background: var(--paper);
+  transform: translate(-50%, -50%);
+}
+.handle:is([data-handle='nw'], [data-handle='se']) {
+  cursor: nwse-resize;
+}
+.handle:is([data-handle='ne'], [data-handle='sw']) {
+  cursor: nesw-resize;
+}
+.handle:is([data-handle='n'], [data-handle='s']) {
+  cursor: ns-resize;
+}
+.handle:is([data-handle='e'], [data-handle='w']) {
+  cursor: ew-resize;
+}
+
+/* The image's pixels as painted, moving with the box until the page shows the change. */
+.ghost {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* The file picker behind Add image and Replace: opened by them, never seen. */
+.file {
+  display: none;
+}

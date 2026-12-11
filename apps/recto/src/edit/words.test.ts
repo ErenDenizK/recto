@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { getLocale, m } from '../i18n';
-import { noteOfRefusal, noteOfVerdict, noteWords } from './words';
+import { imageRefusalWords, noteOfRefusal, noteOfVerdict, noteWords } from './words';
 
 describe('noteOfVerdict', () => {
   test('says nothing when the document font writes the text', () => {
@@ -82,5 +82,22 @@ describe('noteWords', () => {
     expect(noteWords({ kind: 'too-wide', shrink: false }).choices.map((c) => c.id)).toEqual([
       'overlap',
     ]);
+  });
+});
+
+describe('imageRefusalWords', () => {
+  test('says each refusal of an image change in one sentence', () => {
+    const said = (
+      ['unsupported-format', 'too-large', 'not-editable', 'stale', 'interrupted'] as const
+    ).map(imageRefusalWords);
+    expect(said).toEqual([
+      m.edit_image_unsupported(),
+      m.edit_image_too_large(),
+      m.edit_image_not_editable(),
+      m.edit_image_stale(),
+      m.edit_image_interrupted(),
+    ]);
+    expect(new Set(said).size).toBe(said.length);
+    for (const sentence of said) expect(sentence.match(/[.!?]/g)).toHaveLength(1);
   });
 });
