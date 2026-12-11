@@ -1,0 +1,146 @@
+/*
+ * The edit text layer over a page (DSN-109): quiet targets, the open editor's caret, selection
+ * and field, and the engine's preview of the edit. Colours are the theme's tokens; the page is
+ * paper in both themes, so what lies on it uses the day accent.
+ */
+
+/* Laid over a page at its box; only the targets and the editor take the pointer. */
+.layer {
+  position: absolute;
+  pointer-events: none;
+  outline: none;
+}
+
+/* A block that can be pointed at: nothing until hover or focus, then a quiet outline. */
+.target {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 4px;
+  pointer-events: auto;
+  cursor: text;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: box-shadow var(--dur-quick) var(--ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .target:hover {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-mid) 70%, transparent);
+  }
+}
+.target:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent-mid);
+}
+/* Text that cannot be edited: the pointer says so before the press. */
+.target[data-refused] {
+  cursor: not-allowed;
+}
+/* Pointed at and refused: outlined until the line goes. */
+.refused {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px var(--ink-off);
+}
+
+/* The open editor: the block's outline, the surface that takes presses, the caret. */
+.editing {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px var(--accent-mid);
+  pointer-events: auto;
+  touch-action: none;
+  cursor: text;
+}
+.editing[data-settling] {
+  box-shadow: none;
+  pointer-events: none;
+}
+.marks {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.selection {
+  fill: color-mix(in srgb, var(--accent-mid) 30%, transparent);
+}
+.caret {
+  stroke: var(--accent);
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  animation: blink 1.06s steps(1) infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .caret {
+    animation: none;
+  }
+}
+
+/* The engine's dry run of the edit, drawn over the paragraph it replaces. */
+.preview {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* The paragraph's keys arrive here: present for the keyboard, IME and assistive technology,
+   never seen (the page shows the text). */
+.field {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  resize: none;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  font-size: 16px;
+  color: transparent;
+  background: transparent;
+  caret-color: transparent;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* A line outside paragraphs is typed in place, on paper. */
+.line {
+  position: absolute;
+  box-sizing: content-box;
+  min-inline-size: 1ch;
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 2px;
+  outline: none;
+  box-shadow: 0 0 0 1px var(--accent-mid);
+  background: var(--paper);
+  pointer-events: auto;
+  transform-origin: 0 0;
+  field-sizing: content;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.line::selection {
+  background: color-mix(in srgb, var(--accent-mid) 30%, transparent);
+}
+.line[data-settling] {
+  box-shadow: none;
+}
+
+/* What the piece says, for assistive technology as it changes. */
+.status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

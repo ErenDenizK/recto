@@ -1,0 +1,74 @@
+// What the text editor says: the core's verdicts as notes, and each note's line and choices.
+import { describe, expect, test } from 'vitest';
+
+import { getLocale, m } from '../i18n';
+import { noteOfVerdict, noteWords } from './words';
+
+describe('noteOfVerdict', () => {
+  test('says nothing when the document font writes the text', () => {
+    expect(noteOfVerdict({ kind: 'same-font', embedded: true })).toBeNull();
+  });
+
+  test('names the characters no font has', () => {
+    expect(
+      noteOfVerdict({ kind: 'refused', reason: 'unsupported-chars', missing: ['漢'] }),
+    ).toEqual({ kind: 'refused', missing: ['漢'] });
+    expect(noteOfVerdict({ kind: 'refused', reason: 'not-editable', missing: ['x'] })).toEqual({
+      kind: 'refused',
+      missing: [],
+    });
+  });
+
+  test('names each substituted character once, with the face it is set in', () => {
+    expect(
+      noteOfVerdict({
+        kind: 'fallback',
+        family: 'Inter',
+        movedOutOfForm: false,
+        substitutions: [
+          { char: 'ğ', family: 'Inter' },
+          { char: 'ş', family: 'Inter' },
+          { char: 'ğ', family: 'Inter' },
+        ],
+      }),
+    ).toEqual({ kind: 'fallback', chars: ['ğ', 'ş'], family: 'Inter' });
+  });
+});
+
+describe('noteWords', () => {
+  test('a refusal is one line with no choice', () => {
+    const words = noteWords({ kind: 'refused', missing: ['漢'] });
+    expect(words.message).toBe(m.edit_refused_chars({ chars: '漢' }));
+    expect(words.choices).toEqual([]);
+    expect(noteWords({ kind: 'refused', missing: [] }).message).toBe(m.edit_refused());
+  });
+
+  test('a fallback lists the characters in the interface language', () => {
+    const words = noteWords({ kind: 'fallback', chars: ['ğ', 'ş'], family: 'Inter' });
+    const chars = new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(['ğ', 'ş']);
+    expect(words.message).toBe(m.edit_fallback_chars({ chars, family: 'Inter' }));
+    expect(noteWords({ kind: 'fallback', chars: [], family: 'Inter' }).message).toBe(
+      m.edit_fallback({ family: 'Inter' }),
+    );
+  });
+
+  test('an overflow offers tighten only when it fits, and always overlap', () => {
+    expect(noteWords({ kind: 'overflow', tighten: true }).choices.map((c) => c.id)).toEqual([
+      'tighten',
+      'overlap',
+    ]);
+    expect(noteWords({ kind: 'overflow', tighten: false }).choices.map((c) => c.id)).toEqual([
+      'overlap',
+    ]);
+  });
+
+  test('a line too wide offers shrink only when the floor allows it', () => {
+    expect(noteWords({ kind: 'too-wide', shrink: true }).choices.map((c) => c.id)).toEqual([
+      'shrink',
+      'overlap',
+    ]);
+    expect(noteWords({ kind: 'too-wide', shrink: false }).choices.map((c) => c.id)).toEqual([
+      'overlap',
+    ]);
+  });
+});

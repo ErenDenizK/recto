@@ -1,0 +1,90 @@
+/**
+ * What the text editor says, in one line, and the choices it offers beside it (roadmap craft
+ * rule 6: what cannot be done is said plainly). The core decides (a verdict, a commit plan);
+ * this words it. Nothing here explains more than the one line (DSN-100).
+ */
+import type { TextVerdict } from '@pdf-editor/app-core/text-edit';
+
+import { getLocale, m } from '../i18n';
+
+/** Something the editor must say, as data. */
+export type Note =
+  /** The text cannot be written: `missing` are the characters no font has (none: any reason). */
+  | { readonly kind: 'refused'; readonly missing: readonly string[] }
+  /** Written in a bundled face: `chars` the ones the document's font lacks (none: all of it). */
+  | { readonly kind: 'fallback'; readonly chars: readonly string[]; readonly family: string }
+  | { readonly kind: 'off-page' }
+  /** A paragraph runs into what is below: overlap, or tighten when that fits. */
+  | { readonly kind: 'overflow'; readonly tighten: boolean }
+  /** A line is wider than its free space: overlap, or shrink when the floor allows. */
+  | { readonly kind: 'too-wide'; readonly shrink: boolean }
+  | { readonly kind: 'failed' };
+
+export type Choice = 'tighten' | 'shrink' | 'overlap';
+
+/** What the core's verdict on the typed text says; nothing when the document's font writes it. */
+export function noteOfVerdict(verdict: TextVerdict): Note | null {
+  switch (verdict.kind) {
+    case 'same-font':
+      return null;
+    case 'refused':
+      return {
+        kind: 'refused',
+        missing: verdict.reason === 'unsupported-chars' ? verdict.missing : [],
+      };
+    case 'fallback': {
+      const chars = verdict.substitutions?.map((s) => s.char) ?? verdict.fellBack?.missing ?? [];
+      return { kind: 'fallback', chars: [...new Set(chars)], family: verdict.family };
+    }
+  }
+}
+
+/** "ğ and ş", in the interface's language. */
+function charList(chars: readonly string[]): string {
+  return new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(chars);
+}
+
+/** The line and the choices of a note. */
+export function noteWords(note: Note): {
+  readonly message: string;
+  readonly choices: readonly { readonly id: Choice; readonly label: string }[];
+} {
+  switch (note.kind) {
+    case 'refused':
+      return {
+        message:
+          note.missing.length > 0
+            ? m.edit_refused_chars({ chars: charList(note.missing) })
+            : m.edit_refused(),
+        choices: [],
+      };
+    case 'fallback':
+      return {
+        message:
+          note.chars.length > 0
+            ? m.edit_fallback_chars({ chars: charList(note.chars), family: note.family })
+            : m.edit_fallback({ family: note.family }),
+        choices: [],
+      };
+    case 'off-page':
+      return { message: m.edit_off_page(), choices: [] };
+    case 'overflow':
+      return {
+        message: m.edit_overflow(),
+        choices: [
+          ...(note.tighten ? [{ id: 'tighten' as const, label: m.edit_tighten() }] : []),
+          { id: 'overlap', label: m.edit_overlap() },
+        ],
+      };
+    case 'too-wide':
+      return {
+        message: m.edit_too_wide(),
+        choices: [
+          ...(note.shrink ? [{ id: 'shrink' as const, label: m.edit_shrink() }] : []),
+          { id: 'overlap', label: m.edit_overlap() },
+        ],
+      };
+    case 'failed':
+      return { message: m.edit_failed(), choices: [] };
+  }
+}

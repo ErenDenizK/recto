@@ -16,6 +16,8 @@
  *   renders once.
  * - **Tiles.** Above Read mode's whole-page budget (`READ_BITMAP_PIXELS`, PF-19) the page bitmap
  *   is capped and the part near the viewport is covered with exact-scale tiles (`tiles.ts`).
+ * - **Edits.** An edit of the page bumps its revision in the engine service; the canvas keeps its
+ *   pixels and asks for the page again, so the change shows without a blank.
  * - **Release.** Unmounting aborts the request and empties the canvas, so its memory goes at once;
  *   the engine's bitmap cache keeps the bitmap for a page scrolled back to.
  *
@@ -34,7 +36,7 @@ import {
 } from '@pdf-editor/app-core/engine';
 import { displayRectToUser, type PageFrame } from '@pdf-editor/app-core/viewer';
 import type { Rotation, SourceId } from '@pdf-editor/app-core/workspace';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { notePainted, registerCanvas } from './canvases';
 import type { Box } from './layout';
@@ -67,6 +69,17 @@ function draw(canvas: HTMLCanvasElement, entry: CachedBitmap, state: DrawState):
   canvas.dataset.bucket = String(entry.bucket);
   notePainted(canvas);
   return true;
+}
+
+/**
+ * The page's content revision: an edit of the page bumps it (`invalidatePage`), and the canvas
+ * and its tiles ask for the page again.
+ */
+function usePageRevision(sourceId: SourceId, index: number): number {
+  const service = getEngineService();
+  return useSyncExternalStore(service.subscribeRevisions, () =>
+    service.pageRevision(sourceId, index),
+  );
 }
 
 /** Registers `canvas` with the painted-canvas list and empties it on unmount. */
@@ -133,6 +146,7 @@ function PageCanvas({
   priority,
 }: PageSheetProps & { readonly sourceId: SourceId }) {
   const ref = useRegistered('page');
+  const revision = usePageRevision(sourceId, index);
   /** The page (source:index:rotation) the canvas shows. */
   const shown = useRef('');
   /** The scale last asked for: only a change of it waits (a zoom). */
@@ -215,7 +229,7 @@ function PageCanvas({
       // restarts a running render.
       queueMicrotask(() => controller.abort());
     };
-  }, [ref, sourceId, index, rotation, bucket, priority, widthPt, heightPt]);
+  }, [ref, sourceId, index, rotation, bucket, priority, widthPt, heightPt, revision]);
 
   return (
     <canvas
@@ -318,6 +332,7 @@ function TileCanvas({
   readonly tile: Tile;
 }) {
   const ref = useRegistered('tile');
+  const revision = usePageRevision(sourceId, index);
   const { col, row, left, top, width, height } = tile;
   const { originX, originY, rotation: total } = frame;
   const { width: unrotatedWidth, height: unrotatedHeight } = frame.size;
@@ -369,6 +384,7 @@ function TileCanvas({
     top,
     width,
     height,
+    revision,
   ]);
 
   // Whole device pixels on the sheet, sized like the bitmap the engine renders for the clip,

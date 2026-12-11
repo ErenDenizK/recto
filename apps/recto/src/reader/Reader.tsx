@@ -61,6 +61,7 @@ import {
   scrollToShow,
   startFit,
 } from './layout';
+import { PageOverlayHost, usePageOverlay } from './overlay';
 import { PageSheet } from './PageSheet';
 import styles from './Reader.module.css';
 import { useStore } from './use-store';
@@ -138,6 +139,7 @@ function DocumentColumn({
     [sizes, shownZoom, dpr, size.width, insetY],
   );
   const fingerprint = documentFingerprint(ws, doc);
+  const overlaid = usePageOverlay() !== null;
 
   // What the event handlers and the zoom controller read: this render's values.
   const live = useRef({ layout, sizes, size, dpr, shownZoom, fits, insetY });
@@ -486,6 +488,19 @@ function DocumentColumn({
         label={m.reader_page({ number: i + 1, count: doc.pages.length })}
       />,
     );
+    if (overlaid) {
+      sheets.push(
+        <PageOverlayHost
+          key={`overlay:${page.id}`}
+          sourceId={source?.source}
+          index={source?.index ?? 0}
+          pageIndex={i}
+          frame={frame}
+          box={box}
+          dpr={dpr}
+        />,
+      );
+    }
   }
 
   return (

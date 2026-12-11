@@ -6,13 +6,14 @@
  * and more with the solid Export at the top right, the page and zoom pill at the bottom right.
  * Glass registers with the stage as the pieces mount; the reader's canvases are its backdrop.
  *
- * What is not built yet is shown disabled, never faked (DSN-105): marking in the mode pill, and
- * find, each named in its tooltip; their lanes enable them. Pages opens the pages mode, whose
- * pieces stand where the page pill does (DSN-108). The more menu holds only what works: Close
- * document. The page pill's zoom steps as the prototype's does (`nextPillZoom`).
+ * The mode pill's middle button opens the edit mode (DSN-109), which brings its rail and
+ * leaves any open editor before another mode comes. Pages opens the pages mode, whose pieces
+ * stand where the page pill does (DSN-108). What is not built yet is shown disabled, never faked
+ * (DSN-105): find, named in its tooltip; its lane enables it. The more menu holds only what
+ * works: Close document. The page pill's zoom steps as the prototype's does (`nextPillZoom`).
  */
 import { MAX_ZOOM, viewStore } from '@pdf-editor/app-core/viewer';
-import { type CSSProperties, useEffect, useState } from 'react';
+import { type CSSProperties, lazy, Suspense, useEffect, useState } from 'react';
 
 import {
   Button,
@@ -47,6 +48,9 @@ import { PagesFrame } from '../pages';
 import { useStore } from '../reader/use-store';
 import styles from './shell.module.css';
 import { brandRoom, nextPillZoom } from './words';
+
+/** The edit mode loads when it is first opened: reading never waits for it. */
+const EditMode = lazy(() => import('../edit').then((edit) => ({ default: edit.EditMode })));
 
 const CLUSTER_ITEMS = ctls(2);
 
@@ -114,12 +118,18 @@ function usePageBeneath(rect: Rect): boolean {
 const percent = (zoom: number) =>
   new Intl.NumberFormat(getLocale(), { style: 'percent', maximumFractionDigits: 0 }).format(zoom);
 
+/** The mode pill's modes. */
+export type FrameMode = 'read' | 'mark' | 'pages';
+
 interface ReadingFrameProps {
   readonly title: string;
   readonly pageCount: number;
-  /** Reading, or the pages mode (DSN-108), which shows its own pieces in the page pill's place. */
-  readonly mode: 'read' | 'pages';
-  readonly onMode: (mode: 'read' | 'pages') => void;
+  /**
+   * Reading, the edit mode (DSN-109), which lays its rail over the reader, or the pages mode
+   * (DSN-108), which shows its own pieces in the page pill's place.
+   */
+  readonly mode: FrameMode;
+  readonly onMode: (mode: FrameMode) => void;
   /** An export is running: the button waits. */
   readonly exporting: boolean;
   readonly onExport: () => void;
@@ -140,6 +150,15 @@ export function ReadingFrame({
   const zoom = useStore(viewStore, (v) => v.zoom);
   // The open menu's opener carries a fill, as the prototype's does.
   const [menuOpen, setMenuOpen] = useState(false);
+  // Another mode comes once the open editor is left (it stays when it still asks something).
+  const switchMode = (next: FrameMode) => {
+    if (mode !== 'mark') onMode(next);
+    else if (next !== 'mark') {
+      void import('../edit')
+        .then((edit) => edit.finishEditing())
+        .then((left) => left && onMode(next));
+    }
+  };
 
   // The capsules are as long as their longest text, so the pill keeps its size as pages turn.
   const pillItems = pagePillItems(`${pageCount} / ${pageCount}`, percent(MAX_ZOOM));
@@ -182,12 +201,10 @@ export function ReadingFrame({
         label={m.mode_label()}
         rect={f.mode}
         value={mode}
-        onChange={(next) => {
-          if (next !== 'mark') onMode(next);
-        }}
+        onChange={switchMode}
         modes={[
           { value: 'read', label: m.mode_read(), icon: <IconRead /> },
-          { value: 'mark', label: m.mode_mark(), icon: <IconMark />, disabled: true },
+          { value: 'mark', label: m.mode_mark(), icon: <IconMark /> },
           { value: 'pages', label: m.mode_pages(), icon: <IconPages /> },
         ]}
       />
@@ -236,6 +253,12 @@ export function ReadingFrame({
           onZoom={() => viewStore.getState().setZoom(nextPillZoom(zoom))}
         />
       )}
+
+      {mode === 'mark' ? (
+        <Suspense fallback={null}>
+          <EditMode />
+        </Suspense>
+      ) : null}
     </>
   );
 }

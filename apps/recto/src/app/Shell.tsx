@@ -39,7 +39,7 @@ import { type OpenFailure, openFiles, openTheSample } from '../reader/open';
 import { useStore } from '../reader/use-store';
 import { type Notice, NoticeLine, PasswordCard } from './Notices';
 import { Opening, openingCard, underCard } from './Opening';
-import { ReadingFrame } from './ReadingFrame';
+import { type FrameMode, ReadingFrame } from './ReadingFrame';
 import { useSize, useTheme, useWindowSize } from './screen';
 import styles from './shell.module.css';
 import { documentName } from './words';
@@ -63,8 +63,9 @@ export function Shell() {
   const [returned, setReturned] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [exporting, setExporting] = useState(false);
-  // Read or pages (DSN-108): the pages mode's grid takes the reader's place on the backdrop.
-  const [mode, setMode] = useState<'read' | 'pages'>('read');
+  // Read, edit (DSN-109) or pages (DSN-108): the pages mode's grid takes the reader's place on
+  // the backdrop.
+  const [mode, setMode] = useState<FrameMode>('read');
   const doc = ws.activeDocument === undefined ? undefined : ws.documents[ws.activeDocument];
 
   const report = (failure: OpenFailure | undefined) => setNotice(failure);
