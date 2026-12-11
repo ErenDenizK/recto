@@ -364,6 +364,7 @@ export function runRefusal(run: LocatedRun): ParagraphRefusal | undefined {
   if (run.renderMode === 3) return 'invisible';
   if (run.vertical) return 'vertical';
   if (run.objectPath.length > 2) return 'nested-form';
+  if (run.textClip) return 'text-clip';
   return undefined;
 }
 

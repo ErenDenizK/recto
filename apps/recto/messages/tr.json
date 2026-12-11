@@ -108,6 +108,7 @@
   "edit_field": "{page}. sayfadaki metin",
   "edit_piece": "Metin",
   "edit_refused": "Bu metin düzenlenemiyor.",
+  "edit_refused_design": "Bu sayfanın metni değişirse tasarımı korunamaz; bu yüzden olduğu gibi bırakıldı.",
   "edit_refused_chars": "Bu yazı tipi {chars} yazamıyor.",
   "edit_fallback_chars": "Bu yazı tipinde {chars} yok: {family} ile yazılır.",
   "edit_fallback": "Bu metin {family} ile yazılır.",

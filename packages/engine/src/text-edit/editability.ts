@@ -32,6 +32,7 @@ export function blockerOf(info: ObjectInfo): TextEditBlocker | undefined {
   if (info.renderMode === RENDER_INVISIBLE) return 'invisible';
   if (info.vertical) return 'vertical';
   if (info.place.forms.length > 1) return 'nested-form';
+  if (info.place.textClip) return 'text-clip';
   return undefined;
 }
 

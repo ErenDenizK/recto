@@ -29,13 +29,15 @@ const RENDER_INVISIBLE = 3;
 
 /**
  * Why a located run cannot be edited at all (the engine's own rule, `blockerOf`): Type3
- * fonts, invisible text, vertical writing, text in nested forms. Undefined when editable.
+ * fonts, invisible text, vertical writing, text in nested forms, a page whose text clip the
+ * edit would drop (PF-29). Undefined when editable.
  */
 export function blockerOfRun(run: LocatedRun): TextEditBlocker | undefined {
   if (run.font.kind === 'type3') return 'type3';
   if (run.renderMode === RENDER_INVISIBLE) return 'invisible';
   if (run.vertical) return 'vertical';
   if (run.objectPath.length > 2) return 'nested-form';
+  if (run.textClip) return 'text-clip';
   return undefined;
 }
 

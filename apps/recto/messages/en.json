@@ -106,6 +106,7 @@
   "edit_field": "Text on page {page}",
   "edit_piece": "Text",
   "edit_refused": "This text cannot be edited.",
+  "edit_refused_design": "This page's design cannot be kept if its text changes, so it is left as it is.",
   "edit_refused_chars": "This font cannot write {chars}.",
   "edit_fallback_chars": "This font has no {chars}: set in {family}.",
   "edit_fallback": "This text is set in {family}.",
