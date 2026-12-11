@@ -1,6 +1,7 @@
 // The legibility floor (GLS-31): over the darkest page the light glass stays light enough for its
 // labels, over white paper the night glass stays dark enough, all over the body and not in
-// patches; over the ground and white paper the light glass is what it was.
+// patches; over the ground and white paper the light glass is what it was. The pointer's light
+// (GLS-32) is drawn under the floor: it never takes a label below its contrast.
 import { afterEach, expect, test } from 'vitest';
 
 import { GlassLayer, type GlassGroup, type PageSource, type Tone } from './index';
@@ -62,7 +63,12 @@ function page(colour: string): PageSource {
 }
 
 /** The body's pixels, 6 in from its edge (where labels sit), as luminances. */
-function draw(tone: Tone, pages: PageSource[], ink: number): number[] {
+function draw(
+  tone: Tone,
+  pages: PageSource[],
+  ink: number,
+  lit: Partial<GlassGroup> = {},
+): number[] {
   const c = document.createElement('canvas');
   c.style.cssText = `position:fixed;left:0;top:0;width:${W}px;height:${H}px`;
   document.body.append(c);
@@ -76,6 +82,7 @@ function draw(tone: Tone, pages: PageSource[], ink: number): number[] {
     ink,
     light: [0, 0, 0, 0],
     alpha: 1,
+    ...lit,
   };
   layer.draw([group], pages, tone, 1);
   const read = document.createElement('canvas');
@@ -141,4 +148,22 @@ test('over the ground and over white paper the light glass is what it was withou
     const most = Math.max(...plain.map((l, i) => Math.abs(l - (labelled[i] ?? 0))));
     expect(most).toBeLessThan(0.002);
   }
+});
+
+test('the pointer lights the glass and its labels keep their floor, day and night', () => {
+  // The pointer over the middle of the body, its light at full: the press light's whiteness.
+  const at = (tone: Tone): Partial<GlassGroup> => ({
+    hover: [BODY.x + BODY.w / 2, BODY.y + BODY.h / 2, 120, tone.press],
+    lean: 1,
+  });
+  const [day] = floorBound(DAY);
+  const dayLit = draw(DAY, [page('#000000')], 1, at(DAY));
+  expect(Math.min(...dayLit)).toBeGreaterThanOrEqual(day - 0.01);
+  // It shows: over the ground the lit body is lighter than the body at rest.
+  const rest = draw(DAY, [], 1);
+  const lit = draw(DAY, [], 1, at(DAY));
+  expect(Math.max(...lit.map((l, i) => l - (rest[i] ?? 0)))).toBeGreaterThan(0.01);
+  const [night] = floorBound(NIGHT);
+  const nightLit = draw(NIGHT, [page('#ffffff')], 1, at(NIGHT));
+  expect(Math.max(...nightLit)).toBeLessThanOrEqual(night + 0.005);
 });
