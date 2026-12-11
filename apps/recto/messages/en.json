@@ -84,5 +84,18 @@
   "on_device": "Stays on this device",
   "export_failed": "{name} could not be exported. Try again.",
   "notice_retry": "Try again",
-  "notice_close": "Close"
+  "notice_close": "Close",
+  "pages_selection": "Selected pages",
+  "pages_selected": "{count} selected",
+  "pages_select_all": "Select all",
+  "pages_rotate": "Rotate",
+  "pages_duplicate": "Duplicate",
+  "pages_extract": "Extract to a new file",
+  "pages_extract_title": "{title} (extract)",
+  "pages_delete": "Delete",
+  "pages_clear": "Clear selection",
+  "pages_actions": "Page actions",
+  "pages_insert": "Insert pages from a PDF",
+  "pages_every_page": "A document keeps at least one page.",
+  "pages_insert_failed": "{name} could not be inserted."
 }

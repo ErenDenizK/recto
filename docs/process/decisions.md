@@ -217,6 +217,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-104](decisions/design.md) | The pieces: React components on Base UI, shown at #system; flyout placed by system.ts, not a Base UI popover | In force | 2026-12-10 |
 | [DSN-105](decisions/design.md) | First screen and reading frame at the root as the prototype; start at 100 % (fit width only when narrower); the name a piece only over a page; unbuilt modes and find disabled, never faked | In force | 2026-12-10 |
 | [DSN-106](decisions/design.md) | Open and read approved; ground is the drawn sky by day and a sky image by night; the app says "siz"; glass answers the pointer even where it cannot be clicked; edges aligned by eye | In force | 2026-12-11 |
+| [DSN-108](decisions/design.md) | Pages mode: windowed grid, one thumb size, glass selection bar, undo/redo/insert piece; each action one undo step | In force | 2026-12-11 |
 
 ## Motion
 

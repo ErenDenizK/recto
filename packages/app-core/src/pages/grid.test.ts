@@ -39,6 +39,7 @@ const M: GridMetrics = {
   columns: 4,
   padX: 32,
   gapX: 20,
+  gapY: 20,
 };
 const PITCH = M.cellWidth + M.gapX;
 /** x at the centre of the gutter before column c. */
@@ -55,6 +56,21 @@ describe('gridMetrics', () => {
     const m = gridMetrics(1000, 200);
     expect(m.boxHeight).toBe(Math.round(200 * GRID.boxAspect));
     expect(m.rowHeight).toBe(m.boxHeight + GRID.metaHeight + GRID.gapY);
+  });
+
+  it('spaces the cells by `gap` across and down when given', () => {
+    // 32 + 4 × 144 + 3 × 32 + 32 = 736
+    expect(gridMetrics(736, 144, { gap: 32 }).columns).toBe(4);
+    expect(gridMetrics(735, 144, { gap: 32 }).columns).toBe(3);
+    const m = gridMetrics(736, 144, { gap: 32 });
+    expect(m.gapX).toBe(32);
+    expect(m.rowHeight).toBe(m.boxHeight + GRID.metaHeight + 32);
+    // The cell ends at its label; the gap is below it.
+    const section = computeLayout([{ id: 'a', count: 8, collapsed: false }], m).sections[0];
+    if (!section) throw new Error('no section');
+    expect(cellRect(section, m, 4).bottom - cellRect(section, m, 4).top).toBe(
+      m.boxHeight + GRID.metaHeight,
+    );
   });
 });
 
