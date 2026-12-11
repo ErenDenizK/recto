@@ -286,14 +286,6 @@ export class SnapshotWriter {
     const { storage, tabId } = this.deps;
     const startedUnsaved = this.unsaved;
     const startedChanged = this.contentChanged;
-    const retiring = [...this.retiring];
-    const removed = retiring.flatMap(([id, rest]) => (rest === undefined ? [id] : []));
-    const kept = retiring.flatMap(([, rest]) => (rest === undefined ? [] : [record(rest)]));
-    // Leaving: the transaction is opened at once where it can be (PF-30).
-    const atOnce =
-      leaving && retiring.length === 0
-        ? (change: LeaveChange) => storage.commitNow(change)
-        : undefined;
     // A change after this point marks the state unsaved again.
     this.unsaved = false;
     this.landing = startedUnsaved;
@@ -302,13 +294,24 @@ export class SnapshotWriter {
       if (
         !startedChanged &&
         this.hasManifest &&
-        retiring.length === 0 &&
-        (await this.writeView(atOnce))
+        this.retiring.size === 0 &&
+        (await this.writeView(leaving ? (change) => storage.commitNow(change) : undefined))
       ) {
         this.savedAt = this.now();
         this.writeFailed = null;
         return;
       }
+      // Read in the same step as `build`: a manifest that holds a restored session's documents
+      // always retires that session in its transaction, as `retire` is called in the step that
+      // puts them in the workspace (PF-30).
+      const retiring = [...this.retiring];
+      const removed = retiring.flatMap(([id, rest]) => (rest === undefined ? [id] : []));
+      const kept = retiring.flatMap(([, rest]) => (rest === undefined ? [] : [record(rest)]));
+      // Leaving: the transaction is opened at once where it can be (PF-30).
+      const atOnce =
+        leaving && retiring.length === 0
+          ? (change: LeaveChange) => storage.commitNow(change)
+          : undefined;
       const manifest = this.deps.build(this.now());
       if (manifest === undefined) {
         if (this.hasManifest || retiring.length > 0) {

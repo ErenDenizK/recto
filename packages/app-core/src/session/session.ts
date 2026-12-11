@@ -281,10 +281,13 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
                 : 'missing';
             return { ok: false, code, failed: [] } as const;
           }
-          const { outcome, remainder } = await restoreSession(storage, manifest);
           // Its manifest goes in the same write that keeps its documents under this tab, or is
           // replaced there by what is left of it: the documents that may open on another try.
-          if (outcome.ok) active.retire(id, remainder);
+          // Retired from the moment they are in the workspace, so a write during the replay
+          // (the debounce, the leave) takes the session over too and never lists it twice.
+          const outcome = await restoreSession(storage, manifest, (remainder) =>
+            active.retire(id, remainder),
+          );
           if (outcome.ok) {
             active.noteChange('content');
             await active.flush();

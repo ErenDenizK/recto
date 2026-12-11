@@ -240,29 +240,33 @@ function applyPlaces(ws: Workspace, manifest: SessionManifest): void {
   }
 }
 
-/** Restores `manifest` into the empty workspace. Never throws. */
+/**
+ * Restores `manifest` into the empty workspace. Never throws. `takeOver` is called in the same
+ * synchronous step that puts the documents in the workspace, with what is left of the session
+ * (undefined when nothing is), and only then: from that step on, any write of this tab's
+ * manifest must retire the kept one in its transaction, or a write during the replay that
+ * follows lists the session twice (PF-30).
+ */
 export async function restoreSession(
   storage: SessionStorage,
   manifest: SessionManifest,
-): Promise<{ readonly outcome: RestoreOutcome; readonly remainder?: SessionManifest }> {
+  takeOver: (remainder: SessionManifest | undefined) => void,
+): Promise<RestoreOutcome> {
   if (workspaceStore.getState().workspace.documentOrder.length > 0) {
-    return { outcome: { ok: false, code: 'not-empty', failed: [] } };
+    return { ok: false, code: 'not-empty', failed: [] };
   }
   let history: History;
   try {
     history = deserializeHistoryTail(manifest.history);
   } catch (error) {
     console.warn('The kept session could not be read', error);
-    return {
-      outcome: { ok: false, code: 'damaged', failed: manifest.documents.map((d) => d.title) },
-    };
+    return { ok: false, code: 'damaged', failed: manifest.documents.map((d) => d.title) };
   }
   const needed = new Set<string>();
   for (const entry of [...history.past, history.present, ...history.future]) {
     for (const id of Object.keys(entry.workspace.sources)) needed.add(id);
   }
   const store = workspaceStore.getState();
-  let remainder: SessionManifest | undefined;
   const outcome = await store.withLease(async (lease): Promise<RestoreOutcome> => {
     const read = await readSources(
       storage,
@@ -278,6 +282,7 @@ export async function restoreSession(
     }
     let restored = history;
     let dropped: string[] = [];
+    let remainder: SessionManifest | undefined;
     if (failed.size > 0) {
       const result = withoutFailed(history.present.workspace, failed);
       dropped = result.dropped;
@@ -296,6 +301,7 @@ export async function restoreSession(
     if (workspaceStore.getState().workspace.documentOrder.length > 0) {
       return { ok: false, code: 'not-empty', failed: [] };
     }
+    takeOver(remainder);
     workspaceStore.getState().replaceHistory(restored);
     applyPlaces(ws, manifest);
     return {
@@ -316,9 +322,7 @@ export async function restoreSession(
     }
     result = { ...outcome, replayFailed: notReplayed(outcome.restored) };
   }
-  return result.ok && remainder !== undefined
-    ? { outcome: result, remainder }
-    : { outcome: result };
+  return result;
 }
 
 /** The documents of `ids` with a source whose engine does not hold the history's edits. */
