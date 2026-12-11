@@ -3,7 +3,7 @@
  * at a time, set by the mode while it is on. The reader asks it for each mounted page and puts
  * what it gives beside the page, at the page's box, so it scrolls and zooms with the page; the
  * reader itself knows nothing of what it draws. It is a function that returns the mode's own
- * component, so the reader never renders a component it did not declare.
+ * component, so no component is made during a render.
  */
 import type { PageFrame } from '@pdf-editor/app-core/viewer';
 import type { SourceId } from '@pdf-editor/app-core/workspace';
@@ -47,3 +47,12 @@ function subscribe(listener: () => void): () => void {
 /** The overlay laid over the pages now, if any. */
 export const usePageOverlay = (): PageOverlay | null =>
   useSyncExternalStore(subscribe, () => current);
+
+/**
+ * Lays the overlay over one page. The reader renders this host, not the overlay itself: its
+ * page values stay plain props, so the reader's page loop keeps its memoised sheets.
+ */
+export function PageOverlayHost(page: PageOverlayProps): ReactNode {
+  const overlay = usePageOverlay();
+  return overlay === null ? null : overlay(page);
+}

@@ -43,15 +43,7 @@ import {
   workspaceDocumentReader,
   workspaceStore,
 } from '@pdf-editor/app-core/workspace';
-import {
-  Fragment,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { m } from '../i18n';
 import {
@@ -69,7 +61,7 @@ import {
   scrollToShow,
   startFit,
 } from './layout';
-import { usePageOverlay } from './overlay';
+import { PageOverlayHost, usePageOverlay } from './overlay';
 import { PageSheet } from './PageSheet';
 import styles from './Reader.module.css';
 import { useStore } from './use-store';
@@ -147,7 +139,7 @@ function DocumentColumn({
     [sizes, shownZoom, dpr, size.width, insetY],
   );
   const fingerprint = documentFingerprint(ws, doc);
-  const overlay = usePageOverlay();
+  const overlaid = usePageOverlay() !== null;
 
   // What the event handlers and the zoom controller read: this render's values.
   const live = useRef({ layout, sizes, size, dpr, shownZoom, fits, insetY });
@@ -496,18 +488,17 @@ function DocumentColumn({
         label={m.reader_page({ number: i + 1, count: doc.pages.length })}
       />,
     );
-    if (overlay !== null) {
+    if (overlaid) {
       sheets.push(
-        <Fragment key={`overlay:${page.id}`}>
-          {overlay({
-            sourceId: source?.source,
-            index: source?.index ?? 0,
-            pageIndex: i,
-            frame,
-            box,
-            dpr,
-          })}
-        </Fragment>,
+        <PageOverlayHost
+          key={`overlay:${page.id}`}
+          sourceId={source?.source}
+          index={source?.index ?? 0}
+          pageIndex={i}
+          frame={frame}
+          box={box}
+          dpr={dpr}
+        />,
       );
     }
   }
