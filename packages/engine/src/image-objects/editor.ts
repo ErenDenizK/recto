@@ -49,6 +49,7 @@ import {
   pageMatrixOf,
   resolveImage,
 } from './locate';
+import { rewriteLosesTextClip } from '../text-edit/text-clip';
 import { RawImages } from './raw';
 
 /** How far the image's bounds may be from the requested ones after a transform, points. */
@@ -477,6 +478,10 @@ export class HostedImageEditor implements PdfImageEditor {
     let changed = false;
     try {
       const place = resolveImage(raw, page.pagePtr, ref);
+      // Every change below rewrites the page's stream, and a form's when the image leaves it.
+      if (rewriteLosesTextClip(raw, page.pagePtr, place.forms)) {
+        throw imageEditError('text-clip', 'The page draws text as a clip, which a rewrite drops');
+      }
       changed = true;
       release = change(place, page.pagePtr);
       if (!raw.m.FPDFPage_GenerateContent(page.pagePtr)) {

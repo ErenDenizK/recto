@@ -15,13 +15,16 @@ import { EngineError, type EngineErrorCode } from '../types';
  * - `verification-failed`: the page, located again after the edit, does not show it.
  * - `replay-required`: the inverse of a removal or replacement was applied; undo is
  *   reopen + replay.
+ * - `text-clip`: the edit would rewrite a stream that draws text as a clip, which PDFium's
+ *   writer drops (PF-29, `text-edit/text-clip.ts`); nothing was changed.
  */
 export type ImageEditFailure =
   | 'stale-image'
   | 'invalid-target'
   | 'invalid-replacement'
   | 'verification-failed'
-  | 'replay-required';
+  | 'replay-required'
+  | 'text-clip';
 
 const CODES: Readonly<Record<ImageEditFailure, EngineErrorCode>> = {
   'stale-image': 'internal',
@@ -29,6 +32,7 @@ const CODES: Readonly<Record<ImageEditFailure, EngineErrorCode>> = {
   'invalid-replacement': 'unsupported',
   'verification-failed': 'internal',
   'replay-required': 'unsupported',
+  'text-clip': 'unsupported',
 };
 
 /** An `EngineError` carrying an `ImageEditFailure` reason. */

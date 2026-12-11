@@ -3,7 +3,7 @@
  * rule 6: what cannot be done is said plainly). The core decides (a verdict, a commit plan);
  * this words it. Nothing here explains more than the one line (DSN-100).
  */
-import type { TextVerdict } from '@pdf-editor/app-core/text-edit';
+import type { TextRefusal, TextVerdict } from '@pdf-editor/app-core/text-edit';
 
 import { getLocale, m } from '../i18n';
 
@@ -11,6 +11,8 @@ import { getLocale, m } from '../i18n';
 export type Note =
   /** The text cannot be written: `missing` are the characters no font has (none: any reason). */
   | { readonly kind: 'refused'; readonly missing: readonly string[] }
+  /** The page's design would be lost by any change to its text (PF-29): it is left as it is. */
+  | { readonly kind: 'keeps-design' }
   /** Written in a bundled face: `chars` the ones the document's font lacks (none: all of it). */
   | { readonly kind: 'fallback'; readonly chars: readonly string[]; readonly family: string }
   | { readonly kind: 'off-page' }
@@ -28,15 +30,19 @@ export function noteOfVerdict(verdict: TextVerdict): Note | null {
     case 'same-font':
       return null;
     case 'refused':
-      return {
-        kind: 'refused',
-        missing: verdict.reason === 'unsupported-chars' ? verdict.missing : [],
-      };
+      return verdict.reason === 'unsupported-chars'
+        ? { kind: 'refused', missing: verdict.missing }
+        : noteOfRefusal(verdict.reason);
     case 'fallback': {
       const chars = verdict.substitutions?.map((s) => s.char) ?? verdict.fellBack?.missing ?? [];
       return { kind: 'fallback', chars: [...new Set(chars)], family: verdict.family };
     }
   }
+}
+
+/** What refusing text for `reason` says. */
+export function noteOfRefusal(reason: TextRefusal): Note {
+  return reason === 'text-clip' ? { kind: 'keeps-design' } : { kind: 'refused', missing: [] };
 }
 
 /** "ğ and ş", in the interface's language. */
@@ -66,6 +72,8 @@ export function noteWords(note: Note): {
             : m.edit_fallback({ family: note.family }),
         choices: [],
       };
+    case 'keeps-design':
+      return { message: m.edit_refused_design(), choices: [] };
     case 'off-page':
       return { message: m.edit_off_page(), choices: [] };
     case 'overflow':

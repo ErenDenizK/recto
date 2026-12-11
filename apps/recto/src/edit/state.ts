@@ -35,7 +35,7 @@ import type { SourceId } from '@pdf-editor/app-core/workspace';
 import type { LocatedRun, ParagraphBlock, TextEditability } from '@pdf-editor/engine';
 
 import { m } from '../i18n';
-import { type Choice, type Note, noteOfVerdict } from './words';
+import { type Choice, type Note, noteOfRefusal, noteOfVerdict } from './words';
 
 /** Where an editor is: the source page, and the page's place in the document. */
 export interface Place {
@@ -96,7 +96,7 @@ export function textPages(): TextEditPages {
 export function noteNow(s: EditState = state): Note | null {
   const editor = s.editor;
   if (editor === null) {
-    return s.refused === null ? null : { kind: 'refused', missing: [] };
+    return s.refused === null ? null : noteOfRefusal(s.refused.reason);
   }
   if (editor.settling) return null;
   if (editor.ask !== null) return editor.ask;
