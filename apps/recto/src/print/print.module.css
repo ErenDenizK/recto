@@ -1,0 +1,35 @@
+/* The print document (PF-32, print.ts): never on screen; on paper alone, on white, nothing of the
+   app's frame, glass or ground. */
+
+.sheet {
+  display: none;
+}
+
+@media print {
+  :global(:root):has(.sheet) {
+    color-scheme: light;
+    background: #fff;
+  }
+
+  :global(body):has(> .sheet) {
+    margin: 0;
+    background: #fff;
+  }
+
+  :global(body):has(> .sheet) > :not(.sheet) {
+    display: none !important;
+  }
+
+  .sheet {
+    display: block;
+  }
+
+  .sheet img {
+    display: block;
+    break-after: page;
+  }
+
+  .sheet img:last-child {
+    break-after: auto;
+  }
+}
