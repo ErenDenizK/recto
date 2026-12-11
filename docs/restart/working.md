@@ -48,9 +48,11 @@ cause nobody has found after one honest attempt.
 ### 1. The owner's eye is the bottleneck
 
 - **What:** the owner looks in batches (PRC-45). Visible work merges after the lead has looked
-  at it and one design critique has passed; he sees it live under `next/` when a step is done.
-  A question of taste or scope that changes the product still goes to him first. Taste questions arrive as two or
-  three real screens or working pages with the lead's pick, never as text alone. Questions are
+  at its images himself (PRC-46); he sees it live under `next/` when a step is done. A maker
+  writes how a visible thing should look before building it: where the eye lands, the one
+  primary action, the shared lines, what can go.
+  A question of taste or scope that changes the product still goes to him first. Taste
+  questions arrive as two or three real screens or working pages with the lead's pick, never as text alone. Questions are
   batched, each with a default the lead will take if he does not answer.
 - **Why:** he decides fast and visually, and a pile of unseen work is where the old product
   drifted.
@@ -114,11 +116,12 @@ cause nobody has found after one honest attempt.
 
 ### 7. Budget
 
-- **What:** at most three agents at a time (owner, 2026-12-11, PRC-45; PRC-44 closed the
+- **What:** one or two lanes at a time; the limit is shared with the owner's other work
+  (PRC-46). Earlier: at most three (PRC-45; PRC-44 closed the
   two-day window of PRC-42 the evening it opened).
   - Still one outcome per agent, and no agent without a brief.
-  - An independent review only for storage, save, the engine seam and workflows. One design
-    critique before the owner sees a new screen.
+  - An independent review only for storage, save, the engine seam and workflows. No separate
+    design critique: the lead looks at the lane's images before it merges.
   - A brief for visible work names the approved reference screens and the measures that must
     match them, so the screen does not come back for a second round.
   - The lanes of a wave are joined in one build and proven together (one run through the app,

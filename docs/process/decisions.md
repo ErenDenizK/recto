@@ -477,7 +477,8 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PRC-42](decisions/process.md) | Until Saturday 2026-12-12 07:00 the budget is the lead's within reason; lanes of a wave are proven together before the next | Ended early by PRC-44 | 2026-12-10 |
 | [PRC-43](decisions/process.md) | One unmerged visible lane at a time at `preview/`, pushed there by the lead; shares `recto2:` storage with `next/` | In force | 2026-12-10 |
 | [PRC-44](decisions/process.md) | The budget window is closed: one or two agents at a time, reviews only for risky changes | In force; amended by PRC-45 | 2026-12-10 |
-| [PRC-45](decisions/process.md) | The owner looks in batches: visible work merges after the lead's look and one design critique; at most three agents; the lead sets each big step | In force | 2026-12-11 |
+| [PRC-45](decisions/process.md) | The owner looks in batches: visible work merges after the lead's look and one design critique; at most three agents; the lead sets each big step | In force; amended by PRC-46 | 2026-12-11 |
+| [PRC-46](decisions/process.md) | The limit is shared: one or two lanes; the lead's own look before a merge, a review only for storage, save and the engine seam; visible work is decided in writing before it is built | In force | 2026-12-11 |
 
 ## Foundations (ADR titles)
 

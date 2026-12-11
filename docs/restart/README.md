@@ -31,10 +31,19 @@ full rows.
   executed and replayed by the runner in `annotations/edit-runner.ts`, in the order made. No
   core edits a document outside it. A core that keeps bytes by id registers a preparer.
 - The first real screen, open and read, is approved and merged (#227, DSN-106).
-- The step in hand (PRC-45): the frame answers the owner's notes (alignment by eye, glass
-  that answers the pointer, the ground), then find, the pages view, text and image editing and
-  the menus, so the app can be used from opening a file to saving it. The pen gets its own
-  round with the owner on a tablet.
+- The app can be used from opening a file to saving it (the step of PRC-45, 2026-12-11): the
+  frame after the owner's notes (#230), the pages mode (#231), the edit mode with text editing
+  (#232), save, the session at launch and the more menu (#234, #235), find (#237). An edit on
+  a page that holds a text clip is refused, because the engine's writer loses the clip (#233,
+  PF-29); a change made just before the page is left is kept (#236, PF-30).
+- Not built yet: pen and markup (their own round with the owner on a tablet), images, signing,
+  print, outline and links, a replacement sample document (the present one has grain, and its
+  cover and last page cannot be edited under PF-29).
+- Known and open: a write while a restore replays its edits can list the session twice
+  (PF-30); find's marks are not searched again after a text edit; the e2e "the name block
+  becomes a piece by moving, never by a jump" fails under load (cause not established);
+  redaction and removing an OCR layer are not guarded by PF-29 (neither is in the new app);
+  nothing has run on a real tablet, a real GPU, Safari or Firefox.
 - Approved by the owner: the frame, side rail with glass (DSN-102).
 
 ## Left for the interface lanes
@@ -69,8 +78,7 @@ builds on it does not have to rediscover it:
   also clears its own `recto2:rail-dock`. A change of view alone writes a record under 1 KB; a
   change of content still writes the whole manifest. Another open tab writes its documents
   again at its next change.
-- **Search (#218).** The field, the counter's wording, the highlights (the current one apart),
-  the ticks on the scroll bar and the landing motion are interface work.
+- **Search (#218).** Built as find (#237); the ticks on the scroll bar are not.
 - **Images (#221).** A replacement image travels inside its edit, at most 8 MiB (PF-27); the
   interface owns picking, the handles' drawing and the too-large and unsupported notices.
 - **Reader (#216).** Real touch pinch is untested (no touch device in the build machine). A
@@ -113,6 +121,11 @@ builds on it does not have to rediscover it:
 - PF-27, PF-28: image edits ride the shared replay; the session keeps a small view record.
 - DSN-106: open and read approved; drawn sky by day, a sky image by night; the app says "siz".
 - PRC-45: the owner looks in batches; at most three agents; the lead sets each big step.
+- DSN-107 to DSN-111: the frame's alignment and ground, the pages mode, the edit mode, save and
+  the more menu, find.
+- PF-29, PF-30: no edit that would lose a text clip; the write at leaving.
+- PRC-46: the limit is shared with the owner's other work; one or two lanes; how visible work is
+  decided before it is built.
 - PRC-40: the working system in [working.md](working.md); the old operating documents are a
   record and are not followed.
 
