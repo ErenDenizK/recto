@@ -6,8 +6,8 @@
  * and zoom pill stays.
  *
  * - **Rail.** Every tool the roadmap gives this mode, in its groups (`tools.ts`), then undo and
- *   redo. Edit text is the one that works and is on; the others are disabled and named in
- *   their tooltips, never faked (DSN-105).
+ *   redo. Edit text (on at first) and images work (DSN-112: `ImageLayer`, `ImagePiece`); the
+ *   others are disabled and named in their tooltips, never faked (DSN-105).
  * - **Undo and redo** (the rail's, Mod+Z, Shift+Mod+Z, Ctrl+Y) leave an open editor first (its
  *   text is committed, so undo then takes it back as one step) and walk content edits only.
  * - **The piece** holds the editor's one line and the choices that answer it, in the frame's
@@ -16,14 +16,11 @@
  *   writes the paragraph's own styles only), so the piece shows when there is something to say
  *   or choose, and not otherwise.
  */
-import { Toolbar } from '@base-ui/react/toolbar';
-import { viewStore } from '@pdf-editor/app-core/viewer';
+import { type ImageLabel, setImageWording } from '@pdf-editor/app-core/images';
 import { workspaceStore } from '@pdf-editor/app-core/workspace';
-import { Fragment, type ReactNode, useEffect, useState } from 'react';
+import { Fragment, type ReactNode, useEffect } from 'react';
 
 import {
-  capLength,
-  DIV,
   Divider,
   IconButton,
   IconEraser,
@@ -34,28 +31,24 @@ import {
   IconShapes,
   IconText,
   IconUndo,
-  type Item,
-  Piece,
   Rail,
   type Rect,
-  rail,
-  runLength,
-  textWidth,
-  useDock,
-  useStage,
 } from '../design';
-import pieceStyles from '../design/pieces/pieces.module.css';
 import { m } from '../i18n';
 import { setPageOverlay } from '../reader/overlay';
 import { useStore } from '../reader/use-store';
-import styles from './edit.module.css';
-import { piecePlace } from './geometry';
+import { BandPiece } from './BandPiece';
 import { IconEditText, IconImage, IconSign } from './icons';
+import { ImageLayer } from './ImageLayer';
+import { ImagePiece } from './ImagePiece';
+import { clearImageRefusal, deselectImage, imageStore, resetImages } from './images';
 import {
   cancelEditing,
+  chooseTool,
   clearRefusal,
   commit,
   editStore,
+  type EditTool,
   finishEditing,
   noteNow,
   resetEditing,
@@ -70,7 +63,7 @@ import {
   type ToolId,
   toolItem,
 } from './tools';
-import { type Choice, noteWords } from './words';
+import { noteWords } from './words';
 
 const TOOL: Record<ToolId, { readonly label: () => string; readonly icon: ReactNode }> = {
   pen: { label: () => m.tool_pen(), icon: <IconPen /> },
@@ -82,6 +75,14 @@ const TOOL: Record<ToolId, { readonly label: () => string; readonly icon: ReactN
   text: { label: () => m.edit_tool_text(), icon: <IconEditText /> },
   image: { label: () => m.edit_tool_image(), icon: <IconImage /> },
   sign: { label: () => m.edit_tool_sign(), icon: <IconSign /> },
+};
+
+/** How image history entries are worded. */
+const IMAGE_LABEL: Record<ImageLabel['action'], () => string> = {
+  move: () => m.edit_history_image_move(),
+  resize: () => m.edit_history_image_resize(),
+  replace: () => m.edit_history_image_replace(),
+  delete: () => m.edit_history_image_delete(),
 };
 
 /**
@@ -104,22 +105,39 @@ async function step(direction: 'undo' | 'redo'): Promise<void> {
 export function EditMode({ pill }: { readonly pill: Rect }) {
   const history = useStore(workspaceStore, (s) => s.history);
   const edit = useStore(editStore, (s) => s);
+  const tool = edit.tool;
   const open = edit.editor !== null && !edit.editor.settling;
 
-  // The text layer lies over the pages while the mode is on; leaving forgets the editor.
+  // Leaving the mode forgets the editor and the selection.
   useEffect(() => {
-    const remove = setPageOverlay((page) => <TextLayer {...page} />);
+    setImageWording((label) => IMAGE_LABEL[label.action]());
     return () => {
-      remove();
       resetEditing();
+      resetImages();
+      setImageWording(null);
     };
   }, []);
 
+  // The tool's layer lies over the pages while it is on; another tool forgets the selection.
+  useEffect(() => {
+    const remove = setPageOverlay((page) =>
+      tool === 'image' ? <ImageLayer {...page} /> : <TextLayer {...page} />,
+    );
+    return () => {
+      remove();
+      resetImages();
+    };
+  }, [tool]);
+
   // Mod+Z, Shift+Mod+Z and Ctrl+Y, also from the editor's own field. Escape or a press
-  // elsewhere closes the line that refused a block.
+  // elsewhere closes the line that refused a block or an image change; Escape deselects the
+  // image, and so does a press on the page beside the images.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') clearRefusal();
+      if (event.key === 'Escape') {
+        clearRefusal();
+        deselectImage();
+      }
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       const key = event.key.toLowerCase();
       const undo = key === 'z' && !event.shiftKey;
@@ -138,32 +156,44 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
       void step(undo ? 'undo' : 'redo');
     };
     const onPress = (event: PointerEvent) => {
-      if (event.target instanceof Element && event.target.closest('[data-refused]')) return;
+      const on = event.target instanceof Element ? event.target : null;
+      if (!on?.closest('[data-piece="edit"]')) clearImageRefusal();
+      if (on?.closest('[data-refused]')) return;
       clearRefusal();
+    };
+    // A tap or a click, not the press of a scroll.
+    const onClick = (event: MouseEvent) => {
+      const on = event.target instanceof Element ? event.target : null;
+      if (!on?.closest('[data-reader-viewport]')) return;
+      if (on.closest('[data-image-target], [data-selection-box]')) return;
+      if (imageStore.getState().selected !== null) deselectImage();
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('pointerdown', onPress, true);
+    window.addEventListener('click', onClick, true);
     return () => {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('pointerdown', onPress, true);
+      window.removeEventListener('click', onClick, true);
     };
   }, []);
 
   return (
     <>
-      <Rail label={m.tools_label()} items={RAIL_ITEMS} selected={toolItem('text')}>
+      <Rail label={m.tools_label()} items={RAIL_ITEMS} selected={toolItem(tool)}>
         {TOOL_GROUPS.map((group, g) => (
           <Fragment key={group.join()}>
             {g > 0 ? <Divider /> : null}
-            {group.map((tool) => (
+            {group.map((id) => (
               <IconButton
-                key={tool}
-                label={TOOL[tool].label()}
-                selected={tool === 'text'}
-                disabled={!BUILT.has(tool)}
-                data-tool={tool}
+                key={id}
+                label={TOOL[id].label()}
+                selected={id === tool}
+                disabled={!BUILT.has(id)}
+                data-tool={id}
+                onClick={BUILT.has(id) ? () => void chooseTool(id as EditTool) : undefined}
               >
-                {TOOL[tool].icon}
+                {TOOL[id].icon}
               </IconButton>
             ))}
           </Fragment>
@@ -184,127 +214,28 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
           <IconRedo />
         </IconButton>
       </Rail>
-      <NotePiece pill={pill} />
+      {tool === 'image' ? <ImagePiece pill={pill} /> : <NotePiece pill={pill} />}
     </>
   );
 }
 
-/** The anchor of the open editor or the refused text, on the stage, while it is in view. */
-function useAnchor(watching: boolean): Rect | null {
-  const { stage, toStage } = useStage();
-  const [rect, setRect] = useState<Rect | null>(null);
-  useEffect(() => {
-    if (!watching) return;
-    let raf = 0;
-    const read = () => {
-      raf = 0;
-      const root = stage.current;
-      const el = root?.querySelector<HTMLElement>('[data-edit-anchor]');
-      if (!root || !el) {
-        setRect(null);
-        return;
-      }
-      const r = el.getBoundingClientRect();
-      const [x, y] = toStage(r.left, r.top);
-      const [x2, y2] = toStage(r.right, r.bottom);
-      const s = root.getBoundingClientRect();
-      const [w, h] = toStage(s.right, s.bottom);
-      const shown = x2 > 0 && y2 > 0 && x < w && y < h;
-      setRect((was) => {
-        if (!shown) return null;
-        const next = {
-          x: Math.round(x),
-          y: Math.round(y),
-          w: Math.round(x2 - x),
-          h: Math.round(y2 - y),
-        };
-        return was?.x === next.x && was.y === next.y && was.w === next.w && was.h === next.h
-          ? was
-          : next;
-      });
-    };
-    const soon = () => {
-      if (raf === 0) raf = requestAnimationFrame(read);
-    };
-    soon();
-    const capture = { capture: true, passive: true } as const;
-    window.addEventListener('scroll', soon, capture);
-    window.addEventListener('resize', soon);
-    const stopEdit = editStore.subscribe(soon);
-    const stopView = viewStore.subscribe(soon);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('scroll', soon, capture);
-      window.removeEventListener('resize', soon);
-      stopEdit();
-      stopView();
-      // The next watch starts from nothing, not from where the last one ended.
-      setRect(null);
-    };
-  }, [watching, stage, toStage]);
-  return watching ? rect : null;
-}
-
-/** The editor's one line and its choices, in the bottom band while its block is in view. */
+/** The editor's one line and its choices, while its block is in view. */
 function NotePiece({ pill }: { readonly pill: Rect }) {
-  const { sys: s } = useStage();
-  const dock = useDock();
   const edit = useStore(editStore, (state) => state);
   const note = noteNow(edit);
-  // A page's own refusal speaks for no block: it shows while the page is in view.
-  const anchored = edit.editor !== null || edit.refused !== null;
-  const anchor = useAnchor(note !== null && anchored);
   const words = note === null ? null : noteWords(note);
-  const message = words?.message ?? '';
-
-  const caps = words === null ? [] : words.choices.map((c) => capLength(textWidth(c.label)));
-  const items: Item[] = [
-    { kind: 'cap', len: capLength(textWidth(message)) },
-    ...(caps.length > 0 ? [DIV, ...caps.map((len) => ({ kind: 'cap' as const, len }))] : []),
-  ];
-  const choose = (choice: Choice) => {
-    void commit(choice);
-  };
-
   return (
-    <>
-      <p className={styles.status} role="status">
-        {message}
-      </p>
-      {words !== null && (anchor !== null || !anchored) ? (
-        <Piece
-          name="edit"
-          label={m.edit_piece()}
-          rect={piecePlace(s, anchor, runLength(s, items), pill, {
-            rect: rail(s, dock, RAIL_ITEMS),
-            dock,
-          })}
-          items={items}
-          tipSide="bottom"
-        >
-          <span
-            className={pieceStyles.cap}
-            data-cap=""
-            data-edit-note=""
-            style={{ width: items[0]?.kind === 'cap' ? items[0].len : 0 }}
-          >
-            {message}
-          </span>
-          {words.choices.length > 0 ? <Divider /> : null}
-          {words.choices.map((choice, i) => (
-            <Toolbar.Button
-              key={choice.id}
-              className={pieceStyles.cap}
-              data-cap=""
-              data-choice={choice.id}
-              style={{ width: caps[i] }}
-              onClick={() => choose(choice.id)}
-            >
-              {choice.label}
-            </Toolbar.Button>
-          ))}
-        </Piece>
-      ) : null}
-    </>
+    <BandPiece
+      pill={pill}
+      label={m.edit_piece()}
+      message={words?.message ?? null}
+      actions={(words?.choices ?? []).map((choice) => ({
+        id: choice.id,
+        label: choice.label,
+        run: () => void commit(choice.id),
+      }))}
+      // A page's own refusal speaks for no block: it shows while the page is in view.
+      anchored={edit.editor !== null || edit.refused !== null}
+    />
   );
 }
