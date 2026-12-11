@@ -6,7 +6,8 @@
  *
  * - **When.** Within 2 s of a change: a change starts a short debounce (`debounceMs`) that never
  *   pushes the write past `maxWaitMs` after the first unwritten change. The session also flushes
- *   at once when the page is hidden or left, where a phone may kill it. Both delays are options,
+ *   at once when the page is about to be left (`beforeunload`: a write begun at `pagehide` never
+ *   lands, PF-30) or hidden, where a phone may kill it. Both delays are options,
  *   so a test passes its own rather than waiting.
  * - **What.** After a change to the documents (`content`): the tab's manifest (`build`) and, in
  *   the same transaction, the bytes of each source it names that are not stored yet (asked of
@@ -29,7 +30,12 @@
 import type { SourceId } from '@pdf-editor/document-model';
 
 import type { SessionManifest, SessionView } from './format';
-import { failureOf, type SessionStorage, type StorageFailureCode } from './storage';
+import {
+  failureOf,
+  type LeaveChange,
+  type SessionStorage,
+  type StorageFailureCode,
+} from './storage';
 
 /** Debounce after a change, and the most a write may wait ("within 2 s"). */
 export const SNAPSHOT_DEBOUNCE_MS = 700;
@@ -89,6 +95,13 @@ export class SnapshotWriter {
   /** Changes noted so far: a Forget everything keeps one noted after it was asked. */
   private changes = 0;
   private unsaved = false;
+  /** A write of a change to the documents has begun and not landed yet. */
+  private landing = false;
+  /**
+   * Sources known to be stored: those this tab's stored manifest names, which no sweep removes
+   * while it is stored (PF-30). Empty while it has none.
+   */
+  private stored: ReadonlySet<string> = new Set();
   /** Something changed since the last write was queued. */
   private dirty = false;
   /** The documents changed since the manifest was last written: the next write rewrites it. */
@@ -108,9 +121,12 @@ export class SnapshotWriter {
     this.now = deps.now ?? Date.now;
   }
 
-  /** A change to the documents is not on the device yet (the `beforeunload` rule). */
+  /**
+   * A change to the documents is not on the device yet (the `beforeunload` rule), including
+   * one whose write has begun and not landed.
+   */
   get pending(): boolean {
-    return this.unsaved;
+    return this.unsaved || this.landing;
   }
 
   /** A change to keep: `content` (history) counts for the `beforeunload` rule, `view` not. */
@@ -153,6 +169,24 @@ export class SnapshotWriter {
    * Resolves when written; never rejects.
    */
   flush(): Promise<void> {
+    return this.flushWith(false);
+  }
+
+  /**
+   * The page is about to be left (`beforeunload`, `pagehide`; PF-30): flushes so that the write
+   * opens its transaction before this task ends, reading nothing first, as a write that waits
+   * for any answer is lost when the page goes. That holds only when the queue is empty: behind
+   * a queued write or clear it opens its transaction once they finish, which a page that goes
+   * meanwhile never reaches. Where it cannot write at once (a source not named by this tab's
+   * stored manifest, a restore being taken over, no connection open), it writes as usual,
+   * reading first. Either may be lost; `pending` stays true until it lands, so the leave
+   * question covers it.
+   */
+  leave(): void {
+    void this.flushWith(true);
+  }
+
+  private flushWith(leaving: boolean): Promise<void> {
     if (this.timer !== undefined) {
       clearTimeout(this.timer);
       this.timer = undefined;
@@ -160,7 +194,7 @@ export class SnapshotWriter {
     this.firstPendingAt = undefined;
     if (!this.dirty) return this.whenIdle();
     this.dirty = false;
-    return this.enqueue(() => this.write());
+    return this.enqueue(() => this.write(leaving));
   }
 
   /** Resolves once every queued write and clear has finished. */
@@ -190,6 +224,7 @@ export class SnapshotWriter {
         ok = false;
       }
       this.hasManifest = false;
+      this.stored = new Set();
       // A write that ran before the clear and failed asked to be tried again: that would write
       // back what was just forgotten. Only a change noted after Forget everything is kept.
       if (this.changes === asked) {
@@ -233,7 +268,7 @@ export class SnapshotWriter {
 
   private report(): void {
     this.deps.onStatus?.({
-      unsaved: this.unsaved,
+      unsaved: this.pending,
       savedAt: this.savedAt,
       writeFailed: this.writeFailed,
       persisted: this.persisted,
@@ -241,7 +276,12 @@ export class SnapshotWriter {
     });
   }
 
-  private async write(): Promise<void> {
+  /**
+   * `leaving`: the page is about to go; while nothing else is queued this runs within the
+   * microtasks of the leave event, so it opens its transaction at once (`commitNow`) when it
+   * needs no read and no source bytes.
+   */
+  private async write(leaving: boolean): Promise<void> {
     if (this.stopped) return;
     const { storage, tabId } = this.deps;
     const startedUnsaved = this.unsaved;
@@ -249,41 +289,55 @@ export class SnapshotWriter {
     const retiring = [...this.retiring];
     const removed = retiring.flatMap(([id, rest]) => (rest === undefined ? [id] : []));
     const kept = retiring.flatMap(([, rest]) => (rest === undefined ? [] : [record(rest)]));
+    // Leaving: the transaction is opened at once where it can be (PF-30).
+    const atOnce =
+      leaving && retiring.length === 0
+        ? (change: LeaveChange) => storage.commitNow(change)
+        : undefined;
     // A change after this point marks the state unsaved again.
     this.unsaved = false;
+    this.landing = startedUnsaved;
     this.contentChanged = false;
     try {
       if (
         !startedChanged &&
         this.hasManifest &&
         retiring.length === 0 &&
-        (await this.writeView())
+        (await this.writeView(atOnce))
       ) {
         this.savedAt = this.now();
         this.writeFailed = null;
-        this.report();
         return;
       }
       const manifest = this.deps.build(this.now());
       if (manifest === undefined) {
         if (this.hasManifest || retiring.length > 0) {
-          await storage.commit({
-            remove: [...(this.hasManifest ? [tabId] : []), ...removed],
-            put: kept,
-          });
+          const change = { remove: [...(this.hasManifest ? [tabId] : []), ...removed], put: kept };
+          await (atOnce?.(change) ?? storage.commit(change));
         }
         this.hasManifest = false;
+        this.stored = new Set();
       } else {
-        const stored = await storage.storedSources();
-        const sources: { id: SourceId; blob: Blob }[] = [];
-        for (const facts of manifest.sources) {
-          if (stored.has(facts.id)) continue;
-          const blob = await this.deps.sourceBytes(facts.id);
-          if (blob === undefined) throw new Error(`The bytes of ${facts.id} are not available`);
-          sources.push({ id: facts.id, blob });
+        // At once only when no source bytes are to be written: they come from the engine.
+        const landing =
+          atOnce && manifest.sources.every((s) => this.stored.has(s.id))
+            ? atOnce({ put: [record(manifest)] })
+            : undefined;
+        if (landing) await landing;
+        else {
+          const stored = await storage.storedSources();
+          const sources: { id: SourceId; blob: Blob }[] = [];
+          for (const facts of manifest.sources) {
+            if (stored.has(facts.id)) continue;
+            const blob = await this.deps.sourceBytes(facts.id);
+            if (blob === undefined) throw new Error(`The bytes of ${facts.id} are not available`);
+            sources.push({ id: facts.id, blob });
+          }
+          await storage.commit({ put: [record(manifest), ...kept], remove: removed, sources });
         }
-        await storage.commit({ put: [record(manifest), ...kept], remove: removed, sources });
         this.hasManifest = true;
+        // The commit swept every source no manifest names: only this manifest's are sure.
+        this.stored = new Set(manifest.sources.map((s) => s.id));
         // At the first change, never awaited: Firefox answers persist() only once the person
         // answers its permission prompt, which may be never.
         if (manifest.documents.some((d) => d.changed)) this.askPersistence();
@@ -298,18 +352,28 @@ export class SnapshotWriter {
       this.contentChanged ||= startedChanged;
       // Tried again with the next change, or the next flush.
       this.dirty = true;
+    } finally {
+      this.landing = false;
+      this.report();
     }
-    this.report();
   }
 
   /**
    * Writes the view record alone; false when there is none to write (no document open) or the
    * manifest is gone, so the manifest is written instead.
    */
-  private async writeView(): Promise<boolean> {
+  private async writeView(
+    atOnce?: (change: LeaveChange) => Promise<void> | undefined,
+  ): Promise<boolean> {
     const view = this.deps.buildView(this.now());
     if (view === undefined) return false;
-    if (await this.deps.storage.putView(this.deps.tabId, JSON.stringify(view))) return true;
+    const text = JSON.stringify(view);
+    const landing = atOnce?.({ view: { tabId: this.deps.tabId, text } });
+    if (landing) {
+      await landing;
+      return true;
+    }
+    if (await this.deps.storage.putView(this.deps.tabId, text)) return true;
     this.hasManifest = false;
     return false;
   }

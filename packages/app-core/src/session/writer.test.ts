@@ -16,6 +16,7 @@ import {
   type EngineEdit,
   type History,
   pushHistory,
+  removeSourceIfUnreferenced,
   rotatePages,
   type SourceId,
   undo,
@@ -265,6 +266,64 @@ describe('SnapshotWriter', () => {
     await h.writer.flush();
     expect(await manifest()).toBeUndefined();
     expect(await storage.usage()).toEqual({ bytes: 0, sources: 0, manifests: 0 });
+  });
+
+  it('a leave write after this tab swept a source writes its bytes again (PF-30)', async () => {
+    const { ws, docs } = open(['a.pdf']);
+    const h = harness(createHistory(ws, 'Open', 0));
+    h.writer.noteChange('content');
+    await h.writer.flush();
+    // Closed: the manifest goes, and the commit sweeps the source nothing names any more.
+    h.history = pushHistory(h.history, closeDocument(ws, docs[0] as DocumentId), 'Close', {
+      now: 1,
+    });
+    h.writer.noteChange('content');
+    await h.writer.flush();
+    expect((await storage.storedSources()).size).toBe(0);
+    // Undo brings the document back under the same source id, and the page is left at once.
+    h.history = undo(h.history);
+    h.writer.noteChange('content');
+    h.writer.leave();
+    await h.writer.whenIdle();
+    const kept = await manifest();
+    const stored = await storage.storedSources();
+    expect(kept?.sources.map((s) => s.id)).toEqual(['w-src-1']);
+    for (const s of kept?.sources ?? []) expect(stored.has(s.id)).toBe(true);
+  });
+
+  it('a leave write after the tail let a closed document go writes its bytes again', async () => {
+    const { ws, docs } = open(['a.pdf', 'b.pdf']);
+    const [a, b] = docs as [DocumentId, DocumentId];
+    let history = createHistory(ws, 'Open', 0);
+    const h = harness(history);
+    h.writer.noteChange('content');
+    await h.writer.flush();
+    // b closed, then 20 steps on a: b's entry leaves the kept tail, and its source is swept.
+    // Closed as the app closes it: the source goes from the workspace with its last page.
+    const ref = ws.documents[b]?.pages[0]?.ref;
+    if (ref?.kind !== 'source') throw new Error('no source');
+    const sourceOfB = ref.source;
+    let current = removeSourceIfUnreferenced(closeDocument(ws, b), sourceOfB);
+    history = pushHistory(history, current, 'Close', { now: 1 });
+    const page = ws.documents[a]?.pages[0]?.id;
+    if (!page) throw new Error('no page');
+    for (let i = 0; i < 20; i++) {
+      current = rotatePages(current, [page], 90);
+      history = pushHistory(history, current, `Rotate ${i}`, { now: i + 2 });
+    }
+    h.history = history;
+    h.writer.noteChange('content');
+    await h.writer.flush();
+    expect((await storage.storedSources()).size).toBe(1);
+    // One undo brings b's entry back into the tail, and the page is left at once.
+    h.history = undo(h.history);
+    h.writer.noteChange('content');
+    h.writer.leave();
+    await h.writer.whenIdle();
+    const kept = await manifest();
+    const stored = await storage.storedSources();
+    expect(kept?.sources).toHaveLength(2);
+    for (const s of kept?.sources ?? []) expect(stored.has(s.id)).toBe(true);
   });
 
   it('Forget everything is final: a write queued before it never lands after it', async () => {

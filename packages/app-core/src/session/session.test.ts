@@ -312,6 +312,63 @@ describe('the session', { timeout: 40_000 }, () => {
     expect(parseSessionManifest(record?.text).documents.map((d) => d.id)).toEqual([b, a]);
   });
 
+  it('a change made just before the page is left is written before any answer, and kept', async () => {
+    // No debounce write in this test: only a flush or the leave writes (PF-30).
+    const opened = await openSessionStorage({ name: dbName });
+    if (!opened.ok) throw new Error('no storage');
+    const first = await openSession({ storage: opened.storage, debounceMs: 60_000 });
+    sessions.push(first);
+    const [a, b] = (await openFixtures()) as [DocumentId, DocumentId];
+    await first.flush();
+    rotate(a, 1);
+    // A page that is left lives on only until the next page answers: a write that waits for an
+    // answer of its own (a read, the engine) may never be made. So the leave's transaction must
+    // open before any IndexedDB request answers. Both are noted at the storage seam.
+    const seen: string[] = [];
+    const transaction = Object.getOwnPropertyDescriptor(IDBDatabase.prototype, 'transaction')
+      ?.value as (
+      this: IDBDatabase,
+      ...args: Parameters<IDBDatabase['transaction']>
+    ) => IDBTransaction;
+    vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (
+      this: IDBDatabase,
+      ...args: Parameters<IDBDatabase['transaction']>
+    ) {
+      if (args[1] === 'readwrite') seen.push('write opened');
+      return transaction.apply(this, args);
+    });
+    for (const read of ['get', 'getAll', 'getAllKeys', 'getKey'] as const) {
+      const original = Object.getOwnPropertyDescriptor(IDBObjectStore.prototype, read)?.value as (
+        this: IDBObjectStore,
+        ...args: unknown[]
+      ) => IDBRequest;
+      vi.spyOn(IDBObjectStore.prototype, read).mockImplementation(function (
+        this: IDBObjectStore,
+        ...args: unknown[]
+      ) {
+        const request = original.apply(this, args);
+        request.addEventListener('success', () => seen.push('answer'));
+        return request;
+      } as never);
+    }
+    const leave = new Event('beforeunload', { cancelable: true });
+    globalThis.dispatchEvent(leave);
+    // Asked all the same: the change is not on the device yet.
+    expect(leave.defaultPrevented).toBe(true);
+    // The microtask checkpoint the browser runs after the event's listeners; then the page goes.
+    await Promise.resolve();
+    await first.stop();
+    vi.restoreAllMocks();
+    expect(seen[0]).toBe('write opened');
+
+    resetWorkspace();
+    resetSavedMarks();
+    viewStore.getState().resetView();
+    const second = await load();
+    expect(await second.restore(first.tabId)).toMatchObject({ ok: true, restored: [a, b] });
+    expect(model().workspace.documents[a]?.pages[0]?.rotation).toBe(90);
+  });
+
   it('restores a session kept in a database of version 1, before the view record', async () => {
     const first = await load();
     const [a, b] = (await openFixtures()) as [DocumentId, DocumentId];

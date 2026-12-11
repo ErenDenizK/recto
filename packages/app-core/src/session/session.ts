@@ -10,8 +10,9 @@
  *    and `beforeunload` asks while any document has changes.
  * 2. Starts noting saved marks (`watchSavedMarks`): the dirty flag is the manifest's `changed`.
  * 3. Starts the writer: every history change, and the page shown in each document, is kept
- *    within 2 s, and at once when the page is hidden or left. A change of the view alone (a
- *    page, the active document, a save's file facts) writes only the small view record (PF-28).
+ *    within 2 s, and at once when the page is about to be left (`beforeunload`, PF-30) or
+ *    hidden. A change of the view alone (a page, the active document, a save's file facts)
+ *    writes only the small view record (PF-28).
  * 4. Installs the `beforeunload` rule: ask only while some document has changes and either a
  *    change is not on the device yet or storage is not persistent.
  *
@@ -164,6 +165,10 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
     return writer.pending || status.getState().persisted !== true;
   };
   const onBeforeUnload = (event: BeforeUnloadEvent): void => {
+    // The write starts here, not at `pagehide`: the page lives until the next one answers, and
+    // a write opened now lands; one begun at `pagehide` dies with the page (PF-30). The question
+    // below still covers it, as it is not on the device yet.
+    writer?.leave();
     if (!shouldWarnBeforeUnload()) return;
     event.preventDefault();
     // Older engines (Safari before 17) show the prompt only when returnValue is set.
@@ -238,12 +243,14 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
   });
   // A save changes what the file holds: the view record's `changed` and `writtenOver`.
   const offSaved = savedStore.subscribe(() => active.noteChange('view'));
-  const flushNow = () => void active.flush();
+  // Hidden, the page lives on (a phone may kill it later); `pagehide` is the last chance where
+  // no `beforeunload` came (PF-30).
+  const leaveNow = () => active.leave();
   const onVisibility = () => {
-    if (globalThis.document?.visibilityState === 'hidden') flushNow();
+    if (globalThis.document?.visibilityState === 'hidden') void active.flush();
   };
   globalThis.document?.addEventListener('visibilitychange', onVisibility);
-  globalThis.addEventListener?.('pagehide', flushNow);
+  globalThis.addEventListener?.('pagehide', leaveNow);
 
   /** Holds the lock of a kept session for `task`, so no other tab takes it meanwhile. */
   const withClaim = async <T>(
@@ -318,7 +325,7 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
       offView();
       offSaved();
       globalThis.document?.removeEventListener('visibilitychange', onVisibility);
-      globalThis.removeEventListener?.('pagehide', flushNow);
+      globalThis.removeEventListener?.('pagehide', leaveNow);
       active.stop();
       await active.whenIdle();
       storage.close();
