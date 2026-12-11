@@ -3,6 +3,7 @@
  * rule 6: what cannot be done is said plainly). The core decides (a verdict, a commit plan);
  * this words it. Nothing here explains more than the one line (DSN-100).
  */
+import type { ImageRefusal } from '@pdf-editor/app-core/images';
 import type { TextRefusal, TextVerdict } from '@pdf-editor/app-core/text-edit';
 
 import { getLocale, m } from '../i18n';
@@ -94,5 +95,21 @@ export function noteWords(note: Note): {
       };
     case 'failed':
       return { message: m.edit_failed(), choices: [] };
+  }
+}
+
+/** Why an image change was refused, in one sentence (DSN-112); the image is as it was. */
+export function imageRefusalWords(refusal: ImageRefusal): string {
+  switch (refusal) {
+    case 'unsupported-format':
+      return m.edit_image_unsupported();
+    case 'too-large':
+      return m.edit_image_too_large();
+    case 'not-editable':
+      return m.edit_image_not_editable();
+    case 'stale':
+      return m.edit_image_stale();
+    case 'interrupted':
+      return m.edit_image_interrupted();
   }
 }

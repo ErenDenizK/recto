@@ -75,12 +75,13 @@ import {
   openAt,
   openParagraph,
   openRun,
+  pageTargets,
   type Place,
   refuse,
   settled,
   textPages,
 } from './state';
-import { pageRefusal, type Target, targetsOf, targetText } from './targets';
+import { pageRefusal, type Target, targetText } from './targets';
 
 type Rect = ParagraphBlock['box'];
 
@@ -130,18 +131,8 @@ function SourceTextLayer({
   // The page's targets at its current revision (an edit makes new ones).
   useEffect(() => {
     let live = true;
-    const pages = textPages();
-    void Promise.allSettled([
-      pages.pageParagraphs(sourceId, index),
-      pages.pageRuns(sourceId, index),
-    ]).then(([blocks, runs]) => {
-      if (!live) return;
-      setTargets(
-        targetsOf(
-          blocks.status === 'fulfilled' ? blocks.value : [],
-          runs.status === 'fulfilled' ? runs.value : [],
-        ),
-      );
+    void pageTargets(sourceId, index).then((read) => {
+      if (live) setTargets(read);
     });
     return () => {
       live = false;
