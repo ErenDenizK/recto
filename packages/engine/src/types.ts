@@ -1028,6 +1028,8 @@ export interface LocatedRun extends TextRunRef {
   readonly font: TextRunFont;
   /** Text render mode (Tr); 3 is invisible (OCR layers). */
   readonly renderMode: number;
+  /** Editing the run would rewrite a stream that draws text as a clip (PF-29): refused. */
+  readonly textClip?: true;
   /** Marked-content id of the object, when it is tagged content. */
   readonly mcid?: number;
   /** The text is drawn by a Form XObject (`objectPath.length > 1`). */
@@ -1093,7 +1095,10 @@ export type TextEditHonesty =
  * - `clipped`: the text is clipped and the edit would re-create glyphs outside the clip
  *   (new objects cannot carry the clip), so they would become visible;
  * - `unreadable-encoding`: the original character codes of the text could not be read from
- *   the content stream, so the kept glyphs cannot be re-created exactly.
+ *   the content stream, so the kept glyphs cannot be re-created exactly;
+ * - `text-clip`: the edit would rewrite a content stream that draws text as a clip (render
+ *   modes 4–7), and PDFium's writer drops text clips, so what they clip would cover the page
+ *   (PF-29, `text-edit/text-clip.ts`).
  */
 export type TextEditBlocker =
   | 'type3'
@@ -1103,7 +1108,8 @@ export type TextEditBlocker =
   | 'nested-form'
   | 'shared-form'
   | 'clipped'
-  | 'unreadable-encoding';
+  | 'unreadable-encoding'
+  | 'text-clip';
 
 /**
  * Why tier 2 (the original font) cannot take the replacement. Besides the font reasons:
@@ -1337,10 +1343,14 @@ export type ParagraphAlign = 'left' | 'right' | 'center' | 'justify';
 /**
  * Why paragraph mode is not offered for a block (it stays editable per line where the run
  * allows it): a run blocker (`TextEditBlocker`: Type 3, text without a font drawn as paths,
- * invisible, vertical, nested forms), or a drop cap (a large initial spanning several lines).
+ * invisible, vertical, nested forms, a text clip on the page), or a drop cap (a large initial
+ * spanning several lines).
  */
 export type ParagraphRefusal =
-  | Extract<TextEditBlocker, 'type3' | 'paths' | 'invisible' | 'vertical' | 'nested-form'>
+  | Extract<
+      TextEditBlocker,
+      'type3' | 'paths' | 'invisible' | 'vertical' | 'nested-form' | 'text-clip'
+    >
   | 'drop-cap';
 
 /**

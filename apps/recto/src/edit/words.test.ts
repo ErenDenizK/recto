@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { getLocale, m } from '../i18n';
-import { noteOfVerdict, noteWords } from './words';
+import { noteOfRefusal, noteOfVerdict, noteWords } from './words';
 
 describe('noteOfVerdict', () => {
   test('says nothing when the document font writes the text', () => {
@@ -16,6 +16,18 @@ describe('noteOfVerdict', () => {
     expect(noteOfVerdict({ kind: 'refused', reason: 'not-editable', missing: ['x'] })).toEqual({
       kind: 'refused',
       missing: [],
+    });
+  });
+
+  test('says a page keeps its design rather than "cannot be edited" for a text clip (PF-29)', () => {
+    expect(noteOfVerdict({ kind: 'refused', reason: 'text-clip', missing: [] })).toEqual({
+      kind: 'keeps-design',
+    });
+    expect(noteOfRefusal('text-clip')).toEqual({ kind: 'keeps-design' });
+    expect(noteOfRefusal('type3')).toEqual({ kind: 'refused', missing: [] });
+    expect(noteWords({ kind: 'keeps-design' })).toEqual({
+      message: m.edit_refused_design(),
+      choices: [],
     });
   });
 
