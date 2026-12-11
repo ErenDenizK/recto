@@ -19,25 +19,38 @@
  * - **Inset.** The frame floats pieces over the top and bottom edges; `insetY` keeps that much
  *   room above the first page and below the last (DSN-105), so at either end no page sits under
  *   them. Fit page fits between the insets.
+ * - **Landing.** A scroll request of the view store (a find hit, DSN-111) is landed with the
+ *   core's jump (`jumpScroll`: eased near, faded through far, at once under reduced motion); a
+ *   region to reveal is brought minimally between the insets (`revealScroll`). A wheel or a
+ *   press takes the scroll back from a running jump.
  */
 import { RENDER_PRIORITY } from '@pdf-editor/app-core/engine';
 import { attachPinch, attachWheelZoom } from '@pdf-editor/app-core/motion';
+import { revealScroll } from '@pdf-editor/app-core/search';
 import {
+  cancelJump,
   createZoomController,
   documentFingerprint,
+  jumpScroll,
+  jumpTarget,
   MAX_ZOOM,
   MIN_ZOOM,
+  type PageFrame,
   pageFrame,
   type Point,
   recallPosition,
   rememberPosition,
+  type ScrollRequest,
   setDocumentReader,
+  userRectToCss,
   viewStore,
   type ZoomRest,
 } from '@pdf-editor/app-core/viewer';
 import {
   activeDocument,
   pageGeometry,
+  type Rotation,
+  type Size,
   type VirtualDocument,
   type Workspace,
   workspaceDocumentReader,
@@ -49,6 +62,7 @@ import { m } from '../i18n';
 import {
   type Anchor,
   anchorAt,
+  type Box,
   type ColumnLayout,
   fitZooms,
   layoutColumn,
@@ -85,6 +99,27 @@ function insetColumn(layout: ColumnLayout, insetY: number): ColumnLayout {
     width: layout.width,
     height: layout.height + 2 * extra,
   };
+}
+
+/** The overlay frame of page `i` laid at `box`. */
+function frameOf(
+  doc: VirtualDocument,
+  geometry: readonly { readonly size: Size; readonly rotation: Rotation }[],
+  i: number,
+  box: Box,
+): PageFrame | undefined {
+  const page = doc.pages[i];
+  const pt = geometry[i]?.size;
+  if (page === undefined || pt === undefined) return undefined;
+  const source = page.ref.kind === 'source' ? page.ref : undefined;
+  return pageFrame({
+    sourceId: source?.source,
+    sourceIndex: source?.index ?? 0,
+    sizePt: pt,
+    rotation: geometry[i]?.rotation ?? page.rotation,
+    cssScale: box.width / pt.width,
+    page,
+  });
 }
 
 /** The reader of the workspace's active document; nothing while no document is open. */
@@ -139,12 +174,12 @@ function DocumentColumn({
     [sizes, shownZoom, dpr, size.width, insetY],
   );
   const fingerprint = documentFingerprint(ws, doc);
-  const overlaid = usePageOverlay() !== null;
+  const overlaid = usePageOverlay();
 
   // What the event handlers and the zoom controller read: this render's values.
-  const live = useRef({ layout, sizes, size, dpr, shownZoom, fits, insetY });
+  const live = useRef({ layout, sizes, size, dpr, shownZoom, fits, insetY, geometry, doc });
   useLayoutEffect(() => {
-    live.current = { layout, sizes, size, dpr, shownZoom, fits, insetY };
+    live.current = { layout, sizes, size, dpr, shownZoom, fits, insetY, geometry, doc };
   });
 
   /** The point a zoom change keeps in place; else the viewport's centre (`centre`). */
@@ -456,6 +491,54 @@ function DocumentColumn({
     };
   }, [sync, show, settleLayer]);
 
+  // Scroll requests (a find hit): landed with the core's jump; a wheel or a press takes over.
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const land = (request: ScrollRequest) => {
+      const { layout: now, insetY: inset, geometry: pages, doc: shown } = live.current;
+      const i = shown.pages.findIndex((page) => page.id === request.pageId);
+      const box = now.boxes[i];
+      if (box === undefined) return;
+      const from = jumpTarget(el) ?? { top: el.scrollTop, left: el.scrollLeft };
+      const frame = request.reveal === undefined ? undefined : frameOf(shown, pages, i, box);
+      let to = { top: box.top - inset, left: from.left };
+      if (frame !== undefined && request.reveal !== undefined) {
+        const r = userRectToCss(frame, request.reveal);
+        to = revealScroll(
+          { top: box.top + r.top, left: box.left + r.left, width: r.width, height: r.height },
+          {
+            scrollTop: from.top,
+            scrollLeft: from.left,
+            insetTop: inset,
+            insetLeft: 0,
+            visibleWidth: el.clientWidth,
+            visibleHeight: el.clientHeight - 2 * inset,
+          },
+        );
+      }
+      if (request.motion === 'instant') {
+        cancelJump(el);
+        el.scrollTop = to.top;
+        el.scrollLeft = to.left;
+      } else void jumpScroll(el, to, { layer: layerRef.current });
+    };
+    const unsubscribe = viewStore.subscribe((now, was) => {
+      if (now.scrollRequest !== null && now.scrollRequest !== was.scrollRequest) {
+        land(now.scrollRequest);
+      }
+    });
+    const takeOver = () => cancelJump(el);
+    el.addEventListener('wheel', takeOver, { passive: true });
+    el.addEventListener('pointerdown', takeOver, { passive: true });
+    return () => {
+      unsubscribe();
+      el.removeEventListener('wheel', takeOver);
+      el.removeEventListener('pointerdown', takeOver);
+      cancelJump(el);
+    };
+  }, []);
+
   const sheets = [];
   for (let i = ranges.mounted.first; i <= ranges.mounted.last; i++) {
     const page = doc.pages[i];
@@ -463,14 +546,8 @@ function DocumentColumn({
     const pt = sizes[i];
     if (page === undefined || box === undefined || pt === undefined) continue;
     const source = page.ref.kind === 'source' ? page.ref : undefined;
-    const frame = pageFrame({
-      sourceId: source?.source,
-      sourceIndex: source?.index ?? 0,
-      sizePt: pt,
-      rotation: geometry[i]?.rotation ?? page.rotation,
-      cssScale: box.width / pt.width,
-      page,
-    });
+    const frame = frameOf(doc, geometry, i, box);
+    if (frame === undefined) continue;
     const inView = i >= ranges.visible.first && i <= ranges.visible.last;
     sheets.push(
       <PageSheet

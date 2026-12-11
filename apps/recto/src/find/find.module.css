@@ -1,0 +1,104 @@
+/*
+ * Find (DSN-111): the field inside the top right piece, and the marks over the pages. Sizes are
+ * the stage's custom properties (system.ts `cssVars`), colours the tokens (tokens.css).
+ */
+
+/*
+ * The text field, a C capsule ringed by a hairline as the password field is, with the magnifier
+ * in a C column where the search control stood and the count at its end. Built here for find;
+ * it folds into `design/pieces` as a text-field piece once a second screen needs one.
+ */
+.field {
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  height: var(--C);
+  border-radius: calc(var(--C) / 2);
+  box-shadow: inset 0 0 0 1px var(--hair);
+  color: var(--ink);
+  cursor: text;
+}
+/* Its focus ring inside its edge, as the password field's. */
+.field:focus-within {
+  box-shadow: inset 0 0 0 2px var(--accent-mid);
+}
+.lead {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--C);
+  height: var(--C);
+}
+.input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: var(--type-ui);
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.input::placeholder {
+  color: var(--ink-2);
+  opacity: 1;
+}
+.count {
+  flex: none;
+  padding: 0 16px 0 8px;
+  color: var(--ink-2);
+  font: var(--type-ui);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.count:empty {
+  padding: 0 8px 0 0;
+}
+/* What the count says, for assistive technology only. */
+.said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/*
+ * The marks: the mid blue, the same by day and night (the paper is white in both), at 30 % over
+ * each match, so the text under it reads on white paper and the mark shows on a dark page. The
+ * current match is fuller and ringed, so it differs by shape and not by colour alone.
+ */
+.marks {
+  position: absolute;
+  pointer-events: none;
+}
+.mark {
+  position: absolute;
+  margin: -1px;
+  padding: 1px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent-mid) 30%, transparent);
+}
+.mark[data-current] {
+  background: color-mix(in srgb, var(--accent-mid) 45%, transparent);
+  outline: 2px solid var(--accent-mid);
+  outline-offset: 1px;
+}
+
+@media (forced-colors: active) {
+  .field:focus-within {
+    outline: 2px solid Highlight;
+  }
+  .mark {
+    outline: 1px solid Highlight;
+  }
+  .mark[data-current] {
+    outline: 3px solid Highlight;
+  }
+}

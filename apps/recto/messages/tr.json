@@ -139,5 +139,12 @@
   "edit_tighten": "Sıkıştır",
   "edit_shrink": "Küçült",
   "edit_overlap": "Üst üste bindir",
-  "edit_failed": "Değişiklik yazılamadı. Metniniz duruyor."
+  "edit_failed": "Değişiklik yazılamadı. Metniniz duruyor.",
+  "find_field": "Belgede bul",
+  "find_previous": "Önceki eşleşme",
+  "find_next": "Sonraki eşleşme",
+  "find_close": "Bulmayı kapat",
+  "find_count": "Eşleşme {current} / {total}",
+  "find_none": "Eşleşme yok",
+  "find_failed": "Aranamadı"
 }

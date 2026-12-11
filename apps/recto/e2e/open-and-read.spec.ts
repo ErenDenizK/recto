@@ -974,7 +974,7 @@ test('Tab goes through the controls in visual order; Mod+O opens the picker', as
   // Save is disabled while everything is in the file (DSN-110).
   expect(order).toEqual(['mode', 'cluster', 'pill']);
   // Disabled controls say what they are and are not reached.
-  await expect(page.getByRole('button', { name: 'Find' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Find' })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Saved' })).toBeDisabled();
 });
 
