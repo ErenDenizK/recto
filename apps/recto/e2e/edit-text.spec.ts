@@ -52,7 +52,7 @@ async function committed(page: Page): Promise<void> {
   await expect(editor(page)).toHaveCount(0, { timeout: 20_000 });
 }
 
-test('the edit mode shows every tool and only edit text works', async ({ page }) => {
+test('the edit mode shows every tool and only edit text and images work', async ({ page }) => {
   await openFixture(page);
   await expect(rail(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
@@ -70,7 +70,6 @@ test('the edit mode shows every tool and only edit text works', async ({ page })
     'shapes',
     'eraser',
     'select',
-    'image',
     'sign',
   ]) {
     await expect(rail(page).locator(`[data-tool="${tool}"]`)).toBeDisabled();
