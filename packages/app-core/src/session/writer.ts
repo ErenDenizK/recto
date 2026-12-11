@@ -97,7 +97,10 @@ export class SnapshotWriter {
   private unsaved = false;
   /** A write of a change to the documents has begun and not landed yet. */
   private landing = false;
-  /** Sources known to be stored: read from the store or written by this writer (PF-30). */
+  /**
+   * Sources known to be stored: those this tab's stored manifest names, which no sweep removes
+   * while it is stored (PF-30). Empty while it has none.
+   */
   private stored: ReadonlySet<string> = new Set();
   /** Something changed since the last write was queued. */
   private dirty = false;
@@ -172,9 +175,12 @@ export class SnapshotWriter {
   /**
    * The page is about to be left (`beforeunload`, `pagehide`; PF-30): flushes so that the write
    * opens its transaction before this task ends, reading nothing first, as a write that waits
-   * for any answer is lost when the page goes. Where it cannot (a write or clear already queued,
-   * a source not known to be stored, no connection open), it flushes as usual: that write may
-   * be lost, and `pending` stays true until it lands, so the leave question covers it.
+   * for any answer is lost when the page goes. That holds only when the queue is empty: behind
+   * a queued write or clear it opens its transaction once they finish, which a page that goes
+   * meanwhile never reaches. Where it cannot write at once (a source not named by this tab's
+   * stored manifest, a restore being taken over, no connection open), it writes as usual,
+   * reading first. Either may be lost; `pending` stays true until it lands, so the leave
+   * question covers it.
    */
   leave(): void {
     void this.flushWith(true);
@@ -310,6 +316,7 @@ export class SnapshotWriter {
           await (atOnce?.(change) ?? storage.commit(change));
         }
         this.hasManifest = false;
+        this.stored = new Set();
       } else {
         // At once only when no source bytes are to be written: they come from the engine.
         const landing =
@@ -327,9 +334,10 @@ export class SnapshotWriter {
             sources.push({ id: facts.id, blob });
           }
           await storage.commit({ put: [record(manifest), ...kept], remove: removed, sources });
-          this.stored = new Set([...stored, ...sources.map((s) => s.id)]);
         }
         this.hasManifest = true;
+        // The commit swept every source no manifest names: only this manifest's are sure.
+        this.stored = new Set(manifest.sources.map((s) => s.id));
         // At the first change, never awaited: Firefox answers persist() only once the person
         // answers its permission prompt, which may be never.
         if (manifest.documents.some((d) => d.changed)) this.askPersistence();
