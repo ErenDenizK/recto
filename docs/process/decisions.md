@@ -226,6 +226,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-110](decisions/design.md) | Save is the one button (Save/Saved); more menu: copy, language, appearance, forget, close; restore is silent | In force | 2026-12-11 |
 | [DSN-111](decisions/design.md) | Find grows out of the search control: field, previous, next, close in one row; quiet marks, the current ringed | In force | 2026-12-11 |
 | [DSN-112](decisions/design.md) | Image tool: outlined images, a box with eight handles, one bottom-band pill (Add image; Replace, Delete) | In force | 2026-12-11 |
+| [DSN-114](decisions/design.md) | Sign tool: a card to make a signature once, a tap to place the default, a corner-only box, one pill (Signatures; Delete) | In force | 2026-12-11 |
 
 ## Motion
 
