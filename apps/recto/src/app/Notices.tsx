@@ -11,7 +11,7 @@ import type { PasswordRequest } from '@pdf-editor/app-core/workspace';
 import { answerPassword } from '@pdf-editor/app-core/workspace';
 import { useEffect, useRef, useState } from 'react';
 
-import { Button, CARD_W, EDGE, IconClose, IconInfo, snap, useStage } from '../design';
+import { Button, CARD_W, EDGE, IconClose, IconInfo, IconLock, snap, useStage } from '../design';
 import { m } from '../i18n';
 import type { OpenFailure } from '../reader/open';
 import styles from './shell.module.css';
@@ -83,7 +83,11 @@ export function NoticeLine({ notice, top, onRetry, onDismiss }: NoticeLineProps)
   );
 }
 
-/** The password card: centred where the opening card stands. */
+/**
+ * The password card, centred where the opening card stands, in the notice line's grammar: an
+ * icon column C wide, one text line after it (the title, the file, the typed password, an error
+ * all start there), and one row of C for the answer whose right end is the primary.
+ */
 interface PasswordCardProps {
   readonly request: PasswordRequest;
   /** More files wait behind this one: its second action skips it ("Skip"), else "Cancel". */
@@ -126,34 +130,29 @@ export function PasswordCard({ request, waiting }: PasswordCardProps) {
         answerPassword(request.id, password);
       }}
     >
-      <h2 id="password-title" className={styles.formTitle}>
-        {m.reader_password_title()}
-      </h2>
-      <p className={styles.formText}>{m.reader_password_description({ name: request.fileName })}</p>
-      <div className={styles.field}>
-        <label className={styles.fieldLabel} htmlFor="password-field">
-          {m.reader_password_label()}
-        </label>
+      {/* What is asked, and of which file: a notice line's icon column and text line. */}
+      <div className={styles.formHead}>
+        <IconLock />
+        <h2 id="password-title" className={styles.formTitle}>
+          {m.reader_password_title()}
+        </h2>
+        <p className={styles.formText}>
+          {m.reader_password_description({ name: request.fileName })}
+        </p>
+      </div>
+      {/* The answer in one row: the field, then the quiet way out, then the one primary. */}
+      <div className={styles.formRow}>
         <input
           ref={input}
-          id="password-field"
           className={styles.input}
           type="password"
           autoComplete="off"
+          aria-label={m.reader_password_label()}
           value={password}
           aria-invalid={request.incorrect || undefined}
           aria-describedby={request.incorrect ? 'password-error' : undefined}
           onChange={(event) => setPassword(event.target.value)}
         />
-        {/* A wrong password is the field's error: under it, and tied to it. */}
-        {request.incorrect ? (
-          <p id="password-error" className={styles.formError} role="alert">
-            <IconInfo />
-            {m.reader_password_incorrect()}
-          </p>
-        ) : null}
-      </div>
-      <div className={styles.actions}>
         <button
           type="button"
           className={styles.quiet}
@@ -163,6 +162,13 @@ export function PasswordCard({ request, waiting }: PasswordCardProps) {
         </button>
         <Button type="submit">{m.reader_password_open()}</Button>
       </div>
+      {/* A wrong password is the field's error: under it, and tied to it. */}
+      {request.incorrect ? (
+        <p id="password-error" className={styles.formError} role="alert">
+          <IconInfo />
+          {m.reader_password_incorrect()}
+        </p>
+      ) : null}
     </form>
   );
 }

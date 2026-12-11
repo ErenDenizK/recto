@@ -191,8 +191,7 @@
 .row:focus-visible,
 .dismiss:focus-visible,
 .lineAction:focus-visible,
-.quiet:focus-visible,
-.input:focus-visible {
+.quiet:focus-visible {
   outline: 2px solid var(--accent-mid);
   outline-offset: 2px;
 }
@@ -244,12 +243,27 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-/* The password card: its padding is half a piece, so the content sits concentric with its corner. */
+/* The password card: padding and rows as the opening card's (pad, C), so its controls sit
+   concentric with its corners; the icon column and the text line as a notice line's. */
 .form {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: calc(var(--T) / 2);
+  gap: var(--gap-in);
+  padding: var(--pad);
+}
+.formHead,
+.formError {
+  display: grid;
+  grid-template-columns: var(--C) minmax(0, 1fr);
+  column-gap: 0;
+  row-gap: 4px;
+  margin: 0;
+  padding-block: calc((var(--C) - 20px) / 2);
+}
+.formHead > svg,
+.formError > svg {
+  justify-self: center;
+  color: var(--ink-2);
 }
 .formTitle {
   margin: 0;
@@ -257,44 +271,42 @@
   font-weight: 600;
 }
 .formText {
+  grid-column: 2;
   margin: 0;
   color: var(--ink-2);
+  overflow-wrap: anywhere;
 }
-.formError {
+.formRow {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
+  gap: var(--gap-in);
 }
-.field {
-  display: grid;
-  gap: 8px;
-}
-.fieldLabel {
-  font: var(--type-small);
-  color: var(--ink-2);
-}
+/* The field begins under the icon column; what is typed begins on the text line. */
 .input {
+  flex: 1 1 auto;
   box-sizing: border-box;
+  min-width: 0;
   height: var(--C);
-  padding: 0 16px;
+  padding: 0 16px 0 var(--C);
   border: 0;
   border-radius: calc(var(--C) / 2);
-  background: var(--ground);
+  background: none;
   box-shadow: inset 0 0 0 1px var(--hair);
   color: var(--ink);
   font: var(--type-ui);
   user-select: text;
   -webkit-user-select: text;
 }
-.actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--gap-out);
+/* Its focus ring inside its edge: outside it, 4 from the card's, it would crowd the corner. */
+.input:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent-mid);
 }
-/* At least two controls wide, so a short word ("Aç") does not read as a circle. */
-.actions > * {
+/* C tall like the field; at least two controls wide, so a short word ("Aç") is not a circle. */
+.formRow > :is(button) {
+  flex: none;
   min-width: calc(2 * var(--C) + var(--gap-in));
+  height: var(--C);
+  border-radius: calc(var(--C) / 2);
 }
 .quiet {
   height: var(--T);
