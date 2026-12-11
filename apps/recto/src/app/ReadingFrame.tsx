@@ -8,9 +8,9 @@
  *
  * The mode pill's middle button opens the edit mode (DSN-109), which brings its rail and
  * leaves any open editor before another mode comes. Pages opens the pages mode, whose pieces
- * stand where the page pill does (DSN-108). What is not built yet is shown disabled, never faked
- * (DSN-105): find, named in its tooltip; its lane enables it. The page pill's zoom steps as the
- * prototype's does (`nextPillZoom`).
+ * stand where the page pill does (DSN-108). The search control opens find (DSN-111): the piece
+ * it stands on turns into find's row, growing to the left from its right end, until find closes.
+ * The page pill's zoom steps as the prototype's does (`nextPillZoom`).
  *
  * Save (DSN-110) is the one solid button: "Save" while the document holds changes its file does
  * not, which is the one place the unsaved state shows. When everything is in the file it gives
@@ -53,6 +53,7 @@ import {
   useStage,
 } from '../design';
 import pieceStyles from '../design/pieces/pieces.module.css';
+import { FindControls, findPlace, useFind } from '../find';
 import { getLocale, m } from '../i18n';
 import { PagesFrame } from '../pages';
 import { useStore } from '../reader/use-store';
@@ -170,6 +171,12 @@ export function ReadingFrame({
         .then((left) => left && onMode(next));
     }
   };
+  // The open piece is find's, without the more menu: its fill goes with it.
+  const find = useFind({
+    inPages: mode === 'pages',
+    toReading: () => switchMode('read'),
+    onShow: () => setMenuOpen(false),
+  });
 
   // The capsules are as long as their longest text, so the pill keeps its size as pages turn.
   const pillItems = pagePillItems(`${pageCount} / ${pageCount}`, percent(MAX_ZOOM));
@@ -192,6 +199,9 @@ export function ReadingFrame({
   const brandItems: Item[] = [word, DIV, { kind: 'cap', len: nameCap }];
   const brand = { ...f.brand, w: runLength(s, brandItems) };
   const beneath = usePageBeneath(brand);
+  const cluster = find.open
+    ? findPlace(s, f.cluster, f.mode)
+    : { rect: f.cluster, items: CLUSTER_ITEMS, field: 0 };
 
   return (
     <>
@@ -225,23 +235,29 @@ export function ReadingFrame({
 
       <Piece
         name="cluster"
-        label={m.document_label()}
-        rect={f.cluster}
-        items={CLUSTER_ITEMS}
+        label={find.open ? m.find() : m.document_label()}
+        rect={cluster.rect}
+        items={cluster.items}
         selected={[menuOpen ? 1 : null]}
       >
-        <IconButton label={m.find()} disabled>
-          <IconSearch />
-        </IconButton>
-        <Menu
-          label={m.more()}
-          icon={<IconMore />}
-          piece={f.cluster}
-          pieceName="cluster"
-          opener={itemRect(s, f.cluster, CLUSTER_ITEMS, 1, false)}
-          rows={menuRows}
-          onOpenChange={setMenuOpen}
-        />
+        {find.open ? (
+          <FindControls field={cluster.field} fieldRef={find.field} onClose={find.close} />
+        ) : (
+          <>
+            <IconButton label={m.find()} onClick={find.show} data-find-toggle="">
+              <IconSearch />
+            </IconButton>
+            <Menu
+              label={m.more()}
+              icon={<IconMore />}
+              piece={f.cluster}
+              pieceName="cluster"
+              opener={itemRect(s, f.cluster, CLUSTER_ITEMS, 1, false)}
+              rows={menuRows}
+              onOpenChange={setMenuOpen}
+            />
+          </>
+        )}
       </Piece>
 
       {save === 'saved' ? (

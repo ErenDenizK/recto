@@ -1,0 +1,205 @@
+/**
+ * Find (DSN-111), against the built app: the search control and Mod+F open the field in the top
+ * right piece, matches are marked on the pages with a count, Enter, Shift+Enter, F3 and the
+ * controls step and the reader lands on each, Escape closes it with focus back where it was and
+ * the marks gone; Turkish case, decomposed letters and a query across a line break match; the
+ * pages mode hands find back to reading; the edit mode keeps its text layer under the marks; the
+ * piece stays on the top bar's line and clear of the mode pill at desktop and tablet size; a
+ * 400-page document is searched to its full count.
+ *
+ * The search reads the engine's page text, so this spec runs the engine; nothing waits on its
+ * pixels.
+ */
+import { readFileSync } from 'node:fs';
+
+import { expect, type Page, test } from '@playwright/test';
+
+import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
+
+const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+const FIXTURES = new URL('../../../test/fixtures/', import.meta.url);
+
+const VIEWPORT = {
+  pointer: { width: 1440, height: 900 },
+  touch: { width: 1180, height: 820 },
+} as const;
+
+test.use({
+  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
+  deviceScaleFactor: 1,
+  locale: 'en-US',
+  viewport: VIEWPORT.pointer,
+});
+
+const viewport = (page: Page) => page.locator('[data-reader-viewport]');
+const field = (page: Page) => page.locator('[data-find-field]');
+const count = (page: Page) => page.locator('[data-find-count]');
+const marks = (page: Page) => page.locator('[data-find-marks] > span');
+const current = (page: Page) => page.locator('[data-find-marks] > span[data-current]');
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+
+async function openSample(page: Page): Promise<void> {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Open the sample' }).click();
+  await viewport(page).waitFor();
+  await expect(page.locator('[data-page-index="0"]')).toBeVisible();
+}
+
+/** Opens a fixture by a drop, as a drag from the desktop would. */
+async function openFixture(page: Page, name: string): Promise<void> {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Open the sample' }).waitFor();
+  await page.evaluate(
+    ({ name, data }) => {
+      const transfer = new DataTransfer();
+      const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+      transfer.items.add(new File([bytes], name, { type: 'application/pdf' }));
+      document.body.dispatchEvent(
+        new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }),
+      );
+    },
+    { name, data: readFileSync(new URL(name, FIXTURES)).toString('base64') },
+  );
+  await expect(page.locator('[data-page-index="0"]')).toBeVisible();
+}
+
+/** The stage's pieces have come to rest. */
+async function settled(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    const el = document.querySelector<HTMLElement & { inspect?: { settled(): boolean } }>(
+      '[data-stage="app"]',
+    );
+    return el?.inspect?.settled() === true;
+  });
+}
+
+test('the search control opens find; matches are marked and counted; Escape closes it', async ({
+  page,
+}) => {
+  await openSample(page);
+  await button(page, 'Find').click();
+  await expect(field(page)).toBeFocused();
+  // While find is open the piece is find's: no more menu beside it.
+  await expect(button(page, 'More')).toHaveCount(0);
+  await expect(button(page, 'Next match')).toBeDisabled();
+
+  await page.keyboard.type('letter');
+  await expect(count(page)).toHaveText('1 / 6');
+  await expect(marks(page).first()).toBeVisible();
+  await expect(current(page)).toHaveCount(1);
+
+  // The first Enter shows the current match (page 2's), the next ones step; the reader lands.
+  await page.keyboard.press('Enter');
+  await expect(viewport(page)).toHaveAttribute('data-current-page', '1');
+  await page.keyboard.press('Enter');
+  await expect(count(page)).toHaveText('2 / 6');
+  await page.keyboard.press('Shift+Enter');
+  await expect(count(page)).toHaveText('1 / 6');
+  await page.keyboard.press('F3');
+  await expect(count(page)).toHaveText('2 / 6');
+  await page.keyboard.press('Control+g');
+  await expect(count(page)).toHaveText('3 / 6');
+  await button(page, 'Previous match').click();
+  await expect(count(page)).toHaveText('2 / 6');
+  await button(page, 'Next match').click();
+  await expect(count(page)).toHaveText('3 / 6');
+
+  // Escape from a control of the piece closes it too; focus goes back to the search control.
+  await page.keyboard.press('Escape');
+  await expect(field(page)).toHaveCount(0);
+  await expect(marks(page)).toHaveCount(0);
+  await expect(button(page, 'Find')).toBeFocused();
+  await expect(button(page, 'More')).toBeVisible();
+});
+
+test('Mod+F opens find from the pages and Escape gives focus back to them', async ({ page }) => {
+  await openSample(page);
+  await viewport(page).focus();
+  await page.keyboard.press('Control+f');
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.type('zzqx');
+  await expect(count(page)).toHaveText('No matches');
+  await expect(button(page, 'Next match')).toBeDisabled();
+  // Mod+F again selects what is typed, so a new query replaces it.
+  await page.keyboard.press('Control+f');
+  await page.keyboard.type('Keeping a light');
+  await expect(count(page)).toHaveText('1 / 1');
+  await page.keyboard.press('Escape');
+  await expect(field(page)).toHaveCount(0);
+  await expect(viewport(page)).toBeFocused();
+});
+
+test('Turkish case, decomposed letters and a line break match as they read', async ({ page }) => {
+  await openSample(page);
+  await page.keyboard.press('Control+f');
+  // "Sarıgül": the dotless ı in capitals, and ü written as u and its mark.
+  for (const query of ['SARIGÜL', 'sarıgül']) {
+    await field(page).fill(query);
+    await expect(count(page)).toHaveText('1 / 3');
+  }
+  // "in / the spring" breaks after "in" on page 2.
+  await field(page).fill('in the spring');
+  await expect(count(page)).toHaveText('1 / 1');
+  await expect(current(page)).toHaveCount(2);
+});
+
+test('the pages mode hands find back to reading; the edit mode keeps its text layer', async ({
+  page,
+}) => {
+  await openSample(page);
+  await button(page, 'Pages').click();
+  await expect(page.locator('[data-pages-grid]')).toBeVisible();
+  await button(page, 'Find').click();
+  await expect(field(page)).toBeFocused();
+  await expect(viewport(page)).toBeVisible();
+  await page.keyboard.type('letter');
+  await expect(count(page)).toHaveText('1 / 6');
+  // Opening the pages mode closes find.
+  await button(page, 'Pages').click();
+  await expect(field(page)).toHaveCount(0);
+
+  await button(page, 'Read').click();
+  await button(page, 'Edit').click();
+  await expect(page.locator('[data-edit-layer]').first()).toBeAttached();
+  await page.keyboard.press('Control+f');
+  await page.keyboard.type('letter');
+  await expect(count(page)).toHaveText('1 / 6');
+  await expect(marks(page).first()).toBeVisible();
+  await expect(page.locator('[data-edit-layer]').first()).toBeAttached();
+  await page.keyboard.press('Escape');
+  await expect(marks(page)).toHaveCount(0);
+  await expect(page.locator('[data-edit-layer]').first()).toBeAttached();
+});
+
+for (const size of ['pointer', 'touch'] as const) {
+  test.describe(size, () => {
+    test.use({ viewport: VIEWPORT[size], hasTouch: size === 'touch' });
+
+    test('find stays on the top bar, clear of the mode pill, its right end where it was', async ({
+      page,
+    }) => {
+      await openSample(page);
+      await settled(page);
+      const piece = page.locator('[data-piece="cluster"]');
+      const closed = await piece.boundingBox();
+      await button(page, 'Find').click();
+      await settled(page);
+      const open = await piece.boundingBox();
+      const mode = await page.locator('[data-piece="mode"]').boundingBox();
+      const save = await page.locator('[data-piece="saved"]').boundingBox();
+      if (!closed || !open || !mode || !save) throw new Error('a piece is missing');
+      expect(open.y).toBe(closed.y);
+      expect(open.height).toBe(closed.height);
+      expect(open.x + open.width).toBe(closed.x + closed.width);
+      expect(open.x).toBeGreaterThanOrEqual(mode.x + mode.width + 8);
+      expect(open.x + open.width + 8).toBeLessThanOrEqual(save.x);
+    });
+  });
+}
+
+test('a 400-page document is searched to its full count', async ({ page }) => {
+  await openFixture(page, 'many-pages.pdf');
+  await page.keyboard.press('Control+f');
+  await page.keyboard.type('7');
+  await expect(count(page)).toHaveText('1 / 80', { timeout: 30_000 });
+});

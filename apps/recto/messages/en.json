@@ -139,5 +139,12 @@
   "edit_tighten": "Tighten",
   "edit_shrink": "Shrink",
   "edit_overlap": "Let it overlap",
-  "edit_failed": "The change could not be written. Your text is still here."
+  "edit_failed": "The change could not be written. Your text is still here.",
+  "find_field": "Find in the document",
+  "find_previous": "Previous match",
+  "find_next": "Next match",
+  "find_close": "Close find",
+  "find_count": "Match {current} of {total}",
+  "find_none": "No matches",
+  "find_failed": "Could not search"
 }
