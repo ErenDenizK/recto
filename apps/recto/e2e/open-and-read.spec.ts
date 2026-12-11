@@ -610,6 +610,7 @@ for (const size of ['pointer', 'touch'] as const) {
       expect(menuRows.filter((r) => !r[3])).toEqual([]);
       await expect(page.getByRole('menuitem')).toHaveText([
         'Save a copy',
+        'Print',
         'Türkçe',
         // The appearance follows the device, which is light: the menu offers night alone.
         'Night',

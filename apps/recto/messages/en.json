@@ -88,6 +88,7 @@
   "save": "Save",
   "save_done": "Saved",
   "save_failed": "{name} could not be saved. Try again.",
+  "print_failed": "{name} could not be printed. Try again.",
   "save_copy": "Save a copy",
   "save_replace_title": "Replace {name}?",
   "save_replace_text": "Your changes are written into this file on your device.",

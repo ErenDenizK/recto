@@ -19,6 +19,8 @@
  *   first time this session (its quiet answer saves a copy instead); through the save picker
  *   where there is one, keeping the file it chose for the next Save; else a download. Save a
  *   copy is in the more menu. A failure is one line.
+ * - **Print** (DSN-113, PF-32), the more menu's row and Mod+P, prints the document as it now
+ *   stands through the browser's print dialog (`print/`); a failure is one line.
  * - **The session** (`app/session.ts`) keeps every change on this device as it is made and
  *   brings the documents back at launch; the stage stays bare until then, so neither the opening
  *   screen nor a restored page before its edits are replayed flashes by. A full device is said
@@ -183,12 +185,26 @@ export function Shell() {
       .then(([session, { forgetAll }]) => forgetAll(session))
       .finally(() => window.location.reload());
   };
+  // Loaded when first used: reading never waits for it.
+  const print = () => {
+    if (doc === undefined) return;
+    setNotice(undefined);
+    const name = doc.title;
+    void import('../print')
+      .then(({ printDocument }) => printDocument(doc.id))
+      .catch(() => 'failed' as const)
+      .then((outcome) => {
+        if (outcome === 'failed') setNotice({ kind: 'print', name });
+      });
+  };
   const flush = () => appSession().then((session) => session.flush());
-  // Without a document the same menu holds what makes sense without one (no copy, no close).
+  // Without a document the same menu holds what makes sense without one (no copy, print or
+  // close).
   const menuRows = moreRows({
     appearance,
     shown: theme,
     onSaveCopy: doc === undefined ? undefined : copy,
+    onPrint: doc === undefined ? undefined : print,
     onForget: () => setQuestion({ kind: 'forget' }),
     onClose: doc === undefined ? undefined : close,
     beforeReload: flush,
@@ -226,11 +242,11 @@ export function Shell() {
     };
   }, []);
 
-  // A drop anywhere on the window opens what was dropped; Mod+O opens the picker; Escape
-  // dismisses a state line.
-  const live = useRef({ pick, save, notice });
+  // A drop anywhere on the window opens what was dropped; Mod+O opens the picker, Mod+P prints;
+  // Escape dismisses a state line.
+  const live = useRef({ pick, save, print, notice });
   useEffect(() => {
-    live.current = { pick, save, notice };
+    live.current = { pick, save, print, notice };
   });
   useEffect(() => {
     let depth = 0;
@@ -266,6 +282,10 @@ export function Shell() {
         // Never the browser's "Save page as": with nothing to save it does nothing.
         event.preventDefault();
         live.current.save();
+      } else if (mod(event, 'p') && !event.shiftKey) {
+        // Never the browser's print of the app: with no document it does nothing.
+        event.preventDefault();
+        live.current.print();
       } else if (event.key === 'Escape' && live.current.notice !== undefined) {
         setNotice(undefined);
       }

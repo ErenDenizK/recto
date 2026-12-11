@@ -88,6 +88,7 @@
   "save": "Kaydet",
   "save_done": "Kaydedildi",
   "save_failed": "{name} kaydedilemedi. Tekrar deneyin.",
+  "print_failed": "{name} yazdırılamadı. Tekrar deneyin.",
   "save_copy": "Kopya kaydet",
   "save_replace_title": "{name} dosyasının üzerine yazılsın mı?",
   "save_replace_text": "Değişiklikleriniz cihazınızdaki bu dosyaya yazılır.",
