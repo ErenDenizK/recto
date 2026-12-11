@@ -5,7 +5,7 @@
  * the marks gone; Turkish case, decomposed letters and a query across a line break match; the
  * pages mode hands find back to reading; the edit mode keeps its text layer under the marks; the
  * piece stays on the top bar's line and clear of the mode pill at desktop and tablet size; a
- * 400-page document is searched to its full count.
+ * 400-page document is searched to its full count; an edit, its undo and its redo search again.
  *
  * The search reads the engine's page text, so this spec runs the engine; nothing waits on its
  * pixels.
@@ -202,4 +202,42 @@ test('a 400-page document is searched to its full count', async ({ page }) => {
   await page.keyboard.press('Control+f');
   await page.keyboard.type('7');
   await expect(count(page)).toHaveText('1 / 80', { timeout: 30_000 });
+});
+
+test('an edit, its undo and its redo search again; the chosen match stays where it was', async ({
+  page,
+}) => {
+  await openFixture(page, 'markdown-source.pdf');
+  await button(page, 'Edit').click();
+  const heading = page.getByRole('button', { name: /^Edit text: Why fixtures matter/ });
+  await expect(heading).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press('Control+f');
+  await page.keyboard.type('fixture');
+  await expect(count(page)).toHaveText('1 / 6');
+  // The fifth match ("What a good fixture has"), chosen: it comes after the edited heading.
+  for (const _ of [1, 2, 3, 4, 5]) await page.keyboard.press('Enter');
+  await expect(count(page)).toHaveText('5 / 6');
+  const chosen = await current(page).boundingBox();
+
+  const box = await heading.boundingBox();
+  if (!box) throw new Error('The heading has no box');
+  await page.mouse.click(box.x + box.width - 3, box.y + box.height / 2);
+  await expect(page.locator('[data-edit-field]')).toBeFocused();
+  await page.keyboard.type(' fixture');
+  await page.keyboard.press('Escape');
+  // The new word is a match before the chosen one, which stays current where it was.
+  await expect(count(page)).toHaveText('6 / 7', { timeout: 20_000 });
+  await expect(marks(page)).toHaveCount(7);
+  expect(await current(page).boundingBox()).toEqual(chosen);
+
+  await page
+    .locator('[data-piece="rail"]')
+    .getByRole('button', { name: 'Undo', exact: true })
+    .click();
+  await expect(count(page)).toHaveText('5 / 6', { timeout: 20_000 });
+  await expect(marks(page)).toHaveCount(6);
+  expect(await current(page).boundingBox()).toEqual(chosen);
+  await page.keyboard.press('Control+Shift+Z');
+  await expect(count(page)).toHaveText('6 / 7', { timeout: 20_000 });
+  expect(await current(page).boundingBox()).toEqual(chosen);
 });

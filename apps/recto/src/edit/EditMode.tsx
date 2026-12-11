@@ -10,10 +10,11 @@
  *   their tooltips, never faked (DSN-105).
  * - **Undo and redo** (the rail's, Mod+Z, Shift+Mod+Z, Ctrl+Y) leave an open editor first (its
  *   text is committed, so undo then takes it back as one step) and walk content edits only.
- * - **The piece** holds the editor's one line and the choices that answer it, beside the block
- *   it speaks for (`piecePlace`). Only what the core can do is offered: it has no control of
- *   size, colour, weight or alignment (the engine writes the paragraph's own styles only), so
- *   the piece shows when there is something to say or choose, and not otherwise.
+ * - **The piece** holds the editor's one line and the choices that answer it, in the frame's
+ *   bottom band (`piecePlace`), so it never covers the text being worked on. Only what the core
+ *   can do is offered: it has no control of size, colour, weight or alignment (the engine
+ *   writes the paragraph's own styles only), so the piece shows when there is something to say
+ *   or choose, and not otherwise.
  */
 import { Toolbar } from '@base-ui/react/toolbar';
 import { viewStore } from '@pdf-editor/app-core/viewer';
@@ -99,7 +100,8 @@ async function step(direction: 'undo' | 'redo'): Promise<void> {
   }
 }
 
-export function EditMode() {
+/** The page pill's place: the editor's piece stands on its line. */
+export function EditMode({ pill }: { readonly pill: Rect }) {
   const history = useStore(workspaceStore, (s) => s.history);
   const edit = useStore(editStore, (s) => s);
   const open = edit.editor !== null && !edit.editor.settling;
@@ -182,7 +184,7 @@ export function EditMode() {
           <IconRedo />
         </IconButton>
       </Rail>
-      <NotePiece />
+      <NotePiece pill={pill} />
     </>
   );
 }
@@ -243,13 +245,15 @@ function useAnchor(watching: boolean): Rect | null {
   return watching ? rect : null;
 }
 
-/** The editor's one line and its choices, beside the block it speaks for. */
-function NotePiece() {
+/** The editor's one line and its choices, in the bottom band while its block is in view. */
+function NotePiece({ pill }: { readonly pill: Rect }) {
   const { sys: s } = useStage();
   const dock = useDock();
   const edit = useStore(editStore, (state) => state);
   const note = noteNow(edit);
-  const anchor = useAnchor(note !== null);
+  // A page's own refusal speaks for no block: it shows while the page is in view.
+  const anchored = edit.editor !== null || edit.refused !== null;
+  const anchor = useAnchor(note !== null && anchored);
   const words = note === null ? null : noteWords(note);
   const message = words?.message ?? '';
 
@@ -267,11 +271,11 @@ function NotePiece() {
       <p className={styles.status} role="status">
         {message}
       </p>
-      {words !== null && anchor !== null ? (
+      {words !== null && (anchor !== null || !anchored) ? (
         <Piece
           name="edit"
           label={m.edit_piece()}
-          rect={piecePlace(s, anchor, runLength(s, items), {
+          rect={piecePlace(s, anchor, runLength(s, items), pill, {
             rect: rail(s, dock, RAIL_ITEMS),
             dock,
           })}

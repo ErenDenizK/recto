@@ -23,14 +23,14 @@
   transition: box-shadow var(--dur-quick) var(--ease);
 }
 @media (hover: hover) and (pointer: fine) {
-  .target:hover {
+  .target:not([data-refused]):hover {
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-mid) 70%, transparent);
   }
 }
 .target:focus-visible {
   box-shadow: 0 0 0 2px var(--accent-mid);
 }
-/* Text that cannot be edited: the pointer says so before the press. */
+/* Text that cannot be edited: no outline offers it; the pointer says so before the press. */
 .target[data-refused] {
   cursor: not-allowed;
 }

@@ -5,7 +5,9 @@
  * - **Targets.** The page's paragraphs and stray lines (`targets.ts`), read per page revision,
  *   each a quiet outline on hover and keyboard focus; a click or a tap opens the editor with
  *   the caret where it landed, Enter or Space from the keyboard at the end (a line: all of it
- *   selected). Text that cannot be edited is outlined and refused in one line by the piece.
+ *   selected). Text that cannot be edited is not outlined; a press says why in the piece's one
+ *   line. A page whose text is all refused for one reason (PF-29's text clip) has no targets:
+ *   the piece says why once while the page is in view.
  * - **Paragraph editor.** The core's paragraph session is relaid on every key. Its keys,
  *   IME composition, the clipboard and assistive technology go through a hidden field that
  *   holds the paragraph's text; the caret and the selection are drawn from the core's caret
@@ -69,6 +71,7 @@ import {
   type Editor,
   editStore,
   noteCheck,
+  notePageRefused,
   openAt,
   openParagraph,
   openRun,
@@ -77,7 +80,7 @@ import {
   settled,
   textPages,
 } from './state';
-import { type Target, targetsOf, targetText } from './targets';
+import { pageRefusal, type Target, targetsOf, targetText } from './targets';
 
 type Rect = ParagraphBlock['box'];
 
@@ -145,6 +148,21 @@ function SourceTextLayer({
     };
   }, [sourceId, index, revision]);
 
+  // A page that offers nothing says why while it is in view.
+  const wholly = pageRefusal(targets);
+  useEffect(() => {
+    const el = layer.current;
+    if (wholly === undefined || !el) return;
+    const seen = new IntersectionObserver(([entry]) =>
+      notePageRefused(pageIndex, entry?.isIntersecting ? wholly : null),
+    );
+    seen.observe(el);
+    return () => {
+      seen.disconnect();
+      notePageRefused(pageIndex, null);
+    };
+  }, [wholly, pageIndex]);
+
   // A committed editor goes once the page shows the change.
   const settling = open?.settling === true;
   useEffect(() => {
@@ -201,7 +219,7 @@ function SourceTextLayer({
       // After an editor closes, the keyboard continues from the page it was on.
       tabIndex={-1}
     >
-      {targets.map((target) => {
+      {(wholly === undefined ? targets : []).map((target) => {
         const rect: Rect = target.kind === 'paragraph' ? target.block.box : target.run.lineBox;
         const b = cssBox(frame, rect, PAD);
         return (

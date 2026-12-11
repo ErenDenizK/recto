@@ -98,6 +98,21 @@ test('a heading takes Turkish letters, commits, undoes, redoes and stays', async
   // The heading's font has none of them: one line says which, and the face they are set in.
   await expect(page.locator('[data-edit-note]')).toContainText('This font has no');
   await expect(page.locator('[data-edit-preview]')).toBeVisible();
+  // The line stands in the frame's bottom band, over none of the page's text (DSN-109).
+  const note = await page.locator('[data-piece="edit"]').boundingBox();
+  if (!note) throw new Error('The note has no box');
+  expect(note.y + note.height).toBe(900 - 16);
+  const covered = await targets(page).evaluateAll(
+    (els, n) =>
+      els
+        .map((el) => el.getBoundingClientRect())
+        .filter(
+          (b) =>
+            b.left < n.x + n.width && b.right > n.x && b.top < n.y + n.height && b.bottom > n.y,
+        ).length,
+    note,
+  );
+  expect(covered).toBe(0);
   await page.keyboard.press('Escape');
   await committed(page);
   await expect(heading(page)).toHaveAccessibleName('Edit text: Working with PDF Fixtures ğşıİ');
@@ -141,5 +156,34 @@ test('the keyboard opens a paragraph, and text no font has is refused in one lin
   await page.keyboard.press('Control+Z');
   await committed(page);
   await expect(body).toHaveAccessibleName(/^Edit text: Test fixtures are small/);
+  await expect(page.locator('[data-edit-note]')).toHaveCount(0);
+});
+
+test('a page whose text cannot be changed says so once and offers nothing (PF-29)', async ({
+  page,
+}) => {
+  // The sample's cover paints its title through a text clip, so none of its text is editable.
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Open the sample' }).click();
+  await expect(page.locator('[data-page-index="0"] canvas[data-layer="page"]')).toHaveAttribute(
+    'data-state',
+    'rendered',
+    { timeout: 30_000 },
+  );
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.locator('[data-edit-note]')).toHaveText(
+    "This page's design cannot be kept if its text changes, so it is left as it is.",
+    { timeout: 30_000 },
+  );
+  await expect(page.locator('[data-edit-layer="0"] [data-edit-target]')).toHaveCount(0);
+
+  // The next page alone in view: its text offers itself and the line goes.
+  await page.locator('[data-reader-viewport]').evaluate((el) => {
+    const next = el.querySelector('[data-page-index="1"]')?.getBoundingClientRect();
+    el.scrollTop += (next?.top ?? 0) - el.getBoundingClientRect().top;
+  });
+  await expect(page.locator('[data-edit-layer="1"] [data-edit-target]').first()).toBeAttached({
+    timeout: 30_000,
+  });
   await expect(page.locator('[data-edit-note]')).toHaveCount(0);
 });

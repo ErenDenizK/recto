@@ -809,32 +809,60 @@ test('the name block becomes a piece by moving, never by a jump', async ({ page 
   await sharp(page);
   await expect(brandPiece(page)).toHaveAttribute('data-present', 'false');
   await settled(page);
-  // Where the name's text starts, frame by frame, from the scroll that puts a page under it.
-  const track = await page.evaluate(async () => {
+  // Where the name's text starts, at each frame's time, from the scroll that puts a page under
+  // it. The motion runs on time (`--dur`, `--ease`), so a loaded machine paints fewer frames of
+  // it, not a different motion: the claim is read against the time between frames, never
+  // against the count of frames.
+  const { track, dur, slope } = await page.evaluate(async () => {
     const name = document.querySelector('[data-title]');
     const el = document.querySelector<HTMLElement>('[data-reader-viewport]');
     if (!name || !el) throw new Error('no reader');
+    const style = getComputedStyle(name);
+    const [x1 = 0, y1 = 0, x2 = 1, y2 = 1] = (
+      /cubic-bezier\(([^)]*)\)/.exec(style.getPropertyValue('--ease'))?.[1] ?? ''
+    )
+      .split(',')
+      .map(Number);
+    // The ease's steepest slope, dy/dx along the curve.
+    const d = (a: number, b: number, s: number) =>
+      3 * a * (1 - s) ** 2 + 6 * (b - a) * s * (1 - s) + 3 * (1 - b) * s * s;
+    let slope = 0;
+    for (let i = 0; i <= 1000; i++)
+      slope = Math.max(slope, d(y1, y2, i / 1000) / d(x1, x2, i / 1000));
     const text = document.createRange();
     text.selectNodeContents(name);
-    const xs = [text.getBoundingClientRect().left];
+    const frame = () => new Promise<number>((resolve) => requestAnimationFrame(resolve));
+    const track = [{ t: await frame(), x: text.getBoundingClientRect().left }];
     el.scrollTop += el.clientHeight / 2;
     const until = performance.now() + 600;
     while (performance.now() < until) {
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-      xs.push(text.getBoundingClientRect().left);
+      const t = await frame();
+      track.push({ t, x: text.getBoundingClientRect().left });
     }
-    return xs;
+    // The build writes `--dur` in whichever unit is shorter (".16s").
+    const dur = style.getPropertyValue('--dur').trim();
+    return { track, dur: parseFloat(dur) * (dur.endsWith('ms') ? 1 : 1000), slope };
   });
   await expect(brandPiece(page)).toHaveAttribute('data-present', 'true');
-  const first = track[0] ?? 0;
-  const last = track[track.length - 1] ?? 0;
-  const steps = track.slice(1).map((x, i) => Math.abs(x - (track[i] ?? x)));
-  const between = new Set(track.filter((x) => x !== first && x !== last).map((x) => x.toFixed(1)));
-  // As a piece the text moves in by the capsules' sides (about 20); it gets there over several
-  // frames, none of which carries the whole way.
-  expect(last - first).toBeGreaterThan(16);
-  expect(between.size).toBeGreaterThan(1);
-  expect(Math.max(...steps)).toBeLessThan((last - first) * 0.75);
+  const first = track[0]?.x ?? 0;
+  const last = track[track.length - 1]?.x ?? 0;
+  const distance = last - first;
+  // As a piece the text moves in by the capsules' sides (about 20).
+  expect(distance).toBeGreaterThan(16);
+  // It never moves faster than the motion's own curve allows in the time between two frames
+  // (a layout unit, 1/64 px, of rounding), so no frame carries it by a jump.
+  const fastest = (distance * slope) / dur;
+  for (let i = 1; i < track.length; i++) {
+    const a = track[i - 1];
+    const b = track[i];
+    if (!a || !b) continue;
+    expect(Math.abs(b.x - a.x)).toBeLessThanOrEqual(fastest * (b.t - a.t) + 1 / 64);
+  }
+  // And it takes the motion's time: from the last frame where it stood to the first where it
+  // arrived is most of `--dur` (a jump does it from one frame to the next).
+  const left = track.findLastIndex((p) => p.x === first);
+  const arrived = track.findIndex((p) => p.x === last);
+  expect((track[arrived]?.t ?? 0) - (track[left]?.t ?? 0)).toBeGreaterThanOrEqual(dur * 0.9);
 });
 
 test("the engine's own failure is not called a damaged file, and trying again works", async ({
