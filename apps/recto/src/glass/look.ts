@@ -82,6 +82,25 @@ export const LIGHT = {
 } as const;
 
 /**
+ * The pointer's light (GLS-32): glass answers a mouse that comes near it, whether it can be
+ * pressed or not. Its rim light leans towards the pointer by `lean` (Liquid Glass UI's cursor
+ * light, engine.ts `lean = uLightMix * 0.4`, MIT) from `reach` px away (research 16, G-26: 120),
+ * and the rim nearest it catches a `glint` (× the rim light) that falls off like the sheen;
+ * over the body a soft sheen sits under the pointer, `sheen` × the press light's whiteness, as
+ * wide as the press light (LIGHT's size), fading out over `edge` px as the pointer leaves the
+ * body. It comes and goes with the pointer in `fade` s (the reference's dt × 6). Mouse only,
+ * never under reduced motion.
+ */
+export const HOVER = {
+  lean: 0.4,
+  glint: 0.8,
+  reach: 120,
+  sheen: 0.8,
+  edge: 12,
+  fade: 0.17,
+} as const;
+
+/**
  * Cohesion: two pieces of one group melt by a smooth minimum whose softness eases in as their
  * gap closes (none at `reach` px, all of `softness` at half of it), after the reference's
  * COHESION (engine.ts, MIT; the fusion of Liquid Glass Studio, MIT). The softness gathers about a

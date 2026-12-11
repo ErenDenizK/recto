@@ -12,9 +12,8 @@
  *   reader scrolls natively, so the glass is asked for a frame only when something behind it
  *   changed: a scroll, a repaint (a canvas's `data-state`), a page moving (a sheet's `style`),
  *   a mount; pieces and the tone wake it themselves. At rest nothing runs.
- * - **The ground** is the stage's own background (`--ground`): the reader is transparent over it.
- *   A drawn sky or an image is that one CSS background plus `setGround()` on the stage's glass
- *   layer; nothing else in the frame paints the ground.
+ * - **The ground** is the stage's drawn sky (`ground="sky"`, design/ground.ts, DSN-107): the reader
+ *   is transparent over it and the glass refracts it; nothing else in the frame paints it.
  * - **Export** hands the file back through the save core (`saveCopy`: picker or download,
  *   verified); nothing can be edited yet, so it is the file as it was opened.
  */
@@ -208,6 +207,7 @@ export function Shell() {
         theme={theme}
         width={w}
         height={h}
+        ground="sky"
         backdrop={
           doc !== undefined && mode === 'pages' ? (
             <PagesLayer insetY={insetY} onRead={() => setMode('read')} />

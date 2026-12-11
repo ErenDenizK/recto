@@ -3,7 +3,9 @@
  * frame loop for every piece's springs, and the registries the glass reads each frame: the
  * pieces' shapes (`useGlassEntry`) and the page canvases behind them (`usePageSource`). Its
  * numbers come from system.ts (`cssVars`), its colours from tokens.css (`data-theme`), and it
- * says whether the pieces are glass or solid (`data-glass`).
+ * says whether the pieces are glass or solid (`data-glass`). Its ground is flat (`--ground`) or the
+ * drawn sky (`ground.ts`), one canvas under the backdrop that the glass refracts too. A mouse over
+ * the stage lights the glass near it (`PointerLight`, GLS-32).
  *
  * Coordinates are stage CSS px. A stage wider than the room it is given is scaled down to fit,
  * and the glass draws at the device's resolution times that scale.
@@ -27,9 +29,11 @@ import {
   GlassLayer,
   type GlassMode,
   type GlassShape,
+  type GroundSource,
   meltGroup,
   OPTICS,
   type PageSource,
+  PointerLight,
   readTone,
   type Shape,
   SOLID_QUERIES,
@@ -44,6 +48,7 @@ import {
   type Sys,
   sys as makeSys,
 } from '../system';
+import { type Ground, paintSky } from '../ground';
 import styles from './pieces.module.css';
 
 /** One piece's glass this frame. */
@@ -140,6 +145,8 @@ interface StageProps {
   height?: number;
   /** The pages, under the glass. */
   backdrop?: ReactNode;
+  /** What lies behind the pages: the flat `--ground` (the default) or the drawn sky. */
+  ground?: Ground;
   /** The pieces, over the glass. */
   children?: ReactNode;
   /** `data-stage` on the element, for tests and the system page. */
@@ -147,12 +154,23 @@ interface StageProps {
   label: string;
 }
 
-export function Stage({ size, theme, width, height, backdrop, children, name, label }: StageProps) {
+export function Stage({
+  size,
+  theme,
+  width,
+  height,
+  backdrop,
+  ground = 'flat',
+  children,
+  name,
+  label,
+}: StageProps) {
   const w = width ?? STAGE[size].w;
   const h = height ?? STAGE[size].h;
   const outerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const groundRef = useRef<HTMLCanvasElement>(null);
   const [scale, setScale] = useState(1);
   const solid = useSyncExternalStore(subscribeSolid, solidReason, () => '');
   const [mode, setMode] = useState<GlassMode>('solid');
@@ -178,6 +196,45 @@ export function Stage({ size, theme, width, height, backdrop, children, name, la
     // The layer reads the solid preference itself (solidReason); a change makes a new one.
     return loop.mount(canvas, setMode);
   }, [loop, solid]);
+
+  // The sky is painted at the device's resolution (at most 2) for this size and theme, and the
+  // glass takes the same canvas as its ground.
+  useLayoutEffect(() => {
+    const canvas = groundRef.current;
+    if (ground !== 'sky' || !canvas) {
+      loop.setGround(null);
+      return;
+    }
+    const dpr = Math.min(Math.max(globalThis.devicePixelRatio || 1, 1), 2);
+    loop.setGround(paintSky(canvas, theme, w, h, dpr, loop.groundRevision + 1));
+  }, [loop, ground, theme, w, h]);
+
+  // A mouse over the stage lights the glass near it; a touch, or leaving, puts the light out.
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const move = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse') {
+        loop.pointer.leave();
+      } else {
+        const r = el.getBoundingClientRect();
+        loop.pointer.move((e.clientX - r.left) / loop.scale, (e.clientY - r.top) / loop.scale);
+      }
+      loop.wake();
+    };
+    const leave = () => {
+      loop.pointer.leave();
+      loop.wake();
+    };
+    el.addEventListener('pointermove', move, { passive: true });
+    el.addEventListener('pointerdown', move, { passive: true });
+    el.addEventListener('pointerleave', leave);
+    return () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerdown', move);
+      el.removeEventListener('pointerleave', leave);
+    };
+  }, [loop]);
 
   useLayoutEffect(() => {
     // A new theme or glass mode changes the tokens the tone is read from.
@@ -239,6 +296,14 @@ export function Stage({ size, theme, width, height, backdrop, children, name, la
         }}
       >
         <StageContext value={api}>
+          {ground === 'sky' ? (
+            <canvas
+              ref={groundRef}
+              className={styles.ground}
+              data-ground="sky"
+              aria-hidden="true"
+            />
+          ) : null}
           <div className={styles.backdrop}>{backdrop}</div>
           <canvas
             ref={canvasRef}
@@ -260,6 +325,8 @@ class FrameLoop {
   tone: Tone | null = null;
   scale = 1;
   lastShapes: Record<string, Shape> = {};
+  readonly pointer = new PointerLight();
+  ground: GroundSource | null = null;
   private readonly entries = new Set<GlassEntry>();
   private readonly pages = new Set<() => PageSources>();
   private raf = 0;
@@ -293,12 +360,24 @@ class FrameLoop {
       this.wake();
     });
     this.layer = layer;
+    layer.setGround(this.ground);
     onMode(layer.mode);
     this.wake();
     return () => {
       layer.destroy();
       if (this.layer === layer) this.layer = null;
     };
+  }
+
+  get groundRevision(): number {
+    return this.ground?.revision ?? 0;
+  }
+
+  /** The ground the glass refracts behind the pages (null: the flat `--ground`). */
+  setGround(ground: GroundSource | null): void {
+    this.ground = ground;
+    this.layer?.setGround(ground);
+    this.wake();
   }
 
   /** The stage element, its scale, and the tone read from its tokens now. */
@@ -329,6 +408,7 @@ class FrameLoop {
     this.last = now;
     let moving = false;
     for (const e of this.entries) if (e.step(dt)) moving = true;
+    if (this.pointer.step(dt)) moving = true;
     this.moving = moving;
     if (!this.dirty && !moving && !this.wasMoving) {
       this.last = 0;
@@ -387,6 +467,7 @@ class FrameLoop {
       });
     }
     groups.push(...solo);
+    this.pointer.apply(groups, tone);
     const pages: PageSource[] = [];
     for (const read of this.pages) {
       const p = read();

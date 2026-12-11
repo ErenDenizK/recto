@@ -168,7 +168,7 @@ export function ReadingFrame({
           data-wordmark=""
           style={{ '--cap': `${wordCap}px` } as CSSProperties}
         >
-          {m.wordmark()}
+          <span className={styles.wordmarkText}>{m.wordmark()}</span>
         </span>
         <Divider />
         <Tooltip label={title} side="bottom">

@@ -92,6 +92,11 @@
   font-family: var(--font-brand);
   letter-spacing: var(--type-brand-tracking);
 }
+/* In the frame the wordmark is raised to sit level with the pieces beside it (DSN-107). */
+.brand > .wordmark {
+  position: relative;
+  top: var(--type-brand-shift);
+}
 .title {
   font: var(--type-ui);
 }
