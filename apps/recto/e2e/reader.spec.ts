@@ -55,6 +55,25 @@ const inked = (page: Page, index: number) =>
     return count;
   });
 
+/** How many sessions the new app keeps on the device (its session database's manifests). */
+const keptSessions = (page: Page) =>
+  page.evaluate(async () => {
+    const open = indexedDB.open('recto2:session:v1');
+    await new Promise((resolve) => {
+      open.onsuccess = open.onerror = resolve;
+    });
+    const db = open.result;
+    const count = db
+      .transaction('recto2:manifests', 'readonly')
+      .objectStore('recto2:manifests')
+      .count();
+    await new Promise((resolve) => {
+      count.onsuccess = count.onerror = resolve;
+    });
+    db.close();
+    return count.result;
+  });
+
 const zoomOf = async (page: Page) => Number(await viewport(page).getAttribute('data-zoom'));
 
 test.beforeEach(async ({ page }) => {
@@ -153,6 +172,11 @@ test('the same page and zoom come back when the file is opened again', async ({ 
   });
   await expect(viewport(page)).toHaveAttribute('data-current-page', '2');
 
+  // Closed first, and the session's record of it gone: an open document would come back by
+  // itself (DSN-110), and the session writes within 2 s of a change.
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Close document' }).click();
+  await expect.poll(() => keptSessions(page)).toBe(0);
   await page.reload();
   // Back on index 2: wait for the page in view, not the first one.
   await openSample(page, 2);

@@ -221,6 +221,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-107](decisions/design.md) | Edges levelled at 4x: glass at its box, wordmark on the name's baseline; drawn sky; Export solid; password card | In force | 2026-12-11 |
 | [DSN-108](decisions/design.md) | Pages mode: windowed grid, one thumb size, glass selection bar, undo/redo/insert piece; each action one undo step | In force | 2026-12-11 |
 | [DSN-109](decisions/design.md) | Edit mode: rail with every phase 3–5 tool, only edit text works; undo walks content edits; piece shows notes only | In force | 2026-12-11 |
+| [DSN-110](decisions/design.md) | Save is the one button (Save/Saved); more menu: copy, language, appearance, forget, close; restore is silent | In force | 2026-12-11 |
 
 ## Motion
 

@@ -4,7 +4,7 @@
  * frame measured against the proportion system at desktop and tablet size, closing back to the
  * opening screen with the file in Recents, reopening it where it was left, the name block turning
  * into a piece when a page is beneath it, the dressed states (the engine's own failure apart from
- * a damaged file), the solid fallback without WebGL, Export handing the file back, and the Tab
+ * a damaged file), the solid fallback without WebGL, Save a copy handing the file back, and the Tab
  * order.
  *
  * The measuring is the system page's (`system-page.spec.ts`), on the app's own stage: every
@@ -380,12 +380,17 @@ function measureFrame(): Row[] {
     add('menu: width 240', 240, f(menu.w), near(menu.w, 240));
     add('menu: radius T/2', T / 2, f(radius(menuEl, menu.w)), near(radius(menuEl, menu.w), T / 2));
     const rowsEl = [...menuEl.querySelectorAll('[data-row]')].filter(vis).map((r) => R(r));
+    const firstRow = rowsEl[0];
+    const lastRow = rowsEl[rowsEl.length - 1];
     add(
       `menu rows: C tall, padding 4 (n=${rowsEl.length})`,
-      `${C}, 4`,
-      rowsEl.map((r) => `${f(r.h)}, ${f(r.y - menu.y)}, ${f(menu.b - r.b)}`).join(' / '),
-      rowsEl.length > 0 &&
-        rowsEl.every((r) => near(r.h, C) && near(r.y - menu.y, 4) && near(menu.b - r.b, 4)),
+      `${C}, 4, 4`,
+      `${rowsEl.map((r) => f(r.h)).join(' ')}, ${f((firstRow?.y ?? 0) - menu.y)}, ${f(menu.b - (lastRow?.b ?? 0))}`,
+      firstRow !== undefined &&
+        lastRow !== undefined &&
+        rowsEl.every((r) => near(r.h, C)) &&
+        near(firstRow.y - menu.y, 4) &&
+        near(menu.b - lastRow.b, 4),
     );
   }
 
@@ -555,7 +560,15 @@ for (const size of ['pointer', 'touch'] as const) {
       const menuRows = await page.evaluate(measureFrame);
       report(`reading with the more menu, ${size}`, menuRows);
       expect(menuRows.filter((r) => !r[3])).toEqual([]);
-      await expect(page.getByRole('menuitem')).toHaveText(['Close document']);
+      await expect(page.getByRole('menuitem')).toHaveText([
+        'Save a copy',
+        'Türkçe',
+        // The appearance follows the device: the menu offers the two others.
+        'Light',
+        'Night',
+        'Forget everything',
+        'Close document',
+      ]);
       await page.keyboard.press('Escape');
       await expect(page.locator('[data-piece="menu"]')).toHaveCount(0);
 
@@ -834,13 +847,16 @@ test('a locked file among several skips; alone it cancels', async ({ page }) => 
   await expect(form).toHaveCount(0);
 });
 
-test('Export hands back the unchanged file', async ({ page }) => {
+test('Save a copy hands back the unchanged file', async ({ page }) => {
   await start(page);
   const bytes = fixture('many-pages.pdf');
   await drop(page, 'Long report.pdf', bytes);
   await sharp(page);
+  // Nothing to save: everything is in the file.
+  await expect(page.getByRole('button', { name: 'Saved' })).toBeDisabled();
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export' }).click();
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Save a copy' }).click();
   const saved = await download;
   expect(saved.suggestedFilename()).toMatch(/\.pdf$/);
   const path = await saved.path();
@@ -869,7 +885,7 @@ test('Tab goes through the controls in visual order; Mod+O opens the picker', as
   await expect(viewport(page)).toBeFocused();
   expect(await viewport(page).evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
   const order: string[] = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 3; i++) {
     await page.keyboard.press('Tab');
     order.push(
       await page.evaluate(() => {
@@ -879,9 +895,11 @@ test('Tab goes through the controls in visual order; Mod+O opens the picker', as
       }),
     );
   }
-  expect(order).toEqual(['mode', 'cluster', 'Export', 'pill']);
+  // Save is disabled while everything is in the file (DSN-110).
+  expect(order).toEqual(['mode', 'cluster', 'pill']);
   // Disabled controls say what they are and are not reached.
   await expect(page.getByRole('button', { name: 'Find' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Saved' })).toBeDisabled();
 });
 
 // Its own browser, launched without WebGL (launch options are per worker).
