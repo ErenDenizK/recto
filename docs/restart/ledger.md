@@ -37,6 +37,15 @@ lane's result is known and reads the table every Saturday (`working.md`, rule 7)
 | 2026-12-10 | Review of the join | builder | 102K | 3 | No blocker. Showed the whole-session test did not prove the restore replay; fixed. |
 | 2026-12-10 | Image core (#221), preview slot (#222), fold (#223), forget everything (#224), session write cost (#226) | builder | not recorded | n/a | All merged; the preview slot and the session change were reviewed. Per-lane totals were lost when the lead's context was summarised. |
 | 2026-12-10 | First real screen, open and read (#227) | builder | about 1.5M over three rounds | n/a | Waits for the owner. Round one missed the approved prototype because the brief did not name it: about 600K wasted, the lead's mistake (PRC-44). |
+| 2026-12-11 | Frame after the owner's notes (#230) | builder | 168K | 70 | Merged. Wordmark on the name's baseline, glass at its box, pointer response, sky, password card. |
+| 2026-12-11 | Pages mode (#231) | builder | 199K | n/a | Merged. Stopped once for budget and resumed. Finger drag and a real tablet not proven. |
+| 2026-12-11 | Edit mode and text editing (#232) | builder | 266K | n/a | Merged. Found export broken, no restore, and the cover losing its background on edit. |
+| 2026-12-11 | Cover edit: cause and refusal (#233) | builder | 263K | 30 | Merged. Cause inside PDFium's writer (text clips). Not reviewed; the lead read the diff. |
+| 2026-12-11 | Save, session at launch, more menu (#234) | builder | 355K | 55 | Merged. Found the loss of a change made just before a reload. |
+| 2026-12-11 | Loose ends of the step (#235) | builder | 302K | 56 | Merged. The "download" file name was the lead's test machine, not the app. |
+| 2026-12-11 | Write at leaving (#236) | builder | 279K | 71 | Merged after review and one fix. |
+| 2026-12-11 | Review of the write at leaving | builder | 85K | 5 | One blocker, reproduced: a leave write could name a source already swept. |
+| 2026-12-11 | Find (#237) | builder | 319K | 42 | Merged. |
 
 Lanes run earlier on 2026-12-10 (scaffold #201, brand lab, feature table, glass study and spike,
 port plan, decisions docs) were not recorded per lane.
