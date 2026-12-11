@@ -47,8 +47,9 @@ cause nobody has found after one honest attempt.
 
 ### 1. The owner's eye is the bottleneck
 
-- **What:** nothing that changes what the owner sees or approved merges before he has seen it.
-  At most one piece of visible work waits for him at a time. Taste questions arrive as two or
+- **What:** the owner looks in batches (PRC-45). Visible work merges after the lead has looked
+  at it and one design critique has passed; he sees it live under `next/` when a step is done.
+  A question of taste or scope that changes the product still goes to him first. Taste questions arrive as two or
   three real screens or working pages with the lead's pick, never as text alone. Questions are
   batched, each with a default the lead will take if he does not answer.
 - **Why:** he decides fast and visually, and a pile of unseen work is where the old product
@@ -113,8 +114,8 @@ cause nobody has found after one honest attempt.
 
 ### 7. Budget
 
-- **What:** one or two agents at a time (owner, 2026-12-10, PRC-44; the two-day window of
-  PRC-42 was closed the evening it opened).
+- **What:** at most three agents at a time (owner, 2026-12-11, PRC-45; PRC-44 closed the
+  two-day window of PRC-42 the evening it opened).
   - Still one outcome per agent, and no agent without a brief.
   - An independent review only for storage, save, the engine seam and workflows. One design
     critique before the owner sees a new screen.
