@@ -520,6 +520,74 @@ describe('the session', { timeout: 40_000 }, () => {
     expect(await readAnnotations(target.source, 0)).toHaveLength(1);
   });
 
+  it('a takeover write that fails during a restore is tried again before the lock goes', async () => {
+    const first = await load();
+    await openFixtures();
+    const opened = await openSessionStorage({ name: dbName });
+    if (!opened.ok) throw new Error('no storage');
+    await first.flush();
+    await first.stop();
+    resetWorkspace();
+    resetSavedMarks();
+    viewStore.getState().resetView();
+    const second = await openSession({ storage: opened.storage, debounceMs: 0, maxWaitMs: 0 });
+    sessions.push(second);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const quota = Object.assign(new Error('full'), { name: 'QuotaExceededError' });
+    vi.spyOn(opened.storage, 'commit').mockRejectedValueOnce(quota);
+    expect(await second.restore(first.tabId)).toMatchObject({ ok: true });
+    vi.restoreAllMocks();
+    const listed = await listSessions(opened.storage, new Set());
+    expect(listed.sessions.map((s) => s.tabId)).toEqual([second.tabId]);
+  });
+
+  it('a write while the restored edits replay takes the session over: it is never listed twice', async () => {
+    const first = await load();
+    const [a] = (await openFixtures()) as [DocumentId];
+    const page = model().workspace.documents[a]?.pages[0];
+    if (page?.ref.kind !== 'source') throw new Error('no page');
+    const target = { source: page.ref.source, pageIndex: 0, pageId: page.id, position: 1 };
+    await createAnnotations(target, [
+      {
+        kind: 'text',
+        pageIndex: 0,
+        rect: { x: 400, y: 600, width: 20, height: 20 },
+        contents: 'Kept',
+        color: '#FFCC00',
+        opacity: 1,
+        icon: 'Comment',
+      },
+    ]);
+    const second = await reload(first);
+    // The replay waits until released: the restored documents are in the workspace meanwhile.
+    let replaying!: () => void;
+    const started = new Promise<void>((resolve) => (replaying = resolve));
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const hold = registerEditPreparer('annotation.create', async (edit) => {
+      replaying();
+      await held;
+      return edit;
+    });
+    try {
+      const restoring = second.restore(first.tabId);
+      await started;
+      // A write lands during the replay (the debounce, or the leave); then the page goes.
+      await second.flush();
+      const opened = await openSessionStorage({ name: dbName });
+      if (!opened.ok) throw new Error('no storage');
+      const next = await listSessions(opened.storage, new Set());
+      opened.storage.close();
+      expect(next.sessions.map((s) => s.tabId)).toEqual([second.tabId]);
+      release();
+      expect(await restoring).toMatchObject({ ok: true, replayFailed: [] });
+    } finally {
+      release();
+      hold();
+    }
+    expect(await rawCounts()).toEqual({ manifests: 1, sources: 2 });
+  });
+
   it('restores only into an empty workspace, and a discard leaves nothing behind', async () => {
     const first = await load();
     const [a] = (await openFixtures()) as [DocumentId];

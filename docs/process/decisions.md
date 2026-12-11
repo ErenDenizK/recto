@@ -109,6 +109,7 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PF-28](decisions/product.md) | A page turn, tab switch or save writes only a small view record; the manifest is rewritten only on a content change | In force | 2026-12-10 |
 | [PF-29](decisions/product.md) | An edit is refused on a page whose rewrite would drop a text clip (PDFium's writer loses them) | In force | 2026-12-11 |
 | [PF-30](decisions/product.md) | The session writes at beforeunload in a transaction opened before any answer; a write begun at pagehide is lost | In force | 2026-12-11 |
+| [PF-31](decisions/product.md) | A change to the documents after a quiet spell is written 0.1 s after it; the changes after it wait as before | In force | 2026-12-11 |
 | [PF-32](decisions/product.md) | Print renders each page to an image in a print-only document on every browser; no PDF frame | In force | 2026-12-11 |
 
 ## Design
