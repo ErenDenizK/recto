@@ -520,6 +520,27 @@ describe('the session', { timeout: 40_000 }, () => {
     expect(await readAnnotations(target.source, 0)).toHaveLength(1);
   });
 
+  it('a takeover write that fails during a restore is tried again before the lock goes', async () => {
+    const first = await load();
+    await openFixtures();
+    const opened = await openSessionStorage({ name: dbName });
+    if (!opened.ok) throw new Error('no storage');
+    await first.flush();
+    await first.stop();
+    resetWorkspace();
+    resetSavedMarks();
+    viewStore.getState().resetView();
+    const second = await openSession({ storage: opened.storage, debounceMs: 0, maxWaitMs: 0 });
+    sessions.push(second);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const quota = Object.assign(new Error('full'), { name: 'QuotaExceededError' });
+    vi.spyOn(opened.storage, 'commit').mockRejectedValueOnce(quota);
+    expect(await second.restore(first.tabId)).toMatchObject({ ok: true });
+    vi.restoreAllMocks();
+    const listed = await listSessions(opened.storage, new Set());
+    expect(listed.sessions.map((s) => s.tabId)).toEqual([second.tabId]);
+  });
+
   it('a write while the restored edits replay takes the session over: it is never listed twice', async () => {
     const first = await load();
     const [a] = (await openFixtures()) as [DocumentId];

@@ -291,6 +291,9 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
           // The restored history is a change noted like any other: written by now if the replay
           // took longer than the settle (PF-31), and then not written again.
           if (outcome.ok) await active.flush();
+          // A write that was running then and failed is tried again before the lock goes: the
+          // flush only waited for it, and the kept manifest is still stored.
+          if (outcome.ok && status.getState().writeFailed !== null) await active.flush();
           await release();
           return outcome;
         } catch (error) {

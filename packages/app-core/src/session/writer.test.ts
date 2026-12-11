@@ -216,6 +216,25 @@ describe('SnapshotWriter', () => {
     });
   });
 
+  it('a leave after a view write found no manifest repeats no view record', async () => {
+    const { ws } = open(['a.pdf']);
+    const h = harness(createHistory(ws, 'Open', 0));
+    h.writer.noteChange('content');
+    await h.writer.flush();
+    // The manifest is gone for the view write, and the manifest it writes instead names a
+    // source not stored yet: it reads first, and the answer never comes (the page goes).
+    vi.spyOn(storage, 'putView').mockResolvedValue(false);
+    const read = vi.spyOn(storage, 'storedSources').mockReturnValue(new Promise(() => undefined));
+    h.history = createHistory(open(['a.pdf', 'b.pdf']).ws, 'Open', 0);
+    h.page = 1;
+    h.writer.noteChange('view');
+    void h.writer.flush();
+    await vi.waitFor(() => expect(read).toHaveBeenCalled());
+    const now = vi.spyOn(storage, 'commitNow');
+    h.writer.leave();
+    expect(now).not.toHaveBeenCalled();
+  });
+
   it('takes its delays from the caller', async () => {
     const { ws } = open(['a.pdf']);
     const h = harness(createHistory(ws, 'Open', 0), { debounceMs: 0, maxWaitMs: 0 });

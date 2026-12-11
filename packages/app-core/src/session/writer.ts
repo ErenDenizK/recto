@@ -9,10 +9,11 @@
  *   after a quiet spell (none waiting, no write running, no manifest written within
  *   `debounceMs`) waits only `SNAPSHOT_SETTLE_MS` (PF-31), so a crash then loses at most that
  *   and the write itself; the changes after it wait as before, so a burst writes the manifest
- *   once more at its start and never back to back. The session also flushes at once when the
- *   page is about to be left (`beforeunload`: a write begun at `pagehide` never lands, PF-30) or
- *   hidden, where a phone may kill it. Both delays are options, so a test passes its own rather
- *   than waiting.
+ *   once more, at its start, and that write never begins within `debounceMs` of the end of
+ *   another manifest write (a write at the `maxWaitMs` cap can still queue behind a long one,
+ *   as before). The session also flushes at once when the page is about to be left
+ *   (`beforeunload`: a write begun at `pagehide` never lands, PF-30) or hidden, where a phone
+ *   may kill it. Both delays are options, so a test passes its own rather than waiting.
  * - **What.** After a change to the documents (`content`): the tab's manifest (`build`) and, in
  *   the same transaction, the bytes of each source it names that are not stored yet (asked of
  *   the store each time, so a Forget everything in another tab is noticed), the manifests this
@@ -338,6 +339,8 @@ export class SnapshotWriter {
         this.writeFailed = null;
         return;
       }
+      // A view write that found no manifest leaves no change for a leave to repeat.
+      this.inflight = undefined;
       manifestWrite = true;
       // Read in the same step as `build`: a manifest that holds a restored session's documents
       // always retires that session in its transaction, as `retire` is called in the step that
