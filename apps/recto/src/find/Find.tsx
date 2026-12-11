@@ -16,17 +16,22 @@
  *   and Shift+Mod+G. The reader lands on each hit with the core's jump (`reader/Reader.tsx`).
  * - **Closing.** Escape anywhere in the piece, or its close control: the search is cleared, the
  *   marks go and focus goes back to where it was (the search control, when that opened it).
+ * - **Content changes.** While find is open, an edit committed, undone or redone and a change of
+ *   the document's pages search again (`useSearchAgain`), so no mark stands where the text was.
  */
 import { Toolbar } from '@base-ui/react/toolbar';
+import { getEngineService } from '@pdf-editor/app-core/engine';
 import {
   clearSearch,
   type DocumentHit,
   runSearch,
   searchStep,
   searchStore,
+  selectHit,
   setSearchQuery,
 } from '@pdf-editor/app-core/search';
 import { userRectToCss } from '@pdf-editor/app-core/viewer';
+import { activeDocument, workspaceStore } from '@pdf-editor/app-core/workspace';
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
@@ -172,6 +177,73 @@ function FindMarks({ pageIndex, frame, box }: PageOverlayProps) {
   );
 }
 
+type Rect = DocumentHit['rects'][number];
+/** How far apart two rectangles' corners are, to find the match nearest to where one was. */
+const apart = (a: Rect | undefined, b: Rect | undefined) =>
+  a && b ? Math.hypot(a.x - b.x, a.y - b.y) : Number.MAX_VALUE;
+
+/**
+ * Searches again while find is open whenever the document's content changes: a page's engine
+ * content (an edit committed, undone or redone; the revision `reader/PageSheet.tsx` redraws on,
+ * bumped once the engine holds the change and its text is read anew) or the active document's
+ * pages (page operations, which never reach the engine). The search starts from the current
+ * match's page, so the core makes a match there current; a match the person chose becomes the
+ * one on that page nearest to where it was.
+ */
+function useSearchAgain(): void {
+  useEffect(() => {
+    let queued = false;
+    /** The match a search started here is still placing (a burst of changes searches again). */
+    let placing: { readonly was: DocumentHit; readonly chosen: boolean } | undefined;
+    let follow: (() => void) | undefined;
+    const again = () => {
+      queued = false;
+      const state = searchStore.getState();
+      if (state.status === 'idle') return;
+      const was = placing?.was ?? state.hits[state.current];
+      const chosen = placing?.chosen ?? state.currentChosen;
+      const doc = activeDocument(workspaceStore.getState().workspace);
+      const start = was ? (doc?.pages.findIndex((page) => page.id === was.pageId) ?? -1) : -1;
+      follow?.();
+      follow = undefined;
+      placing = undefined;
+      void runSearch(start >= 0 ? start : undefined);
+      if (!was || start < 0) return;
+      placing = { was, chosen };
+      // The search reads that page first: its matches arrive with the first results.
+      follow = searchStore.subscribe((next) => {
+        let nearest = -1;
+        let distance = Infinity;
+        next.hits.forEach((hit, i) => {
+          const d = hit.pageId === was.pageId ? apart(hit.rects[0], was.rects[0]) : Infinity;
+          if (d < distance) [nearest, distance] = [i, d];
+        });
+        if (nearest < 0 && next.status === 'searching') return;
+        follow?.();
+        follow = undefined;
+        placing = undefined;
+        if (chosen && nearest >= 0) selectHit(nearest);
+      });
+    };
+    const soon = () => {
+      if (queued) return;
+      queued = true;
+      queueMicrotask(again);
+    };
+    const revisions = getEngineService().subscribeRevisions(soon);
+    const pages = workspaceStore.subscribe((state, previous) => {
+      if (activeDocument(state.workspace)?.pages !== activeDocument(previous.workspace)?.pages) {
+        soon();
+      }
+    });
+    return () => {
+      revisions();
+      pages();
+      follow?.();
+    };
+  }, []);
+}
+
 interface FindControlsProps {
   /** The field's length (`findPlace`). */
   readonly field: number;
@@ -186,6 +258,7 @@ export function FindControls({ field, fieldRef, onClose }: FindControlsProps) {
   const count = useStore(searchStore, (s) => s.hits.length);
   const current = useStore(searchStore, (s) => s.current);
   const timer = useRef<number | undefined>(undefined);
+  useSearchAgain();
 
   // The marks lie over the pages while find is open; closing clears the search.
   useEffect(() => {
