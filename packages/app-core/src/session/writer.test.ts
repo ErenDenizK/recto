@@ -28,7 +28,13 @@ import { parseSessionManifest, parseSessionView, type SessionManifest, withView 
 import { listSessions, readKeptManifests } from './restore';
 import { buildSessionManifest, buildSessionView, type SnapshotState } from './snapshot';
 import { openSessionStorage, type SessionStorage } from './storage';
-import { SNAPSHOT_MAX_WAIT_MS, SnapshotWriter, type WriterDeps } from './writer';
+import {
+  SNAPSHOT_DEBOUNCE_MS,
+  SNAPSHOT_MAX_WAIT_MS,
+  SNAPSHOT_SETTLE_MS,
+  SnapshotWriter,
+  type WriterDeps,
+} from './writer';
 
 const LETTER = { width: 612, height: 792 };
 const FLAGS = {
@@ -157,6 +163,57 @@ describe('SnapshotWriter', () => {
     await vi.advanceTimersByTimeAsync(2000);
     await h.writer.whenIdle();
     expect(h.writer.pending).toBe(false);
+  });
+
+  it('writes a change to the documents after a quiet spell within the settle, never back to back', async () => {
+    const { ws, docs } = open(['a.pdf']);
+    const h = harness(createHistory(ws, 'Open', 0));
+    h.writer.noteChange('content');
+    await h.writer.flush();
+    await vi.advanceTimersByTimeAsync(SNAPSHOT_DEBOUNCE_MS);
+    const commit = vi.spyOn(storage, 'commit');
+    const page = ws.documents[docs[0] as DocumentId]?.pages[0]?.id;
+    if (!page) throw new Error('no page');
+    h.history = pushHistory(h.history, rotatePages(ws, [page], 90), 'Rotate', { now: 1 });
+    h.writer.noteChange('content');
+    // A page turned within the settle joins its write and does not push it back.
+    await vi.advanceTimersByTimeAsync(SNAPSHOT_SETTLE_MS / 2);
+    h.page = 1;
+    h.writer.noteChange('view');
+    await vi.advanceTimersByTimeAsync(SNAPSHOT_SETTLE_MS / 2);
+    await h.writer.whenIdle();
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(h.writer.pending).toBe(false);
+    expect((await manifest())?.documents[0]?.page).toBe(1);
+    // The next change, right after that write, waits for the debounce.
+    h.history = undo(h.history);
+    h.writer.noteChange('content');
+    await vi.advanceTimersByTimeAsync(SNAPSHOT_SETTLE_MS);
+    await h.writer.whenIdle();
+    expect(commit).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(SNAPSHOT_DEBOUNCE_MS - SNAPSHOT_SETTLE_MS);
+    await h.writer.whenIdle();
+    expect(commit).toHaveBeenCalledTimes(2);
+    expect(h.writer.pending).toBe(false);
+  });
+
+  it('a leave while a write waits for an answer opens that write’s change at once', async () => {
+    const { ws, docs } = open(['a.pdf']);
+    const h = harness(createHistory(ws, 'Open', 0));
+    h.writer.noteChange('content');
+    await h.writer.flush();
+    const page = ws.documents[docs[0] as DocumentId]?.pages[0]?.id;
+    if (!page) throw new Error('no page');
+    h.history = pushHistory(h.history, rotatePages(ws, [page], 90), 'Rotate', { now: 1 });
+    h.writer.noteChange('content');
+    // The write runs and reads first; the page goes, so the answer never comes.
+    const read = vi.spyOn(storage, 'storedSources').mockReturnValue(new Promise(() => undefined));
+    void h.writer.flush();
+    await vi.waitFor(() => expect(read).toHaveBeenCalled());
+    h.writer.leave();
+    await vi.waitFor(async () => {
+      expect(deserializeHistoryTail((await manifest())?.history).past).toHaveLength(1);
+    });
   });
 
   it('takes its delays from the caller', async () => {

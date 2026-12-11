@@ -288,10 +288,9 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
           const outcome = await restoreSession(storage, manifest, (remainder) =>
             active.retire(id, remainder),
           );
-          if (outcome.ok) {
-            active.noteChange('content');
-            await active.flush();
-          }
+          // The restored history is a change noted like any other: written by now if the replay
+          // took longer than the settle (PF-31), and then not written again.
+          if (outcome.ok) await active.flush();
           await release();
           return outcome;
         } catch (error) {
