@@ -1,11 +1,13 @@
 /**
  * What the window is: its size, whether it is read with a finger (the 44 px circle) or a fine
- * pointer (40 px), and day or night. Night follows the system; `?theme=night` or `?theme=light`
- * in the address sets it, for screenshots and for comparing the two (DSN-105).
+ * pointer (40 px), and day or night. Night is the appearance chosen in the more menu, else the
+ * system's (DSN-110); `?theme=night` or `?theme=light` in the address sets it, for screenshots
+ * and for comparing the two (DSN-105).
  */
 import { useLayoutEffect, useState, useSyncExternalStore } from 'react';
 
 import type { Size } from '../design';
+import { useAppearance } from '../menu/preferences';
 
 function media(query: string) {
   return {
@@ -29,7 +31,8 @@ function themeParam(): 'night' | 'light' | undefined {
 
 export function useTheme(): 'day' | 'night' {
   const system = useSyncExternalStore(dark.subscribe, dark.matches);
-  const asked = themeParam();
+  const chosen = useAppearance();
+  const asked = themeParam() ?? (chosen === 'system' ? undefined : chosen);
   if (asked !== undefined) return asked === 'night' ? 'night' : 'day';
   return system ? 'night' : 'day';
 }

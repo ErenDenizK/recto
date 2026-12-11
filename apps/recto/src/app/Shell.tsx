@@ -14,8 +14,15 @@
  *   a mount; pieces and the tone wake it themselves. At rest nothing runs.
  * - **The ground** is the stage's drawn sky (`ground="sky"`, design/ground.ts, DSN-107): the reader
  *   is transparent over it and the glass refracts it; nothing else in the frame paints it.
- * - **Export** hands the file back through the save core (`saveCopy`: picker or download,
- *   verified); nothing can be edited yet, so it is the file as it was opened.
+ * - **Save** (DSN-110), the solid button and Mod+S, goes through the save core
+ *   (`saveDocument`): over the file where the browser holds its handle, asking "Replace?" the
+ *   first time this session (its quiet answer saves a copy instead); through the save picker
+ *   where there is one, keeping the file it chose for the next Save; else a download. Save a
+ *   copy is in the more menu. A failure is one line.
+ * - **The session** (`app/session.ts`) keeps every change on this device as it is made and
+ *   brings the documents back at launch; the stage stays bare until then, so neither the opening
+ *   screen nor a restored page before its edits are replayed flashes by. A full device is said
+ *   in one line when a write fails.
  */
 import { getEngineService } from '@pdf-editor/app-core/engine';
 import {
@@ -27,25 +34,52 @@ import {
   recentsStore,
   reopenRecent,
 } from '@pdf-editor/app-core/files';
-import { saveCopy, watchSavedMarks } from '@pdf-editor/app-core/save';
+import {
+  isInFile,
+  saveCopy,
+  saveDocument,
+  savedStore,
+  watchSavedMarks,
+} from '@pdf-editor/app-core/save';
 import { passwordStore, requestPassword, workspaceStore } from '@pdf-editor/app-core/workspace';
 import { use, useEffect, useRef, useState } from 'react';
 
-import { EDGE, fontsReady, Stage, sys as makeSys, usePageSource, useStage } from '../design';
+import {
+  EDGE,
+  fontsReady,
+  IconFile,
+  Stage,
+  sys as makeSys,
+  usePageSource,
+  useStage,
+} from '../design';
 import { m } from '../i18n';
+import { IconForget } from '../menu/icons';
+import { useAppearance } from '../menu/preferences';
+import { moreRows } from '../menu/rows';
 import { PagesLayer } from '../pages';
 import { Reader, readerCanvases } from '../reader';
 import { type OpenFailure, openFiles, openTheSample } from '../reader/open';
 import { useStore } from '../reader/use-store';
-import { type Notice, NoticeLine, PasswordCard } from './Notices';
+import { type Notice, NoticeLine, PasswordCard, QuestionCard } from './Notices';
 import { Opening, openingCard, underCard } from './Opening';
 import { type FrameMode, ReadingFrame } from './ReadingFrame';
 import { useSize, useTheme, useWindowSize } from './screen';
+import { appSession, launch } from './session';
 import styles from './shell.module.css';
 import { documentName } from './words';
 
 // Lengths that come from text are measured in the loaded faces, so the shell waits for them.
 const fonts = fontsReady();
+
+/** A question in a card: replace the file Save writes over, or forget everything. */
+type Question =
+  | { readonly kind: 'replace'; readonly name: string; readonly answer: (yes: boolean) => void }
+  | { readonly kind: 'forget' };
+
+/** Modifier + `key` alone (Ctrl on Windows and Linux, Cmd on a Mac). */
+const mod = (event: KeyboardEvent, key: string) =>
+  (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === key;
 
 export function Shell() {
   use(fonts);
@@ -58,15 +92,22 @@ export function Shell() {
   const request = useStore(passwordStore, (state) => state.queue[0]);
   const asked = useStore(passwordStore, (state) => state.queue.length);
   const recents = useStore(recentsStore, (state) => state.entries);
+  const marks = useStore(savedStore, (state) => state.marks);
+  const appearance = useAppearance();
   const [notice, setNotice] = useState<Notice | undefined>(undefined);
+  // Until the launch has looked for kept work, the opening screen waits (DSN-110).
+  const [launching, setLaunching] = useState(true);
+  const [question, setQuestion] = useState<Question | undefined>(undefined);
+  const [saving, setSaving] = useState(false);
   // Whether the opening screen came back from a close (its main action then takes focus).
   const [returned, setReturned] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [exporting, setExporting] = useState(false);
   // Read, edit (DSN-109) or pages (DSN-108): the pages mode's grid takes the reader's place on
   // the backdrop.
   const [mode, setMode] = useState<FrameMode>('read');
-  const doc = ws.activeDocument === undefined ? undefined : ws.documents[ws.activeDocument];
+  // A restored document shows once its edits are replayed: never first as it was opened.
+  const doc =
+    launching || ws.activeDocument === undefined ? undefined : ws.documents[ws.activeDocument];
 
   const report = (failure: OpenFailure | undefined) => setNotice(failure);
   const pick = () => {
@@ -105,24 +146,79 @@ export function Shell() {
       void openFiles([failure.file]).then(report);
     } else void openTheSample().then(report);
   };
-  const exportCopy = () => {
+  // Both straight from the press: the question, the write prompt and the picker need it.
+  const copy = () => {
     if (doc === undefined) return;
     setNotice(undefined);
-    setExporting(true);
     void saveCopy(doc.id, { pickerDescription: m.reader_file_type() }).then((outcome) => {
-      setExporting(false);
-      if (outcome.kind === 'failed') setNotice({ kind: 'export', name: outcome.name });
+      if (outcome.kind === 'failed') setNotice({ kind: 'save', name: outcome.name });
     });
   };
+  const save = () => {
+    if (doc === undefined || saving || isInFile(ws, doc.id)) return;
+    setNotice(undefined);
+    setSaving(true);
+    void saveDocument(doc.id, {
+      confirmReplace: (name) =>
+        new Promise<boolean>((resolve) =>
+          setQuestion({
+            kind: 'replace',
+            name,
+            answer: (yes) => {
+              setQuestion(undefined);
+              resolve(yes);
+            },
+          }),
+        ),
+      pickerDescription: m.reader_file_type(),
+    }).then((outcome) => {
+      setSaving(false);
+      if (outcome.kind === 'failed') setNotice({ kind: 'save', name: outcome.name });
+    });
+  };
+  // Forgetting reloads the page: what is left is the first launch.
+  const forget = () => {
+    setQuestion(undefined);
+    void Promise.all([appSession(), import('../menu/forget')])
+      .then(([session, { forgetAll }]) => forgetAll(session))
+      .finally(() => window.location.reload());
+  };
+  const flush = () => appSession().then((session) => session.flush());
+  const menuRows = moreRows({
+    appearance,
+    onSaveCopy: copy,
+    onForget: () => setQuestion({ kind: 'forget' }),
+    onClose: close,
+    beforeReload: flush,
+  });
 
   // Recents come from the device; the saved marks start before the first open (the export of
   // an unchanged file hands back its own bytes); locked files ask through the password queue.
   useEffect(() => {
     void loadRecents();
     const unwatch = watchSavedMarks();
+    // Kept work comes back before the opening screen shows; a full device is said once a write
+    // fails for it.
+    let live = true;
+    let stopFull: (() => void) | undefined;
+    void launch().then((said) => {
+      if (!live) return;
+      setLaunching(false);
+      if (said !== undefined) setNotice(said);
+    });
+    void appSession().then((session) => {
+      if (!live) return;
+      stopFull = session.status.subscribe((now, was) => {
+        if (now.writeFailed === 'quota' && was.writeFailed !== 'quota') {
+          setNotice({ kind: 'session-full' });
+        }
+      });
+    });
     const service = getEngineService();
     service.setPasswordPrompt(requestPassword);
     return () => {
+      live = false;
+      stopFull?.();
       unwatch();
       service.setPasswordPrompt(undefined);
     };
@@ -130,9 +226,9 @@ export function Shell() {
 
   // A drop anywhere on the window opens what was dropped; Mod+O opens the picker; Escape
   // dismisses a state line.
-  const live = useRef({ pick, notice });
+  const live = useRef({ pick, save, notice });
   useEffect(() => {
-    live.current = { pick, notice };
+    live.current = { pick, save, notice };
   });
   useEffect(() => {
     let depth = 0;
@@ -161,9 +257,13 @@ export function Shell() {
       void files.then(openFiles).then(setNotice);
     };
     const key = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'o') {
+      if (mod(event, 'o') && !event.shiftKey) {
         event.preventDefault();
         live.current.pick();
+      } else if (mod(event, 's') && !event.shiftKey) {
+        // Never the browser's "Save page as": with nothing to save it does nothing.
+        event.preventDefault();
+        live.current.save();
       } else if (event.key === 'Escape' && live.current.notice !== undefined) {
         setNotice(undefined);
       }
@@ -185,17 +285,59 @@ export function Shell() {
   /** The frame's pieces float 16 from the edges, T thick: the pages keep that room at both ends. */
   const insetY = 2 * EDGE + s.T;
   const card = openingCard(s, recents.length);
+  const action =
+    notice?.kind === 'engine' || notice?.kind === 'sample'
+      ? { label: m.notice_retry(), run: () => retry(notice) }
+      : notice?.kind === 'session-damaged'
+        ? {
+            label: m.session_discard(),
+            run: () => {
+              setNotice(undefined);
+              void appSession().then((session) =>
+                Promise.all(notice.tabIds.map((id) => session.discard(id))),
+              );
+            },
+          }
+        : undefined;
   const line =
     notice === undefined ? null : (
       <NoticeLine
         notice={notice}
         top={doc === undefined ? underCard(card) : undefined}
-        onRetry={
-          notice.kind === 'engine' || notice.kind === 'sample' ? () => retry(notice) : undefined
-        }
+        action={action}
         onDismiss={() => setNotice(undefined)}
       />
     );
+  const asking =
+    question?.kind === 'replace' ? (
+      <QuestionCard
+        name="replace"
+        icon={<IconFile />}
+        title={m.save_replace_title({ name: question.name })}
+        text={m.save_replace_text()}
+        answers={[
+          { label: m.save_cancel(), run: () => question.answer(false) },
+          {
+            label: m.save_copy(),
+            run: () => {
+              question.answer(false);
+              copy();
+            },
+          },
+        ]}
+        primary={{ label: m.save_replace(), run: () => question.answer(true) }}
+      />
+    ) : question?.kind === 'forget' ? (
+      <QuestionCard
+        name="forget"
+        icon={<IconForget />}
+        title={m.menu_forget_title()}
+        text={m.menu_forget_text()}
+        answers={[{ label: m.menu_forget_cancel(), run: () => setQuestion(undefined) }]}
+        primary={{ label: m.menu_forget_confirm(), run: forget }}
+        careful
+      />
+    ) : null;
 
   return (
     <div className={styles.app}>
@@ -210,7 +352,7 @@ export function Shell() {
         height={h}
         ground="sky"
         backdrop={
-          doc !== undefined && mode === 'pages' ? (
+          launching ? null : doc !== undefined && mode === 'pages' ? (
             <PagesLayer insetY={insetY} onRead={() => setMode('read')} />
           ) : (
             <ReaderLayer insetY={insetY} />
@@ -218,15 +360,17 @@ export function Shell() {
         }
       >
         {doc === undefined ? (
-          <Opening
-            recents={recents}
-            covered={request !== undefined}
-            noticed={notice !== undefined}
-            returned={returned}
-            onOpen={pick}
-            onSample={sample}
-            onRecent={reopen}
-          />
+          launching ? null : (
+            <Opening
+              recents={recents}
+              covered={request !== undefined}
+              noticed={notice !== undefined}
+              returned={returned}
+              onOpen={pick}
+              onSample={sample}
+              onRecent={reopen}
+            />
+          )
         ) : (
           <ReadingFrame
             key={doc.id}
@@ -234,15 +378,20 @@ export function Shell() {
             pageCount={doc.pages.length}
             mode={mode}
             onMode={setMode}
-            exporting={exporting}
-            onExport={exportCopy}
-            onClose={close}
+            save={saving ? 'saving' : isInFile(ws, doc.id, marks) ? 'saved' : 'changed'}
+            onSave={save}
+            menuRows={menuRows}
           />
         )}
-        {request === undefined ? (
-          line
+        {request !== undefined ? (
+          <PasswordCard
+            key={request.id}
+            request={request}
+            waiting={opening > 1 || asked > 1}
+            again={launching}
+          />
         ) : (
-          <PasswordCard key={request.id} request={request} waiting={opening > 1 || asked > 1} />
+          (asking ?? line)
         )}
         <div className={styles.drop} data-dropping={dragging || undefined} aria-hidden="true">
           <span>{m.drop_release()}</span>

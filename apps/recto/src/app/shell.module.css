@@ -376,3 +376,12 @@
   gap: 8px;
   padding: 0 4px;
 }
+
+/* A question card (DSN-110): its text, longer than a password card's, keeps 16 from the right
+   edge; its answers stand at the row's end, the primary last. */
+.question .formText {
+  padding-inline-end: 16px;
+}
+.answers {
+  justify-content: flex-end;
+}

@@ -9,8 +9,14 @@
  * The mode pill's middle button opens the edit mode (DSN-109), which brings its rail and
  * leaves any open editor before another mode comes. Pages opens the pages mode, whose pieces
  * stand where the page pill does (DSN-108). What is not built yet is shown disabled, never faked
- * (DSN-105): find, named in its tooltip; its lane enables it. The more menu holds only what
- * works: Close document. The page pill's zoom steps as the prototype's does (`nextPillZoom`).
+ * (DSN-105): find, named in its tooltip; its lane enables it. The page pill's zoom steps as the
+ * prototype's does (`nextPillZoom`).
+ *
+ * Save (DSN-110) is the one solid button: "Save" while the document holds changes its file does
+ * not, "Saved" and disabled when everything is in the file, which is the one place the unsaved
+ * state shows. It is as wide as the longer word, so nothing beside it moves between the two.
+ * The more menu beside it holds Save a copy, the other language, the other appearances, Forget
+ * everything and Close document (`menu/rows.tsx`).
  */
 import { MAX_ZOOM, viewStore } from '@pdf-editor/app-core/viewer';
 import { type CSSProperties, lazy, Suspense, useEffect, useState } from 'react';
@@ -24,7 +30,6 @@ import {
   Divider,
   frame,
   IconButton,
-  IconClose,
   IconMark,
   IconMore,
   IconPages,
@@ -33,6 +38,7 @@ import {
   type Item,
   itemRect,
   Menu,
+  type MenuRow,
   ModePill,
   PagePill,
   pagePillItems,
@@ -130,10 +136,11 @@ interface ReadingFrameProps {
    */
   readonly mode: FrameMode;
   readonly onMode: (mode: FrameMode) => void;
-  /** An export is running: the button waits. */
-  readonly exporting: boolean;
-  readonly onExport: () => void;
-  readonly onClose: () => void;
+  /** `changed`: the file lacks changes; `saving`: a save runs; `saved`: all is in the file. */
+  readonly save: 'changed' | 'saving' | 'saved';
+  readonly onSave: () => void;
+  /** The more menu's rows. */
+  readonly menuRows: readonly MenuRow[];
 }
 
 export function ReadingFrame({
@@ -141,9 +148,9 @@ export function ReadingFrame({
   pageCount,
   mode,
   onMode,
-  exporting,
-  onExport,
-  onClose,
+  save,
+  onSave,
+  menuRows,
 }: ReadingFrameProps) {
   const { sys: s } = useStage();
   const page = useStore(viewStore, (v) => v.currentPage);
@@ -166,7 +173,7 @@ export function ReadingFrame({
     mode: ctls(3),
     cluster: CLUSTER_ITEMS,
     pagePill: pillItems,
-    buttonW: buttonLength(textWidth(m.export())),
+    buttonW: buttonLength(Math.max(textWidth(m.save()), textWidth(m.save_done()))),
   });
 
   // The brand piece: the wordmark's capsule, the divider, and the name's capsule, as long as
@@ -225,7 +232,7 @@ export function ReadingFrame({
           piece={f.cluster}
           pieceName="cluster"
           opener={itemRect(s, f.cluster, CLUSTER_ITEMS, 1, false)}
-          rows={[{ label: m.menu_close(), icon: <IconClose />, onSelect: onClose }]}
+          rows={menuRows}
           onOpenChange={setMenuOpen}
         />
       </Piece>
@@ -233,10 +240,10 @@ export function ReadingFrame({
       <Button
         className={styles.placed}
         style={{ left: f.button.x, top: f.button.y, width: f.button.w }}
-        disabled={exporting}
-        onClick={onExport}
+        disabled={save !== 'changed'}
+        onClick={onSave}
       >
-        {m.export()}
+        {save === 'saved' ? m.save_done() : m.save()}
       </Button>
 
       {mode === 'pages' ? (
