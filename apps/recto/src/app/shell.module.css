@@ -102,6 +102,11 @@
 .placed {
   position: absolute;
 }
+/* "Saved" in Save's place: a state on glass, in the secondary ink the page pill's "/ 8" has. */
+.saved:is(button) {
+  color: var(--ink-2);
+  cursor: default;
+}
 
 /* Cards: the opening card and the password card. */
 .card,

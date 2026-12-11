@@ -198,14 +198,22 @@ function measureFrame(): Row[] {
   const mode = P.mode as Box;
   const cluster = P.cluster as Box;
   const pill = P.pill as Box;
-  const button = one('[data-button]');
+  // Save, solid while there is something to save; "Saved" is a glass piece in its place.
+  const solid = stageEl.querySelector<HTMLElement>('[data-button]');
+  const button = solid ?? pieces.saved ?? one('[data-button]');
   const exp = R(button);
   const brandEl = one('[data-piece="brand"]');
   const brand = R(brandEl);
   const brandPiece = brandEl.dataset.present === 'true';
   const W = st.width;
   const H = st.height;
-  const ids = ['mode', 'cluster', 'pill', ...(brandPiece ? ['brand'] : [])];
+  const ids = [
+    'mode',
+    'cluster',
+    'pill',
+    ...(brandPiece ? ['brand'] : []),
+    ...(solid ? [] : ['saved']),
+  ];
   add(
     'brand: a piece while a page is beneath it',
     'as measured',
@@ -224,16 +232,16 @@ function measureFrame(): Row[] {
     add(`${id}: thickness = T`, T, f(p.h), near(p.h, T));
     add(`${id}: radius = T/2`, T / 2, f(radius(el, p.w)), near(radius(el, p.w), T / 2));
   }
-  add('button: height = T (solid)', T, f(exp.h), near(exp.h, T));
+  add('button: height = T', T, f(exp.h), near(exp.h, T));
   add('button: radius = T/2', T / 2, f(radius(button, exp.w)), near(radius(button, exp.w), T / 2));
-  {
+  if (solid) {
     const o = stageEl.inspect.shadow;
     const bs = getComputedStyle(button).boxShadow;
     const want = `0px ${o.y}px ${o.blur}px ${o.spread}px`;
     add('solid shadow = glass shadow recipe', want, bs, bs.includes(want));
   }
   add(
-    'top right: glass cluster and solid button equal height, same top',
+    'top right: glass cluster and button equal height, same top',
     `${T}, ${T}`,
     `${f(cluster.h)}, ${f(exp.h)} at ${f(cluster.y)}, ${f(exp.y)}`,
     near(cluster.h, exp.h) && near(cluster.y, exp.y),
