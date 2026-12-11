@@ -108,6 +108,7 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PF-27](decisions/product.md) | An image's pixels ride inline in its edit, at most 8 MB per image; each session write carries them | In force | 2026-12-10 |
 | [PF-28](decisions/product.md) | A page turn, tab switch or save writes only a small view record; the manifest is rewritten only on a content change | In force | 2026-12-10 |
 | [PF-29](decisions/product.md) | An edit is refused on a page whose rewrite would drop a text clip (PDFium's writer loses them) | In force | 2026-12-11 |
+| [PF-30](decisions/product.md) | The session writes at beforeunload in a transaction opened before any answer; a write begun at pagehide is lost | In force | 2026-12-11 |
 
 ## Design
 

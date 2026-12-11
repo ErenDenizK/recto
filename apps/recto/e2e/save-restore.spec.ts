@@ -1,7 +1,8 @@
 /**
  * Save and the session (DSN-110), against the built app: a text edit comes back after a reload,
  * Save hands over a file that reopens with it, and Forget everything leaves the first launch
- * with nothing of the new app's on the device.
+ * with nothing of the new app's on the device. A change made just before a reload is kept: the
+ * reloads here never wait for the session's write (PF-30).
  *
  * The edit is the engine's work, so this spec runs it. The save picker is taken away, as in a
  * browser without one, so Save downloads and the file can be read back.
@@ -27,6 +28,8 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker;
   });
+  // A reload while a change is not on the device yet asks first; the person leaves.
+  page.on('dialog', (dialog) => void dialog.accept());
 });
 
 const heading = (page: Page) => page.getByRole('button', { name: /^Edit text: Working with PDF/ });
@@ -55,24 +58,24 @@ async function headingIn(page: Page): Promise<void> {
   await expect(heading(page)).toBeVisible({ timeout: 30_000 });
 }
 
-/** Whether a kept session manifest holds `text` (the session wrote it). */
-function keptHas(page: Page, text: string): Promise<boolean> {
-  return page.evaluate(async (text) => {
+/** How many sessions the device keeps (manifests the session wrote). */
+function keptSessions(page: Page): Promise<number> {
+  return page.evaluate(async () => {
     const open = indexedDB.open('recto2:session:v1');
     await new Promise((resolve) => {
       open.onsuccess = open.onerror = resolve;
     });
     const db = open.result;
-    const all = db
+    const count = db
       .transaction('recto2:manifests', 'readonly')
       .objectStore('recto2:manifests')
-      .getAll();
+      .count();
     await new Promise((resolve) => {
-      all.onsuccess = all.onerror = resolve;
+      count.onsuccess = count.onerror = resolve;
     });
     db.close();
-    return JSON.stringify(all.result).includes(text);
-  }, text);
+    return count.result;
+  });
 }
 
 async function openMenu(page: Page): Promise<void> {
@@ -84,6 +87,8 @@ test('an edit comes back after a reload, and the saved file holds it', async ({ 
   await page.goto('./');
   await page.getByRole('button', { name: 'Open the sample' }).waitFor();
   await drop(page, 'markdown-source.pdf', readFileSync(FIXTURE));
+  // The open document is kept; its edit is what the reload must not lose.
+  await expect.poll(() => keptSessions(page), { timeout: 10_000 }).toBe(1);
   // Nothing changed yet: everything is in the file.
   await expect(saveButton(page)).toHaveText('Saved');
   await expect(saveButton(page)).toBeDisabled();
@@ -100,10 +105,7 @@ test('an edit comes back after a reload, and the saved file holds it', async ({ 
   await expect(saveButton(page)).toHaveText('Save');
   await expect(saveButton(page)).toBeEnabled();
 
-  // The session keeps a change within 2 s (its debounce); a reload sooner than that is asked
-  // about by the browser (`beforeunload`), so the reload waits for the write.
-  await expect.poll(() => keptHas(page, 'Fixtures ok'), { timeout: 10_000 }).toBe(true);
-  // A reload brings the document back with its edit, still to be saved; no question asked.
+  // A reload at once brings the document back with its edit, still to be saved.
   await page.reload();
   await expect(firstPage(page)).toHaveAttribute('data-state', 'rendered', { timeout: 30_000 });
   await expect(page.getByRole('button', { name: 'Open a PDF' })).toHaveCount(0);
@@ -128,6 +130,54 @@ test('an edit comes back after a reload, and the saved file holds it', async ({ 
   await drop(page, 'saved.pdf', bytes);
   await headingIn(page);
   await expect(heading(page)).toHaveAccessibleName('Edit text: Working with PDF Fixtures ok');
+});
+
+/** The page grid's page ids in order. */
+async function pageOrder(page: Page): Promise<string[]> {
+  await page.getByRole('button', { name: 'Pages', exact: true }).click();
+  const first = page.locator('[role="option"][aria-posinset="1"]');
+  await expect(first).toBeVisible();
+  return page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+      .sort(
+        (a, b) => Number(a.getAttribute('aria-posinset')) - Number(b.getAttribute('aria-posinset')),
+      )
+      .map((el) => el.dataset.pageId ?? ''),
+  );
+}
+
+test('a page moved just before a reload stays moved', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Open the sample' }).waitFor();
+  await drop(page, 'markdown-source.pdf', readFileSync(FIXTURE));
+  // The open document is kept; its move is what the reload must not lose.
+  await expect.poll(() => keptSessions(page), { timeout: 10_000 }).toBe(1);
+  const ids = await pageOrder(page);
+  await page.locator('[role="option"][aria-posinset="2"]').click();
+  await page.keyboard.press('Alt+ArrowLeft');
+  const moved = [ids[1], ids[0], ...ids.slice(2)];
+  await expect.poll(() => pageOrder(page)).toEqual(moved);
+
+  await page.reload();
+  await expect(firstPage(page)).toHaveAttribute('data-state', 'rendered', { timeout: 30_000 });
+  expect(await pageOrder(page)).toEqual(moved);
+});
+
+test('a document closed just before a reload stays closed', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Open the sample' }).waitFor();
+  await drop(page, 'markdown-source.pdf', readFileSync(FIXTURE));
+  // The open document is kept; its close is what the reload must not lose.
+  await expect.poll(() => keptSessions(page), { timeout: 10_000 }).toBe(1);
+  await openMenu(page);
+  await page.getByRole('menuitem', { name: 'Close document' }).click();
+  await expect(page.getByRole('button', { name: 'Open a PDF' })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Open the sample' })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(firstPage(page)).toHaveCount(0);
 });
 
 /** Every `recto2:` name on the device, with what it holds: keys, databases' records, caches. */
