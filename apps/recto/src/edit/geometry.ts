@@ -150,10 +150,11 @@ export function bitmapPlace(
 }
 
 /**
- * Where the editor's piece sits on the stage (DSN-101's measures): a piece T tall, 8 above the
- * block it speaks for, or 8 below it when the top pieces' band (16 + T + 8) leaves no room
- * above; at the block's left edge; never under the rail (8 clear of it) or past the stage's
- * 16 edge.
+ * Where the editor's piece sits on the stage (DSN-101's measures): a piece T tall, 8 below the
+ * block it speaks for, or 8 above it when the bottom pieces' band (8 + T + 16: the page pill,
+ * a bottom rail) leaves no room below; at the block's left edge; never in the top pieces' band
+ * (16 + T + 8), beside a side rail (8 clear of it) or past the stage's 16 edge. Below, so the
+ * heading or running header above the block stays in sight while it is edited.
  */
 export function piecePlace(
   s: Sys,
@@ -166,9 +167,10 @@ export function piecePlace(
   const { rect: r, dock } = rail;
   const minX = dock === 'left' ? r.x + r.w + GAP_OUT : EDGE;
   const maxX = dock === 'right' ? r.x - GAP_OUT - width : s.W - EDGE - width;
-  const maxY = dock === 'bottom' ? r.y - GAP_OUT - h : s.H - EDGE - h;
-  let y = anchor.y - GAP_OUT - h;
-  if (y < top) y = anchor.y + anchor.h + GAP_OUT;
+  // A bottom rail stands in that band too.
+  const maxY = s.H - EDGE - s.T - GAP_OUT - h;
+  let y = anchor.y + anchor.h + GAP_OUT;
+  if (y > maxY) y = anchor.y - GAP_OUT - h;
   y = Math.max(top, Math.min(y, maxY));
   const x = Math.max(minX, Math.min(anchor.x, maxX));
   return { x: Math.round(x), y: Math.round(y), w: width, h };

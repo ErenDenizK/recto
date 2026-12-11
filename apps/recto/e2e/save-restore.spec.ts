@@ -54,7 +54,7 @@ async function drop(page: Page, name: string, bytes: Buffer): Promise<void> {
 
 /** The heading's text as the edit mode reads it from the engine. */
 async function headingIn(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Mark up', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(heading(page)).toBeVisible({ timeout: 30_000 });
 }
 

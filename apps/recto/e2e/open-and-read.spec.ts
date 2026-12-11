@@ -30,8 +30,15 @@ const VIEWPORT: Record<Size, { width: number; height: number }> = {
 
 let total = 0;
 
+/**
+ * Chromium on Linux writes a download's name in the locale's character set: in a shell without
+ * a UTF-8 locale it cannot write "ö" and names the file "download", whatever the page asked.
+ * The person's own browser has one; the tests say so, so a saved name is the app's.
+ */
+const UTF8 = { ...process.env, LC_ALL: 'C.UTF-8' };
+
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
+  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS, env: UTF8 },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: VIEWPORT.pointer,
@@ -198,14 +205,22 @@ function measureFrame(): Row[] {
   const mode = P.mode as Box;
   const cluster = P.cluster as Box;
   const pill = P.pill as Box;
-  const button = one('[data-button]');
+  // Save, solid while there is something to save; "Saved" is a glass piece in its place.
+  const solid = stageEl.querySelector<HTMLElement>('[data-button]');
+  const button = solid ?? pieces.saved ?? one('[data-button]');
   const exp = R(button);
   const brandEl = one('[data-piece="brand"]');
   const brand = R(brandEl);
   const brandPiece = brandEl.dataset.present === 'true';
   const W = st.width;
   const H = st.height;
-  const ids = ['mode', 'cluster', 'pill', ...(brandPiece ? ['brand'] : [])];
+  const ids = [
+    'mode',
+    'cluster',
+    'pill',
+    ...(brandPiece ? ['brand'] : []),
+    ...(solid ? [] : ['saved']),
+  ];
   add(
     'brand: a piece while a page is beneath it',
     'as measured',
@@ -224,16 +239,16 @@ function measureFrame(): Row[] {
     add(`${id}: thickness = T`, T, f(p.h), near(p.h, T));
     add(`${id}: radius = T/2`, T / 2, f(radius(el, p.w)), near(radius(el, p.w), T / 2));
   }
-  add('button: height = T (solid)', T, f(exp.h), near(exp.h, T));
+  add('button: height = T', T, f(exp.h), near(exp.h, T));
   add('button: radius = T/2', T / 2, f(radius(button, exp.w)), near(radius(button, exp.w), T / 2));
-  {
+  if (solid) {
     const o = stageEl.inspect.shadow;
     const bs = getComputedStyle(button).boxShadow;
     const want = `0px ${o.y}px ${o.blur}px ${o.spread}px`;
     add('solid shadow = glass shadow recipe', want, bs, bs.includes(want));
   }
   add(
-    'top right: glass cluster and solid button equal height, same top',
+    'top right: glass cluster and button equal height, same top',
     `${T}, ${T}`,
     `${f(cluster.h)}, ${f(exp.h)} at ${f(cluster.y)}, ${f(exp.y)}`,
     near(cluster.h, exp.h) && near(cluster.y, exp.y),
@@ -453,7 +468,14 @@ function measureOpening(): Row[] {
   const card = one('[data-card]');
   const hint = one('[data-hint]');
   const device = one('[data-device]');
+  const more = one('[data-piece="cluster"]');
   add('open button: height T', T, f(button.h), near(button.h, T));
+  add(
+    'more: T × T, top 16, 8 before the open button (as before Save while reading)',
+    `${T} × ${T}, 16, 8`,
+    `${f(more.w)} × ${f(more.h)}, ${f(more.y)}, ${f(button.x - more.r)}`,
+    near(more.w, T) && near(more.h, T) && near(more.y, 16) && near(button.x - more.r, 8),
+  );
   add(
     'drop hint: 16 under the card, centred on it',
     `16, ${f(card.x + card.w / 2)}`,
@@ -523,6 +545,32 @@ test('the opening screen shows the wordmark, one action and the sample, no recen
   expect(rows.filter((r) => !r[3])).toEqual([]);
 });
 
+test('the opening screen has the more menu without a document; each appearance is a row away', async ({
+  page,
+}) => {
+  await start(page);
+  const more = page.getByRole('button', { name: 'More' });
+  const rows = page.getByRole('menuitem');
+  await more.click();
+  // The device is light and the appearance follows it: night is the one look offered.
+  await expect(rows).toHaveText(['Türkçe', 'Night', 'Forget everything']);
+  await rows.filter({ hasText: 'Night' }).click();
+  await expect(stage(page)).toHaveAttribute('data-theme', 'night');
+  await more.click();
+  await expect(rows).toHaveText(['Türkçe', 'Light', 'Same as this device', 'Forget everything']);
+  await rows.filter({ hasText: 'Same as this device' }).click();
+  await expect(stage(page)).toHaveAttribute('data-theme', 'day');
+  await more.click();
+  await expect(rows).toHaveText(['Türkçe', 'Night', 'Forget everything']);
+  // Forget asks in a card; the opening card and its primary step back behind it.
+  await rows.filter({ hasText: 'Forget everything' }).click();
+  const card = page.getByRole('form', { name: 'Forget everything on this device?' });
+  await expect(card.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expect(page.locator('[data-card]')).toHaveCount(0);
+  await card.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('button', { name: 'Open the sample' })).toBeVisible();
+});
+
 for (const size of ['pointer', 'touch'] as const) {
   test.describe(`${VIEWPORT[size].width} × ${VIEWPORT[size].height}`, () => {
     test.use({ viewport: VIEWPORT[size], hasTouch: size === 'touch' });
@@ -563,8 +611,7 @@ for (const size of ['pointer', 'touch'] as const) {
       await expect(page.getByRole('menuitem')).toHaveText([
         'Save a copy',
         'Türkçe',
-        // The appearance follows the device: the menu offers the two others.
-        'Light',
+        // The appearance follows the device, which is light: the menu offers night alone.
         'Night',
         'Forget everything',
         'Close document',
@@ -850,7 +897,8 @@ test('a locked file among several skips; alone it cancels', async ({ page }) => 
 test('Save a copy hands back the unchanged file', async ({ page }) => {
   await start(page);
   const bytes = fixture('many-pages.pdf');
-  await drop(page, 'Long report.pdf', bytes);
+  // Turkish letters are kept, characters no file system takes are replaced.
+  await drop(page, 'Çeyrek: rapor?.pdf', bytes);
   await sharp(page);
   // Nothing to save: everything is in the file.
   await expect(page.getByRole('button', { name: 'Saved' })).toBeDisabled();
@@ -858,14 +906,42 @@ test('Save a copy hands back the unchanged file', async ({ page }) => {
   await page.getByRole('button', { name: 'More' }).click();
   await page.getByRole('menuitem', { name: 'Save a copy' }).click();
   const saved = await download;
-  expect(saved.suggestedFilename()).toMatch(/\.pdf$/);
+  expect(saved.suggestedFilename()).toBe('Çeyrek- rapor-.pdf');
   const path = await saved.path();
   expect(readFileSync(path).equals(bytes)).toBe(true);
 });
 
+test.describe('in Turkish', () => {
+  test.use({ locale: 'tr-TR' });
+
+  test('the sample saves and copies under its Turkish title', async ({ page }) => {
+    await withoutPickers(page);
+    await page.goto('./');
+    await page.getByRole('button', { name: 'Örnek belgeyi aç' }).click();
+    await sharp(page);
+    // A change to save: the second page turned in the pages mode.
+    await page.getByRole('button', { name: 'Sayfalar', exact: true }).click();
+    await page.locator('[role="option"][aria-posinset="2"]').click();
+    await page.getByRole('button', { name: 'Döndür', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Kaydet', exact: true })).toBeEnabled();
+
+    const saving = page.waitForEvent('download');
+    await page.keyboard.press('Control+s');
+    expect((await saving).suggestedFilename()).toBe('Recto örnek belge.pdf');
+    await expect(page.getByRole('button', { name: 'Kaydedildi' })).toBeDisabled();
+
+    const copying = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Diğer' }).click();
+    await page.getByRole('menuitem', { name: 'Kopya kaydet' }).click();
+    expect((await copying).suggestedFilename()).toBe('Recto örnek belge.pdf');
+  });
+});
+
 test('Tab goes through the controls in visual order; Mod+O opens the picker', async ({ page }) => {
   await start(page);
-  // The opening screen: the one action at the top right, then the card from top to bottom.
+  // The opening screen: the top right from left to right, then the card from top to bottom.
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'More' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Open a PDF' })).toBeFocused();
   await page.keyboard.press('Tab');

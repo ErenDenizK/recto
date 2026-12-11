@@ -13,8 +13,10 @@
  * prototype's does (`nextPillZoom`).
  *
  * Save (DSN-110) is the one solid button: "Save" while the document holds changes its file does
- * not, "Saved" and disabled when everything is in the file, which is the one place the unsaved
- * state shows. It is as wide as the longer word, so nothing beside it moves between the two.
+ * not, which is the one place the unsaved state shows. When everything is in the file it gives
+ * up its fill and reads as a state: "Saved" on a glass piece of the same place and size, like
+ * the page pill's readout, its button disabled; a disabled solid button read as a broken one.
+ * It is as wide as the longer word, so nothing beside it moves between the two.
  * The more menu beside it holds Save a copy, the other language, the other appearances, Forget
  * everything and Close document (`menu/rows.tsx`).
  */
@@ -40,6 +42,7 @@ import {
   Menu,
   type MenuRow,
   ModePill,
+  PAD,
   PagePill,
   pagePillItems,
   Piece,
@@ -49,6 +52,7 @@ import {
   Tooltip,
   useStage,
 } from '../design';
+import pieceStyles from '../design/pieces/pieces.module.css';
 import { getLocale, m } from '../i18n';
 import { PagesFrame } from '../pages';
 import { useStore } from '../reader/use-store';
@@ -175,6 +179,9 @@ export function ReadingFrame({
     pagePill: pillItems,
     buttonW: buttonLength(Math.max(textWidth(m.save()), textWidth(m.save_done()))),
   });
+  // "Saved": one capsule filling the button's place inside the piece's padding.
+  const savedLen = f.button.w - 2 * PAD;
+  const savedItems: Item[] = [{ kind: 'cap', len: savedLen }];
 
   // The brand piece: the wordmark's capsule, the divider, and the name's capsule, as long as
   // the name or as `brandRoom` leaves it.
@@ -237,14 +244,29 @@ export function ReadingFrame({
         />
       </Piece>
 
-      <Button
-        className={styles.placed}
-        style={{ left: f.button.x, top: f.button.y, width: f.button.w }}
-        disabled={save !== 'changed'}
-        onClick={onSave}
-      >
-        {save === 'saved' ? m.save_done() : m.save()}
-      </Button>
+      {save === 'saved' ? (
+        <Piece name="saved" label={m.save_done()} rect={f.button} items={savedItems}>
+          <button
+            type="button"
+            className={`${pieceStyles.cap} ${styles.saved}`}
+            data-cap=""
+            style={{ width: savedLen }}
+            disabled
+          >
+            {m.save_done()}
+          </button>
+        </Piece>
+      ) : (
+        <Button
+          className={styles.placed}
+          style={{ left: f.button.x, top: f.button.y, width: f.button.w }}
+          // While it saves it keeps its look; a second press does nothing.
+          aria-disabled={save === 'saving' || undefined}
+          onClick={save === 'changed' ? onSave : undefined}
+        >
+          {m.save()}
+        </Button>
+      )}
 
       {mode === 'pages' ? (
         <PagesFrame />
