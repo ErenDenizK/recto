@@ -104,7 +104,7 @@ export function Opening({
     <>
       <div className={styles.brand} data-brand="" style={{ left: EDGE, top: EDGE, height: s.T }}>
         <h1 className={styles.wordmark} data-wordmark="">
-          {m.wordmark()}
+          <span className={styles.wordmarkText}>{m.wordmark()}</span>
         </h1>
       </div>
       <Button

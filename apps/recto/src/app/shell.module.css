@@ -45,12 +45,15 @@
   white-space: nowrap;
 }
 .wordmark {
-  position: relative;
-  top: var(--type-brand-shift);
   flex: none;
   margin: 0;
   font: var(--type-brand);
   letter-spacing: var(--type-brand-tracking);
+}
+/* The wordmark's glyphs, raised onto the name's baseline (DSN-107); its box stays centred. */
+.wordmarkText {
+  position: relative;
+  top: var(--type-brand-shift);
 }
 /* While reading, the brand block is a piece (`data-piece='brand'`) whose body shows only while a
    page is beneath it (DSN-105). Without its body it reads as the plain block above: padding 4,
