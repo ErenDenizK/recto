@@ -216,6 +216,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-103](decisions/design.md) | New app's tokens in tokens.css, measures in system.ts; one shadow for glass and solid; Funnel self-hosted | In force | 2026-12-10 |
 | [DSN-104](decisions/design.md) | The pieces: React components on Base UI, shown at #system; flyout placed by system.ts, not a Base UI popover | In force | 2026-12-10 |
 | [DSN-105](decisions/design.md) | First screen and reading frame at the root as the prototype; start at 100 % (fit width only when narrower); the name a piece only over a page; unbuilt modes and find disabled, never faked | In force | 2026-12-10 |
+| [DSN-106](decisions/design.md) | Open and read approved; ground is the drawn sky by day and a sky image by night; the app says "siz"; glass answers the pointer even where it cannot be clicked; edges aligned by eye | In force | 2026-12-11 |
 
 ## Motion
 
@@ -467,7 +468,8 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PRC-41](decisions/process.md) | Every push to `develop` deploys; old app at the root, new app under `next/` with a build stamp; media by hand | In force; amended by PRC-43 | 2026-12-10 |
 | [PRC-42](decisions/process.md) | Until Saturday 2026-12-12 07:00 the budget is the lead's within reason; lanes of a wave are proven together before the next | Ended early by PRC-44 | 2026-12-10 |
 | [PRC-43](decisions/process.md) | One unmerged visible lane at a time at `preview/`, pushed there by the lead; shares `recto2:` storage with `next/` | In force | 2026-12-10 |
-| [PRC-44](decisions/process.md) | The budget window is closed: one or two agents at a time, reviews only for risky changes | In force | 2026-12-10 |
+| [PRC-44](decisions/process.md) | The budget window is closed: one or two agents at a time, reviews only for risky changes | In force; amended by PRC-45 | 2026-12-10 |
+| [PRC-45](decisions/process.md) | The owner looks in batches: visible work merges after the lead's look and one design critique; at most three agents; the lead sets each big step | In force | 2026-12-11 |
 
 ## Foundations (ADR titles)
 

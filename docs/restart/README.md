@@ -30,8 +30,11 @@ full rows.
 - One replay for content edits: every engine edit is an entry of `Workspace.engineEdits`,
   executed and replayed by the runner in `annotations/edit-runner.ts`, in the order made. No
   core edits a document outside it. A core that keeps bytes by id registers a preparer.
-- Waiting for the owner's look: the first real screen, open and read in the approved frame
-  (#227, on the preview slot). It does not merge before he has seen it.
+- The first real screen, open and read, is approved and merged (#227, DSN-106).
+- The step in hand (PRC-45): the frame answers the owner's notes (alignment by eye, glass
+  that answers the pointer, the ground), then find, the pages view, text and image editing and
+  the menus, so the app can be used from opening a file to saving it. The pen gets its own
+  round with the owner on a tablet.
 - Approved by the owner: the frame, side rail with glass (DSN-102).
 
 ## Left for the interface lanes
@@ -108,15 +111,15 @@ builds on it does not have to rediscover it:
   together, so each wave of lanes is joined and proven before the next (PRC-42).
 - PRC-43: one unmerged visible lane at a time is live at `preview/`.
 - PF-27, PF-28: image edits ride the shared replay; the session keeps a small view record.
+- DSN-106: open and read approved; drawn sky by day, a sky image by night; the app says "siz".
+- PRC-45: the owner looks in batches; at most three agents; the lead sets each big step.
 - PRC-40: the working system in [working.md](working.md); the old operating documents are a
   record and are not followed.
 
 ## Waiting on the owner
 
-- The ground behind the pages, for day and for night: flat, a drawn sky, or a sky image. The
-  three are on the [frame page](shell-v2/index.html) with a switch; the lead's pick is the drawn
-  sky by day and the image by night. The app stays flat until he chooses.
-- Next for his eye: the first real screen, open and read, on his desktop and tablet.
+- A night sky image he accepts (it may be generated); until then night keeps the drawn sky.
+- His look at the tablet: pinch, fling and the pen.
 - Open taste questions, kept as the prototype has them until he answers: the rail moves by
   dragging only (no keyboard way); Escape closes a tooltip first and the flyout on a second
   press.
