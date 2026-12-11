@@ -356,6 +356,8 @@ export class GlassRenderer {
     gl.uniform1f(this.u('u_ink'), group.ink);
 
     gl.uniform4fv(this.u('u_light'), group.light);
+    gl.uniform4fv(this.u('u_hover'), group.hover ?? [0, 0, 0, 0]);
+    gl.uniform1f(this.u('u_lean'), group.lean ?? 0);
     gl.uniform1f(this.u('u_alpha'), group.alpha);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }

@@ -14,9 +14,10 @@ Taken from it:
   1.08); the LIGHT constants (size, sizeMin, sizeMax, rise, riseBounce, fade); COHESION's idea
   and its reach (a softness eased in as the gap closes); BUD's seed and grown; the MENU constants
   (open/close spring periods and bounces, round, roundFrom, roundUntil, contentFrom/To,
-  frostFrom/To).
+  frostFrom/To); HOVER's lean, the share by which the rim light turns towards the cursor (its
+  cursor light, `uLightMix * 0.4`).
 - `shader.ts`: the golden-angle Gaussian frost (`frosted`) with a mip per tap, and the peaked
-  neck falloff of the smooth minimum (`blobSoft`).
+  neck falloff of the smooth minimum (`blobSoft`); the rim's two lobes aimed at the cursor.
 
 The reference itself credits, for the parts used here:
 

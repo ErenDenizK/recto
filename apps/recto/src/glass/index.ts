@@ -11,6 +11,7 @@
  *   rim light, frost, the press light, a legibility floor over each body with labels, and the drop shadow
  *   on the one recipe solid pieces use (`--shadow-piece`). Every body is drawn
  *   `OPTICAL_GLASS_INSET` (design/system.ts) inside its shape.
+ * - `PointerLight` (pointer.ts) fills each group's pointer light from a mouse's moves (GLS-32).
  * - `setGround(ground)` gives the stage's ground as one more source when it is not flat; without
  *   it the glass reads the ground colour.
  * - When the context is lost or a draw throws, the layer turns solid for good and calls
@@ -24,16 +25,9 @@ import type { GlassGroup, Tone } from './shapes';
 
 export type { GroundSource, PageSource } from './renderer';
 export type { GlassGroup, GlassShape, Shape, Tone } from './shapes';
-export {
-  budNeck,
-  flyoutShape,
-  meltGroup,
-  menuShape,
-  shapeOf,
-  smooth,
-  swellScale,
-} from './shapes';
-export { BUD, FROST, LIGHT, MENU, OPTICS, SPRINGS } from './look';
+export { budNeck, flyoutShape, meltGroup, menuShape, shapeOf, smooth, swellScale } from './shapes';
+export { BUD, FROST, HOVER, LIGHT, MENU, OPTICS, SPRINGS } from './look';
+export { PointerLight } from './pointer';
 export { Fade, fromOmega, Spring, type SpringSpec } from './springs';
 
 export type GlassMode = 'glass' | 'solid';
