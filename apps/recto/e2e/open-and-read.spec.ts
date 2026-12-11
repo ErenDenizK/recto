@@ -30,8 +30,15 @@ const VIEWPORT: Record<Size, { width: number; height: number }> = {
 
 let total = 0;
 
+/**
+ * Chromium on Linux writes a download's name in the locale's character set: in a shell without
+ * a UTF-8 locale it cannot write "ö" and names the file "download", whatever the page asked.
+ * The person's own browser has one; the tests say so, so a saved name is the app's.
+ */
+const UTF8 = { ...process.env, LC_ALL: 'C.UTF-8' };
+
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
+  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS, env: UTF8 },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: VIEWPORT.pointer,
@@ -890,7 +897,8 @@ test('a locked file among several skips; alone it cancels', async ({ page }) => 
 test('Save a copy hands back the unchanged file', async ({ page }) => {
   await start(page);
   const bytes = fixture('many-pages.pdf');
-  await drop(page, 'Long report.pdf', bytes);
+  // Turkish letters are kept, characters no file system takes are replaced.
+  await drop(page, 'Çeyrek: rapor?.pdf', bytes);
   await sharp(page);
   // Nothing to save: everything is in the file.
   await expect(page.getByRole('button', { name: 'Saved' })).toBeDisabled();
@@ -898,9 +906,35 @@ test('Save a copy hands back the unchanged file', async ({ page }) => {
   await page.getByRole('button', { name: 'More' }).click();
   await page.getByRole('menuitem', { name: 'Save a copy' }).click();
   const saved = await download;
-  expect(saved.suggestedFilename()).toMatch(/\.pdf$/);
+  expect(saved.suggestedFilename()).toBe('Çeyrek- rapor-.pdf');
   const path = await saved.path();
   expect(readFileSync(path).equals(bytes)).toBe(true);
+});
+
+test.describe('in Turkish', () => {
+  test.use({ locale: 'tr-TR' });
+
+  test('the sample saves and copies under its Turkish title', async ({ page }) => {
+    await withoutPickers(page);
+    await page.goto('./');
+    await page.getByRole('button', { name: 'Örnek belgeyi aç' }).click();
+    await sharp(page);
+    // A change to save: the second page turned in the pages mode.
+    await page.getByRole('button', { name: 'Sayfalar', exact: true }).click();
+    await page.locator('[role="option"][aria-posinset="2"]').click();
+    await page.getByRole('button', { name: 'Döndür', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Kaydet', exact: true })).toBeEnabled();
+
+    const saving = page.waitForEvent('download');
+    await page.keyboard.press('Control+s');
+    expect((await saving).suggestedFilename()).toBe('Recto örnek belge.pdf');
+    await expect(page.getByRole('button', { name: 'Kaydedildi' })).toBeDisabled();
+
+    const copying = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Diğer' }).click();
+    await page.getByRole('menuitem', { name: 'Kopya kaydet' }).click();
+    expect((await copying).suggestedFilename()).toBe('Recto örnek belge.pdf');
+  });
 });
 
 test('Tab goes through the controls in visual order; Mod+O opens the picker', async ({ page }) => {
