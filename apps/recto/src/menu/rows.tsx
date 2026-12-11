@@ -1,50 +1,65 @@
 /**
  * The more menu's rows (DSN-110), in three groups: the document's copy; the language and the
  * appearance; forgetting and closing. Each row is an action that says what it does: the other
- * language, named in its own words, and the appearances that are not the current one, so no row
- * carries a state and the menu needs no checkmarks. Nothing else lives here (DSN-100): no
- * settings page, no knobs.
+ * language, named in its own words, and the appearances `appearanceChoices` offers (the look
+ * that does not show; the device's own while a look is chosen), so no row carries a state and
+ * the menu needs no checkmarks. The opening screen has the same menu without a document: no copy
+ * and no close. Nothing else lives here (DSN-100): no settings page, no knobs.
  */
 import { IconClose, type MenuRow } from '../design';
 import { m } from '../i18n';
 import { IconCopy, IconDevice, IconForget, IconLanguage, IconLight, IconNight } from './icons';
-import { type Appearance, chooseLocale, otherLocale, setAppearance } from './preferences';
+import {
+  type Appearance,
+  appearanceChoices,
+  chooseLocale,
+  otherLocale,
+  setAppearance,
+} from './preferences';
 
 interface MoreRowsOptions {
   readonly appearance: Appearance;
-  readonly onSaveCopy: () => void;
+  /** The look on screen now. */
+  readonly shown: 'day' | 'night';
+  /** Save a copy of the open document; none without one. */
+  readonly onSaveCopy?: (() => void) | undefined;
   /** Asks before anything goes (the forget card). */
   readonly onForget: () => void;
-  readonly onClose: () => void;
+  /** Close the open document; none without one. */
+  readonly onClose?: (() => void) | undefined;
   /** Writes what is waiting before the page reloads in the other language. */
   readonly beforeReload: () => Promise<void>;
 }
 
+const APPEARANCE_ROWS = {
+  light: () => ({ label: m.menu_light(), icon: <IconLight /> }),
+  night: () => ({ label: m.menu_night(), icon: <IconNight /> }),
+  system: () => ({ label: m.menu_system(), icon: <IconDevice /> }),
+} as const;
+
 export function moreRows({
   appearance,
+  shown,
   onSaveCopy,
   onForget,
   onClose,
   beforeReload,
 }: MoreRowsOptions): MenuRow[] {
-  const appearances: MenuRow[] = [
-    { value: 'light' as const, label: m.menu_light(), icon: <IconLight /> },
-    { value: 'night' as const, label: m.menu_night(), icon: <IconNight /> },
-    { value: 'system' as const, label: m.menu_system(), icon: <IconDevice /> },
-  ]
-    .filter((row) => row.value !== appearance)
-    .map(({ value, label, icon }) => ({ label, icon, onSelect: () => setAppearance(value) }));
   return [
-    { label: m.save_copy(), icon: <IconCopy />, onSelect: onSaveCopy },
-    'divider',
+    ...(onSaveCopy
+      ? [{ label: m.save_copy(), icon: <IconCopy />, onSelect: onSaveCopy }, 'divider' as const]
+      : []),
     {
       label: m.menu_other_language(),
       icon: <IconLanguage />,
       onSelect: () => void beforeReload().then(() => chooseLocale(otherLocale())),
     },
-    ...appearances,
+    ...appearanceChoices(appearance, shown).map((value) => ({
+      ...APPEARANCE_ROWS[value](),
+      onSelect: () => setAppearance(value),
+    })),
     'divider',
     { label: m.menu_forget(), icon: <IconForget />, onSelect: onForget },
-    { label: m.menu_close(), icon: <IconClose />, onSelect: onClose },
+    ...(onClose ? [{ label: m.menu_close(), icon: <IconClose />, onSelect: onClose }] : []),
   ];
 }

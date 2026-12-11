@@ -461,7 +461,14 @@ function measureOpening(): Row[] {
   const card = one('[data-card]');
   const hint = one('[data-hint]');
   const device = one('[data-device]');
+  const more = one('[data-piece="cluster"]');
   add('open button: height T', T, f(button.h), near(button.h, T));
+  add(
+    'more: T × T, top 16, 8 before the open button (as before Save while reading)',
+    `${T} × ${T}, 16, 8`,
+    `${f(more.w)} × ${f(more.h)}, ${f(more.y)}, ${f(button.x - more.r)}`,
+    near(more.w, T) && near(more.h, T) && near(more.y, 16) && near(button.x - more.r, 8),
+  );
   add(
     'drop hint: 16 under the card, centred on it',
     `16, ${f(card.x + card.w / 2)}`,
@@ -531,6 +538,32 @@ test('the opening screen shows the wordmark, one action and the sample, no recen
   expect(rows.filter((r) => !r[3])).toEqual([]);
 });
 
+test('the opening screen has the more menu without a document; each appearance is a row away', async ({
+  page,
+}) => {
+  await start(page);
+  const more = page.getByRole('button', { name: 'More' });
+  const rows = page.getByRole('menuitem');
+  await more.click();
+  // The device is light and the appearance follows it: night is the one look offered.
+  await expect(rows).toHaveText(['Türkçe', 'Night', 'Forget everything']);
+  await rows.filter({ hasText: 'Night' }).click();
+  await expect(stage(page)).toHaveAttribute('data-theme', 'night');
+  await more.click();
+  await expect(rows).toHaveText(['Türkçe', 'Light', 'Same as this device', 'Forget everything']);
+  await rows.filter({ hasText: 'Same as this device' }).click();
+  await expect(stage(page)).toHaveAttribute('data-theme', 'day');
+  await more.click();
+  await expect(rows).toHaveText(['Türkçe', 'Night', 'Forget everything']);
+  // Forget asks in a card; the opening card and its primary step back behind it.
+  await rows.filter({ hasText: 'Forget everything' }).click();
+  const card = page.getByRole('form', { name: 'Forget everything on this device?' });
+  await expect(card.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expect(page.locator('[data-card]')).toHaveCount(0);
+  await card.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('button', { name: 'Open the sample' })).toBeVisible();
+});
+
 for (const size of ['pointer', 'touch'] as const) {
   test.describe(`${VIEWPORT[size].width} × ${VIEWPORT[size].height}`, () => {
     test.use({ viewport: VIEWPORT[size], hasTouch: size === 'touch' });
@@ -571,8 +604,7 @@ for (const size of ['pointer', 'touch'] as const) {
       await expect(page.getByRole('menuitem')).toHaveText([
         'Save a copy',
         'Türkçe',
-        // The appearance follows the device: the menu offers the two others.
-        'Light',
+        // The appearance follows the device, which is light: the menu offers night alone.
         'Night',
         'Forget everything',
         'Close document',
@@ -873,7 +905,9 @@ test('Save a copy hands back the unchanged file', async ({ page }) => {
 
 test('Tab goes through the controls in visual order; Mod+O opens the picker', async ({ page }) => {
   await start(page);
-  // The opening screen: the one action at the top right, then the card from top to bottom.
+  // The opening screen: the top right from left to right, then the card from top to bottom.
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'More' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Open a PDF' })).toBeFocused();
   await page.keyboard.press('Tab');
