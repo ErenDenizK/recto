@@ -314,6 +314,12 @@ export interface LinkAnnotation extends AnnotationBase {
   readonly kind: 'link';
   readonly uri?: string;
   readonly targetPageIndex?: number;
+  /**
+   * Where on the target page the destination points, in user space: its left and top (an
+   * /XYZ, /FitH, /FitBH or /FitR view). Absent for a destination that shows the whole page,
+   * and for an /XYZ or /FitH whose top is null (PDFium reads a null as 0).
+   */
+  readonly targetPoint?: { readonly x: number; readonly y: number };
 }
 
 export type Annotation =

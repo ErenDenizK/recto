@@ -1,12 +1,13 @@
 /**
- * The more menu's rows (DSN-110), in three groups: the document's copy; the language and the
- * appearance; forgetting and closing. Each row is an action that says what it does: the other
- * language, named in its own words, and the appearances `appearanceChoices` offers (the look
- * that does not show; the device's own while a look is chosen), so no row carries a state and
- * the menu needs no checkmarks. The opening screen has the same menu without a document: no copy
- * and no close. Nothing else lives here (DSN-100): no settings page, no knobs.
+ * The more menu's rows (DSN-110), in three groups: the document's copy and its print (DSN-113);
+ * the language and the appearance; forgetting and closing. Each row is an action that says what
+ * it does: the other language, named in its own words, and the appearances `appearanceChoices`
+ * offers (the look that does not show; the device's own while a look is chosen), so no row
+ * carries a state and the menu needs no checkmarks. The opening screen has the same menu without
+ * a document: no copy, no print and no close. Nothing else lives here (DSN-100): no settings
+ * page, no knobs.
  */
-import { IconClose, type MenuRow } from '../design';
+import { IconClose, IconPrint, type MenuRow } from '../design';
 import { m } from '../i18n';
 import { IconCopy, IconDevice, IconForget, IconLanguage, IconLight, IconNight } from './icons';
 import {
@@ -23,6 +24,8 @@ interface MoreRowsOptions {
   readonly shown: 'day' | 'night';
   /** Save a copy of the open document; none without one. */
   readonly onSaveCopy?: (() => void) | undefined;
+  /** Print the open document (Mod+P does the same); none without one. */
+  readonly onPrint?: (() => void) | undefined;
   /** Asks before anything goes (the forget card). */
   readonly onForget: () => void;
   /** Close the open document; none without one. */
@@ -41,14 +44,17 @@ export function moreRows({
   appearance,
   shown,
   onSaveCopy,
+  onPrint,
   onForget,
   onClose,
   beforeReload,
 }: MoreRowsOptions): MenuRow[] {
+  const document: MenuRow[] = [
+    ...(onSaveCopy ? [{ label: m.save_copy(), icon: <IconCopy />, onSelect: onSaveCopy }] : []),
+    ...(onPrint ? [{ label: m.menu_print(), icon: <IconPrint />, onSelect: onPrint }] : []),
+  ];
   return [
-    ...(onSaveCopy
-      ? [{ label: m.save_copy(), icon: <IconCopy />, onSelect: onSaveCopy }, 'divider' as const]
-      : []),
+    ...(document.length > 0 ? [...document, 'divider' as const] : []),
     {
       label: m.menu_other_language(),
       icon: <IconLanguage />,
