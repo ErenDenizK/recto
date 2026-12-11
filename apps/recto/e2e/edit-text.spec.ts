@@ -98,6 +98,21 @@ test('a heading takes Turkish letters, commits, undoes, redoes and stays', async
   // The heading's font has none of them: one line says which, and the face they are set in.
   await expect(page.locator('[data-edit-note]')).toContainText('This font has no');
   await expect(page.locator('[data-edit-preview]')).toBeVisible();
+  // The line stands in the frame's bottom band, over none of the page's text (DSN-109).
+  const note = await page.locator('[data-piece="edit"]').boundingBox();
+  if (!note) throw new Error('The note has no box');
+  expect(note.y + note.height).toBe(900 - 16);
+  const covered = await targets(page).evaluateAll(
+    (els, n) =>
+      els
+        .map((el) => el.getBoundingClientRect())
+        .filter(
+          (b) =>
+            b.left < n.x + n.width && b.right > n.x && b.top < n.y + n.height && b.bottom > n.y,
+        ).length,
+    note,
+  );
+  expect(covered).toBe(0);
   await page.keyboard.press('Escape');
   await committed(page);
   await expect(heading(page)).toHaveAccessibleName('Edit text: Working with PDF Fixtures ğşıİ');

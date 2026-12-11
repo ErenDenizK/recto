@@ -13,7 +13,7 @@ import {
   userRectToCss,
 } from '@pdf-editor/app-core/viewer';
 
-import { type Dock, EDGE, GAP_OUT, type Rect as StageRect, type Sys } from '../design';
+import { type Dock, EDGE, GAP_OUT, type Rect as StageRect, type Sys, snap } from '../design';
 
 interface Point {
   readonly x: number;
@@ -150,28 +150,45 @@ export function bitmapPlace(
 }
 
 /**
- * Where the editor's piece sits on the stage (DSN-101's measures): a piece T tall, 8 below the
- * block it speaks for, or 8 above it when the bottom pieces' band (8 + T + 16: the page pill,
- * a bottom rail) leaves no room below; at the block's left edge; never in the top pieces' band
- * (16 + T + 8), beside a side rail (8 clear of it) or past the stage's 16 edge. Below, so the
- * heading or running header above the block stays in sight while it is edited.
+ * Where the editor's piece (its one line and choices) sits on the stage: in the frame's bottom
+ * band, where the page pill and a bottom rail already stand, so it covers no text the person is
+ * working on whatever the page, the zoom or the window (DSN-109). On the page pill's line,
+ * centred on the stage as the pages mode's selection bar is, and 8 clear of the pill and of a
+ * side rail that reaches the band; a row up, 8 above the pill's line, where that line has no
+ * room for it. Over a bottom rail it runs along the rail, centred on it, 8 above it (as a
+ * flyout does). When the block being edited reaches the rows of that place (scrolled to the
+ * window's foot), the piece stands 8 under the top bar instead, centred, away from where the
+ * person works.
  */
 export function piecePlace(
   s: Sys,
   anchor: StageRect,
   width: number,
+  pill: StageRect,
   rail: { readonly rect: StageRect; readonly dock: Dock },
 ): StageRect {
   const h = s.T;
-  const top = EDGE + s.T + GAP_OUT;
   const { rect: r, dock } = rail;
-  const minX = dock === 'left' ? r.x + r.w + GAP_OUT : EDGE;
-  const maxX = dock === 'right' ? r.x - GAP_OUT - width : s.W - EDGE - width;
-  // A bottom rail stands in that band too.
-  const maxY = s.H - EDGE - s.T - GAP_OUT - h;
-  let y = anchor.y + anchor.h + GAP_OUT;
-  if (y > maxY) y = anchor.y - GAP_OUT - h;
-  y = Math.max(top, Math.min(y, maxY));
-  const x = Math.max(minX, Math.min(anchor.x, maxX));
-  return { x: Math.round(x), y: Math.round(y), w: width, h };
+  const centred = (over: number, length: number) =>
+    Math.max(EDGE, Math.min(snap(over + (length - width) / 2), s.W - EDGE - width));
+  let place: StageRect;
+  if (dock === 'bottom') {
+    place = { x: centred(r.x, r.w), y: r.y - GAP_OUT - h, w: width, h };
+  } else {
+    // A side rail reaching down into the band narrows the line.
+    const reaches = r.y + r.h > pill.y - GAP_OUT;
+    const minX = dock === 'left' && reaches ? r.x + r.w + GAP_OUT : EDGE;
+    const maxX = Math.min(
+      pill.x - GAP_OUT - width,
+      dock === 'right' && reaches ? r.x - GAP_OUT - width : Infinity,
+    );
+    const x = Math.min(centred(0, s.W), maxX);
+    place =
+      x >= minX
+        ? { x, y: pill.y, w: width, h }
+        : { x: centred(0, s.W), y: pill.y - GAP_OUT - h, w: width, h };
+  }
+  // The block reaches the place's rows: the person works there, whatever lies beside it.
+  const near = anchor.y < place.y + place.h + GAP_OUT && anchor.y + anchor.h > place.y - GAP_OUT;
+  return near ? { x: centred(0, s.W), y: EDGE + s.T + GAP_OUT, w: width, h } : place;
 }
