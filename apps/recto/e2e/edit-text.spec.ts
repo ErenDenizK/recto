@@ -6,43 +6,43 @@
  *
  * Edit text is the engine's work (its paragraphs, its dry run, its writes), so this spec runs it.
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync } from "node:fs";
 
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from "@playwright/test";
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
+import { chromiumLaunchOptions } from "../../../tooling/playwright-chromium.ts";
 
 /** Headless Chromium draws WebGL2 through SwiftShader. */
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
-const FIXTURE = new URL('../../../test/fixtures/markdown-source.pdf', import.meta.url);
+const GL_ARGS = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+const FIXTURE = new URL("../../../test/fixtures/markdown-source.pdf", import.meta.url);
 
 test.use({
   launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
-  locale: 'en-US',
+  locale: "en-US",
   viewport: { width: 1440, height: 900 },
 });
 
-const targets = (page: Page) => page.locator('[data-edit-target]');
-const heading = (page: Page) => page.getByRole('button', { name: /^Edit text: Working with PDF/ });
+const targets = (page: Page) => page.locator("[data-edit-target]");
+const heading = (page: Page) => page.getByRole("button", { name: /^Edit text: Working with PDF/ });
 const rail = (page: Page) => page.locator('[data-piece="rail"]');
-const editor = (page: Page) => page.locator('[data-edit-editor]');
+const editor = (page: Page) => page.locator("[data-edit-editor]");
 
 /** Opens the fixture by a drop, as a drag from the desktop would, and waits for its first page. */
 async function openFixture(page: Page): Promise<void> {
-  await page.goto('./');
-  await page.getByRole('button', { name: 'Open the sample' }).waitFor();
+  await page.goto("./");
+  await page.getByRole("button", { name: "Open the sample" }).waitFor();
   await page.evaluate((data) => {
     const transfer = new DataTransfer();
     const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-    transfer.items.add(new File([bytes], 'markdown-source.pdf', { type: 'application/pdf' }));
+    transfer.items.add(new File([bytes], "markdown-source.pdf", { type: "application/pdf" }));
     document.body.dispatchEvent(
-      new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }),
+      new DragEvent("drop", { dataTransfer: transfer, bubbles: true, cancelable: true }),
     );
-  }, readFileSync(FIXTURE).toString('base64'));
+  }, readFileSync(FIXTURE).toString("base64"));
   await expect(page.locator('[data-page-index="0"] canvas[data-layer="page"]')).toHaveAttribute(
-    'data-state',
-    'rendered',
+    "data-state",
+    "rendered",
     { timeout: 30_000 },
   );
 }
@@ -52,54 +52,46 @@ async function committed(page: Page): Promise<void> {
   await expect(editor(page)).toHaveCount(0, { timeout: 20_000 });
 }
 
-test('the edit mode shows every tool and only edit text and images work', async ({ page }) => {
+test("the edit mode shows every tool and only edit text and images work", async ({ page }) => {
   await openFixture(page);
   await expect(rail(page)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   await expect(rail(page)).toBeVisible();
 
-  const tools = rail(page).locator('[data-tool]');
+  const tools = rail(page).locator("[data-tool]");
   await expect(tools).toHaveCount(9);
   const text = rail(page).locator('[data-tool="text"]');
-  await expect(text).toHaveAttribute('aria-pressed', 'true');
+  await expect(text).toHaveAttribute("aria-pressed", "true");
   await expect(text).toBeEnabled();
-  for (const tool of [
-    'pen',
-    'highlighter',
-    'textbox',
-    'shapes',
-    'eraser',
-    'select',
-    'sign',
-  ]) {
+  for (const tool of ["pen", "highlighter", "textbox", "shapes", "eraser", "select", "sign"]) {
     await expect(rail(page).locator(`[data-tool="${tool}"]`)).toBeDisabled();
   }
   // Nothing to undo yet: opening the file is not an edit.
-  await expect(rail(page).getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
-  await expect(rail(page).getByRole('button', { name: 'Redo', exact: true })).toBeDisabled();
+  await expect(rail(page).getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
+  await expect(rail(page).getByRole("button", { name: "Redo", exact: true })).toBeDisabled();
 
-  await page.getByRole('button', { name: 'Read', exact: true }).click();
+  await page.getByRole("button", { name: "Read", exact: true }).click();
   await expect(rail(page)).toHaveCount(0);
   await expect(targets(page)).toHaveCount(0);
 });
 
-test('a heading takes Turkish letters, commits, undoes, redoes and stays', async ({ page }) => {
+test("a heading takes Turkish letters, commits, undoes, redoes and stays", async ({ page }) => {
   await openFixture(page);
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   await expect(heading(page)).toBeVisible({ timeout: 30_000 });
 
   // A press at the heading's end puts the caret there.
   const box = await heading(page).boundingBox();
-  if (!box) throw new Error('The heading has no box');
+  if (!box) throw new Error("The heading has no box");
   await page.mouse.click(box.x + box.width - 3, box.y + box.height / 2);
-  await expect(page.locator('[data-edit-field]')).toBeFocused();
-  await page.keyboard.type(' ğşıİ');
+  await expect(page.locator("[data-edit-field]")).toBeFocused();
+  await page.keyboard.type(" ğşıİ");
   // The heading's font has none of them: one line says which, and the face they are set in.
-  await expect(page.locator('[data-edit-note]')).toContainText('This font has no');
-  await expect(page.locator('[data-edit-preview]')).toBeVisible();
+  await expect(page.locator("[data-edit-note]")).toContainText("This font has no");
+  await expect(page.locator("[data-edit-preview]")).toBeVisible();
   // The line stands in the frame's bottom band, over none of the page's text (DSN-109).
   const note = await page.locator('[data-piece="edit"]').boundingBox();
-  if (!note) throw new Error('The note has no box');
+  if (!note) throw new Error("The note has no box");
   expect(note.y + note.height).toBe(900 - 16);
   const covered = await targets(page).evaluateAll(
     (els, n) =>
@@ -112,77 +104,77 @@ test('a heading takes Turkish letters, commits, undoes, redoes and stays', async
     note,
   );
   expect(covered).toBe(0);
-  await page.keyboard.press('Escape');
+  await page.keyboard.press("Escape");
   await committed(page);
-  await expect(heading(page)).toHaveAccessibleName('Edit text: Working with PDF Fixtures ğşıİ');
+  await expect(heading(page)).toHaveAccessibleName("Edit text: Working with PDF Fixtures ğşıİ");
 
-  const undo = rail(page).getByRole('button', { name: 'Undo', exact: true });
-  const redo = rail(page).getByRole('button', { name: 'Redo', exact: true });
+  const undo = rail(page).getByRole("button", { name: "Undo", exact: true });
+  const redo = rail(page).getByRole("button", { name: "Redo", exact: true });
   await expect(undo).toBeEnabled();
   await undo.click();
-  await expect(heading(page)).toHaveAccessibleName('Edit text: Working with PDF Fixtures');
+  await expect(heading(page)).toHaveAccessibleName("Edit text: Working with PDF Fixtures");
   await expect(undo).toBeDisabled();
   await expect(redo).toBeEnabled();
-  await page.keyboard.press('Control+Shift+Z');
-  await expect(heading(page)).toHaveAccessibleName('Edit text: Working with PDF Fixtures ğşıİ');
+  await page.keyboard.press("Control+Shift+Z");
+  await expect(heading(page)).toHaveAccessibleName("Edit text: Working with PDF Fixtures ğşıİ");
   await expect(redo).toBeDisabled();
 
   // Reading again keeps the edit; coming back finds it.
-  await page.getByRole('button', { name: 'Read', exact: true }).click();
+  await page.getByRole("button", { name: "Read", exact: true }).click();
   await expect(rail(page)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await expect(heading(page)).toHaveAccessibleName('Edit text: Working with PDF Fixtures ğşıİ');
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(heading(page)).toHaveAccessibleName("Edit text: Working with PDF Fixtures ğşıİ");
 });
 
-test('the keyboard opens a paragraph, and text no font has is refused in one line', async ({
+test("the keyboard opens a paragraph, and text no font has is refused in one line", async ({
   page,
 }) => {
   await openFixture(page);
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  const body = page.getByRole('button', { name: /^Edit text: Test fixtures are small/ });
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const body = page.getByRole("button", { name: /^Edit text: Test fixtures are small/ });
   await expect(body).toBeVisible({ timeout: 30_000 });
   await body.focus();
-  await page.keyboard.press('Enter');
-  await expect(page.locator('[data-edit-field]')).toBeFocused();
-  await page.keyboard.type('漢');
-  await expect(page.locator('[data-edit-note]')).toHaveText('This font cannot write 漢.');
-  await expect(page.getByRole('status').filter({ hasText: 'This font cannot write' })).toHaveCount(
+  await page.keyboard.press("Enter");
+  await expect(page.locator("[data-edit-field]")).toBeFocused();
+  await page.keyboard.type("漢");
+  await expect(page.locator("[data-edit-note]")).toHaveText("This font cannot write 漢.");
+  await expect(page.getByRole("status").filter({ hasText: "This font cannot write" })).toHaveCount(
     1,
   );
   // Escape cannot write it: the editor stays, with the line. Undo drops the draft instead.
-  await page.keyboard.press('Escape');
+  await page.keyboard.press("Escape");
   await expect(editor(page)).toHaveCount(1);
-  await page.keyboard.press('Control+Z');
+  await page.keyboard.press("Control+Z");
   await committed(page);
   await expect(body).toHaveAccessibleName(/^Edit text: Test fixtures are small/);
-  await expect(page.locator('[data-edit-note]')).toHaveCount(0);
+  await expect(page.locator("[data-edit-note]")).toHaveCount(0);
 });
 
-test('a page whose text cannot be changed says so once and offers nothing (PF-29)', async ({
+test("a page whose text cannot be changed says so once and offers nothing (PF-29)", async ({
   page,
 }) => {
   // The sample's cover paints its title through a text clip, so none of its text is editable.
-  await page.goto('./');
-  await page.getByRole('button', { name: 'Open the sample' }).click();
+  await page.goto("./");
+  await page.getByRole("button", { name: "Open the sample" }).click();
   await expect(page.locator('[data-page-index="0"] canvas[data-layer="page"]')).toHaveAttribute(
-    'data-state',
-    'rendered',
+    "data-state",
+    "rendered",
     { timeout: 30_000 },
   );
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await expect(page.locator('[data-edit-note]')).toHaveText(
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(page.locator("[data-edit-note]")).toHaveText(
     "This page's design cannot be kept if its text changes, so it is left as it is.",
     { timeout: 30_000 },
   );
   await expect(page.locator('[data-edit-layer="0"] [data-edit-target]')).toHaveCount(0);
 
   // The next page alone in view: its text offers itself and the line goes.
-  await page.locator('[data-reader-viewport]').evaluate((el) => {
+  await page.locator("[data-reader-viewport]").evaluate((el) => {
     const next = el.querySelector('[data-page-index="1"]')?.getBoundingClientRect();
     el.scrollTop += (next?.top ?? 0) - el.getBoundingClientRect().top;
   });
   await expect(page.locator('[data-edit-layer="1"] [data-edit-target]').first()).toBeAttached({
     timeout: 30_000,
   });
-  await expect(page.locator('[data-edit-note]')).toHaveCount(0);
+  await expect(page.locator("[data-edit-note]")).toHaveCount(0);
 });
