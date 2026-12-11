@@ -73,6 +73,7 @@
   "reader_failed_engine": "The file could not be opened. The problem is on our side, not in the file.",
   "reader_pages": "Pages of {title}",
   "reader_page": "Page {number} of {count}",
+  "link_page": "Go to page {page}",
   "recents_title": "Recent files",
   "recent_pages_one": "1 page",
   "recent_pages": "{count} pages",

@@ -19,9 +19,11 @@
  * - **Inset.** The frame floats pieces over the top and bottom edges; `insetY` keeps that much
  *   room above the first page and below the last (DSN-105), so at either end no page sits under
  *   them. Fit page fits between the insets.
- * - **Landing.** A scroll request of the view store (a find hit, DSN-111) is landed with the
- *   core's jump (`jumpScroll`: eased near, faded through far, at once under reduced motion); a
- *   region to reveal is brought minimally between the insets (`revealScroll`). A wheel or a
+ * - **Links.** While `links` is on (the read mode) the document's links lie over the pages
+ *   (`LinkLayer`, DSN-113); in the other modes they are inert.
+ * - **Landing.** A scroll request of the view store (a find hit, DSN-111; a link) is landed with
+ *   the core's jump (`jumpScroll`: eased near, faded through far, at once under reduced motion);
+ *   a region to reveal is brought minimally between the insets (`revealScroll`). A wheel or a
  *   press takes the scroll back from a running jump.
  */
 import { RENDER_PRIORITY } from '@pdf-editor/app-core/engine';
@@ -75,7 +77,8 @@ import {
   scrollToShow,
   startFit,
 } from './layout';
-import { PageOverlayHost, usePageOverlay } from './overlay';
+import { LinkLayer } from './LinkLayer';
+import { PageOverlayHost, setPageOverlay, usePageOverlay } from './overlay';
 import { PageSheet } from './PageSheet';
 import styles from './Reader.module.css';
 import { useStore } from './use-store';
@@ -85,9 +88,11 @@ const REMEMBER_DELAY_MS = 600;
 
 const clampZoom = (zoom: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
 
-/** Room above the first page and below the last, CSS px: `layout.ts`'s `PAD_Y` by default. */
 interface ReaderProps {
+  /** Room above the first page and below the last, CSS px: `layout.ts`'s `PAD_Y` by default. */
   readonly insetY?: number;
+  /** Whether the document's links are followed (the read mode). */
+  readonly links?: boolean;
 }
 
 /** The column laid out by `layout.ts`, moved down so its ends keep `insetY` of room. */
@@ -123,12 +128,13 @@ function frameOf(
 }
 
 /** The reader of the workspace's active document; nothing while no document is open. */
-export function Reader({ insetY = PAD_Y }: ReaderProps) {
+export function Reader({ insetY = PAD_Y, links = false }: ReaderProps) {
   const ws = useStore(workspaceStore, (s) => s.workspace);
   // The viewer's overlays read the open document through app-core's reader.
   useEffect(() => {
     setDocumentReader(workspaceDocumentReader());
   }, []);
+  useEffect(() => (links ? setPageOverlay((page) => <LinkLayer {...page} />) : undefined), [links]);
   const doc = activeDocument(ws);
   if (doc === undefined) return null;
   return <DocumentColumn key={doc.id} ws={ws} doc={doc} insetY={insetY} />;

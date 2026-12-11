@@ -73,6 +73,7 @@
   "reader_failed_engine": "Dosya açılamadı. Sorun dosyada değil, bizde.",
   "reader_pages": "{title} sayfaları",
   "reader_page": "Sayfa {number} / {count}",
+  "link_page": "{page}. sayfaya git",
   "recents_title": "Son açılanlar",
   "recent_pages_one": "1 sayfa",
   "recent_pages": "{count} sayfa",

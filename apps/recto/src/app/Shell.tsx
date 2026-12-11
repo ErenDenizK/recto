@@ -357,7 +357,7 @@ export function Shell() {
           launching ? null : doc !== undefined && mode === 'pages' ? (
             <PagesLayer insetY={insetY} onRead={() => setMode('read')} />
           ) : (
-            <ReaderLayer insetY={insetY} />
+            <ReaderLayer insetY={insetY} links={mode === 'read'} />
           )
         }
       >
@@ -417,7 +417,7 @@ function readPages() {
 }
 
 /** The reader on the stage, feeding the glass and waking it when what is behind it changed. */
-function ReaderLayer({ insetY }: { readonly insetY: number }) {
+function ReaderLayer({ insetY, links }: { readonly insetY: number; readonly links: boolean }) {
   const { wake } = useStage();
   const ref = useRef<HTMLDivElement>(null);
   usePageSource(readPages);
@@ -441,7 +441,7 @@ function ReaderLayer({ insetY }: { readonly insetY: number }) {
   }, [wake]);
   return (
     <div ref={ref} className={styles.reader}>
-      <Reader insetY={insetY} />
+      <Reader insetY={insetY} links={links} />
     </div>
   );
 }
