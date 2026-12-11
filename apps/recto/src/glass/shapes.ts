@@ -63,6 +63,12 @@ export interface GlassGroup {
   light: [number, number, number, number];
   /** The whole group's opacity (a reduced-motion fade). */
   alpha: number;
+  /**
+   * The pointer's light (HOVER, `glass/pointer.ts`): the pointer (CSS px), the sheen's radius
+   * and whiteness, and how far the rim leans towards it. None when left out.
+   */
+  hover?: [number, number, number, number];
+  lean?: number;
 }
 
 export const smooth = (a: number, b: number, v: number): number => {

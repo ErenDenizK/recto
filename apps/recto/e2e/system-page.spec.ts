@@ -502,7 +502,7 @@ function measure(): Row[] {
       ok,
     );
   }
-  add('optical inset', '0.5', f(k), near(k, 0.5));
+  add('optical inset', '0', f(k), near(k, 0));
   add('glass mode', 'glass', stageEl.inspect.mode(), stageEl.inspect.mode() === 'glass');
   return rows;
 }

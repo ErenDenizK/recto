@@ -12,9 +12,8 @@
  *   reader scrolls natively, so the glass is asked for a frame only when something behind it
  *   changed: a scroll, a repaint (a canvas's `data-state`), a page moving (a sheet's `style`),
  *   a mount; pieces and the tone wake it themselves. At rest nothing runs.
- * - **The ground** is the stage's own background (`--ground`): the reader is transparent over it.
- *   A drawn sky or an image is that one CSS background plus `setGround()` on the stage's glass
- *   layer; nothing else in the frame paints the ground.
+ * - **The ground** is the stage's drawn sky (`ground="sky"`, design/ground.ts, DSN-107): the reader
+ *   is transparent over it and the glass refracts it; nothing else in the frame paints it.
  * - **Export** hands the file back through the save core (`saveCopy`: picker or download,
  *   verified); nothing can be edited yet, so it is the file as it was opened.
  */
@@ -34,12 +33,13 @@ import { use, useEffect, useRef, useState } from 'react';
 
 import { EDGE, fontsReady, Stage, sys as makeSys, usePageSource, useStage } from '../design';
 import { m } from '../i18n';
+import { PagesLayer } from '../pages';
 import { Reader, readerCanvases } from '../reader';
 import { type OpenFailure, openFiles, openTheSample } from '../reader/open';
 import { useStore } from '../reader/use-store';
 import { type Notice, NoticeLine, PasswordCard } from './Notices';
 import { Opening, openingCard, underCard } from './Opening';
-import { ReadingFrame } from './ReadingFrame';
+import { type FrameMode, ReadingFrame } from './ReadingFrame';
 import { useSize, useTheme, useWindowSize } from './screen';
 import styles from './shell.module.css';
 import { documentName } from './words';
@@ -63,6 +63,9 @@ export function Shell() {
   const [returned, setReturned] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [exporting, setExporting] = useState(false);
+  // Read, edit (DSN-109) or pages (DSN-108): the pages mode's grid takes the reader's place on
+  // the backdrop.
+  const [mode, setMode] = useState<FrameMode>('read');
   const doc = ws.activeDocument === undefined ? undefined : ws.documents[ws.activeDocument];
 
   const report = (failure: OpenFailure | undefined) => setNotice(failure);
@@ -91,6 +94,7 @@ export function Shell() {
   const close = () => {
     if (ws.activeDocument === undefined) return;
     setReturned(true);
+    setMode('read');
     workspaceStore.getState().closeDocument(ws.activeDocument);
   };
   // Tries the same open again, without the person choosing it again: the file the engine failed
@@ -204,7 +208,14 @@ export function Shell() {
         theme={theme}
         width={w}
         height={h}
-        backdrop={<ReaderLayer insetY={insetY} />}
+        ground="sky"
+        backdrop={
+          doc !== undefined && mode === 'pages' ? (
+            <PagesLayer insetY={insetY} onRead={() => setMode('read')} />
+          ) : (
+            <ReaderLayer insetY={insetY} />
+          )
+        }
       >
         {doc === undefined ? (
           <Opening
@@ -221,6 +232,8 @@ export function Shell() {
             key={doc.id}
             title={doc.title}
             pageCount={doc.pages.length}
+            mode={mode}
+            onMode={setMode}
             exporting={exporting}
             onExport={exportCopy}
             onClose={close}

@@ -1,5 +1,5 @@
 /** The glass shader (WebGL2, GLSL ES 3.00): fused rounded rects over the page canvases as textures. */
-import { FROST, FROST_TAPS, OPTICS } from './look';
+import { FROST, FROST_TAPS, HOVER, OPTICS } from './look';
 
 /** How far past a body its shadow reaches, CSS px (offset, spread, and 3σ of the blur). */
 export const SHADOW_REACH = OPTICS.shadowY + OPTICS.shadowSpread + OPTICS.shadowBlur * 1.5;
@@ -23,7 +23,8 @@ void main() { gl_Position = vec4(a, 0.0, 1.0); }`;
  *   backdrop (taps on a golden-angle spiral, each from a mip about as wide as the gap between
  *   taps: the reference's `frosted`, MIT), dispersion at the bezel only, saturate and
  *   brightness, the tint, a soft two-lobe rim light and fresnel glow (Recto's GLS-22), the press
- *   light (the reference's LIGHT), and last the legibility floor over the whole body while it
+ *   light (the reference's LIGHT), the pointer's light (HOVER: the rim leaning towards a mouse
+ *   near the body and a soft sheen under it, GLS-32), and last the legibility floor over the whole body while it
  *   carries labels (GLS-31): each pixel mixed towards the floor tone just as far as the
  *   bound needs, so text keeps 4.5:1 and a disabled icon 3:1 whatever is beneath, in the body's
  *   own shape.
@@ -47,6 +48,8 @@ const float SHADOW_SIGMA = ${f(OPTICS.shadowBlur / 2)};
 const float SHADOW_SPREAD = ${f(OPTICS.shadowSpread)};
 const float SHADOW_REACH = ${f(SHADOW_REACH)};
 const float SIGMA_INK = ${f(FROST.sigmaInk)};
+const float HOVER_LEAN = ${f(HOVER.lean)};
+const float HOVER_GLINT = ${f(HOVER.glint)};
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
 uniform vec2 u_canvas;
@@ -75,6 +78,10 @@ uniform vec3 u_shadowCol;
 uniform float u_rim;
 uniform vec4 u_light;
 uniform vec2 u_lightDir;
+// The pointer's light: where the pointer is (CSS px), the sheen's radius and whiteness; and how
+// far the rim leans towards it (0: not at all).
+uniform vec4 u_hover;
+uniform float u_lean;
 uniform float u_alpha;
 
 uniform int u_pageCount;
@@ -264,13 +271,34 @@ void main() {
   float inside = smoothstep(0.0, 1.0, inward);
   float rimBand = inside * (1.0 - smoothstep(1.0, 1.0 + RIM_W, inward));
   float lobe = pow(max(dot(g, u_lightDir), 0.0), 2.0) + 0.6 * pow(max(dot(g, -u_lightDir), 0.0), 2.0);
+  // A pointer near the body: the rim's light comes a little from where it is, the same two lobes
+  // aimed at it (Liquid Glass UI's cursor light, MIT).
+  if (u_lean > 0.0) {
+    vec2 to = u_hover.xy - p;
+    vec2 aim = length(to) > 0.5 ? normalize(to) : u_lightDir;
+    float aimed = pow(max(dot(g, aim), 0.0), 2.0) + 0.6 * pow(max(dot(g, -aim), 0.0), 2.0);
+    lobe = mix(lobe, aimed, HOVER_LEAN * u_lean);
+  }
   float fres = inside * pow(1.0 - clamp(inward / BEZEL, 0.0, 1.0), 3.0);
-  col = clamp(col + u_rim * (rimBand * lobe * 0.9) + FRESNEL * u_rim * fres, 0.0, 1.0);
+  // Near the pointer the rim catches its light too (a glint along the edge it is nearest).
+  float glint = 0.0;
+  if (u_lean > 0.0) {
+    float t = max(1.0 - length(p - u_hover.xy) / max(u_hover.z, 1.0), 0.0);
+    glint = HOVER_GLINT * u_lean * t * t;
+  }
+  col = clamp(col + u_rim * rimBand * (lobe * 0.9 + glint) + FRESNEL * u_rim * fres, 0.0, 1.0);
 
   // The press light (LIGHT): white laid over the glass, falling off evenly to its radius.
   if (u_light.w > 0.0) {
     float white = u_light.w * max(1.0 - length(p - u_light.xy) / max(u_light.z, 1.0), 0.0);
     col = mix(col, vec3(1.0), min(white, 1.0));
+  }
+
+  // The pointer's sheen: a soft white under the pointer, quieter than a press, falling off
+  // smoothly to nothing at its radius.
+  if (u_hover.w > 0.0) {
+    float t = max(1.0 - length(p - u_hover.xy) / max(u_hover.z, 1.0), 0.0);
+    col = mix(col, vec3(1.0), u_hover.w * t * t);
   }
 
   // The legibility floor, last, over the whole body: never lighter (light labels) or darker

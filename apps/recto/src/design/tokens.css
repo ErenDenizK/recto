@@ -102,6 +102,10 @@
   --type-small: 400 13px / 18px var(--font-ui);
   --type-brand: 600 24px / 1 var(--font-brand);
   --type-brand-tracking: -0.03em;
+  /* The wordmark set in its line box sits low: its baseline was 4 px under the baseline of the
+     name and the labels beside it. Raised 4, it shares their baseline exactly (DSN-107, measured
+     at 4x). Only its glyphs move: its box stays centred in the piece. */
+  --type-brand-shift: -4px;
   /* Motion: a quick fade (tooltips, a pressed button) and a short one; springs are in
      glass/look.ts. Reduced motion drops both. */
   --dur-quick: 120ms;
