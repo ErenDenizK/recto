@@ -52,6 +52,18 @@ export function targetsOf(
   return out;
 }
 
+/**
+ * The one reason every target of a page is refused for (a page whose rewrite would lose a text
+ * clip, PF-29, or whose text is all of one kind the editor cannot take), or none. Such a page
+ * offers nothing to point at: it says why once, while it is in view.
+ */
+export function pageRefusal(targets: readonly Target[]): TextRefusal | undefined {
+  const first = targets[0];
+  if (first?.kind !== 'line' || first.refusal === undefined) return undefined;
+  const one = targets.every((t) => t.kind === 'line' && t.refusal === first.refusal);
+  return one ? first.refusal : undefined;
+}
+
 /** The first words of a target, for its accessible name. */
 export function targetText(target: Target, max = 48): string {
   const text = (target.kind === 'paragraph' ? target.block.text : target.run.text)

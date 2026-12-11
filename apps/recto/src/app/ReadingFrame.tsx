@@ -301,7 +301,7 @@ export function ReadingFrame({
 
       {mode === 'mark' ? (
         <Suspense fallback={null}>
-          <EditMode />
+          <EditMode pill={f.pagePill} />
         </Suspense>
       ) : null}
     </>
