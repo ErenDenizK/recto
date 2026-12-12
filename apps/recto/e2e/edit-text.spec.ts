@@ -52,7 +52,7 @@ async function committed(page: Page): Promise<void> {
   await expect(editor(page)).toHaveCount(0, { timeout: 20_000 });
 }
 
-test('the edit mode shows every tool and disables the ones not built', async ({ page }) => {
+test('the edit mode shows every tool, and every one is enabled', async ({ page }) => {
   await openFixture(page);
   await expect(rail(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
@@ -63,9 +63,7 @@ test('the edit mode shows every tool and disables the ones not built', async ({ 
   const text = rail(page).locator('[data-tool="text"]');
   await expect(text).toHaveAttribute('aria-pressed', 'true');
   await expect(text).toBeEnabled();
-  for (const tool of ['shapes']) {
-    await expect(rail(page).locator(`[data-tool="${tool}"]`)).toBeDisabled();
-  }
+  for (const tool of await tools.all()) await expect(tool).toBeEnabled();
   // Nothing to undo yet: opening the file is not an edit.
   await expect(rail(page).getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
   await expect(rail(page).getByRole('button', { name: 'Redo', exact: true })).toBeDisabled();

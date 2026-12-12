@@ -1,7 +1,8 @@
 /**
  * What the pen and the highlighter draw with (DSN-115): one of four inks and one of three widths
  * for the pen, one of four tints for the highlighter at its one width. And what the text box
- * writes with (DSN-116): one of the pen's four inks and one of three sizes. The colours are the ink
+ * writes with (DSN-116): one of the pen's four inks and one of three sizes. And which shape the
+ * shapes tool draws (DSN-117), with the pen's own ink and width. The colours are the ink
  * core's palette (`INK`, `TINT`: writing inks pass 4.5:1 on white paper, black text stays at least
  * 10:1 under a tint drawn with Multiply), so the pill, the live line and the file use the same
  * values. Paper is white in both themes, so no colour changes with the theme.
@@ -11,7 +12,7 @@
  * (Forget everything).
  */
 import { STORAGE_PREFIX } from '@pdf-editor/app-core';
-import { TEXT_BOX_SIZES } from '@pdf-editor/app-core/annotations';
+import { type DragShape, TEXT_BOX_SIZES } from '@pdf-editor/app-core/annotations';
 import { INK, TINT } from '@pdf-editor/app-core/ink';
 import { useSyncExternalStore } from 'react';
 
@@ -23,6 +24,8 @@ export const PEN_COLOURS = [INK.black, INK.blue, INK.red, INK.green] as const;
 export const PEN_WIDTHS = [1, 2, 4] as const;
 /** Yellow, green, pink and blue: the highlighter's tints, in the pill's order. */
 export const HIGHLIGHT_COLOURS = [TINT.yellow, TINT.green, TINT.pink, TINT.blue] as const;
+/** The shapes tool's kinds, in the pill's order. */
+export const SHAPES: readonly DragShape[] = ['rectangle', 'ellipse', 'line', 'arrow'];
 /** The highlighter's one width in points: a line of body text. */
 export const HIGHLIGHT_WIDTH = 12;
 
@@ -37,6 +40,8 @@ export interface MarkChoice {
   readonly textColour: number;
   /** Index into `TEXT_BOX_SIZES` (10, 14 and 20 pt). */
   readonly textSize: number;
+  /** The shape drawn: index into `SHAPES`. */
+  readonly shape: number;
 }
 
 export const DEFAULT_CHOICE: MarkChoice = {
@@ -45,6 +50,7 @@ export const DEFAULT_CHOICE: MarkChoice = {
   highlight: 0,
   textColour: 0,
   textSize: 1,
+  shape: 0,
 };
 
 const index = (value: unknown, length: number, fallback: number): number =>
@@ -68,6 +74,7 @@ export function parseChoice(raw: string | null): MarkChoice {
     highlight: index(v.highlight, HIGHLIGHT_COLOURS.length, DEFAULT_CHOICE.highlight),
     textColour: index(v.textColour, PEN_COLOURS.length, DEFAULT_CHOICE.textColour),
     textSize: index(v.textSize, TEXT_BOX_SIZES.length, DEFAULT_CHOICE.textSize),
+    shape: index(v.shape, SHAPES.length, DEFAULT_CHOICE.shape),
   };
 }
 
@@ -136,4 +143,9 @@ export function textStyle(choice: MarkChoice = current): { color: string; fontSi
     color: PEN_COLOURS[choice.textColour] ?? INK.black,
     fontSize: TEXT_BOX_SIZES[choice.textSize] ?? 14,
   };
+}
+
+/** The shape the shapes tool draws now. */
+export function shapeOf(choice: MarkChoice = current): DragShape {
+  return SHAPES[choice.shape] ?? 'rectangle';
 }
