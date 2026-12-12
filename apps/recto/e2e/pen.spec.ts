@@ -447,19 +447,73 @@ test('the sample’s cover, whose text keeps a clip, takes ink (PF-29)', async (
   await expectInks(page, 0);
 });
 
+/** What `strokeLatency` keeps in the page for `strokeEvidence`. */
+interface Watch {
+  latency: { stamp: number; frame: number }[];
+  timing?: boolean;
+  press: string;
+  pressAt: number;
+  frames: LongFrame[];
+  gl: { name: string; at: number; ms: number }[];
+}
+
+/** A long-animation-frame entry, as far as the evidence reads it. */
+interface LongFrame {
+  startTime: number;
+  duration: number;
+  renderStart: number;
+  styleAndLayoutStart: number;
+  scripts: { invoker: string; duration: number }[];
+}
+
 /**
  * Event-to-frame times (ms) of a stylus stroke's first five moves through `points`: from each
- * move's time stamp to the task after the next frame. The moves are paced as a hand's are.
+ * move's time stamp to the task after the next frame. The moves are paced as a hand's are. It
+ * also watches what the frames held, for `strokeEvidence`.
  */
 async function strokeLatency(page: Page, cdp: CDPSession, points: readonly Point[]) {
   await page.evaluate(() => {
-    const w = window as unknown as {
-      latency: { stamp: number; frame: number }[];
-      timing?: boolean;
-    };
+    const w = window as unknown as Watch;
     w.latency = [];
+    w.press = 'no press seen';
+    w.pressAt = 0;
+    w.frames = [];
+    w.gl = [];
     if (w.timing) return;
     w.timing = true;
+    // Before the stage's own press handler: whether the pieces were still moving, and whether
+    // the page's live canvas was laid before this press.
+    const press = (e: PointerEvent) => {
+      const stage = document.querySelector<HTMLElement & { inspect?: { settled(): boolean } }>(
+        '[data-stage="app"]',
+      );
+      const live =
+        e.target instanceof Element
+          ? e.target
+              .closest('[data-mark-layer]')
+              ?.querySelector<HTMLCanvasElement>('canvas:not([data-mark-settling])')
+          : null;
+      w.pressAt = e.timeStamp;
+      w.press = `settled ${stage?.inspect?.settled()}, live canvas ${live ? `${live.width}x${live.height}` : 'none'}`;
+    };
+    window.addEventListener('pointerdown', press, { capture: true });
+    new PerformanceObserver((list) => {
+      w.frames.push(...(list.getEntries() as unknown as LongFrame[]));
+    }).observe({ type: 'long-animation-frame' });
+    // The glass's draws and page uploads, timed on the main thread.
+    const gl = WebGL2RenderingContext.prototype as unknown as Record<
+      string,
+      (...args: unknown[]) => unknown
+    >;
+    for (const name of ['drawArrays', 'texSubImage2D']) {
+      const call = gl[name] as (...args: unknown[]) => unknown;
+      gl[name] = function (this: unknown, ...args: unknown[]) {
+        const at = performance.now();
+        const out = call.apply(this, args);
+        w.gl.push({ name, at, ms: performance.now() - at });
+        return out;
+      };
+    }
     const listen = (e: PointerEvent) => {
       if (e.buttons === 0 || w.latency.length >= 5) return;
       const entry = { stamp: e.timeStamp, frame: 0 };
@@ -503,6 +557,43 @@ async function strokeLatency(page: Page, cdp: CDPSession, points: readonly Point
   return read();
 }
 
+/**
+ * What the last stroke's press found and what the frames held from the press to the first move
+ * and from each of the five moves to its frame: the long animation frames (with their render
+ * time and the scripts of 5 ms or more), and the glass draws and uploads made in that span.
+ */
+function strokeEvidence(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const w = window as unknown as Watch;
+    const ms = (v: number) => v.toFixed(0);
+    // From the press to the first move, then each move to its frame.
+    const spans = w.latency.map(({ stamp, frame }) => ({ stamp, frame, label: ms(frame - stamp) }));
+    const head = w.latency[0];
+    if (head) spans.unshift({ stamp: w.pressAt, frame: head.stamp, label: 'press to move 1' });
+    const moves = spans.map(({ stamp, frame, label }) => {
+      const frames = w.frames
+        .filter((f) => f.startTime < frame && f.startTime + f.duration > stamp)
+        .map((f) => {
+          const end = f.startTime + f.duration;
+          const scripts = f.scripts
+            .filter((s) => s.duration >= 5)
+            .map((s) => ` ${s.invoker} ${ms(s.duration)}`)
+            .join(',');
+          const render = f.renderStart ? ms(end - f.renderStart) : '0';
+          const style = f.styleAndLayoutStart ? ms(end - f.styleAndLayoutStart) : '0';
+          return `long ${ms(f.duration)} (render ${render}, style ${style}${scripts})`;
+        });
+      const gl = (name: string) => {
+        const calls = w.gl.filter((g) => g.name === name && g.at >= stamp && g.at < frame);
+        return `${calls.length} ${name} ${ms(calls.reduce((a, g) => a + g.ms, 0))}`;
+      };
+      return `${label}: ${[...frames, gl('drawArrays'), gl('texSubImage2D')].join(', ')}`;
+    });
+    const glass = document.querySelector<HTMLCanvasElement>('[data-glass-canvas]');
+    return `dpr ${devicePixelRatio}, glass ${glass?.width}x${glass?.height}; press ${w.press}; ${moves.join('; ')}`;
+  });
+}
+
 test.describe('on a long file at twice the pixels', () => {
   test.use({ deviceScaleFactor: 2 });
 
@@ -513,15 +604,18 @@ test.describe('on a long file at twice the pixels', () => {
     const cdp = await page.context().newCDPSession(page);
     const sum = (times: readonly number[]) => times.reduce((a, b) => a + b, 0);
     const first = await strokeLatency(page, cdp, curve(await onPage(page, 0.2, 0.3), 40));
+    const firstHeld = await strokeEvidence(page);
     await expectInks(page, 1);
     const second = await strokeLatency(page, cdp, curve(await onPage(page, 0.2, 0.6), 40));
+    const secondHeld = await strokeEvidence(page);
     await expectInks(page, 2);
     // Measured with software GL (lane Q2): the first five moves took about 1000 ms in all against
     // 60 for the second stroke's, while the glass redrew under a fading light and the live canvas
-    // made its pixels; now 100 to 170.
-    expect(sum(first), `first ${first.join(', ')}; second ${second.join(', ')}`).toBeLessThan(
-      2 * sum(second) + 300,
-    );
+    // made its pixels; now 100 to 170. What the frames held is printed on a pass too, so every CI
+    // run gives the numbers.
+    const told = `first ${first.join(', ')}; second ${second.join(', ')}\nfirst stroke: ${firstHeld}\nsecond stroke: ${secondHeld}`;
+    console.log(`[first stroke] ${told}`);
+    expect(sum(first), told).toBeLessThan(2 * sum(second) + 300);
   });
 });
 
