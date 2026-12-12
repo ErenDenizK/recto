@@ -3,7 +3,8 @@
  * text boxes as its targets, and the box being typed.
  *
  * - **A tap** on the page starts a box there, the caret in it (its first line centred on the
- *   tap), and the keyboard comes up: the box is drawn and focused within the tap itself. A tap on
+ *   tap), and the keyboard comes up: the box is drawn and focused within the tap itself (a tap
+ *   before the face has loaded starts it too, shown and focused once the face is there). A tap on
  *   a text box opens its text again. With a box selected, a tap beside it deselects instead, as
  *   the other tools' do. A press while a box is open commits it and does nothing else.
  * - **The box** is a field set in the box's face at the committed annotation's place, size and
@@ -87,7 +88,7 @@ export function TextBoxLayer(props: PageOverlayProps) {
   };
 
   const tap = (at: { x: number; y: number }, mark: Annotation | undefined) => {
-    if (place === null || measure === null) return true;
+    if (place === null) return true;
     if (mark?.kind === 'free-text') {
       open(mark);
       return true;
@@ -149,6 +150,11 @@ function Editor({
   const field = useRef<HTMLTextAreaElement>(null);
   const rect = textBoxRectAt(draft.top, draftLayout(draft, measure));
   const box: Box = cssBox(frame, rect);
+
+  // A box started before the face had loaded takes the focus when it shows.
+  useEffect(() => {
+    if (document.activeElement !== field.current) field.current?.focus({ preventScroll: true });
+  }, []);
 
   // The box stays clear of the keyboard as it comes up and as the box grows.
   useLayoutEffect(() => {
