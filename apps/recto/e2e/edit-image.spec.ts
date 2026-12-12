@@ -1,7 +1,7 @@
 /**
  * The image tool (DSN-112), against the built app: the rail's image tool outlines a page's
  * images; one is selected, moved, resized from a corner (its ratio kept) and a side, nudged,
- * deleted, each one undo step; a picture is added centred on the page in view and selected,
+ * deleted, each one undo step, its old place veiled while it moves; a picture is added centred on the page in view and selected,
  * then given new pixels; a refused file is said in the pill and changes nothing; a change comes
  * back after a reload and is in the saved file; a page that keeps a text clip offers no image
  * (PF-29); on a tablet a finger moves the selected image without scrolling, and scrolls the page
@@ -175,7 +175,18 @@ test('an image is selected, moved, resized, nudged and deleted, each one undo st
     const rect = document.querySelector('[data-selection-box]')?.getAttribute('data-image-rect');
     return (box?.width ?? 0) / Number(rect?.split(' ')[2] ?? 1);
   });
-  await drag(page, await centreOf(selection(page)), 60, 40);
+  // While it moves, its old place is veiled with the paper; the veil goes with the drop's paint.
+  const from = await selection(page).boundingBox();
+  if (!from) throw new Error('No box');
+  const grip = await centreOf(selection(page));
+  await page.mouse.move(grip.x, grip.y);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + 60, grip.y + 40, { steps: 8 });
+  const veil = page.locator('[data-image-veil]');
+  await expect(veil).toBeVisible();
+  expect(await veil.boundingBox()).toEqual(from);
+  await page.mouse.up();
+  await expect(veil).toHaveCount(0, { timeout: 20_000 });
   const moved = [
     (start[0] ?? 0) + 60 / scale,
     (start[1] ?? 0) - 40 / scale,

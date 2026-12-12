@@ -41,9 +41,14 @@ export class PointerLight {
     if (this.present.target === 0) this.present.x = 0;
   }
 
-  /** The pointer left the stage, or a touch began: the light goes. */
-  leave(): void {
+  /**
+   * The pointer left the stage, or another pointer came: the light goes. `now` when a pen or a
+   * finger pressed: the light goes at once, so the glass is drawn once and not on each of the
+   * stroke's first frames.
+   */
+  leave(now = false): void {
     this.present.target = 0;
+    if (now) this.present.x = 0;
   }
 
   /** Advances the fade; returns whether it still moves. */

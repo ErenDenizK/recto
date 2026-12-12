@@ -5,7 +5,8 @@
  * file; the highlighter draws a straight Multiply line along text; a drag of the eraser takes
  * whole strokes, the file's own ink too, as one step. On a tablet a finger draws until a stylus
  * is seen, then scrolls; two fingers never mark. The sample's cover, whose text keeps a clip
- * (PF-29), takes ink.
+ * (PF-29), takes ink. The first stroke on a long file reaches the screen about as soon as the
+ * second.
  *
  * The layer says what the page holds in `data-ink` (colour and rect in points of each ink) and
  * the last committed centre line in `data-last-stroke` (CSS px of the page).
@@ -444,6 +445,84 @@ test('the sample’s cover, whose text keeps a clip, takes ink (PF-29)', async (
   await expectInks(page, 1);
   await undo(page).click();
   await expectInks(page, 0);
+});
+
+/**
+ * Event-to-frame times (ms) of a stylus stroke's first five moves through `points`: from each
+ * move's time stamp to the task after the next frame. The moves are paced as a hand's are.
+ */
+async function strokeLatency(page: Page, cdp: CDPSession, points: readonly Point[]) {
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      latency: { stamp: number; frame: number }[];
+      timing?: boolean;
+    };
+    w.latency = [];
+    if (w.timing) return;
+    w.timing = true;
+    const listen = (e: PointerEvent) => {
+      if (e.buttons === 0 || w.latency.length >= 5) return;
+      const entry = { stamp: e.timeStamp, frame: 0 };
+      w.latency.push(entry);
+      requestAnimationFrame(() => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => {
+          entry.frame = performance.now();
+        };
+        channel.port2.postMessage(0);
+      });
+    };
+    window.addEventListener('pointermove', listen);
+  });
+  const [first, ...rest] = points;
+  if (!first) return [];
+  const event = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', p: Point) =>
+    cdp.send('Input.dispatchMouseEvent', {
+      type,
+      x: p.x,
+      y: p.y,
+      button: 'left',
+      buttons: type === 'mouseReleased' ? 0 : 1,
+      clickCount: 1,
+      pointerType: 'pen',
+      force: type === 'mouseReleased' ? 0 : 0.5,
+    });
+  await event('mousePressed', first);
+  for (const p of rest) {
+    await event('mouseMoved', p);
+    await new Promise((resolve) => setTimeout(resolve, 8));
+  }
+  await event('mouseReleased', rest.at(-1) ?? first);
+  const read = () =>
+    page.evaluate(() =>
+      (window as unknown as { latency: { stamp: number; frame: number }[] }).latency.map((e) =>
+        e.frame > 0 ? e.frame - e.stamp : 0,
+      ),
+    );
+  await expect.poll(async () => (await read()).filter((t) => t > 0).length).toBe(5);
+  return read();
+}
+
+test.describe('on a long file at twice the pixels', () => {
+  test.use({ deviceScaleFactor: 2 });
+
+  test('the first stroke reaches the screen about as soon as the second', async ({ page }) => {
+    await open(page, 'many-pages.pdf');
+    // The tool is chosen with the mouse, whose light stays on the rail until the stylus lands.
+    await useTool(page, 'pen');
+    const cdp = await page.context().newCDPSession(page);
+    const sum = (times: readonly number[]) => times.reduce((a, b) => a + b, 0);
+    const first = await strokeLatency(page, cdp, curve(await onPage(page, 0.2, 0.3), 40));
+    await expectInks(page, 1);
+    const second = await strokeLatency(page, cdp, curve(await onPage(page, 0.2, 0.6), 40));
+    await expectInks(page, 2);
+    // Measured with software GL (lane Q2): the first five moves took about 1000 ms in all against
+    // 60 for the second stroke's, while the glass redrew under a fading light and the live canvas
+    // made its pixels; now 100 to 170.
+    expect(sum(first), `first ${first.join(', ')}; second ${second.join(', ')}`).toBeLessThan(
+      2 * sum(second) + 300,
+    );
+  });
 });
 
 test.describe('on a tablet', () => {

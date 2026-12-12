@@ -7,7 +7,8 @@
  *   smoothing the commit applies), and its predicted samples are drawn for that frame only. The
  *   pen's line is the outline the engine writes (`InkPainter`, round caps and joins, width from
  *   pressure for a stylus), on a canvas over the visible part of the page, in whole device
- *   pixels; the highlighter's is a constant-width line blended with Multiply (`draw.ts`), straight
+ *   pixels, one canvas for every page, sized before the first press (`LiveSurface`); the
+ *   highlighter's is a constant-width line blended with Multiply (`draw.ts`), straight
  *   while it follows a line of text (`straighten.ts`).
  * - **Width** is in points: it grows and shrinks with the zoom, as the page does.
  * - **Pen-up.** The stroke is committed as one ink annotation (`createAnnotations`, one undo
@@ -29,7 +30,6 @@ import {
   InkStroke,
   paintSettled,
   previewPath,
-  previewSurface,
   settledBox,
   sweepFromCss,
   userToCss,
@@ -38,7 +38,7 @@ import type { PageFrame } from '@pdf-editor/app-core/viewer';
 import type { Annotation } from '@pdf-editor/engine';
 
 import { highlightStyle, penStyle } from './choice';
-import { lineBox, type Point, strokeLine, whenPainted } from './draw';
+import { lineBox, livePlace, type Point, strokeLine, whenPainted } from './draw';
 import { eraseKey, eraserDiameter } from './erase';
 import { InputRules, type MarkTool } from './input';
 import { HighlightLine } from './straighten';
@@ -120,16 +120,69 @@ type Gesture =
 
 const OFFSCREEN = typeof OffscreenCanvas === 'function';
 
+/**
+ * The live line's canvas and the backing its settled part is baked on: one pair for every page,
+ * as one stroke is drawn at a time. The pair is made, sized and drawn on once when a layer comes
+ * (`prepare`), and keeps its size from page to page (`livePlace`), so a press only moves it into
+ * its page. Measured on a 500-page file (lane Q2): sizing a page's own canvas at its first press
+ * made its pixels in the press and the frames after it, the first stroke's first moves waiting
+ * 50 to 80 ms for a frame against 20 ms for the second stroke.
+ */
+interface LiveSurface {
+  readonly live: HTMLCanvasElement;
+  readonly liveContext: CanvasRenderingContext2D | null;
+  readonly backing: OffscreenCanvas | HTMLCanvasElement;
+  readonly backingContext: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null;
+}
+
+let surface: LiveSurface | null = null;
+
+function liveSurface(): LiveSurface {
+  if (surface) return surface;
+  const live = document.createElement('canvas');
+  live.dataset.markLive = '';
+  live.hidden = true;
+  // A plain canvas, not a desynchronized one: measured on a 500-page file with glass, the
+  // desynchronized canvas stalled frames by up to 220 ms where the plain one kept to 42 ms.
+  const liveContext = live.getContext('2d');
+  if (OFFSCREEN) {
+    const backing = new OffscreenCanvas(1, 1);
+    surface = { live, liveContext, backing, backingContext: backing.getContext('2d') };
+  } else {
+    const backing = document.createElement('canvas');
+    surface = { live, liveContext, backing, backingContext: backing.getContext('2d') };
+  }
+  return surface;
+}
+
+/** Gives the pair `width` × `height` device px; a new size is drawn on once, to make its pixels. */
+function sizeSurface(s: LiveSurface, width: number, height: number): void {
+  if (s.live.width === width && s.live.height === height) return;
+  s.live.width = width;
+  s.live.height = height;
+  s.backing.width = width;
+  s.backing.height = height;
+  for (const ctx of [s.liveContext, s.backingContext]) {
+    ctx?.fillRect(0, 0, 1, 1);
+    ctx?.clearRect(0, 0, 1, 1);
+  }
+}
+
+const idle: (run: () => void) => () => void =
+  typeof requestIdleCallback === 'function'
+    ? (run) => {
+        const id = requestIdleCallback(run, { timeout: 500 });
+        return () => cancelIdleCallback(id);
+      }
+    : (run) => {
+        const id = window.setTimeout(run, 0);
+        return () => window.clearTimeout(id);
+      };
+
 export class PageMarker {
   /** The layer whose gesture is under way (a second finger drops it, wherever it is). */
   private static owner: PageMarker | null = null;
-  private readonly live: HTMLCanvasElement;
-  private readonly liveContext: CanvasRenderingContext2D | null;
-  private readonly backing: OffscreenCanvas | HTMLCanvasElement;
-  private readonly backingContext:
-    | OffscreenCanvasRenderingContext2D
-    | CanvasRenderingContext2D
-    | null;
+  private readonly surface = liveSurface();
   private readonly painter = new InkPainter();
   private gesture: Gesture | null = null;
   /** The layer's client rect at the press, and the press's scale to the page box. */
@@ -137,28 +190,18 @@ export class PageMarker {
   /** Where the live canvas sits: device pixels of the page. */
   private origin = { x: 0, y: 0 };
   private readonly settling = new Set<() => void>();
+  private readonly unprepare: () => void;
 
   constructor(
     private readonly el: HTMLElement,
     private readonly page: () => MarkPage,
   ) {
     watchPointers();
-    this.live = document.createElement('canvas');
-    this.live.dataset.markLive = '';
-    this.live.hidden = true;
-    el.append(this.live);
-    // A plain canvas, not a desynchronized one: measured on a 500-page file with glass, the
-    // desynchronized canvas stalled frames by up to 220 ms where the plain one kept to 42 ms.
-    this.liveContext = this.live.getContext('2d');
-    if (OFFSCREEN) {
-      const backing = new OffscreenCanvas(1, 1);
-      this.backing = backing;
-      this.backingContext = backing.getContext('2d');
-    } else {
-      const backing = document.createElement('canvas');
-      this.backing = backing;
-      this.backingContext = backing.getContext('2d');
-    }
+    this.unprepare = idle(() => {
+      if (this.gesture !== null) return;
+      if (!this.surface.live.isConnected) this.el.prepend(this.surface.live);
+      sizeSurface(this.surface, ...this.place().size);
+    });
     el.addEventListener('pointerdown', this.down);
     el.addEventListener('pointermove', this.move);
     el.addEventListener('pointerup', this.up);
@@ -167,6 +210,7 @@ export class PageMarker {
   }
 
   dispose(): void {
+    this.unprepare();
     this.cancel();
     for (const stop of this.settling) stop();
     this.settling.clear();
@@ -175,7 +219,7 @@ export class PageMarker {
     this.el.removeEventListener('pointerup', this.up);
     this.el.removeEventListener('pointercancel', this.cancelEvent);
     window.removeEventListener('scroll', this.scrolled, { capture: true });
-    this.live.remove();
+    if (this.surface.live.parentElement === this.el) this.surface.live.remove();
   }
 
   /** Drops the gesture under way: nothing of it is kept. */
@@ -248,7 +292,7 @@ export class PageMarker {
       };
     } else {
       this.gesture = { kind: 'pen', pointerId, stroke, color, width };
-      const { liveContext, backingContext } = this;
+      const { liveContext, backingContext } = this.surface;
       if (liveContext && backingContext) {
         this.painter.begin(
           { color, opacity: 1 },
@@ -327,21 +371,25 @@ export class PageMarker {
     return { ...this.at(event), pressure, time: event.timeStamp };
   }
 
-  /** Sizes the live canvas to the visible part of the page, in whole device pixels. */
-  private placeLive(highlight: boolean): void {
+  /** Where the live canvas lies on this page now (`livePlace`), and its size in device px. */
+  private place() {
     const page = this.page();
     const r = this.el.getBoundingClientRect();
-    const place = previewSurface(
+    const place = livePlace(
       { left: r.left, top: r.top, width: page.box.width, height: page.box.height },
       window.innerWidth,
       window.innerHeight,
       page.dpr,
     );
-    const canvas = this.live;
-    if (canvas.width !== place.pixelWidth) canvas.width = place.pixelWidth;
-    if (canvas.height !== place.pixelHeight) canvas.height = place.pixelHeight;
-    if (this.backing.width !== place.pixelWidth) this.backing.width = place.pixelWidth;
-    if (this.backing.height !== place.pixelHeight) this.backing.height = place.pixelHeight;
+    return { place, size: [place.pixelWidth, place.pixelHeight] as const };
+  }
+
+  /** Lays the live canvas over the visible part of the page, in whole device pixels. */
+  private placeLive(highlight: boolean): void {
+    const { place, size } = this.place();
+    const canvas = this.surface.live;
+    if (canvas.parentElement !== this.el) this.el.prepend(canvas);
+    sizeSurface(this.surface, ...size);
     canvas.style.left = `${place.left}px`;
     canvas.style.top = `${place.top}px`;
     canvas.style.width = `${place.width}px`;
@@ -349,13 +397,14 @@ export class PageMarker {
     canvas.dataset.blend = highlight ? 'multiply' : '';
     canvas.hidden = false;
     this.origin = { x: place.originX, y: place.originY };
-    this.liveContext?.clearRect(0, 0, canvas.width, canvas.height);
+    this.surface.liveContext?.clearRect(0, 0, canvas.width, canvas.height);
   }
 
   private clearLive(): void {
+    const { live, liveContext } = this.surface;
     this.painter.clear();
-    this.liveContext?.clearRect(0, 0, this.live.width, this.live.height);
-    this.live.hidden = true;
+    liveContext?.clearRect(0, 0, live.width, live.height);
+    live.hidden = true;
   }
 
   /** Draws the stroke so far: the pen's outline, or the highlighter's line. */
@@ -369,7 +418,7 @@ export class PageMarker {
       return;
     }
     if (g.kind !== 'highlight') return;
-    const ctx = this.liveContext;
+    const { live, liveContext: ctx } = this.surface;
     if (!ctx) return;
     const page = this.page();
     let points: Point[];
@@ -384,7 +433,7 @@ export class PageMarker {
       for (let i = 0; i < path.length; i++) points.push({ x: path.x(i), y: path.y(i) });
       for (const p of frame.predicted) points.push({ x: p.x, y: p.y });
     }
-    ctx.clearRect(0, 0, this.live.width, this.live.height);
+    ctx.clearRect(0, 0, live.width, live.height);
     strokeLine(
       ctx,
       points,
