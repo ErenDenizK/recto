@@ -460,6 +460,14 @@
   mask-size: contain;
 }
 
+/* The style pill's B and I: letters of the interface's own type, bold and slanted (DSN-118). */
+.styleLetter {
+  font: 700 17px / 1 var(--font-ui);
+}
+.styleLetter[data-style='italic'] {
+  font-weight: 500;
+  font-style: italic;
+}
 /* The select and text box tools (DSN-116). The page takes the pointer; the mark under it, found
    by its stroke or its box, shows the quiet outline the other tools' targets do. Each mark is a
    button for the keyboard too. */

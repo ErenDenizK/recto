@@ -50,6 +50,7 @@ import { leaveTextBox, resetTextBox } from '../textbox/state';
 import { TextBoxLayer } from '../textbox/TextBoxLayer';
 import { TextBoxPiece } from '../textbox/TextBoxPiece';
 import { BandPiece } from './BandPiece';
+import { StylePiece } from './StylePiece';
 import { IconEditText, IconImage, IconSign } from './icons';
 import { ImageLayer } from './ImageLayer';
 import { ImagePiece } from './ImagePiece';
@@ -287,6 +288,9 @@ function NotePiece({ pill }: { readonly pill: Rect }) {
   const edit = useStore(editStore, (state) => state);
   const note = noteNow(edit);
   const words = note === null ? null : noteWords(note);
+  // An open paragraph with nothing to say holds its style controls (DSN-118).
+  if (note === null && edit.editor?.kind === 'paragraph' && !edit.editor.settling)
+    return <StylePiece pill={pill} />;
   return (
     <BandPiece
       pill={pill}
