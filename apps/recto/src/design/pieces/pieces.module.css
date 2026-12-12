@@ -264,6 +264,15 @@
   text-overflow: ellipsis;
   padding-right: 16px;
 }
+/* A menu's note (the build, DSN-121): smaller and dimmer than a row, on the rows' text line. */
+.note {
+  display: flex;
+  align-items: center;
+  padding-left: var(--C);
+  font: var(--type-small);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
 
 /* A tooltip: solid, 28 tall, its label 12 in from each end. */
 .tipPositioner {
