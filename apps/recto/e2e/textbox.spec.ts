@@ -162,6 +162,7 @@ async function fieldEvidence(page: Page) {
       'font-size',
       'font-weight',
       'font-kerning',
+      'text-rendering',
       'line-height',
       'white-space',
       'overflow-wrap',
@@ -215,6 +216,7 @@ async function coreEvidence(page: Page, text: string, fontSize: number, rect: nu
       if (!g) return null;
       g.font = '100px "Recto Text Box"';
       g.fontKerning = 'none';
+      g.textRendering = 'geometricPrecision';
       const at = (s: string) => (g.measureText(s).width / 100) * fontSize;
       const lines: string[] = [];
       for (const paragraph of text.split('\n')) {
@@ -234,9 +236,8 @@ async function coreEvidence(page: Page, text: string, fontSize: number, rect: nu
   );
 }
 
-test('a tapped box takes Turkish text, wraps at the margin, and commits where it was typed', async ({
-  page,
-}) => {
+/** A tapped box takes Turkish text, wraps at the margin, and commits where it was typed. */
+async function typedAsCommitted(page: Page): Promise<void> {
   await textBoxTool(page);
   // The pill: the pen's four inks, then three sizes; black and the middle size at first.
   await expect(pill(page).locator('[data-colour]')).toHaveCount(4);
@@ -315,6 +316,36 @@ test('a tapped box takes Turkish text, wraps at the margin, and commits where it
   let sum = 0;
   for (const [i, v] of before.grey.entries()) sum += Math.abs(v - (after.grey[i] ?? 0));
   expect(sum / before.grey.length).toBeLessThan(6);
+}
+
+test('a tapped box takes Turkish text, wraps at the margin, and commits where it was typed', async ({
+  page,
+}) => {
+  await typedAsCommitted(page);
+});
+
+// Where the browser rounds glyph advances to whole pixels (hinted text, as on a stock Linux
+// desktop and in CI's container), the field still sets the face at its true advances. Its own
+// browser: a launch switch cannot be set per test.
+test('with hinted text, the typed box still commits where it was typed', async ({ playwright }) => {
+  const browser = await playwright.chromium.launch({
+    ...chromiumLaunchOptions(),
+    args: [...GL_ARGS, '--font-render-hinting=full'],
+  });
+  try {
+    const page = await browser.newPage({
+      baseURL: test.info().project.use.baseURL,
+      deviceScaleFactor: 1,
+      locale: 'en-US',
+      viewport: { width: 1440, height: 900 },
+    });
+    await page.addInitScript(() => {
+      delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker;
+    });
+    await typedAsCommitted(page);
+  } finally {
+    await browser.close();
+  }
 });
 
 test('the box stays selected, moves, opens again on a tap, and an emptied box goes', async ({
