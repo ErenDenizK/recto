@@ -21,6 +21,8 @@
  *   them. Fit page fits between the insets.
  * - **Links.** While `links` is on (the read mode) the document's links lie over the pages
  *   (`LinkLayer`, DSN-113); in the other modes they are inert.
+ * - **Laid.** Once the first pages are mounted where the document opens, `onLaid` hears of it,
+ *   before they are painted: the frame lands the pages flying in from the pages mode (DSN-119).
  * - **Landing.** A scroll request of the view store (a find hit, DSN-111; a link) is landed with
  *   the core's jump (`jumpScroll`: eased near, faded through far, at once under reduced motion);
  *   a region to reveal is brought minimally between the insets (`revealScroll`). A wheel or a
@@ -93,6 +95,8 @@ interface ReaderProps {
   readonly insetY?: number;
   /** Whether the document's links are followed (the read mode). */
   readonly links?: boolean;
+  /** The first pages are mounted where the document opens, not yet painted. */
+  readonly onLaid?: (viewport: HTMLElement) => void;
 }
 
 /** The column laid out by `layout.ts`, moved down so its ends keep `insetY` of room. */
@@ -128,7 +132,7 @@ function frameOf(
 }
 
 /** The reader of the workspace's active document; nothing while no document is open. */
-export function Reader({ insetY = PAD_Y, links = false }: ReaderProps) {
+export function Reader({ insetY = PAD_Y, links = false, onLaid }: ReaderProps) {
   const ws = useStore(workspaceStore, (s) => s.workspace);
   // The viewer's overlays read the open document through app-core's reader.
   useEffect(() => {
@@ -137,7 +141,7 @@ export function Reader({ insetY = PAD_Y, links = false }: ReaderProps) {
   useEffect(() => (links ? setPageOverlay((page) => <LinkLayer {...page} />) : undefined), [links]);
   const doc = activeDocument(ws);
   if (doc === undefined) return null;
-  return <DocumentColumn key={doc.id} ws={ws} doc={doc} insetY={insetY} />;
+  return <DocumentColumn key={doc.id} ws={ws} doc={doc} insetY={insetY} onLaid={onLaid} />;
 }
 
 /** A point kept in place across a zoom change: a page anchor shown at a viewport position. */
@@ -157,10 +161,12 @@ function DocumentColumn({
   ws,
   doc,
   insetY,
+  onLaid,
 }: {
   readonly ws: Workspace;
   readonly doc: VirtualDocument;
   readonly insetY: number;
+  readonly onLaid: ((viewport: HTMLElement) => void) | undefined;
 }) {
   const zoom = useStore(viewStore, (s) => s.zoom);
   const fitMode = useStore(viewStore, (s) => s.fitMode);
@@ -317,6 +323,16 @@ function DocumentColumn({
     if (point !== null) show(layout, point);
     settleLayer();
     sync();
+  });
+
+  // The first pages mounted at the opening position, once.
+  const laid = useRef(false);
+  useLayoutEffect(() => {
+    const el = viewportRef.current;
+    if (laid.current || !el || restore.current !== null) return;
+    if (ranges.mounted.last < ranges.mounted.first) return;
+    laid.current = true;
+    onLaid?.(el);
   });
 
   // Scrolling: the mounted pages and the current page, once a frame.

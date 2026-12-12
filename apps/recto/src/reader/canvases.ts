@@ -42,7 +42,7 @@ export function notePainted(canvas: HTMLCanvasElement): void {
 }
 
 /**
- * The page and tile canvases that hold pixels and intersect the window's viewport, pages
+ * The page and tile canvases that hold pixels, are shown and intersect the window's viewport, pages
  * before tiles (the order to draw them in), with their boxes in viewport coordinates. The boxes
  * include a zoom gesture's transform, so they follow the pages as the fingers move.
  */
@@ -53,6 +53,8 @@ export function readerCanvases(): ReaderCanvas[] {
   const height = window.innerHeight;
   for (const [canvas, { kind, revision }] of mounted) {
     if (revision === 0 || canvas.width === 0) continue;
+    // A sheet hidden while its page is in flight (DSN-119) is not behind the glass.
+    if (canvas.checkVisibility?.({ visibilityProperty: true }) === false) continue;
     const rect = canvas.getBoundingClientRect();
     if (rect.right <= 0 || rect.bottom <= 0 || rect.left >= width || rect.top >= height) continue;
     const entry: ReaderCanvas = {

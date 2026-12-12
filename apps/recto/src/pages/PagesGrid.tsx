@@ -23,6 +23,8 @@
  *   control shows its place with the same bar (`pagesUi.insertAt`).
  * - **Motion.** Cells sit at a `transform` that eases over `--dur` when they move (a move, a
  *   delete, an undo, making way), so a change is seen, not jumped; reduced motion makes it zero.
+ *   Opened from reading, the pages that were on screen land in their cells and the others in
+ *   view appear round them (`flight.ts`, DSN-119).
  */
 import { RENDER_PRIORITY } from '@pdf-editor/app-core/engine';
 import { dragHasFiles, filesFromDataTransfer } from '@pdf-editor/app-core/files';
@@ -83,6 +85,7 @@ import { m } from '../i18n';
 import { notePainted, registerCanvas } from '../reader/canvases';
 import { useStore } from '../reader/use-store';
 import * as act from './actions';
+import { type Arrival, land } from './flight';
 import {
   type GridAction,
   gridAction,
@@ -172,7 +175,7 @@ function DocumentGrid({
   readonly insetY: number;
   readonly onRead: () => void;
 }) {
-  const { sys: s } = useStage();
+  const { sys: s, stage, wake } = useStage();
   const scrollerRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const marqueeRef = useRef<HTMLDivElement>(null);
@@ -287,6 +290,24 @@ function DocumentGrid({
       pendingFocus.current = page.id;
     }
     sync();
+  });
+
+  // The first window of cells: the pages flying in from reading land in it, before it is painted.
+  const landed = useRef(false);
+  useLayoutEffect(() => {
+    const el = scrollerRef.current;
+    if (landed.current || !el || rows.to < rows.from) return;
+    landed.current = true;
+    const view = el.getBoundingClientRect();
+    const pages = new Map<number, Arrival>();
+    for (const cell of el.querySelectorAll<HTMLElement>('[data-page-id]')) {
+      const r = cell.getBoundingClientRect();
+      const sheet = cell.querySelector<HTMLElement>('[data-sheet]');
+      if (!sheet || r.bottom <= view.top || r.top >= view.bottom) continue;
+      const number = cell.querySelector<HTMLElement>(`.${styles.number}`) ?? undefined;
+      pages.set(Number(sheet.dataset.pageIndex), { sheet, cell, number });
+    }
+    land('pages', stage.current?.querySelector('[data-flight]') ?? null, pages, wake);
   });
 
   // A new layout (a change to the pages, a new width) keeps the scroll and remounts the window.

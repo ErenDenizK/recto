@@ -33,6 +33,16 @@
   box-shadow: var(--shadow-paper);
 }
 
+/* The pages in flight between reading and the pages mode (pages/flight.ts, DSN-119): over both
+   modes' pages, under the glass, never in the way of a pointer. */
+.flight {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+
 /* The wordmark, and while reading a divider and the document's name, T tall, 16 from the edges. */
 .brand {
   position: absolute;

@@ -148,6 +148,27 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The grid's cells left behind as the reader comes, fading together (DSN-119). */
+.left {
+  position: absolute;
+  inset: 0;
+}
+
+/* A page in flight between reading and this mode (flight.ts, DSN-119): its pixels on paper,
+   with the paper's shadow, sized and moved by script. */
+.flying {
+  position: absolute;
+  left: 0;
+  top: 0;
+  background: var(--paper);
+  box-shadow: var(--shadow-paper);
+}
+.flying > canvas {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
 /* The selection bar's holder: it adds no box, only `inert` while the bar waits off stage. */
 .contents {
   display: contents;
