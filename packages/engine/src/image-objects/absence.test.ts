@@ -3,13 +3,16 @@
  * as such; at a point, a drawn shape and an image nested deeper than the tool walks say why;
  * text, paper and a page-sized background say nothing.
  */
-import { PDFDocument, PDFName, StandardFonts } from '@cantoo/pdf-lib';
+import { type PDFDict, PDFDocument, PDFName, StandardFonts } from '@cantoo/pdf-lib';
 import type { SourceId } from '@pdf-editor/document-model';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { toBuffer } from '../../test/helpers';
 import { rejection } from '../text-edit/test-helpers';
-import type { LocatedImage } from '../types';
+import type { ImageObjectRef, ImageTransformTarget, LocatedImage } from '../types';
+import { ACCESS, gateWrites } from '../worker/write-gate';
+import type { PdfiumWorkerApi } from '../worker/pdfium-protocol';
+import { Snapshots } from './absence';
 import { createImageEditor } from './editor';
 import { imageEditFailureReason } from './errors';
 import { createImageHarness, type ImageHarness, imagePdf, solidPng } from './test-helpers';
@@ -114,13 +117,76 @@ describe('what the image tool does not take', () => {
     await h.adapter.close(id);
   });
 
-  test('one snapshot serves every listing until a change may have begun (the worker gate)', async () => {
-    let revision = 0;
-    let running = 0;
-    const editor = createImageEditor(h.host, { revision: () => revision, running: () => running });
+  /**
+   * The image in Fm2; Fm1 draws it as `inner` says, with Fm2 in its own resources or, `bare`,
+   * with none (it then takes the page's); the page draws as `body` says.
+   */
+  async function twoFormsPdf(inner: string, body: string, bare = false): Promise<ArrayBuffer> {
+    const doc = await PDFDocument.create();
+    const ctx = doc.context;
+    const image = await doc.embedPng(await solidPng(8, 6, [200, 30, 30, 255]));
+    const form = (content: string, resources?: PDFDict) =>
+      ctx.register(
+        ctx.stream(content, {
+          Type: 'XObject',
+          Subtype: 'Form',
+          BBox: [-1000, -1000, 1000, 1000],
+          ...(resources ? { Resources: resources } : {}),
+        }),
+      );
+    const fm2 = form('q 40 0 0 30 0 0 cm /Im1 Do Q', ctx.obj({ XObject: { Im1: image.ref } }));
+    const fm1 = form(inner, bare ? undefined : ctx.obj({ XObject: { Fm2: fm2 } }));
+    const page = doc.addPage([400, 300]);
+    page.node.set(PDFName.of('Resources'), ctx.obj({ XObject: { Fm1: fm1, Fm2: fm2 } }));
+    page.node.set(PDFName.of('Contents'), ctx.register(ctx.stream(body)));
+    return toBuffer(await doc.save());
+  }
+
+  test('a form drawn twice by a form drawn once is shared, and its image is not edited', async () => {
+    const id = await h.open(
+      await twoFormsPdf('/Fm2 Do q 1 0 0 1 150 0 cm /Fm2 Do Q', 'q 1 0 0 1 50 50 cm /Fm1 Do Q'),
+    );
+    const images = await h.editor.locateImages(id, 0);
+    expect(images.map((image) => image.sharedForm)).toEqual([true, true]);
+    const move = h.editor.transformImage(images[0] as LocatedImage, {
+      rect: { x: 300, y: 200, width: 40, height: 30 },
+    });
+    expect(imageEditFailureReason(await rejection(move))).toBe('shared-form');
+    await h.adapter.close(id);
+  });
+
+  test('a form with no resources draws through the page: what it draws is counted', async () => {
+    const id = await h.open(
+      await twoFormsPdf(
+        '/Fm2 Do',
+        'q 1 0 0 1 50 50 cm /Fm2 Do Q\nq 1 0 0 1 200 150 cm /Fm1 Do Q',
+        true,
+      ),
+    );
+    const images = await h.editor.locateImages(id, 0);
+    expect(images.map((image) => image.sharedForm)).toEqual([true, true]);
+    await h.adapter.close(id);
+  });
+
+  test('one snapshot serves listings until a write begins, and no write leaves it held (the gate)', async () => {
+    const snapshots = new Snapshots(true);
+    const editor = createImageEditor(h.host, snapshots);
+    let finish: () => void = () => undefined;
+    const api = {
+      ...Object.fromEntries(Object.keys(ACCESS).map((name) => [name, () => Promise.resolve()])),
+      close: () => {
+        throw new Error('thrown');
+      },
+      save: () => Promise.reject(new Error('rejected')),
+      createAnnotation: () => new Promise<void>((resolve) => (finish = resolve)),
+      transformImage: (image: ImageObjectRef, target: ImageTransformTarget) =>
+        editor.transformImage(image, target),
+    } as unknown as PdfiumWorkerApi;
+    gateWrites(api, snapshots);
     const id = await h.open(await twicePdf());
     const shared = async () => (await editor.locateImages(id, 0)).map((i) => i.sharedForm);
     expect(await shared()).toEqual([true, true]);
+    expect(snapshots.held).toBe(true);
     // The second drawing goes behind the gate's back: the kept snapshot still counts it.
     await h.host.withRawAccess(id, (access) => {
       const page = access.doc.acquirePage(0);
@@ -133,23 +199,36 @@ describe('what the image tool does not take', () => {
       access.dropPageCache(0);
     });
     expect(await shared()).toEqual([true]);
-    // An edit that has begun, with nothing else since, reads the kept snapshot too.
+    // An image edit through the gate reads the kept snapshot too; its end drops it.
     const [image] = await editor.locateImages(id, 0);
-    revision++;
-    running++;
-    const move = editor.transformImage(image as LocatedImage, {
-      rect: { x: 300, y: 200, width: 40, height: 30 },
-    });
+    const move = api.transformImage(
+      image as LocatedImage,
+      { rect: { x: 300, y: 200, width: 40, height: 30 } },
+      {},
+    );
     expect(imageEditFailureReason(await rejection(move))).toBe('shared-form');
-    // Another change running beside it: a fresh snapshot, not kept.
-    revision++;
-    running++;
+    expect(snapshots.held).toBe(false);
     expect(await shared()).toEqual([undefined]);
-    // Both ended: fresh again, then kept.
-    revision += 2;
-    running -= 2;
+    expect(snapshots.held).toBe(true);
+    // A write that throws (here a close) drops it as it begins, and is ended.
+    expect(() => api.close(id)).toThrow('thrown');
+    expect(snapshots.held).toBe(false);
     expect(await shared()).toEqual([undefined]);
+    expect(snapshots.held).toBe(true);
+    // A write that rejects: dropped as it begins, ended when it rejects.
+    const saving = api.save(id, {});
+    expect(snapshots.held).toBe(false);
+    await expect(saving).rejects.toThrow('rejected');
     expect(await shared()).toEqual([undefined]);
+    expect(snapshots.held).toBe(true);
+    // While a write runs, a listing is not kept; once it has ended, it is.
+    const writing = api.createAnnotation(id, {} as never, {});
+    expect(await shared()).toEqual([undefined]);
+    expect(snapshots.held).toBe(false);
+    finish();
+    await writing;
+    expect(await shared()).toEqual([undefined]);
+    expect(snapshots.held).toBe(true);
     await h.adapter.close(id);
   });
 

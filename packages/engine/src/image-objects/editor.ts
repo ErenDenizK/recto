@@ -39,7 +39,7 @@ import {
   type PdfImageEditor,
   type TextMatrix,
 } from '../types';
-import { imageAbsenceAt, sharedForms, type SnapshotGate, Snapshots } from './absence';
+import { imageAbsenceAt, sharedForms, Snapshots } from './absence';
 import { imageEditError } from './errors';
 import { imageBounds, invertMatrix, matrixForRect, multiplyMatrix, rectDistance } from './geometry';
 import {
@@ -247,14 +247,10 @@ function hoist(raw: RawImages, place: ImagePlace, pagePtr: number): ImagePlace {
 
 /** The image editor of a hosted engine. */
 export class HostedImageEditor implements PdfImageEditor {
-  private readonly snapshots: Snapshots;
-
   constructor(
     private readonly host: ImageEditorHost,
-    gate?: SnapshotGate,
-  ) {
-    this.snapshots = new Snapshots(gate);
-  }
+    private readonly snapshots: Snapshots,
+  ) {}
 
   locateImages(
     source: SourceId,
@@ -606,7 +602,10 @@ export class HostedImageEditor implements PdfImageEditor {
 }
 
 /** A `PdfImageEditor` for a hosted engine (worker or, in tests, the calling thread). */
-/** `gate`: when the worker's calls may have changed a document (keeps one snapshot, DSN-120). */
-export function createImageEditor(host: ImageEditorHost, gate?: SnapshotGate): HostedImageEditor {
-  return new HostedImageEditor(host, gate);
+/** `snapshots`: the worker's, told when its calls may change a document (DSN-120). */
+export function createImageEditor(
+  host: ImageEditorHost,
+  snapshots = new Snapshots(),
+): HostedImageEditor {
+  return new HostedImageEditor(host, snapshots);
 }

@@ -8,7 +8,7 @@
  *   as text edits tell a shared form (`text-edit/analysis.ts`): one save and parse of the
  *   whole document, only for a page with an image in a form. That is about 0.5 s for 500 pages
  *   and 1.1 s for 53 MB, so one snapshot is kept (`Snapshots`) and serves every listing and
- *   edit until a call that may change a document begins (`SnapshotGate`, the worker's).
+ *   edit until a call that may change a document begins (`Snapshots`, told by the worker).
  * - **At a point** (`imageAbsenceAt`), where no image is listed: `nested`, an image inside forms
  *   deeper than the image tool walks (`MAX_FORM_DEPTH`); `drawing`, a drawn shape (a path that
  *   paints) smaller than the page. Text, empty paper and a shape the size of the page (a
@@ -51,17 +51,6 @@ function countBefore(raw: RawImages, objects: readonly number[], index: number, 
   return n;
 }
 
-/**
- * Tells whether a document may have changed since a moment: the worker counts every call that
- * may change one, when it begins and when it ends, and knows whether one is running.
- */
-export interface SnapshotGate {
-  /** Counts each call that may change a document when it begins and when it ends. */
-  revision(): number;
-  /** How many such calls are running. */
-  running(): number;
-}
-
 /** A parsed snapshot of a document, and how often it draws each form (by object number). */
 interface Snapshot {
   readonly doc: PDFDocument;
@@ -69,35 +58,60 @@ interface Snapshot {
 }
 
 /**
- * The last document snapshot taken, kept while the gate says nothing may have changed it: it
- * is kept only when no change ran while it was taken, and given again only when none began
- * since, but for the edit asking (`inEdit`: its own call has begun and changed nothing yet).
- * Without a gate (tests on the engine itself) every call takes a fresh one.
+ * The last document snapshot taken, kept while no call that may change a document has begun
+ * (the worker tells each one's start and end, `begin` and `end`). It is kept only when no such
+ * call ran while it was taken, and given again only when none began since, but for the image
+ * edit asking (`inEdit`: its own call has begun, `begin(true)`, and changed nothing yet). It is
+ * dropped when any other such call begins and when any ends, a close included, so a parsed copy
+ * of a large document is never held past a change or the document. Not `gated` (tests on the
+ * engine itself), every lookup takes a fresh one.
  */
 export class Snapshots {
+  private revision = 0;
+  private running = 0;
   private kept:
     | { source: string; docPtr: number; revision: number; snapshot: Snapshot }
     | undefined;
 
-  constructor(private readonly gate?: SnapshotGate) {}
+  constructor(private readonly gated = false) {}
+
+  /** Whether a snapshot is held now. */
+  get held(): boolean {
+    return this.kept !== undefined;
+  }
+
+  /** A call that may change a document begins; `edit`: an image edit, which may read it. */
+  begin(edit = false): void {
+    this.revision++;
+    this.running++;
+    if (!edit) this.kept = undefined;
+  }
+
+  /** That call has ended, however it ended. */
+  end(): void {
+    this.revision++;
+    this.running--;
+    this.kept = undefined;
+  }
 
   async of(access: RawAccess, inEdit = false): Promise<Snapshot> {
-    const { gate, kept } = this;
+    const { kept } = this;
     const mine = inEdit ? 1 : 0;
     if (
-      gate?.running() === mine &&
-      kept?.revision === gate.revision() - mine &&
+      this.gated &&
+      this.running === mine &&
+      kept?.revision === this.revision - mine &&
       kept.source === access.sourceId &&
       kept.docPtr === access.docPtr
     ) {
       return kept.snapshot;
     }
     this.kept = undefined;
-    const revision = gate?.revision();
+    const { revision } = this;
     const bytes = savePagesBytes(access.module, access.memory, access.docPtr, 'all');
     const { doc } = await loadSnapshot(bytes, 0);
     const snapshot = { doc, uses: new Map<string, number>() };
-    if (!inEdit && gate?.running() === 0 && revision === gate.revision()) {
+    if (this.gated && !inEdit && this.running === 0 && revision === this.revision) {
       this.kept = { source: access.sourceId, docPtr: access.docPtr, revision, snapshot };
     }
     return snapshot;
