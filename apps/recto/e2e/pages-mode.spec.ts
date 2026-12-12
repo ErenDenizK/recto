@@ -60,10 +60,21 @@ async function start(page: Page): Promise<void> {
   await page.locator('[data-reader-viewport]').waitFor();
 }
 
+/** Opens the pages mode and waits until the change has landed (DSN-119): no page in flight, no
+ * piece moving, the corner handed from the page pill to the mode's tools. */
 async function toPages(page: Page): Promise<void> {
   await button(page, 'Pages').click();
   await grid(page).waitFor();
   await expect(cell(page, 1)).toBeVisible();
+  await page.waitForFunction(() => {
+    const stage = document.querySelector<HTMLElement & { inspect?: { settled(): boolean } }>(
+      '[data-stage="app"]',
+    );
+    return (
+      stage?.inspect?.settled() === true &&
+      document.querySelector('[data-flight] > *, [data-leaving]') === null
+    );
+  });
 }
 
 const centre = async (locator: Locator) => {
