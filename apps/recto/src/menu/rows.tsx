@@ -4,11 +4,13 @@
  * it does: the other language, named in its own words, and the appearances `appearanceChoices`
  * offers (the look that does not show; the device's own while a look is chosen), so no row
  * carries a state and the menu needs no checkmarks. The opening screen has the same menu without
- * a document: no copy, no print and no close. Nothing else lives here (DSN-100): no settings
+ * a document: no copy, no print and no close. Its last line, under a divider, is the build the
+ * reader is looking at, as quiet text (DSN-121). Nothing else lives here (DSN-100): no settings
  * page, no knobs.
  */
+import { buildLine } from '../build';
 import { IconClose, IconPrint, type MenuRow } from '../design';
-import { m } from '../i18n';
+import { getLocale, m } from '../i18n';
 import { IconCopy, IconDevice, IconForget, IconLanguage, IconLight, IconNight } from './icons';
 import {
   type Appearance,
@@ -67,5 +69,7 @@ export function moreRows({
     'divider',
     { label: m.menu_forget(), icon: <IconForget />, onSelect: onForget },
     ...(onClose ? [{ label: m.menu_close(), icon: <IconClose />, onSelect: onClose }] : []),
+    'divider',
+    { note: buildLine(getLocale()) },
   ];
 }

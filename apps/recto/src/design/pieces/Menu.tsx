@@ -21,7 +21,14 @@ import { type GlassPart, useGlassEntry, useStage } from './stage';
 const OPEN = spring(MENU.open, MENU.openBounce);
 const CLOSE = spring(MENU.close, MENU.closeBounce);
 
-export type MenuRow = { label: string; icon: ReactNode; onSelect?: () => void } | 'divider';
+/** A row, a divider, or a note: a line of quiet text that is not an action (the build, DSN-121). */
+export type MenuRow =
+  | { label: string; icon: ReactNode; onSelect?: () => void }
+  | { note: string }
+  | 'divider';
+
+/** A note's height: its small line with room above and below, on the u grid. */
+const NOTE_H = 28;
 
 interface MenuProps {
   /** The control's label (and the menu's name). */
@@ -44,7 +51,9 @@ export function Menu({ label, icon, rows, piece, pieceName, opener, onOpenChange
     onOpenChange?.(next);
   };
   const popupRef = useRef<HTMLDivElement>(null);
-  const items = rows.map((r) => (r === 'divider' ? DIV : CTL));
+  const items = rows.map((r) =>
+    r === 'divider' ? DIV : 'note' in r ? { kind: 'cap' as const, len: NOTE_H } : CTL,
+  );
   const rect = menu(sys, piece, items);
   const geometry = useRef({ rect, opener, rows: run(sys, items), T: sys.T, C: sys.C });
   useLayoutEffect(() => {
@@ -109,6 +118,10 @@ export function Menu({ label, icon, rows, piece, pieceName, opener, onOpenChange
                 row === 'divider' ? (
                   // Dividers have no identity of their own.
                   <Divider key={`d${i}`} />
+                ) : 'note' in row ? (
+                  <div key={row.note} className={styles.note} style={{ height: NOTE_H }}>
+                    {row.note}
+                  </div>
                 ) : (
                   <Base.Item
                     key={row.label}
