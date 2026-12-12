@@ -15,6 +15,8 @@
  *   ink. Signatures placed before the mark existed are pictures and inks to the other tools.
  * - **Changes** asked for quickly wait in line, each made on the signature as the one before left
  *   it. The selection follows its page's listing: an undo that took it away deselects it.
+ * - **The typed face** (PRC-47) is fetched when the card opens or a typed signature is placed,
+ *   never at launch; a typed signature is drawn as a picture only once it has loaded or failed.
  */
 import {
   annotationStore,
@@ -73,12 +75,16 @@ export interface SignSelected {
   readonly revision: number;
 }
 
+/** The typed face: not asked for yet, on its way, loaded, or failed (the fallback draws). */
+export type Face = 'idle' | 'loading' | 'ready' | 'failed';
+
 export interface SignState {
   readonly card: Card | null;
   readonly selected: SignSelected | null;
+  readonly face: Face;
 }
 
-const START: SignState = { card: null, selected: null };
+const START: SignState = { card: null, selected: null, face: 'idle' };
 let state: SignState = START;
 const listeners = new Set<() => void>();
 
@@ -148,6 +154,43 @@ export function keepInside(box: Box, page: Box): Box {
 }
 
 // ---------------------------------------------------------------------------
+// The typed face
+// ---------------------------------------------------------------------------
+
+/**
+ * The typed signature's face (PRC-47): Hurricane, a subset woff2 with its licence beside it, a
+ * hashed asset outside every chunk. To change the face, change this file and this line.
+ */
+const TYPED_FACE_URL = new URL('./signature-face/Hurricane-latin.woff2', import.meta.url).href;
+/** The first family of the core's stack (`TYPED_SIGNATURE_FONT`). */
+const TYPED_FAMILY = 'Recto Signature';
+
+let faceLoad: Promise<void> | undefined;
+
+/**
+ * Loads the typed face once and adds it to the document's fonts; resolves whether or not it
+ * loaded (failed, the core's fallback draws, and the next call tries again). Declared italic:
+ * the core asks for `italic 300`, and an upright face would be slanted by the browser.
+ */
+export function loadTypedFace(): Promise<void> {
+  faceLoad ??= (async () => {
+    set({ face: 'loading' });
+    try {
+      const face = new FontFace(TYPED_FAMILY, `url(${TYPED_FACE_URL})`, { style: 'italic' });
+      document.fonts.add(await face.load());
+      set({ face: 'ready' });
+    } catch {
+      faceLoad = undefined;
+      set({ face: 'failed' });
+    }
+  })();
+  return faceLoad;
+}
+
+/** Whether typed text can be shown: in the face, or in the fallback once the face failed. */
+export const faceSettled = (face: Face): boolean => face === 'ready' || face === 'failed';
+
+// ---------------------------------------------------------------------------
 // The card
 // ---------------------------------------------------------------------------
 
@@ -215,7 +258,9 @@ const appearances = new Map<string, Promise<SignatureAppearance>>();
 function appearanceOf(signature: SavedSignature): Promise<SignatureAppearance> {
   let found = appearances.get(signature.id);
   if (!found) {
-    found = signatureAppearance(signature);
+    // A typed signature becomes a picture in its face, never in the fallback while it loads.
+    const face = signature.kind === 'typed' ? loadTypedFace() : Promise.resolve();
+    found = face.then(() => signatureAppearance(signature));
     appearances.set(signature.id, found);
     found.catch(() => appearances.delete(signature.id));
   }
@@ -368,6 +413,7 @@ export function deleteSelected(): Promise<boolean> {
 /** Forgets the card and the selection (the tool or the mode is left). */
 export function resetSigning(): void {
   started += 1;
-  state = START;
+  // The face stays in the document's fonts.
+  state = { ...START, face: state.face };
   for (const listener of listeners) listener();
 }
