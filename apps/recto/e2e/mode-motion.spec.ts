@@ -153,7 +153,7 @@ async function sampleFrames(page: Page, selectors: Record<string, string>): Prom
         const el = document.querySelector(selector);
         const r = el?.getBoundingClientRect();
         const timing = el?.getAnimations()[0]?.effect?.getComputedTiming();
-        const delay = Number(timing?.delay ?? 0);
+        const delay = timing?.delay ?? 0;
         const clock =
           timing?.localTime === null || timing?.localTime === undefined
             ? null
