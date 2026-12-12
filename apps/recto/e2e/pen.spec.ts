@@ -453,6 +453,7 @@ interface Watch {
   timing?: boolean;
   press: string;
   pressAt: number;
+  animations: string;
   frames: LongFrame[];
   gl: { name: string; at: number; ms: number }[];
 }
@@ -477,12 +478,14 @@ async function strokeLatency(page: Page, cdp: CDPSession, points: readonly Point
     w.latency = [];
     w.press = 'no press seen';
     w.pressAt = 0;
+    w.animations = 'not read';
     w.frames = [];
     w.gl = [];
     if (w.timing) return;
     w.timing = true;
     // Before the stage's own press handler: whether the pieces were still moving, and whether
-    // the page's live canvas was laid before this press.
+    // the page's live canvas was laid before this press. On the frame after it: the animations
+    // still running (CSS or script), each with its target and what it animates.
     const press = (e: PointerEvent) => {
       const stage = document.querySelector<HTMLElement & { inspect?: { settled(): boolean } }>(
         '[data-stage="app"]',
@@ -495,6 +498,19 @@ async function strokeLatency(page: Page, cdp: CDPSession, points: readonly Point
           : null;
       w.pressAt = e.timeStamp;
       w.press = `settled ${stage?.inspect?.settled()}, live canvas ${live ? `${live.width}x${live.height}` : 'none'}`;
+      requestAnimationFrame(() => {
+        const running = document.getAnimations().map((a) => {
+          const target = (a.effect as KeyframeEffect | null)?.target;
+          const what =
+            a instanceof CSSTransition
+              ? a.transitionProperty
+              : a instanceof CSSAnimation
+                ? a.animationName
+                : 'script';
+          return `${what} on ${target?.tagName.toLowerCase()}.${target?.className} ${a.playState}`;
+        });
+        w.animations = `${running.length}${running.length ? ` (${running.join(', ')})` : ''}`;
+      });
     };
     window.addEventListener('pointerdown', press, { capture: true });
     new PerformanceObserver((list) => {
@@ -560,12 +576,18 @@ async function strokeLatency(page: Page, cdp: CDPSession, points: readonly Point
 /**
  * What the last stroke's press found and what the frames held from the press to the first move
  * and from each of the five moves to its frame: the long animation frames (with their render
- * time and the scripts of 5 ms or more), and the glass draws and uploads made in that span.
+ * time and the scripts of 5 ms or more), and the glass draws and uploads made in that span; and
+ * the animations running on the frame after the press, and the glass draws from the press to the
+ * fifth move's frame, the gaps between the spans included.
  */
 function strokeEvidence(page: Page): Promise<string> {
   return page.evaluate(() => {
     const w = window as unknown as Watch;
     const ms = (v: number) => v.toFixed(0);
+    const gl = (name: string, from: number, to: number) => {
+      const calls = w.gl.filter((g) => g.name === name && g.at >= from && g.at < to);
+      return `${calls.length} ${name} ${ms(calls.reduce((a, g) => a + g.ms, 0))}`;
+    };
     // From the press to the first move, then each move to its frame.
     const spans = w.latency.map(({ stamp, frame }) => ({ stamp, frame, label: ms(frame - stamp) }));
     const head = w.latency[0];
@@ -583,14 +605,11 @@ function strokeEvidence(page: Page): Promise<string> {
           const style = f.styleAndLayoutStart ? ms(end - f.styleAndLayoutStart) : '0';
           return `long ${ms(f.duration)} (render ${render}, style ${style}${scripts})`;
         });
-      const gl = (name: string) => {
-        const calls = w.gl.filter((g) => g.name === name && g.at >= stamp && g.at < frame);
-        return `${calls.length} ${name} ${ms(calls.reduce((a, g) => a + g.ms, 0))}`;
-      };
-      return `${label}: ${[...frames, gl('drawArrays'), gl('texSubImage2D')].join(', ')}`;
+      return `${label}: ${[...frames, gl('drawArrays', stamp, frame), gl('texSubImage2D', stamp, frame)].join(', ')}`;
     });
     const glass = document.querySelector<HTMLCanvasElement>('[data-glass-canvas]');
-    return `dpr ${devicePixelRatio}, glass ${glass?.width}x${glass?.height}; press ${w.press}; ${moves.join('; ')}`;
+    const last = w.latency.at(-1)?.frame ?? w.pressAt;
+    return `dpr ${devicePixelRatio}, glass ${glass?.width}x${glass?.height}; press ${w.press}; animations after the press ${w.animations}; press to move 5's frame: ${gl('drawArrays', w.pressAt, last)}; ${moves.join('; ')}`;
   });
 }
 
