@@ -99,7 +99,16 @@ interface StageApi {
  */
 export class Passages {
   private readonly leaving = new Map<string, { end: () => void; state: unknown }>();
-  constructor(readonly chrome: () => HTMLElement | null) {}
+  private layer: HTMLElement | null = null;
+
+  /** The stage's chrome, where leaving copies are laid. */
+  attach(el: HTMLElement | null): void {
+    this.layer = el;
+  }
+
+  chrome(): HTMLElement | null {
+    return this.layer;
+  }
 
   /** `state` leaves by `passage` until `end` (called once it is gone or taken over). */
   leave(passage: string, state: unknown, end: () => void): void {
@@ -207,7 +216,10 @@ export function Stage({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const groundRef = useRef<HTMLCanvasElement>(null);
   const chromeRef = useRef<HTMLDivElement>(null);
-  const [passages] = useState(() => new Passages(() => chromeRef.current));
+  const [passages] = useState(() => new Passages());
+  useLayoutEffect(() => {
+    passages.attach(chromeRef.current);
+  }, [passages]);
   const [scale, setScale] = useState(1);
   const solid = useSyncExternalStore(subscribeSolid, solidReason, () => '');
   const [mode, setMode] = useState<GlassMode>('solid');

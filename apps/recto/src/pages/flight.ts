@@ -220,7 +220,7 @@ export function land(
     wake();
     frame = moving > 0 ? requestAnimationFrame(tick) : 0;
   };
-  const started = (motion: Motion<number> | Motion<readonly number[]>) => {
+  const started = (motion: Motion | Motion<readonly number[]>) => {
     moving += 1;
     if (frame === 0) frame = requestAnimationFrame(tick);
     void motion.finished.then(() => {
@@ -261,7 +261,7 @@ function leaveCells(
   pages: ReadonlyMap<number, Arrival>,
   layer: HTMLElement,
   local: (r: Box) => Box,
-  started: (motion: Motion<number> | Motion<readonly number[]>) => void,
+  started: (motion: Motion | Motion<readonly number[]>) => void,
 ): void {
   const group = document.createElement('div');
   group.className = styles.left ?? '';
@@ -294,7 +294,7 @@ function fly(
   layer: HTMLElement,
   local: (r: Box) => Box,
   delay: number,
-  started: (motion: Motion<number> | Motion<readonly number[]>) => void,
+  started: (motion: Motion | Motion<readonly number[]>) => void,
 ): void {
   const target = at.sheet;
   if (seat.pixels === null) {

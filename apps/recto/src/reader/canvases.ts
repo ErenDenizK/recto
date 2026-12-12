@@ -54,7 +54,8 @@ export function readerCanvases(): ReaderCanvas[] {
   for (const [canvas, { kind, revision }] of mounted) {
     if (revision === 0 || canvas.width === 0) continue;
     // A sheet hidden while its page is in flight (DSN-119) is not behind the glass.
-    if (canvas.checkVisibility?.({ visibilityProperty: true }) === false) continue;
+    if ('checkVisibility' in canvas && !canvas.checkVisibility({ visibilityProperty: true }))
+      continue;
     const rect = canvas.getBoundingClientRect();
     if (rect.right <= 0 || rect.bottom <= 0 || rect.left >= width || rect.top >= height) continue;
     const entry: ReaderCanvas = {
