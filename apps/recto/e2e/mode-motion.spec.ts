@@ -294,6 +294,115 @@ test('reading to pages carries the page in view to its cell, and back', async ({
   await expect(page.locator('[data-flight] > *')).toHaveCount(0);
 });
 
+test("a stroke's press puts a turning pill at rest on the next frame", async ({ page }) => {
+  await openSample(page);
+  await button(page, 'Edit').click();
+  await page.locator('[data-tool="pen"]').click();
+  await expect(page.locator('[data-mark-layer="0"]')).toBeVisible({ timeout: 30_000 });
+  await still(page);
+  const sheet = await viewport(page).locator('[data-page-index="0"]').boundingBox();
+  if (!sheet) throw new Error('no page');
+
+  // The pen's pill turns into the eraser's; the eraser's press lands while it still turns.
+  await page.locator('[data-tool="eraser"]').click();
+  const turning = await page.evaluate(
+    () =>
+      document
+        .querySelector<HTMLElement & { inspect?: { settled(): boolean } }>('[data-stage="app"]')
+        ?.inspect?.settled() === false,
+  );
+  await page.mouse.move(sheet.x + sheet.width * 0.3, sheet.y + sheet.height * 0.3);
+  await page.mouse.down();
+  // Two frames: the first may run before the frame loop's step in it.
+  const next = await page.evaluate(async () => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    await frame();
+    await frame();
+    return {
+      shapes:
+        document
+          .querySelector<HTMLElement & { inspect?: { shapes(): Sample['shapes'] } }>(
+            '[data-stage="app"]',
+          )
+          ?.inspect?.shapes() ?? {},
+      leaving: document.querySelector('[data-leaving]') !== null,
+    };
+  });
+  await page.mouse.up();
+  await still(page);
+  const rest = await page.evaluate(
+    () =>
+      document
+        .querySelector<HTMLElement & { inspect?: { shapes(): Sample['shapes'] } }>(
+          '[data-stage="app"]',
+        )
+        ?.inspect?.shapes() ?? {},
+  );
+
+  expect(turning).toBe(true);
+  expect(next.leaving).toBe(false);
+  const names = Object.keys(rest).filter((name) => !name.endsWith(':leaving'));
+  expect(names).toContain('rail');
+  for (const name of names) {
+    const a = next.shapes[name];
+    const b = rest[name];
+    for (const key of ['cx', 'cy', 'hw', 'hh'] as const) {
+      expect(Math.abs((a?.[key] ?? Number.NaN) - (b?.[key] ?? 0)), `${name}.${key}`).toBeLessThan(
+        0.5,
+      );
+    }
+  }
+});
+
+test('a mode pressed again mid-flight leaves no copy and every page shown', async ({ page }) => {
+  await openSample(page);
+  await button(page, 'Pages').click();
+  await grid(page).waitFor();
+  await still(page);
+  await button(page, 'Read').click();
+  // Pages are in flight to the reader when the pages mode is asked for again.
+  await expect(page.locator('[data-flying]').first()).toBeAttached();
+  await button(page, 'Pages').click();
+  await grid(page).waitFor();
+  await still(page);
+
+  /** Pages in the flight layer, and pages, cells or numbers not fully shown. */
+  const leftovers = () =>
+    page.evaluate(() => {
+      const sheets = [...document.querySelectorAll<HTMLElement>('[data-page-index]')].filter(
+        (el) => {
+          const style = getComputedStyle(el);
+          return (
+            style.visibility === 'hidden' ||
+            style.opacity !== '1' ||
+            style.transform.includes('0.96')
+          );
+        },
+      );
+      const cells = [...document.querySelectorAll<HTMLElement>('[role="option"]')].filter(
+        (el) => getComputedStyle(el).opacity !== '1',
+      );
+      // What a flight sets on a page's own elements (a sheet hidden, a number faded) is gone.
+      const styled = [
+        ...document.querySelectorAll<HTMLElement>(
+          '[data-pages-grid] [style*="opacity: 0"], [data-reader-viewport] [style*="opacity: 0"]',
+        ),
+      ];
+      const hidden = [...sheets, ...cells, ...styled];
+      return {
+        copies: document.querySelectorAll('[data-flight] > *').length,
+        hidden: hidden.map((el) => el.outerHTML.slice(0, 80)),
+      };
+    });
+  expect(await leftovers()).toEqual({ copies: 0, hidden: [] });
+  expect(await grid(page).locator('[data-page-index]').count()).toBeGreaterThan(0);
+
+  await button(page, 'Read').click();
+  await viewport(page).waitFor();
+  await still(page);
+  expect(await leftovers()).toEqual({ copies: 0, hidden: [] });
+});
+
 test('on a 500-page file only the pages in view fly, and the frames are timed', async ({
   page,
 }) => {
