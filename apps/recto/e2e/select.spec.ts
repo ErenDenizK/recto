@@ -153,9 +153,10 @@ const AT = {
 
 /**
  * Opens a document and makes one mark of each kind on its first page: a pen stroke, a
- * highlighter stroke, a text box, a drawn signature and a picture (at the page's centre).
+ * highlighter stroke, a text box, a drawn signature and a picture (centred on the part of the
+ * page on screen, DSN-120); returns the picture's centre.
  */
-async function everyKind(page: Page): Promise<void> {
+async function everyKind(page: Page): Promise<Point> {
   await page.goto('./');
   await page.getByRole('button', { name: 'Open the sample' }).waitFor();
   await drop(page, 'simple-text.pdf', fixture('simple-text.pdf'));
@@ -204,9 +205,12 @@ async function everyKind(page: Page): Promise<void> {
     buffer: await png(page, 120, 60, '#ff0000'),
   });
   await expect(selection(page)).toBeVisible({ timeout: 20_000 });
+  const picture = await selection(page).boundingBox();
+  if (!picture) throw new Error('No picture');
 
   await useTool(page, 'select');
   await expect(marksLayer(page)).toHaveAttribute('data-marks', '5', { timeout: 20_000 });
+  return { x: picture.x + picture.width / 2, y: picture.y + picture.height / 2 };
 }
 
 /** Taps the page at `at` and waits for the kind selected. */
@@ -218,7 +222,7 @@ async function tapSelects(page: Page, at: Point, kind: string): Promise<void> {
 test('every kind of mark is selected by a tap; the pill says one line or offers Delete', async ({
   page,
 }) => {
-  await everyKind(page);
+  const picture = await everyKind(page);
   await expect(note(page)).toHaveText('Select a mark to move or remove it.');
   await expect(choices(page)).toHaveCount(0);
 
@@ -237,7 +241,7 @@ test('every kind of mark is selected by a tap; the pill says one line or offers 
   // A text box is made wider or narrower from its two sides only.
   await expect(selection(page).locator('[data-handle]:visible')).toHaveCount(2);
   await tapSelects(page, await onPage(page, ...AT.signature), 'signature');
-  await tapSelects(page, await onPage(page, 0.5, 0.5), 'picture');
+  await tapSelects(page, picture, 'picture');
 
   // Escape deselects; so does a tap on empty paper.
   await page.keyboard.press('Escape');
@@ -252,7 +256,7 @@ test('every kind of mark is selected by a tap; the pill says one line or offers 
 test('a mark moves, resizes from a corner, nudges and is deleted, each one undo step', async ({
   page,
 }) => {
-  await everyKind(page);
+  const picture = await everyKind(page);
   await tapSelects(page, await onPage(page, ...AT.pen), 'pen');
   const start = await rectOf(page);
   const scale = ((await selection(page).boundingBox())?.width ?? 0) / (start[2] ?? 1);
@@ -302,7 +306,7 @@ test('a mark moves, resizes from a corner, nudges and is deleted, each one undo 
   await expect(marksLayer(page)).toHaveAttribute('data-marks', '4', { timeout: 20_000 });
   await undo(page).click();
   await expect(marksLayer(page)).toHaveAttribute('data-marks', '5', { timeout: 20_000 });
-  await tapSelects(page, await onPage(page, 0.5, 0.5), 'picture');
+  await tapSelects(page, picture, 'picture');
   await choices(page).filter({ hasText: 'Delete' }).click();
   await expect(marksLayer(page)).toHaveAttribute('data-marks', '4', { timeout: 20_000 });
   await undo(page).click();

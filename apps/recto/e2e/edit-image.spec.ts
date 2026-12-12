@@ -497,33 +497,36 @@ test.describe('what moves is the image alone (PF-34)', () => {
     for (let i = 0; i < 9; i++) {
       await expect(selection(page)).toHaveCount(0);
       const at = await centreOf(targets(page));
-      // The first frame that shows the image itself and the page without it, after the press.
-      const shown = page.evaluate(
-        () =>
-          new Promise<number>((resolve) => {
-            let start = 0;
-            window.addEventListener(
-              'pointerdown',
-              () => {
-                start = performance.now();
-              },
-              { once: true, capture: true },
-            );
-            const tick = () => {
-              const ready =
-                document.querySelector('[data-lift-thing][data-drawn]') !== null &&
-                document.querySelector('[data-lift-under] canvas') !== null;
-              if (start > 0 && ready) resolve(performance.now() - start);
-              else requestAnimationFrame(tick);
-            };
-            requestAnimationFrame(tick);
-          }),
-      );
+      // The first frame that shows the image itself and the page without it, after the press;
+      // the watch is in place before the press is sent.
+      await page.evaluate(() => {
+        const w = window as { firstFrame?: number };
+        delete w.firstFrame;
+        let start = 0;
+        window.addEventListener(
+          'pointerdown',
+          () => {
+            start = performance.now();
+          },
+          { once: true, capture: true },
+        );
+        const tick = () => {
+          const ready =
+            document.querySelector('[data-lift-thing][data-drawn]') !== null &&
+            document.querySelector('[data-lift-under] canvas') !== null;
+          if (start > 0 && ready) w.firstFrame = performance.now() - start;
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
       const dx = i % 2 === 0 ? 30 : -30;
       await page.mouse.move(at.x, at.y);
       await page.mouse.down();
       await page.mouse.move(at.x + dx, at.y, { steps: 4 });
-      times.push(await shown);
+      const shown = await page.waitForFunction(
+        () => (window as { firstFrame?: number }).firstFrame,
+      );
+      times.push(Number(await shown.jsonValue()));
       await page.mouse.up();
       await expect(under(page)).toHaveCount(0, { timeout: 20_000 });
       await page.keyboard.press('Escape');
