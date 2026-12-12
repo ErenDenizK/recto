@@ -4,7 +4,7 @@
  * the replacement is spaced like the original, a form drawn more than once is not edited,
  * and a clipped line is never un-clipped.
  */
-import { PDFDocument, PDFName, type PDFRef } from '@cantoo/pdf-lib';
+import { PDFDict, PDFDocument, PDFName, PDFRawStream, type PDFRef } from '@cantoo/pdf-lib';
 import type { Rect, SourceId } from '@pdf-editor/document-model';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -407,6 +407,27 @@ describe('forms drawn more than once (review M2)', () => {
     expect(result).toMatchObject({ tier: 1, honesty: 'moved-out-of-form' });
     expect(await pageText(h, once, 0)).toEqual(['Company footer 2025']);
     await h.adapter.close(once);
+  });
+
+  test('a form drawn again by a form with no resources (through the page) is not edited', async () => {
+    const doc = await PDFDocument.load(
+      await pdf({
+        pages: ['/Fm1 Do q 1 0 0 1 0 -50 cm /Fm2 Do Q'],
+        forms: { ...FOOTER, Fm2: '/Fm1 Do' },
+      }),
+    );
+    const resources = doc.getPage(0).node.Resources();
+    const xobjects = resources?.lookup(PDFName.of('XObject'), PDFDict);
+    const fm2 = doc.context.lookup(xobjects?.get(PDFName.of('Fm2')));
+    if (!(fm2 instanceof PDFRawStream)) throw new Error('No Fm2');
+    fm2.dict.delete(PDFName.of('Resources'));
+    const id = await h.open(toBuffer(await doc.save()));
+    expect(await pageText(h, id, 0)).toEqual(['Company footer 2024', 'Company footer 2024']);
+    const run = await runWith(h, id, 0, 'footer');
+    const error = await rejection(edit(run, '2024', '2025'));
+    expect((error as Error).message).toContain('shared-form');
+    expect(await pageText(h, id, 0)).toEqual(['Company footer 2024', 'Company footer 2024']);
+    await h.adapter.close(id);
   });
 });
 
