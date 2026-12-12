@@ -124,6 +124,34 @@ test('a heading takes Turkish letters, commits, undoes, redoes and stays', async
   await expect(heading(page)).toHaveAccessibleName('Edit text: Working with PDF Fixtures ğşıİ');
 });
 
+test('a press right after redo opens the paragraph, as redone, at once', async ({ page }) => {
+  await openFixture(page);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const body = page.getByRole('button', { name: /^Edit text: (A )?Test fixtures are small/ });
+  await expect(body).toBeVisible({ timeout: 30_000 });
+  const field = page.locator('[data-edit-field]');
+  const box = await body.boundingBox();
+  if (!box) throw new Error('The paragraph has no box');
+  await page.mouse.click(box.x + 4, box.y + 6);
+  await expect(field).toBeFocused();
+  await page.keyboard.press('Home');
+  await page.keyboard.type('A ');
+  await page.keyboard.press('Escape');
+  await committed(page);
+  await expect(body).toHaveAccessibleName(/^Edit text: A Test/);
+
+  const undo = rail(page).getByRole('button', { name: 'Undo', exact: true });
+  const redo = rail(page).getByRole('button', { name: 'Redo', exact: true });
+  await undo.click();
+  await expect(body).toHaveAccessibleName(/^Edit text: Test/, { timeout: 20_000 });
+  // The press lands while the redo is still being written to the page: it opens the paragraph
+  // once the page holds it, with the redone text, without a second press.
+  await redo.click();
+  await page.mouse.click(box.x + box.width - 3, box.y + box.height - 4);
+  await expect(field).toBeFocused({ timeout: 20_000 });
+  await expect(field).toHaveValue(/^A Test fixtures are small/);
+});
+
 test('the keyboard opens a paragraph, and text no font has is refused in one line', async ({
   page,
 }) => {

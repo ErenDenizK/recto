@@ -47,8 +47,8 @@ full rows.
   replacement sample document (the present one stays for now, by the owner's word; its cover
   and last page cannot be edited under PF-29).
 - Known and open:
-  - Edit text: right after two redos the first press on a paragraph opened no editor (seen in
-    `e2e/edit-style.spec.ts`, which presses again and so hides it); cause not established.
+  - Edit text: Enter on a paragraph during a replay (right after undo or redo) can still open
+    nothing; a press now waits for the replay (#250).
   - Session: a page moved just before a reload was lost once in a full e2e run at four workers
     and never again in 40 repeats; cause not established. A crash can still lose the last
     0.1 to 1.8 s (PF-31).

@@ -132,14 +132,10 @@ async function inkOf(page: Page): Promise<Ink> {
 /** Whether the paragraph's text ends with what was typed (its label is cut short). */
 async function typed(page: Page): Promise<boolean> {
   const field = page.locator('[data-edit-field]');
-  // Pressed again when a press opens nothing: right after two redos the first press was seen
-  // to open no editor (the lane's report names it; cause not established).
-  await expect(async () => {
-    const box = await body(page).boundingBox();
-    if (!box) throw new Error('The paragraph has no box');
-    await page.mouse.click(box.x + box.width - 3, box.y + box.height - 4);
-    await expect(field).toBeFocused({ timeout: 3000 });
-  }).toPass({ timeout: 20_000 });
+  const box = await body(page).boundingBox();
+  if (!box) throw new Error('The paragraph has no box');
+  await page.mouse.click(box.x + box.width - 3, box.y + box.height - 4);
+  await expect(field).toBeFocused({ timeout: 20_000 });
   const text = await field.inputValue();
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-edit-editor]')).toHaveCount(0, { timeout: 20_000 });
