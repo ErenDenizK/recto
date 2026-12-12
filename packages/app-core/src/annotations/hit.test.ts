@@ -1,5 +1,10 @@
 // Which mark a tap is on, and how a drag of its box changes it (DSN-116).
-import type { Annotation, InkAnnotation, StampAnnotation } from '@pdf-editor/engine';
+import type {
+  Annotation,
+  InkAnnotation,
+  ShapeAnnotation,
+  StampAnnotation,
+} from '@pdf-editor/engine';
 import { describe, expect, it } from 'vitest';
 
 import { markAt, transformMark } from './hit';
@@ -25,7 +30,38 @@ const picture: StampAnnotation = {
   rect: { x: 40, y: -20, width: 20, height: 40 },
 };
 
+const arrow: ShapeAnnotation = {
+  id: 'arrow',
+  kind: 'line',
+  pageIndex: 0,
+  rect: { x: -10, y: -10, width: 120, height: 120 },
+  strokeWidth: 2,
+  vertices: [
+    { x: 0, y: 0 },
+    { x: 100, y: 100 },
+  ],
+  lineEndings: { end: 'open-arrow' },
+};
+const square: ShapeAnnotation = {
+  id: 'square',
+  kind: 'square',
+  pageIndex: 0,
+  rect: { x: 0, y: 0, width: 100, height: 50 },
+  strokeWidth: 2,
+};
+
 describe('markAt', () => {
+  it('finds a line or an arrow along its two ends, not in the empty corners of its box', () => {
+    expect(markAt([arrow], { x: 51, y: 49 }, 1)?.id).toBe('arrow');
+    expect(markAt([arrow], { x: 90, y: 10 }, 1)).toBeUndefined();
+    expect(markAt([arrow], { x: 52, y: 48 }, 1)).toBeUndefined();
+    expect(markAt([arrow], { x: 52, y: 48 }, 2)?.id).toBe('arrow');
+  });
+
+  it('finds a rectangle anywhere in its box', () => {
+    expect(markAt([square], { x: 50, y: 25 }, 0)?.id).toBe('square');
+  });
+
   it('finds an ink near its stroke, not anywhere in its box', () => {
     expect(markAt([ink], { x: 50, y: 4 }, 1)?.id).toBe('ink');
     expect(markAt([ink], { x: 50, y: 6 }, 1)).toBeUndefined();
