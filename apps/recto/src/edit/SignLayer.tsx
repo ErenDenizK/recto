@@ -305,7 +305,6 @@ function SourceSignLayer({
       tabIndex={-1}
     >
       {/* The page takes a tap to sign; the keyboard places nothing (the targets come first). */}
-      {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
       <div
         className={styles.signSurface}
         data-sign-surface=""
