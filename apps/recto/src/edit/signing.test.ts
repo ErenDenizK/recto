@@ -1,6 +1,11 @@
 // The sign tool's state (DSN-114): what the pill offers, which marks are signatures, a placed
 // box kept on the page, the ink each way of the card holds, and the selection through a listing.
-import type { PlacedSignature, SavedSignaturesState } from '@pdf-editor/app-core/signatures';
+import {
+  isPlacedSignature,
+  type PlacedSignature,
+  SIGNATURE_ID_PREFIX,
+  type SavedSignaturesState,
+} from '@pdf-editor/app-core/signatures';
 import type { PageId, SourceId } from '@pdf-editor/app-core/workspace';
 import type { Annotation } from '@pdf-editor/engine';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -8,7 +13,6 @@ import { afterEach, describe, expect, test } from 'vitest';
 import {
   canAddSignature,
   inkOf,
-  isSignatureMark,
   keepInside,
   noteListed,
   openCard,
@@ -79,17 +83,18 @@ describe('the pill', () => {
 });
 
 describe('a signature on the page', () => {
-  test('is an ink in the signature ink, or a picture', () => {
-    expect(isSignatureMark(ink())).toBe(true);
-    expect(isSignatureMark(ink({ color: '#1A237E' }))).toBe(true);
-    expect(isSignatureMark(stamp())).toBe(true);
+  test('is an ink or a picture the tool placed, known by its mark (DSN-116)', () => {
+    const marked = { id: `${SIGNATURE_ID_PREFIX}1` };
+    expect(isPlacedSignature(ink(marked))).toBe(true);
+    expect(isPlacedSignature(stamp(marked))).toBe(true);
   });
 
-  test('is not an ink of another colour, a highlighter, a named stamp or a hidden mark', () => {
-    expect(isSignatureMark(ink({ color: '#000000' }))).toBe(false);
-    expect(isSignatureMark(ink({ blendMode: 'multiply' }))).toBe(false);
-    expect(isSignatureMark(stamp({ name: 'Approved' }))).toBe(false);
-    expect(isSignatureMark(ink({ flags: { hidden: true } }))).toBe(false);
+  test('is not a picture or a pen stroke in the signature ink, nor a hidden one', () => {
+    expect(isPlacedSignature(ink())).toBe(false);
+    expect(isPlacedSignature(stamp())).toBe(false);
+    expect(isPlacedSignature(ink({ id: `${SIGNATURE_ID_PREFIX}1`, flags: { hidden: true } }))).toBe(
+      false,
+    );
   });
 
   test('is placed inside the page', () => {

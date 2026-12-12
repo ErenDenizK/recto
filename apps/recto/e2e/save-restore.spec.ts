@@ -232,7 +232,11 @@ test('forget everything leaves the first launch and nothing of ours', async ({ p
 
   await openMenu(page);
   await page.getByRole('menuitem', { name: 'Forget everything' }).click();
+  // The opening screen shows on the old page too, as its documents close before the reload:
+  // what follows reads the reloaded page.
+  const reloaded = page.waitForEvent('load');
   await card.getByRole('button', { name: 'Forget' }).click();
+  await reloaded;
   // The page reloads as on first launch: the opening screen, no document, the device's look.
   await expect(page.getByRole('button', { name: 'Open the sample' })).toBeVisible({
     timeout: 30_000,

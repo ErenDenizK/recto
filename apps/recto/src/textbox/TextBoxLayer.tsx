@@ -1,0 +1,226 @@
+/**
+ * The text box tool on a page (DSN-116): the select tool's layer (`PageMarks`) with the page's
+ * text boxes as its targets, and the box being typed.
+ *
+ * - **A tap** on the page starts a box there, the caret in it (its first line centred on the
+ *   tap), and the keyboard comes up: the box is drawn and focused within the tap itself (a tap
+ *   before the face has loaded starts it too, shown and focused once the face is there). A tap on
+ *   a text box opens its text again. With a box selected, a tap beside it deselects instead, as
+ *   the other tools' do. A press while a box is open commits it and does nothing else.
+ * - **The box** is a field set in the box's face at the committed annotation's place, size and
+ *   line breaks (`draftLayout`, `layoutTextBox`), so nothing moves when it is committed. Escape,
+ *   a tap outside or the focus leaving (not to the pill) commits. A box opened again covers its
+ *   old text with paper while it is typed.
+ * - **The keyboard.** Where the browser says how much of the window it leaves (`visualViewport`),
+ *   the page is scrolled so the box is not left behind it.
+ */
+import { type Measure, TEXT_BOX_LEADING, textBoxRectAt } from '@pdf-editor/app-core/annotations';
+import type { Box, PageFrame } from '@pdf-editor/app-core/viewer';
+import { activeDocument, workspaceStore } from '@pdf-editor/app-core/workspace';
+import type { Annotation, FreeTextAnnotation } from '@pdf-editor/engine';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
+
+import { cssBox, cssToUser } from '../edit/geometry';
+import { m } from '../i18n';
+import { textStyle } from '../mark/choice';
+import type { PageOverlayProps } from '../reader/overlay';
+import { useStore } from '../reader/use-store';
+import { PageMarks } from '../select/SelectLayer';
+import { deselectMark, type MarkPlace, markStore } from '../select/state';
+import { useTextBoxMeasure } from './boxing';
+import { textBoxCss } from './face';
+import {
+  commitBox,
+  draftLayout,
+  editBox,
+  noteMeasure,
+  settled,
+  startBox,
+  type TextBoxDraft,
+  textBoxStore,
+  typeText,
+} from './state';
+import styles from './textbox.module.css';
+
+/** A new box may grow to this far from the page's right edge, points. */
+const MARGIN_PT = 36;
+/** A box is started at least this far from the right edge, points, so it has room to grow. */
+const ROOM_PT = 72;
+/** A committed box waits at most this long for the page to paint it. */
+const SETTLE_MAX_MS = 2000;
+/** Room kept between the box and the keyboard, CSS px. */
+const KEYBOARD_GAP = 16;
+
+/** The open box's field, focused: called within the tap, so the keyboard comes up. */
+function focusEditor(): void {
+  document.querySelector<HTMLTextAreaElement>('[data-textbox-editor]')?.focus({
+    preventScroll: true,
+  });
+}
+
+export function TextBoxLayer(props: PageOverlayProps) {
+  const measure = useTextBoxMeasure();
+  const pageId = useStore(
+    workspaceStore,
+    (s) => activeDocument(s.workspace)?.pages[props.pageIndex]?.id,
+  );
+  const draft = useStore(textBoxStore, (s) => s.draft);
+  const { frame, box, sourceId, index, pageIndex } = props;
+
+  useEffect(() => {
+    if (measure !== null) noteMeasure(measure);
+  }, [measure]);
+
+  const place: MarkPlace | null =
+    sourceId === undefined || pageId === undefined
+      ? null
+      : { source: sourceId, index, pageIndex, pageId };
+
+  /** The width a box at user x may grow to, points: to the margin. */
+  const pageRight = cssToUser(frame, { x: box.width, y: 0 }).x;
+  const margin = (x: number) => Math.max(ROOM_PT, pageRight - MARGIN_PT - x);
+
+  const open = (mark: FreeTextAnnotation) => {
+    if (place === null || measure === null) return;
+    flushSync(() => editBox(place, mark, margin(mark.rect.x), measure));
+    focusEditor();
+  };
+
+  const tap = (at: { x: number; y: number }, mark: Annotation | undefined) => {
+    if (place === null) return true;
+    if (mark?.kind === 'free-text') {
+      open(mark);
+      return true;
+    }
+    if (markStore.getState().selected !== null) {
+      deselectMark();
+      return true;
+    }
+    const style = textStyle();
+    const line = style.fontSize * TEXT_BOX_LEADING;
+    const point = cssToUser(frame, at);
+    const x = Math.min(point.x, pageRight - MARGIN_PT - ROOM_PT);
+    flushSync(() => startBox(place, { x, y: point.y + line / 2 }, margin(x), style));
+    focusEditor();
+    return true;
+  };
+
+  const press = () => {
+    const open = textBoxStore.getState().draft;
+    if (open === null || open.settling || measure === null) return false;
+    void commitBox(measure);
+    return true;
+  };
+
+  const mine = draft !== null && draft.place.pageId === pageId ? draft : null;
+
+  return (
+    <PageMarks
+      {...props}
+      tool={{
+        name: 'textbox',
+        takes: (a) => a.kind === 'free-text',
+        tap,
+        press,
+        tapSelected: (mark) => {
+          if (mark.kind === 'free-text') open(mark);
+        },
+        children:
+          mine && measure ? (
+            <Editor draft={mine} frame={frame} measure={measure} pageIndex={pageIndex} />
+          ) : null,
+      }}
+    />
+  );
+}
+
+/** The box being typed. */
+function Editor({
+  draft,
+  frame,
+  measure,
+  pageIndex,
+}: {
+  readonly draft: TextBoxDraft;
+  readonly frame: PageFrame;
+  readonly measure: Measure;
+  readonly pageIndex: number;
+}) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  const rect = textBoxRectAt(draft.top, draftLayout(draft, measure));
+  const box: Box = cssBox(frame, rect);
+
+  // A box started before the face had loaded takes the focus when it shows.
+  useEffect(() => {
+    if (document.activeElement !== field.current) field.current?.focus({ preventScroll: true });
+  }, []);
+
+  // The box stays clear of the keyboard as it comes up and as the box grows.
+  useLayoutEffect(() => {
+    const viewport = window.visualViewport;
+    const el = field.current;
+    if (!viewport || !el || draft.settling) return;
+    const keep = () => {
+      const r = el.getBoundingClientRect();
+      const bottom = viewport.offsetTop + viewport.height - KEYBOARD_GAP;
+      if (r.bottom <= bottom) return;
+      el.closest<HTMLElement>('[data-reader-viewport]')?.scrollBy({ top: r.bottom - bottom });
+    };
+    keep();
+    viewport.addEventListener('resize', keep);
+    return () => viewport.removeEventListener('resize', keep);
+  }, [draft.settling, box.height, box.top]);
+
+  // A committed box goes once the page shows it.
+  useEffect(() => {
+    if (!draft.settling) return;
+    const canvas = document.querySelector<HTMLCanvasElement>(
+      `[data-page-index="${pageIndex}"] canvas[data-layer="page"]`,
+    );
+    if (!canvas) {
+      settled();
+      return;
+    }
+    const observer = new MutationObserver(() => {
+      if (canvas.dataset.state === 'rendered') settled();
+    });
+    observer.observe(canvas, { attributes: true, attributeFilter: ['data-state'] });
+    const timer = window.setTimeout(settled, SETTLE_MAX_MS);
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+    };
+  }, [draft.settling, pageIndex]);
+
+  return (
+    <textarea
+      ref={field}
+      className={styles.editor}
+      data-textbox-editor=""
+      data-again={draft.box === null ? undefined : ''}
+      data-settling={draft.settling ? '' : undefined}
+      aria-label={m.textbox_field()}
+      value={draft.text}
+      readOnly={draft.settling}
+      spellCheck={false}
+      autoCapitalize="sentences"
+      wrap="soft"
+      style={{ ...box, ...textBoxCss(draft.fontSize, frame.scale, draft.color) }}
+      onChange={(event) => typeText(event.currentTarget.value)}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        void commitBox(measure);
+      }}
+      onBlur={(event) => {
+        const to = event.relatedTarget;
+        if (to instanceof Element && to.closest('[data-piece="textbox"]')) return;
+        // The window lost focus (another app): the box waits for the person to come back.
+        if (!document.hasFocus()) return;
+        void commitBox(measure);
+      }}
+    />
+  );
+}

@@ -285,6 +285,14 @@ export interface FreeTextAnnotation extends AnnotationBase {
   readonly fontSize: number;
   readonly fontFamily?: string;
   readonly textColor?: string;
+  /**
+   * Opt-in: set the text in the bundled face (Inter for a sans family) even when WinAnsi could
+   * show it, so the box looks the same whatever it holds (the new app's text box, DSN-116).
+   * Kept in the private `/PdfEditorFace` key and listed back, so an undo, a replay or a reopened
+   * file keeps it. Needs raw access; without it, or absent, PDFium's WinAnsi appearance stays
+   * for WinAnsi text, as before.
+   */
+  readonly bundledFace?: boolean;
 }
 
 export interface NoteAnnotation extends AnnotationBase {

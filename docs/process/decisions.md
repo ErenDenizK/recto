@@ -230,6 +230,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-113](decisions/design.md) | Links in read mode only, invisible, Tab and Enter; Print one more-menu row and Mod+P; browser's dialog only | In force | 2026-12-11 |
 | [DSN-114](decisions/design.md) | Sign tool: a card to make a signature once, a tap to place the default, a corner-only box, one pill (Signatures; Delete) | In force | 2026-12-11 |
 | [DSN-115](decisions/design.md) | Pen, highlighter, eraser: four inks and three widths or four tints in one pill; stylus draws, finger until one | In force | 2026-12-12 |
+| [DSN-116](decisions/design.md) | Select and text box: one marks layer, shared box, one pill each; boxes typed as the engine draws them; signatures marked | In force | 2026-12-12 |
 
 ## Motion
 

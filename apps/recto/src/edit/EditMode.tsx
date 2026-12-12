@@ -8,10 +8,11 @@
  * - **Rail.** Every tool the roadmap gives this mode, in its groups (`tools.ts`), then undo and
  *   redo. Edit text (on at first), images (DSN-112: `ImageLayer`, `ImagePiece`), signing
  *   (DSN-114: `SignLayer`, `SignPiece`, `SignCard`), the pen, the highlighter and the eraser
- *   (DSN-115: `mark/`) work; the others are disabled and named in
- *   their tooltips, never faked (DSN-105).
- * - **Undo and redo** (the rail's, Mod+Z, Shift+Mod+Z, Ctrl+Y) leave an open editor first (its
- *   text is committed, so undo then takes it back as one step) and walk content edits only.
+ *   (DSN-115: `mark/`), the text box and select (DSN-116: `textbox/`, `select/`) work; shapes
+ *   is disabled and named in its tooltip, never faked (DSN-105).
+ * - **Undo and redo** (the rail's, Mod+Z, Shift+Mod+Z, Ctrl+Y) leave an open editor or text box
+ *   first (its text is committed, so undo then takes it back as one step) and walk content edits
+ *   only.
  * - **The piece** holds the editor's one line and the choices that answer it, in the frame's
  *   bottom band (`piecePlace`), so it never covers the text being worked on. Only what the core
  *   can do is offered: it has no control of size, colour, weight or alignment (the engine
@@ -40,6 +41,12 @@ import { m } from '../i18n';
 import { isMarkTool, MarkLayer, MarkPiece } from '../mark';
 import { setPageOverlay } from '../reader/overlay';
 import { useStore } from '../reader/use-store';
+import { SelectLayer } from '../select/SelectLayer';
+import { SelectPiece } from '../select/SelectPiece';
+import { deselectMark, resetMarks } from '../select/state';
+import { leaveTextBox, resetTextBox } from '../textbox/state';
+import { TextBoxLayer } from '../textbox/TextBoxLayer';
+import { TextBoxPiece } from '../textbox/TextBoxPiece';
 import { BandPiece } from './BandPiece';
 import { IconEditText, IconImage, IconSign } from './icons';
 import { ImageLayer } from './ImageLayer';
@@ -122,6 +129,7 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
       resetEditing();
       resetImages();
       resetSigning();
+      resetMarks();
       setImageWording(null);
     };
   }, []);
@@ -136,6 +144,10 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
         <ImageLayer {...page} />
       ) : tool === 'sign' ? (
         <SignLayer {...page} />
+      ) : tool === 'select' ? (
+        <SelectLayer {...page} />
+      ) : tool === 'textbox' ? (
+        <TextBoxLayer {...page} />
       ) : (
         <TextLayer {...page} />
       ),
@@ -145,6 +157,12 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
       remove();
       resetImages();
       resetSigning();
+      // The box left open is committed (a tool change leaves it first); what it selects goes.
+      void leaveTextBox().then(() => {
+        resetTextBox();
+        resetMarks();
+      });
+      resetMarks();
     };
   }, [tool]);
 
@@ -157,6 +175,7 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
         clearRefusal();
         deselectImage();
         deselectSignature();
+        deselectMark();
       }
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       const key = event.key.toLowerCase();
@@ -186,6 +205,8 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
       const on = event.target instanceof Element ? event.target : null;
       if (!on?.closest('[data-reader-viewport]')) return;
       if (on.closest('[data-image-target], [data-sign-target], [data-selection-box]')) return;
+      // A tap on a page is the marks layer's own (it finds the mark under it).
+      if (on.closest('[data-mark-surface]')) return;
       if (imageStore.getState().selected !== null) deselectImage();
       // A tap on a page is the sign layer's own (it deselects there before it signs again).
       if (signStore.getState().selected !== null && !on.closest('[data-sign-surface]')) {
@@ -244,6 +265,10 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
         <ImagePiece pill={pill} />
       ) : tool === 'sign' ? (
         <SignPiece pill={pill} />
+      ) : tool === 'select' ? (
+        <SelectPiece pill={pill} />
+      ) : tool === 'textbox' ? (
+        <TextBoxPiece pill={pill} />
       ) : (
         <NotePiece pill={pill} />
       )}

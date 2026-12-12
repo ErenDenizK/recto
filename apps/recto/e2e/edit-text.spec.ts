@@ -63,7 +63,7 @@ test('the edit mode shows every tool and disables the ones not built', async ({ 
   const text = rail(page).locator('[data-tool="text"]');
   await expect(text).toHaveAttribute('aria-pressed', 'true');
   await expect(text).toBeEnabled();
-  for (const tool of ['textbox', 'shapes', 'select']) {
+  for (const tool of ['shapes']) {
     await expect(rail(page).locator(`[data-tool="${tool}"]`)).toBeDisabled();
   }
   // Nothing to undo yet: opening the file is not an edit.

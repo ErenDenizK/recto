@@ -26,5 +26,7 @@ export {
   whenIdle,
 } from './edit-runner';
 export * from './geometry';
+export * from './hit';
 export * from './labels';
+export * from './text-box';
 export * from './text-contrast';
