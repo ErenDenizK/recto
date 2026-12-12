@@ -34,6 +34,13 @@ import type { TextEditEngine } from './pages';
 /** What `applyRunEdit`, `applyParagraphEdit` and `moveParagraph` answer. */
 type AppliedTextEdit = TextEditApplied | ParagraphEditApplied;
 
+/** A style change that found nothing to change (PF-33): nothing written, no history step. */
+function unchanged(applied: AppliedTextEdit): boolean {
+  return applied.ok && 'restyled' in applied.result && applied.result.restyled !== undefined
+    ? !applied.result.committed
+    : false;
+}
+
 /**
  * Runs `apply` in the edit runner's queue and commits what it wrote as one history entry
  * labelled `label`. Answers the applied edit once it is in the history; a failed apply as it
@@ -49,7 +56,7 @@ async function commitTextEdit<A extends AppliedTextEdit>(
     const committed = await runAction(async () => {
       const applied = await apply(getEngineService());
       run.applied = applied;
-      if (!applied.ok) return undefined;
+      if (!applied.ok || unchanged(applied)) return undefined;
       noteExecuted(applied.edit);
       const done = applied as Extract<A, { ok: true }>;
       return { edits: [applied.edit], label: label(done), value: true };
@@ -58,7 +65,9 @@ async function commitTextEdit<A extends AppliedTextEdit>(
   } catch (error) {
     return { ok: false, error };
   }
-  if (run.applied !== undefined && !run.applied.ok) return run.applied;
+  if (run.applied !== undefined && (!run.applied.ok || unchanged(run.applied))) {
+    return run.applied;
+  }
   return { ok: false, error: new Error('The history moved while the text edit ran') };
 }
 

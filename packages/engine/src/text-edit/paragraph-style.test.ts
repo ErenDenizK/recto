@@ -4,7 +4,7 @@
  * kept by a later text edit, and refused where it would lose what the page draws.
  */
 import type { EngineEdit, SourceId } from '@pdf-editor/document-model';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
 import enUrl from '../../../../apps/recto/public/sample/recto-sample-en.pdf?url';
 import trUrl from '../../../../apps/recto/public/sample/recto-sample-tr.pdf?url';
@@ -19,6 +19,7 @@ import {
 import type { LocatedRun, ParagraphBlock, ParagraphEdit, ParagraphRestyle } from '../types';
 import { ITALIC_SKEW } from './fonts';
 import { paragraphRefusalReason } from './paragraph-input';
+import { RawText } from './raw';
 import { createHarness, fixture, type Harness, rawPdf, rejection, sameBytes } from './test-helpers';
 
 let h: Harness;
@@ -297,6 +298,88 @@ describe('refusals', () => {
     const error = await rejection(applyEngineEditWithResult(target, edit));
     expect(String(error)).toMatch(/stale-run|not drawn as when/);
     expect((await runsOf(id, 0, block)).every((r) => r.renderMode === 0)).toBe(true);
+    await h.adapter.close(id);
+  });
+});
+
+describe('what the review asked for', () => {
+  test('bold first, then a colour: the stroke follows the colour, and bold still comes off', async () => {
+    const id = await h.open(await fixture(wordUrl));
+    const block = (await h.editor.analyzeParagraphs(id, 0))[1] as ParagraphBlock;
+    await apply(id, 0, block, { bold: true });
+    const blue = await apply(id, 0, await blockLike(id, 0, block.text), { fill: BLUE });
+    // Read as the style change's own bold only when the stroke is in the fill colour.
+    expect(blue.paragraphEdit?.restyled?.after).toEqual({
+      fill: [...BLUE],
+      bold: 'synthetic',
+      italic: 'none',
+    });
+    const off = await apply(id, 0, await blockLike(id, 0, block.text), { bold: false });
+    expect(off.paragraphEdit?.restyled?.after.bold).toBe('none');
+    await h.adapter.close(id);
+  });
+
+  test('a page that does not read back is set back and the edit fails', async () => {
+    const id = await h.open(await fixture(wordUrl));
+    const block = (await h.editor.analyzeParagraphs(id, 0))[1] as ParagraphBlock;
+    const before = await h.adapter.save(id);
+    // Every read of an object's text differs: the read-back after the write cannot match.
+    let reads = 0;
+    const spy = vi
+      .spyOn(RawText.prototype, 'objectText')
+      .mockImplementation(() => `read ${String(++reads)}`);
+    try {
+      const error = await rejection(apply(id, 0, block, { fill: BLUE, bold: true }));
+      expect(String(error)).toMatch(/verification-failed/);
+    } finally {
+      spy.mockRestore();
+    }
+    const runs = await runsOf(id, 0, await blockLike(id, 0, block.text));
+    expect(runs.every((r) => r.renderMode === 0 && r.fill?.slice(0, 3).join() === '0,0,0')).toBe(
+      true,
+    );
+    expect(await textOf(id, 0)).toBe(await textOf(await h.open(before), 0));
+    await h.adapter.close(id);
+  });
+
+  test('a style change and a text edit in the same paragraph replay from the log', async () => {
+    const original = await fixture(wordUrl);
+    const id = await h.open(original);
+    const block = (await h.editor.analyzeParagraphs(id, 0))[1] as ParagraphBlock;
+    const styled = await apply(id, 0, block, { fill: BLUE, italic: true });
+    const now = await blockLike(id, 0, block.text);
+    const at = now.text.indexOf(' ', 10);
+    const typed = await applyEngineEditWithResult(
+      target,
+      editOf(id, 0, {
+        ref: now.ref,
+        text: `${now.text.slice(0, at)} ğış${now.text.slice(at)}`,
+        caretSpan: { start: at, end: at },
+      }),
+    );
+    expect(typed.paragraphEdit?.committed).toBe(true);
+    const whole = await h.adapter.save(id);
+    await h.adapter.close(id);
+
+    const log = JSON.parse(JSON.stringify([styled.applied, typed.applied])) as EngineEdit[];
+    const fresh = await h.open(original);
+    const replayed = await replayEngineEdits(
+      target,
+      log.map((e) => ({ ...e, source: fresh })),
+    );
+    expect(replayed.failed).toEqual([]);
+    expect(sameBytes(await h.adapter.save(fresh), whole)).toBe(true);
+    await h.adapter.close(fresh);
+  });
+
+  test('bold asked of a paragraph already bold by this change writes nothing', async () => {
+    const id = await h.open(await fixture(wordUrl));
+    const block = (await h.editor.analyzeParagraphs(id, 0))[1] as ParagraphBlock;
+    await apply(id, 0, block, { bold: true });
+    const once = await h.adapter.save(id);
+    const again = await apply(id, 0, await blockLike(id, 0, block.text), { bold: true });
+    expect(again.paragraphEdit?.committed).toBe(false);
+    expect(sameBytes(await h.adapter.save(id), once)).toBe(true);
     await h.adapter.close(id);
   });
 });

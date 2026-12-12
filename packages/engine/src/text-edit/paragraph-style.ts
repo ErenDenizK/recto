@@ -120,11 +120,25 @@ function sameLook(a: ParagraphLook, b: ParagraphLook): boolean {
   );
 }
 
-/** Sets `obj` to `s` (a rollback, or the planned state). */
-function setState(raw: RawText, obj: number, s: ObjectState): void {
+/**
+ * Sets `obj` from `from` to `s` (the planned state, or `from` back on a rollback), touching only
+ * what differs: `SetFillColor` writes DeviceRGB, so a fill that does not change is never set
+ * and a CMYK or spot colour stays as it is.
+ */
+function setState(raw: RawText, obj: number, s: ObjectState, from: ObjectState): void {
   const { m } = raw;
-  m.FPDFPageObj_SetFillColor(obj, s.fill[0] ?? 0, s.fill[1] ?? 0, s.fill[2] ?? 0, s.fill[3] ?? 255);
-  if (s.stroke)
+  const same = (a: readonly number[] | undefined, b: readonly number[] | undefined) =>
+    a !== undefined && b !== undefined && a.every((v, i) => v === b[i]);
+  if (!same(s.fill, from.fill)) {
+    m.FPDFPageObj_SetFillColor(
+      obj,
+      s.fill[0] ?? 0,
+      s.fill[1] ?? 0,
+      s.fill[2] ?? 0,
+      s.fill[3] ?? 255,
+    );
+  }
+  if (s.stroke && !same(s.stroke, from.stroke)) {
     m.FPDFPageObj_SetStrokeColor(
       obj,
       s.stroke[0] ?? 0,
@@ -132,9 +146,10 @@ function setState(raw: RawText, obj: number, s: ObjectState): void {
       s.stroke[2] ?? 0,
       s.stroke[3] ?? 255,
     );
-  if (s.width !== undefined) m.FPDFPageObj_SetStrokeWidth(obj, s.width);
-  m.FPDFTextObj_SetTextRenderMode(obj, s.mode);
-  raw.setMatrix(obj, s.matrix);
+  }
+  if (s.width !== undefined && s.width !== from.width) m.FPDFPageObj_SetStrokeWidth(obj, s.width);
+  if (s.mode !== from.mode) m.FPDFTextObj_SetTextRenderMode(obj, s.mode);
+  if (!same(s.matrix, from.matrix)) raw.setMatrix(obj, s.matrix);
 }
 
 /** What `obj` becomes under `change`; throws the refusal when it cannot take it. */
@@ -244,7 +259,11 @@ export function restyleParagraph(
         change,
       ),
     );
-    ptrs.forEach((obj, i) => setState(raw, obj, plan[i] as ObjectState));
+    // Nothing to change (bold asked of a bold font): the page is not written again.
+    if (countChanged(originals, plan) === 0) return { before, after: before, changed: 0 };
+    ptrs.forEach((obj, i) =>
+      setState(raw, obj, plan[i] as ObjectState, originals[i] as ObjectState),
+    );
     // What PDFium holds now must be what was planned.
     ptrs.forEach((obj, i) => {
       if (!sameState(stateOf(raw, obj), plan[i] as ObjectState)) {
@@ -277,7 +296,7 @@ export function restyleParagraph(
       (obj, i) => !sameState(stateOf(raw, obj), plan[i] as ObjectState) || readback[i] !== texts[i],
     );
     if (bad >= 0) {
-      ptrs.forEach((obj, i) => setState(raw, obj, originals[i] as ObjectState));
+      ptrs.forEach((obj, i) => setState(raw, obj, originals[i] as ObjectState, stateOf(raw, obj)));
       raw.m.FPDFPage_GenerateContent(again.pagePtr);
       throw textEditError('verification-failed', 'The page did not read back with the new style');
     }

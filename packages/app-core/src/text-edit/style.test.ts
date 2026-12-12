@@ -69,4 +69,13 @@ it('a bold paragraph is one step: undo takes it off, redo puts it back', async (
   model().redo();
   await whenIdle();
   expect(new Set(await modesOf(source, head))).toEqual(new Set([2]));
+
+  // Bold asked again changes nothing: no second step.
+  const fresh = new TextEditPages(getEngineService());
+  const again = (await fresh.pageParagraphs(source, 0)).find((b) => b.text.startsWith(head));
+  fresh.dispose();
+  if (!again) throw new Error('no paragraph');
+  const twice = await commitParagraphStyle(again, { bold: true }, () => 'bold');
+  expect(twice.ok).toBe(true);
+  expect(model().workspace.engineEdits).toHaveLength(1);
 });
