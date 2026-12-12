@@ -3,6 +3,26 @@
 Read this first. It holds the state of the December 2026 restart; the decisions log holds the
 full rows.
 
+## Parked
+
+The project was parked on 2026-12-12 at the owner's word, to be picked up when he has time.
+`develop` is live at `/recto/next/`; the more menu's last line names the build (DSN-121). Its
+checks pass on a quick runner; two timing tests of the motion can fail on a slow one (see Motion under
+"Known and open"). Nothing is running and no lane is open. On return, in this order:
+
+1. The owner's look at the live build: the day's work (#251 motion, #253 moving, #255 the
+   signature face) has not been seen by him.
+2. His choice among the three scroll ways, on the prototype.
+3. The waiting taste questions, each shown as two real screens side by side, never described:
+   Saved as glass or solid Save; "⋯" hidden while find is open; mode names (Okuma, Düzenleme,
+   Sayfalar or Oku, Düzenle, Sayfalar); extract copies or moves; the glass pointer's response
+   by day; the wordmark sliding 12 px on open.
+4. A real tablet, stylus and GPU, then Safari and Firefox: nothing has run on them.
+5. A flaws lane over "Known and open" below: the first stroke's cost on a software compositor
+   first, then the bottom pill over a page's last line.
+6. Form filling (PRD-45), then the rest of "Not built yet". Initials are cut (the owner left
+   it to the lead: a narrow need and a second flow in the sign tool).
+
 ## Where we are
 
 - The old app, `apps/web`, is frozen. It stays buildable and live at
@@ -43,7 +63,7 @@ full rows.
   document prints from the more menu (#242, DSN-113, PF-32). Two rounds of known flaws were
   closed (#239, #240 with PF-31, #246). The owner has seen none of these screens yet.
 - Not built yet: an outline panel, find and replace, changing text size or font (the writer
-  cannot do size truthfully yet; measured), initials on every page, form filling (PRD-45), a
+  cannot do size truthfully yet; measured), form filling (PRD-45), a
   replacement sample document (the present one stays for now, by the owner's word; its cover
   and last page cannot be edited under PF-29).
 - Known and open:
@@ -54,18 +74,38 @@ full rows.
     0.1 to 1.8 s (PF-31).
   - Print is raster (PF-32): 150 dpi, down to 72 dpi on a 500-page file; nothing shows while
     pages are prepared.
-  - Signing: the typed signature's face does not ship, so a typed signature draws in a fallback
-    italic; signatures placed before the marker of #245 count as pictures.
-  - Marks: a moved mark shows at its old place until the page repaints, and the Delete pill
-    does not follow it until the page scrolls; a line resizes by its box, not its ends; shapes
-    resize only from the corners; on a page with `/Rotate` a text box being typed stays upright.
+  - Signing: the typed signature draws in Hurricane (#255, PRC-47), loaded with the sign card;
+    a real offline first open is not checked. Signatures placed before the marker of #245
+    count as pictures.
+  - Marks: the Delete pill does not follow a moved mark until the page scrolls; a line resizes
+    by its box, not its ends; shapes resize only from the corners; on a page with `/Rotate` a
+    text box being typed stays upright.
   - Pen: the highlighter's ends are round (the engine writes round caps); one-finger scrolling
-    under a drawing tool has no fling; the first-stroke latency check in `e2e/pen.spec.ts` is
-    timing-based.
+    under a drawing tool has no fling.
   - Paragraph style: "ours" is recognised by its shape, not remembered; the bold is a stroke
     and the italic a slant.
-  - An image being dragged veils its old place in paper colour; the engine cannot render a
-    page without one object.
+  - Moving (#253, DSN-120, PF-34): a moved annotation is not kept over by a later annotation
+    lying on it while it moves; an annotation with no /F keeps the paper veil; the page drawn
+    without the thing is asked of the engine at every selection, and its cost on dense scanned
+    pages is not measured. The shared-form check may refuse a safe edit when a document gives
+    one name to different objects.
+  - Motion (#251, DSN-119): frame times are known only from software GL (median 16.7 ms, worst
+    83 ms locally; worst 183 ms on CI). Where the browser composites in software, every frame
+    in which the glass changes reads the whole glass canvas back on the main thread (40 to
+    66 ms locally, 110 to 350 ms on CI), so glass motion runs slowly there and a stroke pressed
+    while a pill still turns waits for it. `e2e/pen.spec.ts` judges the first stroke once the
+    pill has turned and only prints the mid-turn stroke (#256). Not closed: on a slow CI
+    runner that test still failed once and passed on its retry with the stage settled (two
+    frames of 256 and 155 ms against a bound near 365), which it never did before #251, and a
+    mid-turn press showed three to four long frames where the readback explains one or two.
+    The test prints what its frames held on every run; start from those lines. The long
+    restyle test in `e2e/edit-style.spec.ts` has 90 s since the pieces move.
+    `e2e/mode-motion.spec.ts` "the rail slides in from its edge" failed three times on one
+    slow runner (a step of 38.6 px where the spring allows 32.6 in the time between two
+    samples): its bound takes one frame of slack, and a slow runner's frames are longer.
+  - Scroll bars are hidden everywhere and nothing replaces them yet; the owner chooses between
+    the page pill as a scrubber, a thin track, or the pages mode alone, on the working
+    prototype [scroll-ways](scroll-ways/index.html).
   - Redaction and removing an OCR layer are not guarded by PF-29 (neither is in the new app).
   - Nothing has run on a real tablet, a real stylus, a real GPU, a real printer, Safari or
     Firefox. CI's Chromium hints text and the local one does not: a text measure proven only
