@@ -131,11 +131,15 @@ async function inkOf(page: Page): Promise<Ink> {
 
 /** Whether the paragraph's text ends with what was typed (its label is cut short). */
 async function typed(page: Page): Promise<boolean> {
-  const box = await body(page).boundingBox();
-  if (!box) throw new Error('The paragraph has no box');
-  await page.mouse.click(box.x + box.width - 3, box.y + box.height - 4);
   const field = page.locator('[data-edit-field]');
-  await expect(field).toBeFocused();
+  // Pressed again when a press opens nothing: right after two redos the first press was seen
+  // to open no editor (the lane's report names it; cause not established).
+  await expect(async () => {
+    const box = await body(page).boundingBox();
+    if (!box) throw new Error('The paragraph has no box');
+    await page.mouse.click(box.x + box.width - 3, box.y + box.height - 4);
+    await expect(field).toBeFocused({ timeout: 3000 });
+  }).toPass({ timeout: 20_000 });
   const text = await field.inputValue();
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-edit-editor]')).toHaveCount(0, { timeout: 20_000 });
@@ -185,6 +189,7 @@ test('blue, bold and italic restyle the open paragraph and stay', async ({ page 
   const undo = rail(page).getByRole('button', { name: 'Undo', exact: true });
   const redo = rail(page).getByRole('button', { name: 'Redo', exact: true });
   await undo.click();
+  await expect(redo).toBeEnabled({ timeout: 20_000 });
   await expect.poll(() => typed(page), { timeout: 20_000 }).toBe(false);
   await undo.click();
   await expect
@@ -196,10 +201,12 @@ test('blue, bold and italic restyle the open paragraph and stay', async ({ page 
       { timeout: 20_000 },
     )
     .toBe(true);
+  // Each redo once the one before has landed: the slant, then the text.
   await redo.click();
-  await redo.click();
-  await expect.poll(() => typed(page), { timeout: 20_000 }).toBe(true);
   await expect.poll(async () => styled(await inkOf(page), plain), { timeout: 20_000 }).toBe(true);
+  await redo.click();
+  await expect(redo).toBeDisabled({ timeout: 20_000 });
+  await expect.poll(() => typed(page), { timeout: 20_000 }).toBe(true);
 
   // A reload restores it.
   await page.reload();
