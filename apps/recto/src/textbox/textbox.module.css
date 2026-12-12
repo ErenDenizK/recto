@@ -1,7 +1,8 @@
 /*
  * The text box (DSN-116): the box being typed and a box's lines while it moves, set in the box's
  * own face (`face.ts`) at the committed annotation's place, size and line breaks: no padding, no
- * border, the face's line box, no kerning (the engine's embedded font advances without it).
+ * border, the face's line box, no kerning (the engine's embedded font advances without it), the
+ * glyphs at the face's own advances.
  * The page is paper in both themes, so what lies on it uses the day accent.
  */
 .editor,
@@ -13,6 +14,8 @@
   border: 0;
   overflow: hidden;
   font-kerning: none;
+  /* The face's true advances: hinted text (a stock Linux desktop) rounds them to whole pixels. */
+  text-rendering: geometricPrecision;
   font-weight: 400;
   font-style: normal;
   letter-spacing: 0;

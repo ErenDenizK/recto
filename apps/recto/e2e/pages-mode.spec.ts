@@ -72,6 +72,39 @@ const centre = async (locator: Locator) => {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 };
 
+/**
+ * Waits until the grid's pages hold still: no motion of the grid running (pages making way after
+ * a change) and every page's box the same across two frames. A box read before that is where a
+ * page was on its way, not where it lands.
+ */
+async function gridAtRest(page: Page): Promise<void> {
+  await expect
+    .poll(() =>
+      grid(page).evaluate(
+        (el) =>
+          new Promise<boolean>((resolve) => {
+            const boxes = () =>
+              [...el.querySelectorAll('[role="option"]')]
+                .map((cell) => {
+                  const r = cell.getBoundingClientRect();
+                  return `${r.x},${r.y},${r.width},${r.height}`;
+                })
+                .join(';');
+            const before = boxes();
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => {
+                const moving = el
+                  .getAnimations({ subtree: true })
+                  .some((a) => a.effect?.getComputedTiming().endTime !== Infinity);
+                resolve(!moving && boxes() === before);
+              }),
+            );
+          }),
+      ),
+    )
+    .toBe(true);
+}
+
 /** A finger's press on `locator` through pointer events: held until it lifts, or a tap. */
 async function finger(page: Page, locator: Locator, hold: boolean): Promise<void> {
   const at = await centre(locator);
@@ -238,7 +271,9 @@ test('click, Shift, Ctrl and the marquee select; rotate, delete, duplicate undo 
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(() => pageCount(page)).toBe(8);
 
-  // A sweep on the ground selects the pages it touches.
+  // A sweep on the ground selects the pages it touches, from beside the first page once the
+  // pages restored by the undo have landed.
+  await gridAtRest(page);
   const from = await cell(page, 1).boundingBox();
   const to = await sheet(page, 3).boundingBox();
   if (!from || !to) throw new Error('not shown');

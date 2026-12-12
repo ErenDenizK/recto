@@ -33,6 +33,8 @@ export function loadTextBoxFace(): Promise<Measure> {
     if (!g) throw new Error('No 2D context to measure the text box');
     g.font = `${PROBE_PX}px "${TEXT_BOX_FAMILY}"`;
     g.fontKerning = 'none';
+    // Unhinted: where text is hinted, the browser rounds advances to whole pixels.
+    g.textRendering = 'geometricPrecision';
     const widths = new Map<string, number>();
     return (text: string) => {
       let width = widths.get(text);
@@ -62,7 +64,7 @@ function baselineShift(px: number): number {
   let shift = shifts.get(px);
   if (shift !== undefined) return shift;
   const line = document.createElement('div');
-  line.style.cssText = `position:absolute;left:0;top:0;visibility:hidden;white-space:pre;font-family:"${TEXT_BOX_FAMILY}";font-size:${px}px;line-height:${px * TEXT_BOX_LEADING}px`;
+  line.style.cssText = `position:absolute;left:0;top:0;visibility:hidden;white-space:pre;font-family:"${TEXT_BOX_FAMILY}";font-size:${px}px;line-height:${px * TEXT_BOX_LEADING}px;text-rendering:geometricPrecision`;
   const mark = document.createElement('span');
   mark.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
   line.append('x', mark);
