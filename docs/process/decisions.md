@@ -111,6 +111,7 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PF-30](decisions/product.md) | The session writes at beforeunload in a transaction opened before any answer; a write begun at pagehide is lost | In force | 2026-12-11 |
 | [PF-31](decisions/product.md) | A change to the documents after a quiet spell is written 0.1 s after it; the changes after it wait as before | In force | 2026-12-11 |
 | [PF-32](decisions/product.md) | Print renders each page to an image in a print-only document on every browser; no PDF frame | In force | 2026-12-11 |
+| [PF-33](decisions/product.md) | A paragraph's colour, synthetic bold and slant change as a whole on its objects; session format 2 | In force | 2026-12-12 |
 
 ## Design
 
