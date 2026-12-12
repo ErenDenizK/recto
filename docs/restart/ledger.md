@@ -57,6 +57,9 @@ lane's result is known and reads the table every Saturday (`working.md`, rule 7)
 | 2026-12-12 | Second round of flaws (#246) | builder | 83K (after a context summary) | 76 | Merged. Pen stall cause found by trace: glass fade plus canvas setup. |
 | 2026-12-12 | Shapes (#247) | builder | 247K | 27 | Merged. |
 | 2026-12-12 | Paragraph style (#248) and its review | builder | 333K + 78K | 53 | Merged after two review fixes. The maker stopped after the engine thinking time was up; resumed for the interface. |
+| 2026-12-12 | Build line in the more menu (#252) | builder | 153K | 40 | Merged. Stopped once to ask for two shared menu files. |
+| 2026-12-12 | Move the thing itself (#253) and two reviews | builder | 786K + 142K | 321 | Merged after four rounds. Reviews found a missed shared form (silent loss) and a kept snapshot; a nudge race was a product bug. |
+| 2026-12-12 | Mode motion, pages flight, scroll bars (#251) | builder | 917K | 367 | Merged after three rounds. CI red twice: an old frame-step limit stretched every motion on a slow machine; the smoke job outgrew 15 minutes. |
 
 Lanes run earlier on 2026-12-10 (scaffold #201, brand lab, feature table, glass study and spike,
 port plan, decisions docs) were not recorded per lane.
