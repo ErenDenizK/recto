@@ -120,7 +120,19 @@ interface Sample {
   /** Glass shapes as drawn in the frame, by piece name. */
   readonly shapes: Record<string, { cx: number; cy: number; hw: number; hh: number }>;
   /** DOM boxes (centre and size) of the pieces and copies asked for. */
-  readonly boxes: Record<string, { cx: number; cy: number; w: number; h: number } | null>;
+  readonly boxes: Record<string, Box | null>;
+}
+
+interface Box {
+  readonly cx: number;
+  readonly cy: number;
+  readonly w: number;
+  readonly h: number;
+  /**
+   * The element's own Web Animation in this frame, if it has one: seconds past its delay
+   * (negative while it waits) and its active seconds.
+   */
+  readonly clock: { readonly at: number; readonly span: number } | null;
 }
 
 /**
@@ -140,8 +152,17 @@ async function sampleFrames(page: Page, selectors: Record<string, string>): Prom
       for (const [name, selector] of Object.entries(selectors)) {
         const el = document.querySelector(selector);
         const r = el?.getBoundingClientRect();
+        const timing = el?.getAnimations()[0]?.effect?.getComputedTiming();
+        const delay = Number(timing?.delay ?? 0);
+        const clock =
+          timing?.localTime === null || timing?.localTime === undefined
+            ? null
+            : {
+                at: (Number(timing.localTime) - delay) / 1000,
+                span: Number(timing.activeDuration) / 1000,
+              };
         boxes[name] = r
-          ? { cx: r.x + r.width / 2, cy: r.y + r.height / 2, w: r.width, h: r.height }
+          ? { cx: r.x + r.width / 2, cy: r.y + r.height / 2, w: r.width, h: r.height, clock }
           : null;
       }
       w.__samples.push({ t, shapes: stage?.inspect?.shapes() ?? {}, boxes });
@@ -182,6 +203,41 @@ function expectContinuous(
     const at = `step at ${Math.round(b.t - (track[0]?.t ?? 0))} ms`;
     expect(Math.abs(b.v - a.v), at).toBeLessThanOrEqual(omega * distance * dt + 1);
   }
+}
+
+/**
+ * A page's flight read against its own clock: in every frame its copy is where the flight's
+ * critically damped spring of `omega` puts it at the animation's time, from where it boarded to
+ * `end`, so a loaded machine that paints fewer frames still sees the same motion and no jump.
+ * Before its animation starts it waits where it boarded; after, it holds `end`. The keyframes are
+ * the spring sampled at 120 Hz, the last one snapped to the target once 0.1 % of the energy is
+ * left (3.2 % of the distance): a frame inside that last step may be that far off.
+ */
+function expectOnSpring(flight: readonly Box[], key: 'cx' | 'w', end: number, omega: number): void {
+  const start = flight[0]?.[key] ?? Number.NaN;
+  const distance = Math.abs(start - end);
+  let timed = 0;
+  for (const box of flight) {
+    const at = box.clock?.at;
+    const left =
+      at === undefined
+        ? timed === 0
+          ? 1
+          : 0
+        : at <= 0
+          ? 1
+          : at >= (box.clock?.span ?? 0)
+            ? 0
+            : (1 + omega * at) * Math.exp(-omega * at);
+    if (at !== undefined) timed += 1;
+    const snapping = box.clock !== null && box.clock.at > box.clock.span - 1 / 120;
+    const slack = 2 + (snapping ? 0.032 * distance : 0);
+    expect(
+      Math.abs(box[key] - (end + (start - end) * left)),
+      `${key} at ${at === undefined ? 'no clock' : `${Math.round(at * 1000)} ms`}`,
+    ).toBeLessThanOrEqual(slack);
+  }
+  expect(timed).toBeGreaterThan(0);
 }
 
 test('the rail slides in from its edge and back out, the glass on it in every frame', async ({
@@ -262,32 +318,22 @@ test('reading to pages carries the page in view to its cell, and back', async ({
   const to = await grid(page).locator('[data-page-index="0"]').boundingBox();
   expect(to).toBeTruthy();
   if (!to) return;
-  const flight = going.filter((s) => s.boxes.copy);
-  // It starts where the page stood in the reader and ends on its cell's sheet.
-  const start = flight[0]?.boxes.copy;
-  const end = flight.at(-1)?.boxes.copy;
-  expect(Math.abs((start?.w ?? 0) - from.width)).toBeLessThan(from.width * 0.2);
-  expect(Math.abs((end?.cx ?? 0) - (to.x + to.width / 2))).toBeLessThanOrEqual(2);
-  expect(Math.abs((end?.w ?? 0) - to.width)).toBeLessThanOrEqual(2);
-  for (const key of ['cx', 'cy', 'w'] as const) {
-    const track = flight.map((s) => ({ t: s.t, v: s.boxes.copy?.[key] ?? 0 }));
-    expectContinuous(track, OMEGA.flight, Math.abs((start?.[key] ?? 0) - (end?.[key] ?? 0)));
-  }
+  const flight = going.flatMap((s) => (s.boxes.copy ? [s.boxes.copy] : []));
+  // It starts where the page stood in the reader and flies on the spring to its cell's sheet.
+  expect(Math.abs((flight[0]?.w ?? 0) - from.width)).toBeLessThan(from.width * 0.2);
+  expectOnSpring(flight, 'cx', to.x + to.width / 2, OMEGA.flight);
+  expectOnSpring(flight, 'w', to.width, OMEGA.flight);
 
   // Back: the page chosen grows to where it is read.
   await sampleFrames(page, { copy: '[data-flying="0"]' });
   await button(page, 'Read').click();
   await viewport(page).waitFor();
   await still(page);
-  const back = (await stopSampling(page)).filter((s) => s.boxes.copy);
+  const back = (await stopSampling(page)).flatMap((s) => (s.boxes.copy ? [s.boxes.copy] : []));
   const landed = await viewport(page).locator('[data-page-index="0"]').boundingBox();
-  expect(landed).toBeTruthy();
-  const b0 = back[0]?.boxes.copy;
-  const b1 = back.at(-1)?.boxes.copy;
-  expect(Math.abs((b0?.w ?? 0) - to.width)).toBeLessThan(to.width * 0.2);
-  expect(Math.abs((b1?.w ?? 0) - (landed?.width ?? 0))).toBeLessThanOrEqual(2);
-  const widths = back.map((s) => ({ t: s.t, v: s.boxes.copy?.w ?? 0 }));
-  expectContinuous(widths, OMEGA.flight, Math.abs((b1?.w ?? 0) - (b0?.w ?? 0)));
+  if (!landed) throw new Error('no page');
+  expect(Math.abs((back[0]?.w ?? 0) - to.width)).toBeLessThan(to.width * 0.2);
+  expectOnSpring(back, 'w', landed.width, OMEGA.flight);
   // The page in the reader shows once its copy has gone, with pixels of its own.
   await expect(viewport(page).locator('[data-page-index="0"]')).toBeVisible();
   await expect(page.locator('[data-flight] > *')).toHaveCount(0);
