@@ -449,6 +449,16 @@ function ParagraphEditor({
     // The pump reads the store; a new layout or scale is what starts it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [laid, scale]);
+  // A style change (DSN-118) wrote the page: the text as typed is drawn again in the new style.
+  const look = editor.look;
+  const lookAt = useRef(look);
+  useEffect(() => {
+    if (lookAt.current === look) return;
+    lookAt.current = look;
+    drawn.current = null;
+    void pump();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [look]);
 
   const offsetAt = (clientX: number, clientY: number) =>
     offsetAtPoint(lines, toTextSpace(block, toUser(clientX, clientY)));

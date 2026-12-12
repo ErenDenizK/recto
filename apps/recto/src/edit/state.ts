@@ -19,6 +19,7 @@ import {
   checkRun,
   chooseFit,
   commitParagraphEdit,
+  commitParagraphStyle,
   commitRunEdit,
   openParagraphSession,
   openRunSession,
@@ -32,10 +33,16 @@ import {
   verdictOf,
 } from '@pdf-editor/app-core/text-edit';
 import type { SourceId } from '@pdf-editor/app-core/workspace';
-import type { LocatedRun, ParagraphBlock, TextEditability } from '@pdf-editor/engine';
+import type {
+  LocatedRun,
+  ParagraphBlock,
+  ParagraphRestyle,
+  TextEditability,
+} from '@pdf-editor/engine';
 
 import { m } from '../i18n';
 import type { MarkTool } from '../mark';
+import { type Look, lookOfAfter, lookOfRuns } from './style';
 import { type Target, targetsOf } from './targets';
 import { type Choice, type Note, noteOfRefusal, noteOfVerdict } from './words';
 
@@ -56,7 +63,12 @@ interface Open extends Place {
 }
 
 export type Editor =
-  | (Open & { readonly kind: 'paragraph'; readonly session: ParagraphSession })
+  | (Open & {
+      readonly kind: 'paragraph';
+      readonly session: ParagraphSession;
+      /** How the paragraph is drawn (DSN-118); null until its runs are read. */
+      readonly look: Look | null;
+    })
   | (Open & {
       readonly kind: 'line';
       readonly session: RunSession;
@@ -143,6 +155,7 @@ function serial<T>(task: () => Promise<T>): Promise<T> {
 }
 
 const label = () => m.edit_history_text();
+const styleLabel = () => m.edit_history_style();
 
 /** Commits the open editor (see the module comment); resolves to whether it is closed. */
 async function commitNow(choice?: Choice): Promise<boolean> {
@@ -266,6 +279,41 @@ export function noteCheck(text: string, result: TextEditability): void {
 
 const fresh = { ask: null, settling: false, busy: false } as const;
 
+/** Opens the paragraph editor on `session`, then reads how the paragraph is drawn. */
+function openedParagraph(place: Place, session: ParagraphSession): void {
+  set({ editor: { ...place, ...fresh, kind: 'paragraph', session, look: null } });
+  void textPages()
+    .pageRuns(place.source, place.index)
+    .then((runs) => {
+      const editor = state.editor;
+      if (editor?.kind !== 'paragraph' || editor.session.block !== session.block) return;
+      if (editor.look === null)
+        set({ editor: { ...editor, look: lookOfRuns(session.block, runs) } });
+    })
+    .catch(() => undefined);
+}
+
+/**
+ * Restyles the open paragraph as a whole (DSN-118, PF-33), one history entry; the caret, the
+ * text being typed and the editor stay. A refusal is said in the pill until the next change.
+ */
+export function styleParagraph(change: ParagraphRestyle): Promise<void> {
+  return serial(async () => {
+    const editor = state.editor;
+    if (editor?.kind !== 'paragraph' || editor.settling || editor.busy) return;
+    const { block } = editor.session;
+    const applied = await commitParagraphStyle(block, change, styleLabel);
+    const now = state.editor;
+    if (now?.kind !== 'paragraph' || now.session.block !== block) return;
+    if (applied.ok) {
+      const after = applied.result.restyled?.after;
+      set({ editor: { ...now, ask: null, look: after ? lookOfAfter(after) : now.look } });
+    } else {
+      set({ editor: { ...now, ask: { kind: 'style', refusal: applied.refusal ?? null } } });
+    }
+  });
+}
+
 /**
  * Opens the editor at a user-space point of a page, the caret there; whatever was open is
  * left first (and stays, with its question, when it cannot be). A point inside the paragraph
@@ -286,8 +334,7 @@ export function openAt(
       const opened = await openParagraphSession(textPages(), found.block, found.revision, {
         caret: found.caret,
       });
-      if (opened.ok)
-        set({ editor: { ...place, ...fresh, kind: 'paragraph', session: opened.session } });
+      if (opened.ok) openedParagraph(place, opened.session);
       return;
     }
     if (target.kind === 'refused') {
@@ -299,7 +346,7 @@ export function openAt(
         caret: target.caret,
       });
       if (opened.ok) {
-        set({ editor: { ...place, ...fresh, kind: 'paragraph', session: opened.session } });
+        openedParagraph(place, opened.session);
         return;
       }
       const caret = Math.min(target.run.text.length, Math.max(0, target.caret));
@@ -324,8 +371,7 @@ export function openParagraph(place: Place, block: ParagraphBlock): Promise<void
     const opened = await openParagraphSession(textPages(), block, revision, {
       caret: block.text.length,
     });
-    if (opened.ok)
-      set({ editor: { ...place, ...fresh, kind: 'paragraph', session: opened.session } });
+    if (opened.ok) openedParagraph(place, opened.session);
   });
 }
 

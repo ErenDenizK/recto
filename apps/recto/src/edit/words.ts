@@ -21,7 +21,9 @@ export type Note =
   | { readonly kind: 'overflow'; readonly tighten: boolean }
   /** A line is wider than its free space: overlap, or shrink when the floor allows. */
   | { readonly kind: 'too-wide'; readonly shrink: boolean }
-  | { readonly kind: 'failed' };
+  | { readonly kind: 'failed' }
+  /** A style change the paragraph cannot take (PF-33), by the engine's refusal. */
+  | { readonly kind: 'style'; readonly refusal: string | null };
 
 export type Choice = 'tighten' | 'shrink' | 'overlap';
 
@@ -95,6 +97,24 @@ export function noteWords(note: Note): {
       };
     case 'failed':
       return { message: m.edit_failed(), choices: [] };
+    case 'style':
+      return { message: styleRefusalWords(note.refusal), choices: [] };
+  }
+}
+
+/** Why a paragraph's style did not change, in one sentence (DSN-118). */
+function styleRefusalWords(refusal: string | null): string {
+  switch (refusal) {
+    case 'style-drawn':
+      return m.edit_style_drawn();
+    case 'style-font':
+      return m.edit_style_font();
+    case 'shared-object':
+      return m.edit_style_shared();
+    case 'text-clip':
+      return m.edit_refused_design();
+    default:
+      return m.edit_style_failed();
   }
 }
 

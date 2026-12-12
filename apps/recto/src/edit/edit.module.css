@@ -429,3 +429,12 @@
   mask-repeat: no-repeat;
   mask-size: contain;
 }
+
+/* The style pill's B and I: letters of the interface's own type, bold and slanted (DSN-118). */
+.styleLetter {
+  font: 700 17px / 1 var(--font-ui);
+}
+.styleLetter[data-style='italic'] {
+  font-weight: 500;
+  font-style: italic;
+}
