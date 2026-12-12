@@ -265,6 +265,22 @@ async function onSelected(
   return keep(place, now === undefined ? outcome : await change(target(place), now));
 }
 
+/**
+ * Moves the selected image by `by` (user space) from where the change before it left it: a
+ * nudge, written once those asked for before it are (`useMove`).
+ */
+export function nudgeSelected(by: Point): Promise<boolean> {
+  return run(() =>
+    onSelected((at, image) =>
+      transformImage(at, image, {
+        ...image.bounds,
+        x: image.bounds.x + by.x,
+        y: image.bounds.y + by.y,
+      }),
+    ),
+  );
+}
+
 /** Moves or resizes the selected image to `rect` (user space); resolves to whether it did. */
 export function transformSelected(rect: Rect): Promise<boolean> {
   return run(() => onSelected((at, image) => transformImage(at, image, rect)));

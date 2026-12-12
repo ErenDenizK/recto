@@ -2,7 +2,9 @@
 // ratio, a side stretches.
 import { describe, expect, test } from 'vitest';
 
-import { dragBox, gripArea, isCorner, keepCentreIn } from './selection';
+import type { PageFrame } from '@pdf-editor/app-core/viewer';
+
+import { dragBox, gripArea, isCorner, keepCentreIn, userOffset } from './selection';
 
 const box = { left: 100, top: 100, width: 200, height: 100 };
 const page = { left: 0, top: 0, width: 600, height: 800 };
@@ -68,5 +70,20 @@ describe('gripArea', () => {
       bottom: -10,
     });
     expect(gripArea({ width: 10, height: 30 })).toEqual({ left: -7, top: 0, right: -7, bottom: 0 });
+  });
+});
+
+describe('userOffset', () => {
+  const frame = (rotation: PageFrame['rotation']): PageFrame => ({
+    size: { width: 612, height: 792 },
+    originX: 0,
+    originY: 0,
+    rotation,
+    scale: 1.5,
+  });
+  const right = { ...box, left: box.left + 3 };
+  test('a nudge on the screen is its offset in user space, the page turned or not', () => {
+    expect(userOffset(frame(0), box, right)).toEqual({ x: 2, y: 0 });
+    expect(userOffset(frame(90), box, right)).toEqual({ x: 0, y: 2 });
   });
 });

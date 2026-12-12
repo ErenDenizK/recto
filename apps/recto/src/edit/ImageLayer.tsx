@@ -54,6 +54,7 @@ import {
   type ImagePlace,
   imageStore,
   noteListed,
+  nudgeSelected,
   notePageBlocked,
   pageImages,
   refuseImage,
@@ -62,7 +63,7 @@ import {
   transformSelected,
 } from './images';
 import { type Grab, SelectionBox } from './SelectionBox';
-import { gripArea, keepCentreIn } from './selection';
+import { gripArea, keepCentreIn, userOffset } from './selection';
 import { pageTargets } from './state';
 import { pageRefusal } from './targets';
 
@@ -202,7 +203,8 @@ function SourceImageLayer({
     page,
     dpr,
     sheet: () => pageSheet(layer.current, pageIndex),
-    commit: (to) => transformSelected(userRect(frame, to)),
+    commit: (to, from) =>
+      from ? nudgeSelected(userOffset(frame, from, to)) : transformSelected(userRect(frame, to)),
   });
   const { live, follow, cancel, drop } = move;
 

@@ -23,12 +23,12 @@ import { type KeyboardEvent, type ReactNode, useEffect, useRef, useSyncExternalS
 
 import { cssBox } from '../edit/geometry';
 import { type Grab, SelectionBox } from '../edit/SelectionBox';
-import { keepCentreIn } from '../edit/selection';
+import { keepCentreIn, userOffset } from '../edit/selection';
 import { m } from '../i18n';
 import { Lifted } from '../lift/Lifted';
 import { useMove } from '../lift/useMove';
 import { type MarkKind, sizingOf } from './kinds';
-import { deleteSelected, deselectMark, type Rect } from './state';
+import { deleteSelected, deselectMark, nudgeSelected, type Rect } from './state';
 const ARROWS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
 const KEYS =
   'ArrowLeft ArrowRight ArrowUp ArrowDown Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown Delete Backspace Escape';
@@ -104,7 +104,8 @@ export function MarkBox({
         `[data-page-index="${pageIndex}"]`,
       ) ?? null,
     shape: (to) => (reflow && to.width !== base.width ? reflow(to) : to),
-    commit: (box) => {
+    commit: (box, from) => {
+      if (from) return nudgeSelected(userOffset(frame, from, box));
       const sized =
         Math.abs(box.width - base.width) > 0.01 || Math.abs(box.height - base.height) > 0.01;
       return transform(userRect(frame, box), sized);

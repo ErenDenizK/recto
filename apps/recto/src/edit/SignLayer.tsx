@@ -48,13 +48,14 @@ import { useStore } from '../reader/use-store';
 import styles from './edit.module.css';
 import { cssBox } from './geometry';
 import { type Grab, SelectionBox } from './SelectionBox';
-import { keepCentreIn } from './selection';
+import { keepCentreIn, userOffset } from './selection';
 import {
   closedByPress,
   deleteSelected,
   deselectSignature,
   listSignatures,
   noteListed,
+  nudgeSelected,
   placeAt,
   selectSignature,
   type SignPlace,
@@ -161,7 +162,8 @@ function SourceSignLayer({
     page,
     dpr,
     sheet: () => pageSheet(layer.current, pageIndex),
-    commit: (to) => transformSelected(userRect(frame, to)),
+    commit: (to, from) =>
+      from ? nudgeSelected(userOffset(frame, from, to)) : transformSelected(userRect(frame, to)),
   });
   const { live, follow, cancel, drop } = move;
 
