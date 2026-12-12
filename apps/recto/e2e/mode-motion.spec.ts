@@ -7,7 +7,8 @@
  * wheel and the keys still scroll; under reduced motion every change is at once.
  *
  * Every claim on a motion is read against the time between frames, never against the count of
- * frames, so a loaded machine paints fewer frames of the same motion, not a different one.
+ * frames, so a loaded machine paints fewer frames of the same motion, not a different one; one
+ * case gives every frame 200 ms and checks that it does.
  */
 import { readFileSync } from 'node:fs';
 
@@ -162,15 +163,13 @@ async function stopSampling(page: Page): Promise<Sample[]> {
  * The track of one value over the samples where it is defined: it must move by many frames and
  * never by more than a spring of `omega` starting `distance` away can carry it between two
  * samples. Its speed is at most ω·distance; a sample may be read before or after the frame
- * loop's step in its frame, so the time is one frame longer; the frame loop steps at most
- * `step` seconds a frame (the pieces' 1/20), a Web Animation all the time there was. A jump from
- * nothing to the whole distance is several times this.
+ * loop's step in its frame, so the time is one frame longer. A jump from nothing to the whole
+ * distance is several times this.
  */
 function expectContinuous(
   track: readonly { t: number; v: number }[],
   omega: number,
   distance: number,
-  step = Number.POSITIVE_INFINITY,
 ): void {
   expect(track.length).toBeGreaterThan(2);
   const moving = new Set(track.map((p) => Math.round(p.v))).size;
@@ -179,7 +178,7 @@ function expectContinuous(
     const a = track[i - 1];
     const b = track[i];
     if (!a || !b) continue;
-    const dt = Math.min((b.t - a.t) / 1000, step) + 1 / 60;
+    const dt = (b.t - a.t) / 1000 + 1 / 60;
     const at = `step at ${Math.round(b.t - (track[0]?.t ?? 0))} ms`;
     expect(Math.abs(b.v - a.v), at).toBeLessThanOrEqual(omega * distance * dt + 1);
   }
@@ -214,7 +213,7 @@ test('the rail slides in from its edge and back out, the glass on it in every fr
   const first = drawn[0]?.shapes.rail;
   expect((first?.cx ?? 0) + (first?.hw ?? 0)).toBeLessThanOrEqual(0);
   const track = drawn.map((s) => ({ t: s.t, v: s.shapes.rail?.cx ?? 0 }));
-  expectContinuous(track, OMEGA.dock, rest.cx - (first?.cx ?? 0), 1 / 20);
+  expectContinuous(track, OMEGA.dock, rest.cx - (first?.cx ?? 0));
 
   // The bottom band's pill rises from below the stage with it, never blinking in.
   const band = Object.keys(entering.at(-1)?.shapes ?? {}).find(
@@ -225,7 +224,7 @@ test('the rail slides in from its edge and back out, the glass on it in every fr
     .filter((s) => band !== undefined && s.shapes[band])
     .map((s) => ({ t: s.t, v: band === undefined ? 0 : (s.shapes[band]?.cy ?? 0) }));
   expect(rise[0]?.v ?? 0).toBeGreaterThan(900);
-  expectContinuous(rise, OMEGA.dock, (rise[0]?.v ?? 0) - (rise.at(-1)?.v ?? 0), 1 / 20);
+  expectContinuous(rise, OMEGA.dock, (rise[0]?.v ?? 0) - (rise.at(-1)?.v ?? 0));
 
   // Leaving, it goes back the way it came: a copy slides off the left edge and then is gone,
   // while the rail itself is gone from the page at once.
@@ -240,7 +239,7 @@ test('the rail slides in from its edge and back out, the glass on it in every fr
   expect(out[0]?.v ?? 0).toBeGreaterThan(0);
   const gone = leaving.filter((s) => s.shapes['rail:leaving']).at(-1)?.shapes['rail:leaving'];
   expect((gone?.cx ?? 0) + (gone?.hw ?? 0)).toBeLessThanOrEqual(1);
-  expectContinuous(out, OMEGA.dock, rest.cx - (gone?.cx ?? 0), 1 / 20);
+  expectContinuous(out, OMEGA.dock, rest.cx - (gone?.cx ?? 0));
   for (const s of leaving.filter((s) => s.shapes['rail:leaving'] && s.boxes.leaving)) {
     expect(
       Math.abs((s.shapes['rail:leaving']?.cx ?? 0) - (s.boxes.leaving?.cx ?? 0)),
@@ -352,6 +351,47 @@ test("a stroke's press puts a turning pill at rest on the next frame", async ({ 
       );
     }
   }
+});
+
+test('on slow frames a pill turns in its own time, in fewer frames', async ({ page }) => {
+  await openSample(page);
+  await button(page, 'Edit').click();
+  await page.locator('[data-tool="pen"]').click();
+  await expect(page.locator('[data-mark-layer="0"]')).toBeVisible({ timeout: 30_000 });
+  await still(page);
+
+  // Every frame from here on is told 200 ms have passed (a loaded machine's frames, as on CI),
+  // and the frames the stage is not at rest in are counted.
+  await page.evaluate((ms) => {
+    const w = window as unknown as { __busy: number };
+    w.__busy = 0;
+    const real = window.requestAnimationFrame.bind(window);
+    let now = 0;
+    let seen = -1;
+    window.requestAnimationFrame = (callback) =>
+      real((t) => {
+        if (t !== seen) {
+          seen = t;
+          now = now === 0 ? t : now + ms;
+          const stage = document.querySelector<HTMLElement & { inspect?: { settled(): boolean } }>(
+            '[data-stage="app"]',
+          );
+          if (stage?.inspect?.settled() === false) w.__busy++;
+        }
+        callback(now);
+      });
+  }, 200);
+  // The pen's pill turns into the eraser's on the dock's spring.
+  await page.locator('[data-tool="eraser"]').click();
+  await still(page);
+  const busy = await page.evaluate(() => (window as unknown as { __busy: number }).__busy);
+
+  // The dock's spring (ζω 8.1 /s) comes within 0.01 px of rest from across the whole stage in
+  // under 1.5 s: at 200 ms a frame that is 8 frames, and one each for the first frame's step and
+  // the frame drawn at rest. A loop that steps less than the time that passed takes more: at
+  // most 1/20 s a frame, it takes 17 or more for a turn of 10 px or more.
+  expect(busy).toBeGreaterThan(0);
+  expect(busy).toBeLessThanOrEqual(10);
 });
 
 test('a mode pressed again mid-flight leaves no copy and every page shown', async ({ page }) => {

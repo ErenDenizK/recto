@@ -473,7 +473,9 @@ class FrameLoop {
 
   private tick = (now: number): void => {
     this.raf = 0;
-    const dt = this.last > 0 ? Math.min((now - this.last) / 1000, 1 / 20) : 1 / 60;
+    // The frame's real time, however long: the springs are solved in closed form, so a slow
+    // frame moves them further and a motion takes its own time on a slow machine (DSN-119).
+    const dt = this.last > 0 ? (now - this.last) / 1000 : 1 / 60;
     this.last = now;
     let moving = false;
     for (const e of this.entries) if (e.step(dt)) moving = true;
