@@ -6,8 +6,9 @@ full rows.
 ## Parked
 
 The project was parked on 2026-12-12 at the owner's word, to be picked up when he has time.
-`develop` is green and live at `/recto/next/`; the more menu's last line names the build
-(DSN-121). Nothing is running and no lane is open. On return, in this order:
+`develop` is live at `/recto/next/`; the more menu's last line names the build (DSN-121). Its
+checks pass, with one timing test that can need its retry on a slow runner (see Motion under
+"Known and open"). Nothing is running and no lane is open. On return, in this order:
 
 1. The owner's look at the live build: the day's work (#251 motion, #253 moving, #255 the
    signature face) has not been seen by him.
@@ -17,7 +18,8 @@ The project was parked on 2026-12-12 at the owner's word, to be picked up when h
    Sayfalar or Oku, Düzenle, Sayfalar); extract copies or moves; the glass pointer's response
    by day; the wordmark sliding 12 px on open.
 4. A real tablet, stylus and GPU, then Safari and Firefox: nothing has run on them.
-5. A flaws lane over "Known and open" below (the bottom pill over a page's last line first).
+5. A flaws lane over "Known and open" below: the first stroke's cost on a software compositor
+   first, then the bottom pill over a page's last line.
 6. Form filling (PRD-45), then the rest of "Not built yet". Initials are cut (the owner left
    it to the lead: a narrow need and a second flow in the sign tool).
 
@@ -92,8 +94,12 @@ The project was parked on 2026-12-12 at the owner's word, to be picked up when h
     in which the glass changes reads the whole glass canvas back on the main thread (40 to
     66 ms locally, 110 to 350 ms on CI), so glass motion runs slowly there and a stroke pressed
     while a pill still turns waits for it. `e2e/pen.spec.ts` judges the first stroke once the
-    pill has turned and only prints the mid-turn stroke (#256). CI showed three to four long
-    frames after such a press where the readback explains one or two; not explained.
+    pill has turned and only prints the mid-turn stroke (#256). Not closed: on a slow CI
+    runner that test still failed once and passed on its retry with the stage settled (two
+    frames of 256 and 155 ms against a bound near 365), which it never did before #251, and a
+    mid-turn press showed three to four long frames where the readback explains one or two.
+    The test prints what its frames held on every run; start from those lines. The long
+    restyle test in `e2e/edit-style.spec.ts` has 90 s since the pieces move.
   - Scroll bars are hidden everywhere and nothing replaces them yet; the owner chooses between
     the page pill as a scrubber, a thin track, or the pages mode alone, on the working
     prototype [scroll-ways](scroll-ways/index.html).
