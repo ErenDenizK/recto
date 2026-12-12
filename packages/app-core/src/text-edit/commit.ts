@@ -10,7 +10,12 @@
  * exported, so no edit reaches the engine without reaching the history (replace-all runs the
  * same way, `replace.ts`).
  */
-import type { LocatedRun, ParagraphBlock, ParagraphEdit } from '@pdf-editor/engine/client';
+import type {
+  LocatedRun,
+  ParagraphBlock,
+  ParagraphEdit,
+  ParagraphRestyle,
+} from '@pdf-editor/engine/client';
 
 import { noteExecuted, runAction } from '../annotations/edit-runner';
 import { getEngineService } from '../engine';
@@ -19,6 +24,7 @@ import {
   applyRunEdit,
   moveParagraph,
   type ParagraphEditApplied,
+  styleParagraph,
   type TextEditApplied,
   type TextEditFailed,
 } from './apply';
@@ -27,6 +33,13 @@ import type { TextEditEngine } from './pages';
 
 /** What `applyRunEdit`, `applyParagraphEdit` and `moveParagraph` answer. */
 type AppliedTextEdit = TextEditApplied | ParagraphEditApplied;
+
+/** A style change that found nothing to change (PF-33): nothing written, no history step. */
+function unchanged(applied: AppliedTextEdit): boolean {
+  return applied.ok && 'restyled' in applied.result && applied.result.restyled !== undefined
+    ? !applied.result.committed
+    : false;
+}
 
 /**
  * Runs `apply` in the edit runner's queue and commits what it wrote as one history entry
@@ -43,7 +56,7 @@ async function commitTextEdit<A extends AppliedTextEdit>(
     const committed = await runAction(async () => {
       const applied = await apply(getEngineService());
       run.applied = applied;
-      if (!applied.ok) return undefined;
+      if (!applied.ok || unchanged(applied)) return undefined;
       noteExecuted(applied.edit);
       const done = applied as Extract<A, { ok: true }>;
       return { edits: [applied.edit], label: label(done), value: true };
@@ -52,7 +65,9 @@ async function commitTextEdit<A extends AppliedTextEdit>(
   } catch (error) {
     return { ok: false, error };
   }
-  if (run.applied !== undefined && !run.applied.ok) return run.applied;
+  if (run.applied !== undefined && (!run.applied.ok || unchanged(run.applied))) {
+    return run.applied;
+  }
   return { ok: false, error: new Error('The history moved while the text edit ran') };
 }
 
@@ -82,4 +97,13 @@ export function commitParagraphMove(
   label: (applied: Extract<ParagraphEditApplied, { ok: true }>) => string,
 ): Promise<ParagraphEditApplied> {
   return commitTextEdit((engine) => moveParagraph(engine, block, revision, d), label);
+}
+
+/** Restyles a whole paragraph (`styleParagraph`, PF-33), as one history entry. */
+export function commitParagraphStyle(
+  block: ParagraphBlock,
+  change: ParagraphRestyle,
+  label: (applied: Extract<ParagraphEditApplied, { ok: true }>) => string,
+): Promise<ParagraphEditApplied> {
+  return commitTextEdit((engine) => styleParagraph(engine, block, change), label);
 }

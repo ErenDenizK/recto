@@ -2,12 +2,14 @@
  * Which mark a tap is on, and the change a drag of its box makes (DSN-116). `markAt` is the
  * topmost of `marks` under a user-space point, as a reader draws them (the last in /Annots
  * order is on top). An ink is under the point where a
- * stroke passes within `reach` of it, its own width counted; a box-shaped mark (a picture, a
- * text box, a stamp) where its /Rect, grown by `reach`, holds it. `reach` is the finger's or
+ * stroke passes within `reach` of it, its own width counted, and a line (or an arrow) likewise
+ * along its two ends, so the empty paper its /Rect spans beside a slanted line does not take a
+ * tap; a box-shaped mark (a picture, a text box, a stamp, a rectangle or an ellipse) where its
+ * /Rect, grown by `reach`, holds it. `reach` is the finger's or
  * the mouse's slop in points (the interface turns CSS px into points).
  */
 import type { Rect } from '@pdf-editor/document-model';
-import type { Annotation, InkAnnotation } from '@pdf-editor/engine';
+import type { Annotation, InkAnnotation, ShapeAnnotation } from '@pdf-editor/engine';
 
 import type { Point } from '../ink/ink';
 import { resizeAnnotation, translateAnnotation } from './geometry';
@@ -32,6 +34,12 @@ function onInk(ink: InkAnnotation, p: Point, reach: number): boolean {
   );
 }
 
+function onLine(line: ShapeAnnotation, p: Point, reach: number): boolean {
+  const [a, b] = line.vertices ?? [];
+  if (!a || !b) return onRect(line, p, reach);
+  return toSegment(p, a, b) <= reach + line.strokeWidth / 2;
+}
+
 function onRect(a: Annotation, p: Point, reach: number): boolean {
   const r = a.rect;
   return (
@@ -50,7 +58,13 @@ export function markAt<T extends Annotation>(
 ): T | undefined {
   for (let i = marks.length - 1; i >= 0; i--) {
     const mark = marks[i] as T;
-    if (mark.kind === 'ink' ? onInk(mark, p, reach) : onRect(mark, p, reach)) return mark;
+    const on =
+      mark.kind === 'ink'
+        ? onInk(mark, p, reach)
+        : mark.kind === 'line'
+          ? onLine(mark, p, reach)
+          : onRect(mark, p, reach);
+    if (on) return mark;
   }
   return undefined;
 }

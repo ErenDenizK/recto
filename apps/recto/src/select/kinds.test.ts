@@ -1,4 +1,4 @@
-// What the select tool can take, and how each kind is sized (DSN-116).
+// What the select tool can take, and how each kind is sized (DSN-116, DSN-117).
 import { SIGNATURE_ID_PREFIX } from '@pdf-editor/app-core/signatures';
 import type { Annotation } from '@pdf-editor/engine';
 import { describe, expect, test } from 'vitest';
@@ -29,6 +29,9 @@ describe('markKind', () => {
     // A signature by its mark, before its ink or its picture.
     expect(markKind(ink(signed))).toBe('signature');
     expect(markKind(stamp(signed))).toBe('signature');
+    for (const kind of ['square', 'circle', 'line'] as const) {
+      expect(markKind({ id: kind, kind, pageIndex: 0, rect, strokeWidth: 2 })).toBe('shape');
+    }
   });
 
   test('leaves out what nothing may change and what the tool does not take', () => {
@@ -41,7 +44,7 @@ describe('markKind', () => {
 
   test('sizes a text box by its width, every other kind by its corners', () => {
     expect(sizingOf('textbox')).toBe('width');
-    for (const kind of ['pen', 'highlighter', 'signature', 'picture'] as const) {
+    for (const kind of ['pen', 'highlighter', 'signature', 'picture', 'shape'] as const) {
       expect(sizingOf(kind)).toBe('ratio');
     }
   });

@@ -8,8 +8,8 @@
  * - **Rail.** Every tool the roadmap gives this mode, in its groups (`tools.ts`), then undo and
  *   redo. Edit text (on at first), images (DSN-112: `ImageLayer`, `ImagePiece`), signing
  *   (DSN-114: `SignLayer`, `SignPiece`, `SignCard`), the pen, the highlighter and the eraser
- *   (DSN-115: `mark/`), the text box and select (DSN-116: `textbox/`, `select/`) work; shapes
- *   is disabled and named in its tooltip, never faked (DSN-105).
+ *   (DSN-115: `mark/`), the text box and select (DSN-116: `textbox/`, `select/`) and shapes
+ *   (DSN-117: `shapes/`) work.
  * - **Undo and redo** (the rail's, Mod+Z, Shift+Mod+Z, Ctrl+Y) leave an open editor or text box
  *   first (its text is committed, so undo then takes it back as one step) and walk content edits
  *   only.
@@ -44,10 +44,13 @@ import { useStore } from '../reader/use-store';
 import { SelectLayer } from '../select/SelectLayer';
 import { SelectPiece } from '../select/SelectPiece';
 import { deselectMark, resetMarks } from '../select/state';
+import { ShapeLayer } from '../shapes/ShapeLayer';
+import { ShapePiece } from '../shapes/ShapePiece';
 import { leaveTextBox, resetTextBox } from '../textbox/state';
 import { TextBoxLayer } from '../textbox/TextBoxLayer';
 import { TextBoxPiece } from '../textbox/TextBoxPiece';
 import { BandPiece } from './BandPiece';
+import { StylePiece } from './StylePiece';
 import { IconEditText, IconImage, IconSign } from './icons';
 import { ImageLayer } from './ImageLayer';
 import { ImagePiece } from './ImagePiece';
@@ -62,7 +65,6 @@ import {
   clearRefusal,
   commit,
   editStore,
-  type EditTool,
   finishEditing,
   noteNow,
   resetEditing,
@@ -148,6 +150,8 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
         <SelectLayer {...page} />
       ) : tool === 'textbox' ? (
         <TextBoxLayer {...page} />
+      ) : tool === 'shapes' ? (
+        <ShapeLayer {...page} />
       ) : (
         <TextLayer {...page} />
       ),
@@ -236,7 +240,7 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
                 selected={id === tool}
                 disabled={!BUILT.has(id)}
                 data-tool={id}
-                onClick={BUILT.has(id) ? () => void chooseTool(id as EditTool) : undefined}
+                onClick={BUILT.has(id) ? () => void chooseTool(id) : undefined}
               >
                 {TOOL[id].icon}
               </IconButton>
@@ -269,6 +273,8 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
         <SelectPiece pill={pill} />
       ) : tool === 'textbox' ? (
         <TextBoxPiece pill={pill} />
+      ) : tool === 'shapes' ? (
+        <ShapePiece pill={pill} />
       ) : (
         <NotePiece pill={pill} />
       )}
@@ -282,6 +288,9 @@ function NotePiece({ pill }: { readonly pill: Rect }) {
   const edit = useStore(editStore, (state) => state);
   const note = noteNow(edit);
   const words = note === null ? null : noteWords(note);
+  // An open paragraph with nothing to say holds its style controls (DSN-118).
+  if (note === null && edit.editor?.kind === 'paragraph' && !edit.editor.settling)
+    return <StylePiece pill={pill} />;
   return (
     <BandPiece
       pill={pill}

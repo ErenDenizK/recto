@@ -37,7 +37,7 @@ export interface BandAction {
 }
 
 /** The anchor on a page (`[data-edit-anchor]`), on the stage, while it is in view. */
-function useAnchor(watching: boolean): Rect | null {
+export function useAnchor(watching: boolean): Rect | null {
   const { stage, toStage } = useStage();
   const [rect, setRect] = useState<Rect | null>(null);
   useEffect(() => {
