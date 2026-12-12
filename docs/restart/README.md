@@ -3,6 +3,24 @@
 Read this first. It holds the state of the December 2026 restart; the decisions log holds the
 full rows.
 
+## Parked
+
+The project was parked on 2026-12-12 at the owner's word, to be picked up when he has time.
+`develop` is green and live at `/recto/next/`; the more menu's last line names the build
+(DSN-121). Nothing is running and no lane is open. On return, in this order:
+
+1. The owner's look at the live build: the day's work (#251 motion, #253 moving, #255 the
+   signature face) has not been seen by him.
+2. His choice among the three scroll ways, on the prototype.
+3. The waiting taste questions, each shown as two real screens side by side, never described:
+   Saved as glass or solid Save; "⋯" hidden while find is open; mode names (Okuma, Düzenleme,
+   Sayfalar or Oku, Düzenle, Sayfalar); extract copies or moves; the glass pointer's response
+   by day; the wordmark sliding 12 px on open.
+4. A real tablet, stylus and GPU, then Safari and Firefox: nothing has run on them.
+5. A flaws lane over "Known and open" below (the bottom pill over a page's last line first).
+6. Form filling (PRD-45), then the rest of "Not built yet". Initials are cut (the owner left
+   it to the lead: a narrow need and a second flow in the sign tool).
+
 ## Where we are
 
 - The old app, `apps/web`, is frozen. It stays buildable and live at
@@ -43,7 +61,7 @@ full rows.
   document prints from the more menu (#242, DSN-113, PF-32). Two rounds of known flaws were
   closed (#239, #240 with PF-31, #246). The owner has seen none of these screens yet.
 - Not built yet: an outline panel, find and replace, changing text size or font (the writer
-  cannot do size truthfully yet; measured), initials on every page, form filling (PRD-45), a
+  cannot do size truthfully yet; measured), form filling (PRD-45), a
   replacement sample document (the present one stays for now, by the owner's word; its cover
   and last page cannot be edited under PF-29).
 - Known and open:
@@ -54,8 +72,9 @@ full rows.
     0.1 to 1.8 s (PF-31).
   - Print is raster (PF-32): 150 dpi, down to 72 dpi on a 500-page file; nothing shows while
     pages are prepared.
-  - Signing: the typed signature's face does not ship, so a typed signature draws in a fallback
-    italic; signatures placed before the marker of #245 count as pictures.
+  - Signing: the typed signature draws in Hurricane (#255, PRC-47), loaded with the sign card;
+    a real offline first open is not checked. Signatures placed before the marker of #245
+    count as pictures.
   - Marks: the Delete pill does not follow a moved mark until the page scrolls; a line resizes
     by its box, not its ends; shapes resize only from the corners; on a page with `/Rotate` a
     text box being typed stays upright.
@@ -69,10 +88,15 @@ full rows.
     pages is not measured. The shared-form check may refuse a safe edit when a document gives
     one name to different objects.
   - Motion (#251, DSN-119): frame times are known only from software GL (median 16.7 ms, worst
-    83 ms locally; worst 183 ms on CI). `e2e/pen.spec.ts:509` failed three times on one CI run
-    of the lane and passed on the next with no change to that path; not explained.
+    83 ms locally; worst 183 ms on CI). Where the browser composites in software, every frame
+    in which the glass changes reads the whole glass canvas back on the main thread (40 to
+    66 ms locally, 110 to 350 ms on CI), so glass motion runs slowly there and a stroke pressed
+    while a pill still turns waits for it. `e2e/pen.spec.ts` judges the first stroke once the
+    pill has turned and only prints the mid-turn stroke (#256). CI showed three to four long
+    frames after such a press where the readback explains one or two; not explained.
   - Scroll bars are hidden everywhere and nothing replaces them yet; the owner chooses between
-    the page pill as a scrubber, a thin track, or the pages mode alone.
+    the page pill as a scrubber, a thin track, or the pages mode alone, on the working
+    prototype [scroll-ways](scroll-ways/index.html).
   - Redaction and removing an OCR layer are not guarded by PF-29 (neither is in the new app).
   - Nothing has run on a real tablet, a real stylus, a real GPU, a real printer, Safari or
     Firefox. CI's Chromium hints text and the local one does not: a text measure proven only

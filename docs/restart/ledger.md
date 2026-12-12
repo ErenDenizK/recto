@@ -60,6 +60,9 @@ lane's result is known and reads the table every Saturday (`working.md`, rule 7)
 | 2026-12-12 | Build line in the more menu (#252) | builder | 153K | 40 | Merged. Stopped once to ask for two shared menu files. |
 | 2026-12-12 | Move the thing itself (#253) and two reviews | builder | 786K + 142K | 321 | Merged after four rounds. Reviews found a missed shared form (silent loss) and a kept snapshot; a nudge race was a product bug. |
 | 2026-12-12 | Mode motion, pages flight, scroll bars (#251) | builder | 917K | 367 | Merged after three rounds. CI red twice: an old frame-step limit stretched every motion on a slow machine; the smoke job outgrew 15 minutes. |
+| 2026-12-12 | Scroll ways prototype (#254) | builder | 82K | 32 | Prototype only; the owner chooses. |
+| 2026-12-12 | Signature face (#255) | builder | 256K | 85 | Merged. A cut last stroke found and fixed in the core. |
+| 2026-12-12 | First stroke on CI (#256) | builder | 229K | 120 | Cause found by evidence printed on CI after five local conditions failed to reproduce it; the lead's first reading was wrong. |
 
 Lanes run earlier on 2026-12-10 (scaffold #201, brand lab, feature table, glass study and spike,
 port plan, decisions docs) were not recorded per lane.
