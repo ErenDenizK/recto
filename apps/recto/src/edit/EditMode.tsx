@@ -64,7 +64,6 @@ import {
   clearRefusal,
   commit,
   editStore,
-  type EditTool,
   finishEditing,
   noteNow,
   resetEditing,
@@ -240,7 +239,7 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
                 selected={id === tool}
                 disabled={!BUILT.has(id)}
                 data-tool={id}
-                onClick={BUILT.has(id) ? () => void chooseTool(id as EditTool) : undefined}
+                onClick={BUILT.has(id) ? () => void chooseTool(id) : undefined}
               >
                 {TOOL[id].icon}
               </IconButton>
