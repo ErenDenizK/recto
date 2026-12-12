@@ -3,11 +3,13 @@
  * it, 16 from it. The user drags it to another edge: after 8 px of movement it follows the
  * pointer, turns to the orientation of the nearest edge under the finger, and on release springs
  * into that dock, which is remembered (dock.ts). A press that does not travel 8 px is a click.
+ * It slides in from beyond its dock's edge when it mounts and back out when it unmounts, as the
+ * approved frame's rail does (DSN-102, DSN-119).
  */
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { setDock, useDock } from '../dock';
-import { horizontal, type Item, nearestDock, rail, tipSide } from '../system';
+import { horizontal, type Item, nearestDock, offStage, rail, tipSide } from '../system';
 import { Piece, type PieceHandle } from './Piece';
 import { useStage } from './stage';
 
@@ -129,6 +131,7 @@ export function Rail({ label, items, selected = null, onDragStart, children }: R
       selected={[selected]}
       tipSide={tipSide(orient)}
       settle="dock"
+      arrival={{ passage: 'rail', away: offStage(sys, rect, orient) }}
       handle={handle}
       onPointerDown={down}
     >

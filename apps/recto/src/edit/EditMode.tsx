@@ -18,12 +18,17 @@
  *   can do is offered: it has no control of size, colour, weight or alignment (the engine
  *   writes the paragraph's own styles only), so the piece shows when there is something to say
  *   or choose, and not otherwise.
+ * - **Motion** (DSN-119). The rail slides in from beyond its dock's edge and back out when the
+ *   mode is left. A tool's pill rises from beyond the stage's edge nearest it, turns into the next
+ *   tool's pill when one replaces it, and sinks back when none does.
  */
 import { type ImageLabel, setImageWording } from '@pdf-editor/app-core/images';
 import { workspaceStore } from '@pdf-editor/app-core/workspace';
 import { Fragment, type ReactNode, useEffect } from 'react';
 
 import {
+  type Arrival,
+  ArrivalContext,
   Divider,
   IconButton,
   IconEraser,
@@ -34,8 +39,10 @@ import {
   IconShapes,
   IconText,
   IconUndo,
+  offStage,
   Rail,
   type Rect,
+  useStage,
 } from '../design';
 import { m } from '../i18n';
 import { isMarkTool, MarkLayer, MarkPiece } from '../mark';
@@ -119,6 +126,12 @@ async function step(direction: 'undo' | 'redo'): Promise<void> {
 
 /** The page pill's place: the editor's piece stands on its line. */
 export function EditMode({ pill }: { readonly pill: Rect }) {
+  const { sys } = useStage();
+  // The tools' pills come from the stage's edge nearest them and hand over to each other.
+  const arrival = (rest: Rect): Arrival => ({
+    passage: 'band',
+    away: offStage(sys, rest, rest.y + rest.h / 2 > sys.H / 2 ? 'bottom' : 'top'),
+  });
   const history = useStore(workspaceStore, (s) => s.history);
   const edit = useStore(editStore, (s) => s);
   const tool = edit.tool;
@@ -263,21 +276,23 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
           <IconRedo />
         </IconButton>
       </Rail>
-      {isMarkTool(tool) ? (
-        <MarkPiece pill={pill} tool={tool} />
-      ) : tool === 'image' ? (
-        <ImagePiece pill={pill} />
-      ) : tool === 'sign' ? (
-        <SignPiece pill={pill} />
-      ) : tool === 'select' ? (
-        <SelectPiece pill={pill} />
-      ) : tool === 'textbox' ? (
-        <TextBoxPiece pill={pill} />
-      ) : tool === 'shapes' ? (
-        <ShapePiece pill={pill} />
-      ) : (
-        <NotePiece pill={pill} />
-      )}
+      <ArrivalContext value={arrival}>
+        {isMarkTool(tool) ? (
+          <MarkPiece pill={pill} tool={tool} />
+        ) : tool === 'image' ? (
+          <ImagePiece pill={pill} />
+        ) : tool === 'sign' ? (
+          <SignPiece pill={pill} />
+        ) : tool === 'select' ? (
+          <SelectPiece pill={pill} />
+        ) : tool === 'textbox' ? (
+          <TextBoxPiece pill={pill} />
+        ) : tool === 'shapes' ? (
+          <ShapePiece pill={pill} />
+        ) : (
+          <NotePiece pill={pill} />
+        )}
+      </ArrivalContext>
       {tool === 'sign' ? <SignCard /> : null}
     </>
   );

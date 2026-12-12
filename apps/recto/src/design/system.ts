@@ -193,6 +193,20 @@ export function rail(s: Sys, dock: Dock, items: readonly Item[]): Rect {
     : { x: s.W - EDGE - s.T, y, w: s.T, h: len };
 }
 
+/** How far past the stage's edge a piece waits off stage: clear of its shadow (the prototype's). */
+export const OFF_STAGE = 24;
+
+/**
+ * `r` moved past the stage's `edge`, the same size: where a piece arrives from and leaves to
+ * (DSN-119), as the approved frame's rail slides in from its dock's edge.
+ */
+export function offStage(s: Sys, r: Rect, edge: Dock | 'top'): Rect {
+  if (edge === 'left') return { ...r, x: -r.w - OFF_STAGE };
+  if (edge === 'right') return { ...r, x: s.W + OFF_STAGE };
+  if (edge === 'top') return { ...r, y: -r.h - OFF_STAGE };
+  return { ...r, y: s.H + OFF_STAGE };
+}
+
 /** The dock nearest to a point on the stage: whichever of the left, right and bottom edges. */
 export function nearestDock(s: Sys, x: number, y: number): Dock {
   const left = x;

@@ -88,6 +88,38 @@ interface StageApi {
   readonly wake: () => void;
   readonly register: (entry: GlassEntry) => () => void;
   readonly registerPage: (page: () => PageSources) => () => void;
+  /** The pieces on their way out, by passage (`Piece`'s `arrival`, DSN-119). */
+  readonly passages: Passages;
+}
+
+/**
+ * The pieces leaving the stage, one per passage (DSN-119): a piece that unmounts with an arrival
+ * leaves a copy of itself that springs away, and the next piece of the same passage takes it
+ * over, starting from where the copy is. The copies are laid in the stage's chrome.
+ */
+export class Passages {
+  private readonly leaving = new Map<string, { end: () => void; state: unknown }>();
+  constructor(readonly chrome: () => HTMLElement | null) {}
+
+  /** `state` leaves by `passage` until `end` (called once it is gone or taken over). */
+  leave(passage: string, state: unknown, end: () => void): void {
+    this.leaving.get(passage)?.end();
+    this.leaving.set(passage, { end, state });
+  }
+
+  /** The passage's leaving piece, taken over: it ends now and its state is returned. */
+  claim(passage: string): unknown {
+    const out = this.leaving.get(passage);
+    if (!out) return undefined;
+    this.leaving.delete(passage);
+    out.end();
+    return out.state;
+  }
+
+  /** The leaving piece's own end: forgets it if it is still the passage's. */
+  gone(passage: string, state: unknown): void {
+    if (this.leaving.get(passage)?.state === state) this.leaving.delete(passage);
+  }
 }
 
 const StageContext = createContext<StageApi | null>(null);
@@ -98,10 +130,13 @@ export function useStage(): StageApi {
   return api;
 }
 
-/** Registers a glass entry with the stage for the component's life. */
+/**
+ * Registers a glass entry with the stage for the component's life: before the first paint and
+ * gone with the DOM, so a piece's glass is never a frame early or late.
+ */
 export function useGlassEntry(entry: GlassEntry): void {
   const { register } = useStage();
-  useEffect(() => register(entry), [register, entry]);
+  useLayoutEffect(() => register(entry), [register, entry]);
 }
 
 /** What a page source gives the glass each frame: one canvas, several (a reader's), or none. */
@@ -171,6 +206,8 @@ export function Stage({
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const groundRef = useRef<HTMLCanvasElement>(null);
+  const chromeRef = useRef<HTMLDivElement>(null);
+  const [passages] = useState(() => new Passages(() => chromeRef.current));
   const [scale, setScale] = useState(1);
   const solid = useSyncExternalStore(subscribeSolid, solidReason, () => '');
   const [mode, setMode] = useState<GlassMode>('solid');
@@ -273,8 +310,9 @@ export function Stage({
       wake: loop.wake,
       register: loop.register,
       registerPage: loop.registerPage,
+      passages,
     }),
-    [loop, mode, sys],
+    [loop, mode, sys, passages],
   );
 
   return (
@@ -311,7 +349,9 @@ export function Stage({
             data-glass-canvas=""
             aria-hidden="true"
           />
-          <div className={styles.chrome}>{children}</div>
+          <div ref={chromeRef} className={styles.chrome}>
+            {children}
+          </div>
         </StageContext>
       </div>
     </div>

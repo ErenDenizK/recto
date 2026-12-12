@@ -10,7 +10,8 @@
  * leaves any open editor before another mode comes. Pages opens the pages mode, whose pieces
  * stand where the page pill does (DSN-108). The search control opens find (DSN-111): the piece
  * it stands on turns into find's row, growing to the left from its right end, until find closes.
- * The page pill's zoom steps as the prototype's does (`nextPillZoom`).
+ * The page pill's zoom steps as the prototype's does (`nextPillZoom`); it and the pages mode's
+ * tools, in the same corner, turn into each other as the mode changes (DSN-119).
  *
  * Save (DSN-110) is the one solid button: "Save" while the document holds changes its file does
  * not, which is the one place the unsaved state shows. When everything is in the file it gives
@@ -24,6 +25,7 @@ import { MAX_ZOOM, viewStore } from '@pdf-editor/app-core/viewer';
 import { type CSSProperties, lazy, Suspense, useEffect, useState } from 'react';
 
 import {
+  type Arrival,
   Button,
   buttonLength,
   capLength,
@@ -64,6 +66,8 @@ import { brandRoom, nextPillZoom } from './words';
 const EditMode = lazy(() => import('../edit').then((edit) => ({ default: edit.EditMode })));
 
 const CLUSTER_ITEMS = ctls(2);
+/** The page pill and the pages mode's tools stand in one corner: one turns into the other. */
+const CORNER: Arrival = { passage: 'corner' };
 
 let probe: HTMLSpanElement | null = null;
 
@@ -296,6 +300,7 @@ export function ReadingFrame({
           zoom={percent(zoom)}
           zoomLabel={m.zoom()}
           onZoom={() => viewStore.getState().setZoom(nextPillZoom(zoom))}
+          arrival={CORNER}
         />
       )}
 

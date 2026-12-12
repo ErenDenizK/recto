@@ -16,7 +16,7 @@ export { IconButton, type IconButtonProps } from './pieces/IconButton';
 export { Menu, type MenuRow } from './pieces/Menu';
 export { type Mode, ModePill } from './pieces/ModePill';
 export { PagePill, pagePillItems } from './pieces/PagePill';
-export { Piece, type PieceHandle } from './pieces/Piece';
+export { type Arrival, ArrivalContext, Piece, type PieceHandle } from './pieces/Piece';
 export { Rail } from './pieces/Rail';
 export { Stage, type StageInspect, usePageSource, useStage } from './pieces/stage';
 export { Tooltip } from './pieces/Tooltip';
