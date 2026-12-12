@@ -140,7 +140,10 @@ export function notePageBlocked(pageIndex: number, blocked: boolean): void {
 }
 
 /** A point in user space. */
-type Point = { readonly x: number; readonly y: number };
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
 
 /** Where an added picture goes: each mounted page's place and where on it, in user space. */
 const pages = new Map<number, { place: ImagePlace; centre: () => Point }>();
