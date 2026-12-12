@@ -40,7 +40,7 @@ import { documentFingerprint, recallPosition } from '../viewer/navigation';
 import { viewStore } from '../viewer/view-store';
 import { fixtureFile } from '../workspace/test-engine';
 import { resetWorkspace, workspaceStore } from '../workspace/workspace-store';
-import { parseSessionManifest } from './format';
+import { NewerFormatError, parseSessionManifest, parseSessionView, SESSION_FORMAT } from './format';
 import { openSession, type Session } from './session';
 import {
   MANIFESTS_STORE,
@@ -656,7 +656,7 @@ describe('the session', { timeout: 40_000 }, () => {
     opened.storage.close();
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     // A manifest a newer app wrote is not damaged: listed apart, and not restored here.
-    const later = JSON.stringify({ format: 2, tabId: 'later', savedAt: 1 });
+    const later = JSON.stringify({ format: SESSION_FORMAT + 1, tabId: 'later', savedAt: 1 });
     const again = await openSessionStorage({ name: dbName });
     if (!again.ok) throw new Error('no storage');
     await again.storage.commit({ put: [{ tabId: 'later', text: later, sources: [] }] });
@@ -904,7 +904,7 @@ describe('which tab lists which session', () => {
       put: [
         {
           tabId: 'tab-later',
-          text: JSON.stringify({ format: 2, tabId: 'tab-later' }),
+          text: JSON.stringify({ format: SESSION_FORMAT + 1, tabId: 'tab-later' }),
           sources: [],
         },
         { tabId: 'tab-cut', text: '{"format":1,"tab', sources: [] },
@@ -947,5 +947,22 @@ describe('which tab lists which session', () => {
     await first.release();
     await reloaded.release();
     sessionStorage.removeItem(TAB_ID_KEY);
+  });
+});
+
+describe('the format a paragraph style change raised (PF-33)', () => {
+  const header = { tabId: 'tab', savedAt: 1, history: {}, documents: [], sources: [] };
+
+  it('is 2: a manifest of format 1 reads as before, one of 3 is newer', () => {
+    expect(SESSION_FORMAT).toBe(2);
+    expect(parseSessionManifest({ ...header, format: 1 })).toMatchObject({
+      format: 2,
+      tabId: 'tab',
+    });
+    expect(parseSessionManifest({ ...header, format: 2 })).toMatchObject({ format: 2 });
+    expect(() => parseSessionManifest({ ...header, format: 3 })).toThrow(NewerFormatError);
+    const view = { savedAt: 1, active: null, documents: [] };
+    expect(parseSessionView(JSON.stringify({ ...view, format: 1 }))).toMatchObject({ format: 2 });
+    expect(parseSessionView(JSON.stringify({ ...view, format: 2 }))).toMatchObject({ format: 2 });
   });
 });

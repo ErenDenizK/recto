@@ -10,7 +10,12 @@
  * exported, so no edit reaches the engine without reaching the history (replace-all runs the
  * same way, `replace.ts`).
  */
-import type { LocatedRun, ParagraphBlock, ParagraphEdit } from '@pdf-editor/engine/client';
+import type {
+  LocatedRun,
+  ParagraphBlock,
+  ParagraphEdit,
+  ParagraphRestyle,
+} from '@pdf-editor/engine/client';
 
 import { noteExecuted, runAction } from '../annotations/edit-runner';
 import { getEngineService } from '../engine';
@@ -19,6 +24,7 @@ import {
   applyRunEdit,
   moveParagraph,
   type ParagraphEditApplied,
+  styleParagraph,
   type TextEditApplied,
   type TextEditFailed,
 } from './apply';
@@ -82,4 +88,13 @@ export function commitParagraphMove(
   label: (applied: Extract<ParagraphEditApplied, { ok: true }>) => string,
 ): Promise<ParagraphEditApplied> {
   return commitTextEdit((engine) => moveParagraph(engine, block, revision, d), label);
+}
+
+/** Restyles a whole paragraph (`styleParagraph`, PF-33), as one history entry. */
+export function commitParagraphStyle(
+  block: ParagraphBlock,
+  change: ParagraphRestyle,
+  label: (applied: Extract<ParagraphEditApplied, { ok: true }>) => string,
+): Promise<ParagraphEditApplied> {
+  return commitTextEdit((engine) => styleParagraph(engine, block, change), label);
 }

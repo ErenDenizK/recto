@@ -1,5 +1,5 @@
 /**
- * The session manifest, format 1: what a tab keeps on the device so a reload or a crash loses
+ * The session manifest (`SESSION_FORMAT`): what a tab keeps on the device so a reload or a crash loses
  * nothing. It holds the history tail (`SerializedHistoryV1`, the last 20 undo steps), per open
  * document the page shown last and the file facts the saved mark needs, and the facts of every
  * source the tail refers to (their bytes are stored once each beside it, `storage.ts`).
@@ -19,7 +19,16 @@
  */
 import type { DocumentId, SerializedHistoryV1, SourceId } from '@pdf-editor/document-model';
 
-export const SESSION_FORMAT = 1;
+/**
+ * 2 since a paragraph edit may carry a style change (PF-33): a build of format 1 would replay
+ * it as an unchanged text and lose the style without a word, so it lists such a manifest as
+ * newer. Format 1 manifests and view records hold nothing format 2 reads otherwise, and are
+ * read as they are.
+ */
+export const SESSION_FORMAT = 2;
+
+/** Formats this build reads: its own and the ones before it. */
+const READ_FORMATS: readonly unknown[] = [1, SESSION_FORMAT];
 
 /** One open document: where it was left and what its file holds. */
 export interface DocumentPlace {
@@ -166,7 +175,7 @@ export function parseSessionManifest(input: unknown): SessionManifest {
   if (typeof root.format === 'number' && root.format > SESSION_FORMAT) {
     throw new NewerFormatError(`$.format: ${String(root.format)} is newer than ${SESSION_FORMAT}`);
   }
-  if (root.format !== SESSION_FORMAT) fail('$.format', String(SESSION_FORMAT));
+  if (!READ_FORMATS.includes(root.format)) fail('$.format', String(SESSION_FORMAT));
   return {
     format: SESSION_FORMAT,
     tabId: id(root.tabId, '$.tabId'),
@@ -180,7 +189,7 @@ export function parseSessionManifest(input: unknown): SessionManifest {
 /** Reads a view record's JSON text; throws `SnapshotFormatError` for one that cannot be read. */
 export function parseSessionView(text: string): SessionView {
   const root = obj(parseJson(text), '$');
-  if (root.format !== SESSION_FORMAT) fail('$.format', String(SESSION_FORMAT));
+  if (!READ_FORMATS.includes(root.format)) fail('$.format', String(SESSION_FORMAT));
   return {
     format: SESSION_FORMAT,
     savedAt: num(root.savedAt, '$.savedAt'),
