@@ -23,7 +23,7 @@ const signed = { id: `${SIGNATURE_ID_PREFIX}1` };
 describe('markKind', () => {
   test('knows every mark the app makes', () => {
     expect(markKind(ink())).toBe('pen');
-    expect(markKind(ink({ blendMode: 'multiply' } as Partial<Annotation>))).toBe('highlighter');
+    expect(markKind(ink({ blendMode: 'multiply' }))).toBe('highlighter');
     expect(markKind(box)).toBe('textbox');
     expect(markKind(stamp())).toBe('picture');
     // A signature by its mark, before its ink or its picture.
@@ -34,11 +34,9 @@ describe('markKind', () => {
   test('leaves out what nothing may change and what the tool does not take', () => {
     expect(markKind(ink({ flags: { hidden: true } }))).toBeNull();
     expect(markKind(ink({ flags: { locked: true } }))).toBeNull();
-    expect(markKind(stamp({ name: 'Approved' } as Partial<Annotation>))).toBeNull();
-    expect(markKind({ id: 'l', kind: 'link', pageIndex: 0, rect } as Annotation)).toBeNull();
-    expect(
-      selectable([ink(), { id: 'n', kind: 'text', pageIndex: 0, rect } as Annotation]),
-    ).toEqual([ink()]);
+    expect(markKind(stamp({ name: 'Approved' }))).toBeNull();
+    expect(markKind({ id: 'l', kind: 'link', pageIndex: 0, rect })).toBeNull();
+    expect(selectable([ink(), { id: 'n', kind: 'text', pageIndex: 0, rect }])).toEqual([ink()]);
   });
 
   test('sizes a text box by its width, every other kind by its corners', () => {
