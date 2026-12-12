@@ -112,7 +112,30 @@ export interface RenderOptions extends EngineCallOptions {
   readonly withAnnotations?: boolean;
   readonly withForms?: boolean;
   readonly background?: 'white' | 'transparent';
+  /**
+   * The page as it would be without this piece (PF-34): it is left out of this render only,
+   * and nothing of the document changes. Needs the adapter's raw access.
+   */
+  readonly without?: PagePiece;
+  /**
+   * This piece alone, on a transparent background (PF-34): the page's other content and every
+   * other annotation are left out of this render only. `background`, `withAnnotations` and
+   * `withForms` do not apply. Needs the adapter's raw access.
+   */
+  readonly only?: PagePiece;
+  /**
+   * What is drawn over this image object, on a transparent background (PF-34): the content
+   * painted after it, and the annotations and forms unless `withAnnotations` or `withForms` is
+   * false. Image objects only. Needs the adapter's raw access.
+   */
+  readonly over?: Extract<PagePiece, { kind: 'image' }>;
 }
+
+/** One thing on a page that a render can leave out or draw alone (PF-34). */
+export type PagePiece =
+  | { readonly kind: 'image'; readonly ref: ImageObjectRef }
+  /** An annotation, by its /NM (`Annotation.id`). */
+  | { readonly kind: 'annotation'; readonly id: string };
 
 export interface RenderResult {
   /** Transferred to the caller; the adapter must not retain it. */

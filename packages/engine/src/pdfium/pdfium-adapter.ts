@@ -135,6 +135,7 @@ import {
   withAnnotation,
 } from './host/annot-appearance';
 import type { RawAccess, RawAccessOptions } from './host/hosted-engine';
+import { renderPiece } from './pieces';
 import { type ErrorContext, runTask, throwIfAborted } from './task-bridge';
 import { edgeDeviation, locateWords, OCR_RECT_TOLERANCE } from '../ocr/verify';
 import type { PageChar } from '../redaction/engine-session';
@@ -572,7 +573,8 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
    * The RGBA pixels `renderPage` makes its bitmap from, in a buffer of their own (transferable).
    * Defaults: annotations on, form fields drawn with them (PDFium leaves widgets out of the
    * annotation pass once a form environment exists, so they need `FPDF_FFLDraw`), white
-   * background.
+   * background. A render `without` a piece, of one `only`, or of what lies `over` an image runs
+   * as one raw task (PF-34, `pieces.ts`).
    */
   async renderPagePixels(
     id: SourceId,
@@ -592,6 +594,30 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
       withForms: options.withForms ?? options.withAnnotations ?? true,
       transparentBackground: options.background === 'transparent',
     };
+    if (options.without || options.only || options.over) {
+      // PF-34: one task, so no other call sees the piece left out.
+      const rawTask = this.rawTask;
+      if (!rawTask) throw new EngineError('unsupported', 'A piece render needs raw access');
+      const rect = options.clip
+        ? userToDeviceRect(pageGeometry(page), options.clip)
+        : { origin: { x: 0, y: 0 }, size: page.size };
+      const pixels = await rawTask(
+        id,
+        (access) =>
+          renderPiece(access, {
+            doc,
+            page,
+            rect,
+            options: renderOptions,
+            ...(options.without ? { without: options.without } : {}),
+            ...(options.only ? { only: options.only } : {}),
+            ...(options.over ? { over: options.over } : {}),
+          }),
+        options.signal ? { signal: options.signal } : {},
+      );
+      throwIfAborted(options.signal, 'renderPage');
+      return pixels;
+    }
     const raw = options.clip
       ? await this.run(
           engine.renderPageRectRaw(
