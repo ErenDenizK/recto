@@ -148,6 +148,10 @@ function styled(now: Ink, plain: Ink): boolean {
 }
 
 test('blue, bold and italic restyle the open paragraph and stay', async ({ page }) => {
+  // A long test (three restyles, each undone and redone, a save and a reopen): 14 s on a quick
+  // CI runner and over the default 30 s on a slow one since the pieces move (DSN-119), because
+  // every press waits for its button to stand still.
+  test.setTimeout(90_000);
   await page.goto('./');
   await page.getByRole('button', { name: 'Open the sample' }).waitFor();
   await drop(page, 'markdown-source.pdf', readFileSync(FIXTURE));
