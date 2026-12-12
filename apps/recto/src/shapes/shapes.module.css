@@ -1,0 +1,20 @@
+/*
+ * The shapes tool's layer over a page (DSN-117). It takes every pointer on the page, as the
+ * pen's layer does: the browser neither scrolls, selects nor shows a callout under a tip.
+ */
+.layer {
+  position: absolute;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: crosshair;
+}
+
+/* The live shape and the shapes waiting for the page to paint them. */
+.drawn {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
