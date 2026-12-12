@@ -1,19 +1,24 @@
 // The sign tool's state (DSN-114): what the pill offers, which marks are signatures, a placed
-// box kept on the page, the ink each way of the card holds, and the selection through a listing.
+// box kept on the page, the ink each way of the card holds, the selection through a listing, and
+// the typed face (PRC-47).
 import {
   isPlacedSignature,
   type PlacedSignature,
   SIGNATURE_ID_PREFIX,
+  SIGNATURE_INK,
   type SavedSignaturesState,
+  TYPED_SIGNATURE_SIZE,
+  signatureAppearance,
 } from '@pdf-editor/app-core/signatures';
 import type { PageId, SourceId } from '@pdf-editor/app-core/workspace';
 import type { Annotation } from '@pdf-editor/engine';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import {
   canAddSignature,
   inkOf,
   keepInside,
+  loadTypedFace,
   noteListed,
   openCard,
   resetSigning,
@@ -136,5 +141,66 @@ describe('the selection', () => {
     // An undo took it away.
     noteListed(place, [], 4);
     expect(signStore.getState().selected).toBeNull();
+  });
+});
+
+describe('the typed face', () => {
+  const NAME = 'İ. Işık Gündoğdu';
+  /** The core's pixels per point of a typed signature's picture (`typed-signature.ts`). */
+  const TYPED_IMAGE_SCALE = 4;
+
+  /** A typed signature as the tool places it: a picture. */
+  async function typedPicture(text: string) {
+    const appearance = await signatureAppearance({ kind: 'typed', text });
+    if (appearance.kind !== 'image') throw new Error('A typed signature is a picture');
+    return appearance;
+  }
+
+  /** The pixels of a picture's blob. */
+  async function pixels(blob: Blob): Promise<ImageData> {
+    const bitmap = await createImageBitmap(blob);
+    const g = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+    if (!g) throw new Error('No 2D context');
+    g.drawImage(bitmap, 0, 0);
+    return g.getImageData(0, 0, bitmap.width, bitmap.height);
+  }
+
+  test('a typed signature is drawn in the shipped face, upright, and only after it loads', async () => {
+    const fallback = await typedPicture(NAME);
+    expect(signStore.getState().face).toBe('idle');
+
+    // A face that cannot load leaves the fallback, and signing goes on; the next call tries again.
+    const refused = vi
+      .spyOn(FontFace.prototype, 'load')
+      .mockRejectedValueOnce(new Error('offline'));
+    await loadTypedFace();
+    expect(signStore.getState().face).toBe('failed');
+    expect((await typedPicture(NAME)).width).toBe(fallback.width);
+    refused.mockRestore();
+    await loadTypedFace();
+    expect(signStore.getState().face).toBe('ready');
+
+    // The very file, under another name and upright: the picture is its drawing, pixel for pixel.
+    const url = new URL('./signature-face/Hurricane-latin.woff2', import.meta.url).href;
+    document.fonts.add(await new FontFace('Probe Signature', `url(${url})`).load());
+    const size = TYPED_SIGNATURE_SIZE * TYPED_IMAGE_SCALE;
+    const probe = new OffscreenCanvas(1, 1).getContext('2d');
+    if (!probe) throw new Error('No 2D context');
+    probe.font = `${size}px "Probe Signature"`;
+    const width = Math.ceil(probe.measureText(NAME).width) + 16 * TYPED_IMAGE_SCALE;
+
+    const typed = await typedPicture(NAME);
+    expect(typed.width).toBe(width);
+    expect(typed.width).not.toBe(fallback.width);
+    const expected = new OffscreenCanvas(width, typed.height).getContext('2d');
+    if (!expected) throw new Error('No 2D context');
+    expected.font = probe.font;
+    expected.fillStyle = SIGNATURE_INK;
+    expected.textBaseline = 'middle';
+    expected.fillText(NAME, 8 * TYPED_IMAGE_SCALE, typed.height / 2);
+    const drawn = await pixels(typed.blob);
+    const want = expected.getImageData(0, 0, width, typed.height);
+    expect(drawn.data.some((v) => v > 0)).toBe(true);
+    expect(drawn.data).toEqual(want.data);
   });
 });
