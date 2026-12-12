@@ -234,6 +234,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-116](decisions/design.md) | Select and text box: one marks layer, shared box, one pill each; boxes typed as the engine draws them; signatures marked | In force | 2026-12-12 |
 | [DSN-117](decisions/design.md) | Shapes: drag draws rectangle, ellipse, line, arrow in the pen's ink, live as the engine draws; select moves them | In force | 2026-12-12 |
 | [DSN-118](decisions/design.md) | An open paragraph's pill: the pen's four inks, B and I; a press restyles the whole paragraph, caret kept | In force | 2026-12-12 |
+| [DSN-121](decisions/design.md) | The more menu's last line: short commit and build time, quiet text, not an action | In force | 2026-12-12 |
 
 ## Motion
 
