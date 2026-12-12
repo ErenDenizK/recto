@@ -45,6 +45,7 @@ import { m } from '../i18n';
 import { type PageOverlayProps, setPageOverlay } from '../reader/overlay';
 import { useStore } from '../reader/use-store';
 import styles from './find.module.css';
+import { hitsOnPage } from './hits';
 import { IconNext, IconPrevious } from './icons';
 
 /** Pause after typing before the query is searched. */
@@ -130,27 +131,14 @@ export function useFind({ inPages, toReading, onShow }: FindOptions): Find {
   return { open, show, close, field };
 }
 
-/** Hit indices by the page they are on, once per list of hits. */
-const byPage = new WeakMap<readonly DocumentHit[], Map<number, number[]>>();
-function hitsOnPage(hits: readonly DocumentHit[], pageIndex: number): readonly number[] {
-  let pages = byPage.get(hits);
-  if (pages === undefined) {
-    pages = new Map();
-    hits.forEach((hit, i) => {
-      const list = pages?.get(hit.pageIndex);
-      if (list) list.push(i);
-      else pages?.set(hit.pageIndex, [i]);
-    });
-    byPage.set(hits, pages);
-  }
-  return pages.get(pageIndex) ?? [];
-}
-
 /** The marks over one page's matches, laid at the page's box; the current one apart. */
 function FindMarks({ pageIndex, frame, box }: PageOverlayProps) {
   const hits = useStore(searchStore, (s) => s.hits);
   const current = useStore(searchStore, (s) => s.current);
-  const mine = hitsOnPage(hits, pageIndex);
+  const searched = useStore(searchStore, (s) => s.documentId);
+  const documentId = useStore(workspaceStore, (s) => activeDocument(s.workspace)?.id);
+  const pageId = useStore(workspaceStore, (s) => activeDocument(s.workspace)?.pages[pageIndex]?.id);
+  const mine = hitsOnPage(hits, searched, documentId, pageId);
   if (mine.length === 0) return null;
   return (
     <div
