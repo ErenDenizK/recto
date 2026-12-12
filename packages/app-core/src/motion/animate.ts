@@ -86,6 +86,11 @@ export interface StyleOptions<T extends MotionValue> extends Options<T> {
    * first segment is a turn and starts on this frame, as a retarget's does (`startOnThisFrame`).
    */
   readonly turn?: boolean;
+  /**
+   * Seconds the first segment holds its start before it moves (a stagger: elements set off one
+   * after another, each shown at its start while it waits). A retarget starts at once.
+   */
+  readonly delay?: number;
 }
 
 /** An element that has an inline style. */
@@ -371,6 +376,8 @@ export function animateStyle(
   runs.get(el)?.get(prop)?.stop();
   const write = formats[prop] ?? px;
   let anim: Animation | null = null;
+  /** The wait of the segment on screen, seconds: the first one's `delay`, then none. */
+  let wait = Math.max(0, o.delay ?? 0);
   const m = motion<MotionValue>(from, o, prop === 'opacity', (core) => {
     /** Back to rest: the inline value left at `value` (or removed), the run forgotten. */
     const end = (value?: Vec) => {
@@ -387,7 +394,7 @@ export function animateStyle(
       if (complete) o.onComplete?.();
     };
     return {
-      time: () => Number(anim?.currentTime ?? 0) / 1000,
+      time: () => Math.max(0, Number(anim?.currentTime ?? 0) / 1000 - wait),
       play() {
         const frames: Keyframe[] = [];
         for (let i = 0; ; i++) {
@@ -404,6 +411,8 @@ export function animateStyle(
         // A turn of a motion already on screen starts on this frame (`startOnThisFrame`); a fresh
         // start keeps the browser's own start, the next frame, with whatever starts beside it.
         const turning = anim === null ? o.turn === true : !anim.pending;
+        // Only the first segment waits; while it waits it shows its start (fill backwards).
+        if (anim !== null) wait = 0;
         anim?.cancel();
         anim = null;
         if (frames.length < 2) {
@@ -412,7 +421,8 @@ export function animateStyle(
         }
         const next = el.animate(frames, {
           duration: ((frames.length - 1) * 1000) / FPS,
-          fill: 'forwards',
+          delay: wait * 1000,
+          fill: wait > 0 ? 'both' : 'forwards',
         });
         if (turning) startOnThisFrame(next, el);
         anim = next;
