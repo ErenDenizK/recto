@@ -88,6 +88,13 @@ test('a heading takes Turkish letters, commits, undoes, redoes and stays', async
   await expect(page.locator('[data-edit-note]')).toContainText('This font has no');
   await expect(page.locator('[data-edit-preview]')).toBeVisible();
   // The line stands in the frame's bottom band, over none of the page's text (DSN-109).
+  // The pill rises into place (DSN-119): read it once the stage is still.
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector<HTMLElement & { inspect?: { settled(): boolean } }>('[data-stage="app"]')
+        ?.inspect?.settled() === true,
+  );
   const note = await page.locator('[data-piece="edit"]').boundingBox();
   if (!note) throw new Error('The note has no box');
   expect(note.y + note.height).toBe(900 - 16);

@@ -157,6 +157,13 @@ test('an image is selected, moved, resized, nudged and deleted, each one undo st
   // Nothing selected: one line and Add image, in the bottom band.
   await expect(note(page)).toHaveText('Select an image to move or change it.');
   await expect(choices(page)).toHaveText(['Add image']);
+  // The pill rises into place (DSN-119): read it once the stage is still.
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector<HTMLElement & { inspect?: { settled(): boolean } }>('[data-stage="app"]')
+        ?.inspect?.settled() === true,
+  );
   const band = await pill(page).boundingBox();
   expect(band && band.y + band.height).toBe(900 - 16);
   await expect(undo(page)).toBeDisabled();
