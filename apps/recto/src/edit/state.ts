@@ -65,10 +65,10 @@ export type Editor =
     });
 
 /**
- * The tools of the edit mode that work (`BUILT`): edit text, the default, images, and the
- * marking tools (`mark/`, DSN-115).
+ * The tools of the edit mode that work (`BUILT`): edit text, the default, images, signing, and
+ * the marking tools (`mark/`, DSN-115).
  */
-export type EditTool = 'text' | 'image' | MarkTool;
+export type EditTool = 'text' | 'image' | 'sign' | MarkTool;
 
 export interface EditState {
   readonly tool: EditTool;

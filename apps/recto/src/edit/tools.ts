@@ -1,8 +1,9 @@
 /**
  * What the edit mode's rail holds (DSN-109): every tool the 1.0 roadmap gives the mode in which
  * the document is changed (phases 3 to 5), in its groups, then undo and redo. Edit text,
- * images (DSN-109, DSN-112), the pen, the highlighter and the eraser (DSN-115) are built; the
- * others are shown disabled, never faked (DSN-105), until their lanes build them.
+ * images, signing (DSN-109, DSN-112, DSN-114), the pen, the highlighter and the eraser
+ * (DSN-115) are built; the others are shown disabled, never faked (DSN-105), until their lanes
+ * build them.
  * And which history steps the rail's undo and redo walk: content edits only, so they never
  * close or reopen the document an open was.
  */
@@ -35,6 +36,7 @@ export const BUILT: ReadonlySet<ToolId> = new Set<ToolId>([
   'eraser',
   'text',
   'image',
+  'sign',
 ]);
 
 /** The tools in rail order. */
