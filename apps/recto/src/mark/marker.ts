@@ -145,9 +145,13 @@ function liveSurface(): LiveSurface {
   // A plain canvas, not a desynchronized one: measured on a 500-page file with glass, the
   // desynchronized canvas stalled frames by up to 220 ms where the plain one kept to 42 ms.
   const liveContext = live.getContext('2d');
-  const backing = OFFSCREEN ? new OffscreenCanvas(1, 1) : document.createElement('canvas');
-  const backingContext = backing.getContext('2d') as LiveSurface['backingContext'];
-  surface = { live, liveContext, backing, backingContext };
+  if (OFFSCREEN) {
+    const backing = new OffscreenCanvas(1, 1);
+    surface = { live, liveContext, backing, backingContext: backing.getContext('2d') };
+  } else {
+    const backing = document.createElement('canvas');
+    surface = { live, liveContext, backing, backingContext: backing.getContext('2d') };
+  }
   return surface;
 }
 
