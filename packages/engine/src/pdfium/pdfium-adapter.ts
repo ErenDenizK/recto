@@ -613,7 +613,8 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
             ...(options.only ? { only: options.only } : {}),
             ...(options.over ? { over: options.over } : {}),
           }),
-        options.signal ? { signal: options.signal } : {},
+        // In turn with the page's tiles: a selection never holds back what is on screen.
+        { priority: 'render', ...(options.signal ? { signal: options.signal } : {}) },
       );
       throwIfAborted(options.signal, 'renderPage');
       return pixels;

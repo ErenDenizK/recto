@@ -13,7 +13,8 @@
  *   before the render returns, in the same task, so no other call ever sees it.
  * - **An annotation** is given the hidden flag for the render and its /F put back after. PDFium
  *   has no call that removes a key, so one without /F cannot be hidden without adding /F to the
- *   file: the render is refused (`unsupported`) and the caller keeps its fallback. Alone, its
+ *   file, and it writes /F back as a direct integer: one without /F, or with /F indirect or
+ *   fractional, is refused (`unsupported`) and the caller keeps its fallback. Alone, its
  *   normal appearance is drawn by `EPDF_RenderAnnotBitmap` with the very matrix the page
  *   render uses for the same rect (`buildUserToDeviceMatrix`), on transparent.
  *
@@ -39,6 +40,8 @@ import type { RawAccess } from './host/hosted-engine';
 const ANNOT_HIDDEN = 1 << 1;
 /** `FPDF_REVERSE_BYTE_ORDER`: RGBA out, as EmbedPDF renders. */
 const RENDER_RGBA = 0x10;
+/** `FPDF_OBJECT_NUMBER`. */
+const OBJECT_NUMBER = 2;
 /** `FPDFBitmap_BGRA`. */
 const BITMAP_BGRA = 4;
 
@@ -74,11 +77,8 @@ function renderRect(access: RawAccess, r: PieceRender, options: PdfRenderPageOpt
   if (!out) {
     throw new EngineError('internal', `The page could not be rendered: ${JSON.stringify(failed)}`);
   }
-  return {
-    data: new Uint8ClampedArray(out.data),
-    width: out.width,
-    height: out.height,
-  };
+  // EmbedPDF has already copied the pixels out of the wasm heap into an array of their own.
+  return { data: out.data, width: out.width, height: out.height };
 }
 
 /** Whether `obj` is active now (`FPDFPageObj_GetIsActive`). */
@@ -179,14 +179,31 @@ function annotationAlone(access: RawAccess, r: PieceRender, annot: number): Piec
   }
 }
 
-/** Runs `fn` with the annotation `id` hidden, its /F put back after; refuses one without /F. */
+/**
+ * Whether the annotation's /F is a direct whole number: the only /F that `FPDFAnnot_SetFlags`
+ * writes back as it was (it writes a direct integer; an indirect /F would become direct, a
+ * fraction would lose its part).
+ */
+function plainFlags(access: RawAccess, annot: number): boolean {
+  const m = access.module;
+  if (m.FPDFAnnot_GetValueType(annot, 'F') !== OBJECT_NUMBER) return false;
+  return access.memory.withMem(4, (p) => {
+    if (!m.FPDFAnnot_GetNumberValue(annot, 'F', p)) return false;
+    return Number.isInteger(access.memory.heap().HEAPF32[p >> 2]);
+  });
+}
+
+/**
+ * Runs `fn` with the annotation `id` hidden, its /F put back after; refuses one whose /F is
+ * missing or not a direct whole number, which hiding would change in the file.
+ */
 function withHidden<R>(access: RawAccess, pageIndex: number, id: string, fn: () => R): R {
   const m = access.module;
   return withAnnotation(access, pageIndex, id, (annot) => {
-    if (!m.FPDFAnnot_HasKey(annot, 'F')) {
+    if (!m.FPDFAnnot_HasKey(annot, 'F') || !plainFlags(access, annot)) {
       throw new EngineError(
         'unsupported',
-        'The annotation has no /F; hiding it would add one to the file',
+        'The annotation has no plain /F; hiding it would change /F in the file',
       );
     }
     const flags = m.FPDFAnnot_GetFlags(annot);
