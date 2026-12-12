@@ -102,6 +102,33 @@ async function expectRect(page: Page, expected: readonly number[]): Promise<void
     .toBe('there');
 }
 
+/** The most engine edits a kept session holds on the device (-1: none kept). */
+function keptEdits(page: Page): Promise<number> {
+  return page.evaluate(async () => {
+    const open = indexedDB.open('recto2:session:v1');
+    await new Promise((resolve) => {
+      open.onsuccess = open.onerror = resolve;
+    });
+    const db = open.result;
+    const all = db
+      .transaction('recto2:manifests', 'readonly')
+      .objectStore('recto2:manifests')
+      .getAll();
+    await new Promise((resolve) => {
+      all.onsuccess = all.onerror = resolve;
+    });
+    db.close();
+    // A stored manifest record holds the manifest as JSON text.
+    const kept = (all.result ?? []) as { text: string }[];
+    return Math.max(
+      -1,
+      ...kept.map(
+        (m) => (JSON.parse(m.text) as { history: { edits: unknown[] } }).history.edits.length,
+      ),
+    );
+  });
+}
+
 async function centreOf(locator: Locator): Promise<{ x: number; y: number }> {
   const box = await locator.boundingBox();
   if (!box) throw new Error('No box');
@@ -313,6 +340,9 @@ test('a moved image comes back after a reload, and the saved file holds it', asy
   const moved = [(start[0] ?? 0) + 10, start[1], start[2], start[3]] as number[];
   await expectRect(page, moved);
 
+  // On the device first: a reload sooner can fall in PF-30's remaining window (a write still
+  // running), where the app asks before leaving and leaving loses the change.
+  await expect.poll(() => keptEdits(page), { timeout: 20_000 }).toBeGreaterThanOrEqual(1);
   await page.reload();
   await expect(canvasOf(page)).toHaveAttribute('data-state', 'rendered', { timeout: 30_000 });
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
