@@ -537,7 +537,8 @@ it('a whole session: open, read, mark, edit, sign, arrange, reload, undo, save, 
     (await imageEditor.locateImages(file.id, page)).map((i) => [i.pixelWidth, i.pixelHeight]);
   expect([await sizes(0), await sizes(1), await sizes(2)]).toEqual([[[32, 32]], [[160, 120]], []]);
   const added = (await editor.listAnnotations(file.id, 1)).find((a) => a.kind === 'stamp');
-  expect(added?.rect.width).toBeCloseTo(40, 1);
+  // 40 px at 150 dpi is 19.2 pt; a first picture's longer side is at least 24 (DSN-120).
+  expect(added?.rect.width).toBeCloseTo(24, 1);
   expect(inFile[0]?.text).toContain('PAGE 2 EDITED');
   expect(inFile[1]?.text).toContain('PAGE 3');
   expect(inFile[2]?.text).toContain('PAGE 1');
