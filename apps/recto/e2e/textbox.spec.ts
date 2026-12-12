@@ -146,6 +146,94 @@ function inkOf(image: { width: number; height: number; grey: number[] }) {
   return { left, top, right, bottom, count };
 }
 
+/**
+ * What the open field shows, for a failure's message: its lines as the browser wraps them (a
+ * copy of the field's text and style, read with Range rects: a textarea's own lines are not
+ * reachable), whether the field holds more than it shows, its box, and the face it is set in.
+ */
+async function fieldEvidence(page: Page) {
+  return page.evaluate(() => {
+    const field = document.querySelector<HTMLTextAreaElement>('[data-textbox-editor]');
+    if (!field) return null;
+    const css = getComputedStyle(field);
+    const copy = document.createElement('div');
+    for (const name of [
+      'font-family',
+      'font-size',
+      'font-weight',
+      'font-kerning',
+      'line-height',
+      'white-space',
+      'overflow-wrap',
+      'width',
+    ]) {
+      copy.style.setProperty(name, css.getPropertyValue(name));
+    }
+    copy.style.cssText += 'position:absolute;left:0;top:0;visibility:hidden;padding:0;border:0';
+    copy.textContent = field.value;
+    document.body.append(copy);
+    const text = copy.firstChild;
+    const range = document.createRange();
+    const lines: { text: string; left: number; width: number }[] = [];
+    let top = Number.NaN;
+    for (let i = 0; text && i < field.value.length; i++) {
+      range.setStart(text, i);
+      range.setEnd(text, i + 1);
+      const r = range.getClientRects()[0];
+      if (!r) continue;
+      const line = lines.at(-1);
+      if (!line || Math.abs(r.top - top) > 1) {
+        top = r.top;
+        lines.push({ text: field.value[i] ?? '', left: r.left, width: r.width });
+      } else {
+        line.text += field.value[i] ?? '';
+        line.width = r.right - line.left;
+      }
+    }
+    copy.remove();
+    const box = field.getBoundingClientRect();
+    return {
+      lines: lines.map((l) => `${l.width.toFixed(2)} ${JSON.stringify(l.text)}`),
+      box: [box.x, box.y, box.width, box.height].map((v) => +v.toFixed(2)),
+      scroll: [field.scrollWidth, field.scrollHeight, field.clientWidth, field.clientHeight],
+      font: `${css.fontSize} ${css.fontFamily}`,
+      loaded: document.fonts.check(`${css.fontSize} ${css.fontFamily}`),
+      dpr: devicePixelRatio,
+      viewport: [innerWidth, innerHeight],
+    };
+  });
+}
+
+/**
+ * The committed box's lines by the core's rule (`wrapTextBox`, words only) at its rect's width,
+ * each with its width in points, measured with the box's face as the interface measures it.
+ */
+async function coreEvidence(page: Page, text: string, fontSize: number, rect: number[]) {
+  return page.evaluate(
+    ({ text, fontSize, width }) => {
+      const g = document.createElement('canvas').getContext('2d');
+      if (!g) return null;
+      g.font = '100px "Recto Text Box"';
+      g.fontKerning = 'none';
+      const at = (s: string) => (g.measureText(s).width / 100) * fontSize;
+      const lines: string[] = [];
+      for (const paragraph of text.split('\n')) {
+        let line = '';
+        for (const word of paragraph.split(/(?<= )/)) {
+          if (line === '' || at((line + word).trimEnd()) <= width) line += word;
+          else {
+            lines.push(line.trimEnd());
+            line = word;
+          }
+        }
+        lines.push(line.trimEnd());
+      }
+      return { width, lines: lines.map((l) => `${at(l).toFixed(2)} ${JSON.stringify(l)}`) };
+    },
+    { text, fontSize, width: rect[2] ?? 0 },
+  );
+}
+
 test('a tapped box takes Turkish text, wraps at the margin, and commits where it was typed', async ({
   page,
 }) => {
@@ -189,6 +277,7 @@ test('a tapped box takes Turkish text, wraps at the margin, and commits where it
   const typed = await editor(page).boundingBox();
   if (!typed) throw new Error('No box');
   const before = await pixels(page, typed);
+  const field = await fieldEvidence(page);
 
   // Escape commits: the page then shows the same lines at the same place.
   await page.keyboard.press('Escape');
@@ -198,6 +287,7 @@ test('a tapped box takes Turkish text, wraps at the margin, and commits where it
   expect(text?.startsWith(`${TURKISH} ${TURKISH}`)).toBe(true);
   expect(text?.endsWith('\nSon satır')).toBe(true);
   await expect(selection(page)).toHaveAttribute('data-mark-style', '#1A1A1A 14');
+  const rect = await rectOf(page);
   const shown = await selection(page).boundingBox();
   if (!shown) throw new Error('No selection');
   expect(Math.abs(shown.x - typed.x)).toBeLessThanOrEqual(1);
@@ -209,10 +299,17 @@ test('a tapped box takes Turkish text, wraps at the margin, and commits where it
   const after = await pixels(page, typed);
   const a = inkOf(before);
   const b = inkOf(after);
+  // What tells a difference's cause apart: the field's lines and face, the core's lines, the ink.
+  const evidence = JSON.stringify({
+    field,
+    core: { rect, ...(await coreEvidence(page, text ?? '', 14, rect)) },
+    ink: { typed: a, committed: b },
+  });
+  console.log(`text box evidence: ${evidence}`);
   // The same glyphs at the same place: the ink's edges within a pixel, its amount within 15 %,
   // and the grey levels close everywhere.
   for (const edge of ['left', 'top', 'right', 'bottom'] as const) {
-    expect(Math.abs(a[edge] - b[edge]), edge).toBeLessThanOrEqual(1);
+    expect(Math.abs(a[edge] - b[edge]), `${edge} ${evidence}`).toBeLessThanOrEqual(1);
   }
   expect(Math.abs(a.count - b.count) / a.count).toBeLessThan(0.15);
   let sum = 0;
