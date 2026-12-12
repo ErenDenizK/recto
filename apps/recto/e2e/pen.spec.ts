@@ -6,7 +6,7 @@
  * whole strokes, the file's own ink too, as one step. On a tablet a finger draws until a stylus
  * is seen, then scrolls; two fingers never mark. The sample's cover, whose text keeps a clip
  * (PF-29), takes ink. The first stroke on a long file reaches the screen about as soon as the
- * second.
+ * second, and a stroke pressed while a pill turns leaves nothing running.
  *
  * The layer says what the page holds in `data-ink` (colour and rect in points of each ink) and
  * the last committed centre line in `data-last-stroke` (CSS px of the page).
@@ -613,6 +613,16 @@ function strokeEvidence(page: Page): Promise<string> {
   });
 }
 
+/** Waits until no piece of the stage moves and its frame loop is idle. */
+async function settled(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector<HTMLElement & { inspect?: { settled(): boolean } }>('[data-stage="app"]')
+        ?.inspect?.settled() === true,
+  );
+}
+
 test.describe('on a long file at twice the pixels', () => {
   test.use({ deviceScaleFactor: 2 });
 
@@ -620,6 +630,7 @@ test.describe('on a long file at twice the pixels', () => {
     await open(page, 'many-pages.pdf');
     // The tool is chosen with the mouse, whose light stays on the rail until the stylus lands.
     await useTool(page, 'pen');
+    await settled(page);
     const cdp = await page.context().newCDPSession(page);
     const sum = (times: readonly number[]) => times.reduce((a, b) => a + b, 0);
     const first = await strokeLatency(page, cdp, curve(await onPage(page, 0.2, 0.3), 40));
@@ -630,11 +641,29 @@ test.describe('on a long file at twice the pixels', () => {
     await expectInks(page, 2);
     // Measured with software GL (lane Q2): the first five moves took about 1000 ms in all against
     // 60 for the second stroke's, while the glass redrew under a fading light and the live canvas
-    // made its pixels; now 100 to 170. What the frames held is printed on a pass too, so every CI
-    // run gives the numbers.
+    // made its pixels; now 100 to 170. That is what this guards, so the stroke starts once the
+    // pen's pill has turned: a press while a pill still turns pays one glass frame's readback
+    // under a software compositor (40 to 66 ms here, 110 to 350 on CI), which the next test shows
+    // and this one does not judge. What the frames held is printed on a pass too.
     const told = `first ${first.join(', ')}; second ${second.join(', ')}\nfirst stroke: ${firstHeld}\nsecond stroke: ${secondHeld}`;
     console.log(`[first stroke] ${told}`);
     expect(sum(first), told).toBeLessThan(2 * sum(second) + 300);
+  });
+
+  test('a stroke pressed while the pill turns leaves nothing running', async ({ page }) => {
+    await open(page, 'many-pages.pdf');
+    await useTool(page, 'pen');
+    await settled(page);
+    // The pill turns to the eraser's and back; the stylus lands while it still turns, where the
+    // speed of the machine allows. Its cost is printed, not judged.
+    await rail(page).locator('[data-tool="eraser"]').click();
+    await rail(page).locator('[data-tool="pen"]').click();
+    const cdp = await page.context().newCDPSession(page);
+    const times = await strokeLatency(page, cdp, curve(await onPage(page, 0.2, 0.3), 40));
+    const held = await strokeEvidence(page);
+    await expectInks(page, 1);
+    console.log(`[mid-turn stroke] ${times.join(', ')}\n${held}`);
+    expect(held).toContain('animations after the press 0;');
   });
 });
 
