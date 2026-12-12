@@ -3,12 +3,14 @@ import type { InkAnnotation, StampAnnotation } from '@pdf-editor/engine';
 import { describe, expect, it } from 'vitest';
 
 import {
+  isPlacedSignature,
   moveSignature,
   naturalSignatureSize,
   placedSignatureRect,
   placeSignature,
   resizeSignature,
   resizeSignatureBox,
+  SIGNATURE_ID_PREFIX,
   SIGNATURE_INK,
   type SignatureAppearance,
   signatureAppearance,
@@ -192,12 +194,47 @@ describe('placeSignature', () => {
       { pageIndex: 1, rotation: 90 },
       { at: { x: 100, y: 100 } },
     );
-    expect(stamp).toEqual({
+    const { id, ...placed } = stamp;
+    expect(id?.startsWith(SIGNATURE_ID_PREFIX)).toBe(true);
+    expect(placed).toEqual({
       kind: 'stamp',
       pageIndex: 1,
       rect: { x: 75, y: 50, width: 50, height: 100 },
       imageBlob: blob,
     });
+  });
+
+  it('marks every placed signature by its /NM, each with an id of its own (DSN-116)', () => {
+    const a = placeSignature(line, { pageIndex: 0, rotation: 0 }, { at: { x: 0, y: 0 } });
+    const b = placeSignature(line, { pageIndex: 0, rotation: 0 }, { at: { x: 0, y: 0 } });
+    expect(a.id?.startsWith(SIGNATURE_ID_PREFIX)).toBe(true);
+    expect(a.id).not.toBe(b.id);
+  });
+});
+
+describe('isPlacedSignature', () => {
+  const rect = { x: 0, y: 0, width: 10, height: 10 };
+  const stamp: StampAnnotation = {
+    id: `${SIGNATURE_ID_PREFIX}1`,
+    kind: 'stamp',
+    pageIndex: 0,
+    rect,
+  };
+  const ink: InkAnnotation = { ...stamp, kind: 'ink', strokeWidth: 1, paths: [] };
+
+  it('knows a placed signature by its mark, not by its ink or its picture', () => {
+    expect(isPlacedSignature(stamp)).toBe(true);
+    expect(isPlacedSignature(ink)).toBe(true);
+    // A picture, or a pen stroke in the signature's ink, without the mark.
+    expect(isPlacedSignature({ ...stamp, id: 'picture' })).toBe(false);
+    expect(isPlacedSignature({ ...ink, id: 'pen', color: SIGNATURE_INK })).toBe(false);
+  });
+
+  it('leaves out a hidden one and kinds a signature never is', () => {
+    expect(isPlacedSignature({ ...stamp, flags: { hidden: true } })).toBe(false);
+    expect(
+      isPlacedSignature({ ...stamp, kind: 'free-text', text: 'x', fontSize: 12 } as never),
+    ).toBe(false);
   });
 });
 

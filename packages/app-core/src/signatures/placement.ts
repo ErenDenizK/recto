@@ -18,9 +18,13 @@
  * - **Move and resize.** A move shifts the /Rect and an ink's points. A resize always keeps the
  *   aspect (a stamp's rule in the old app, now every signature's) and scales an ink's widths
  *   with it, so a smaller signature is a finer line, not a bolder one.
+ * - **Marked** (DSN-116): a placed signature's /NM starts with `SIGNATURE_ID_PREFIX`. /NM is
+ *   the standard annotation name: no reader shows it, the engine writes a requested one, and
+ *   save, reopen, undo and replay keep it. So the sign tool knows its own from a picture or a
+ *   pen stroke in the same ink. Signatures placed before the mark read as pictures and inks.
  */
 import type { Rect, Rotation } from '@pdf-editor/document-model';
-import type { InkAnnotation, NewAnnotation, StampAnnotation } from '@pdf-editor/engine';
+import type { Annotation, InkAnnotation, NewAnnotation, StampAnnotation } from '@pdf-editor/engine';
 
 import { imageStampDraft } from '../images/placement';
 import type { SignatureInk, StrokePoint } from './signature-ink';
@@ -211,6 +215,23 @@ function outlineBounds(
   return { x: q(minX), y: q(minY), width: q(maxX - minX), height: q(maxY - minY) };
 }
 
+/** The start of every placed signature's /NM: the mark that says it is one (DSN-116). */
+export const SIGNATURE_ID_PREFIX = 'recto-signature-';
+
+/** A new placed signature's /NM. */
+export function signatureId(): string {
+  return `${SIGNATURE_ID_PREFIX}${globalThis.crypto.randomUUID()}`;
+}
+
+/** Whether `a` is a signature placed by the sign tool: its mark, an ink or a picture, shown. */
+export function isPlacedSignature(a: Annotation): a is PlacedSignature {
+  return (
+    a.id.startsWith(SIGNATURE_ID_PREFIX) &&
+    (a.kind === 'ink' || a.kind === 'stamp') &&
+    a.flags?.hidden !== true
+  );
+}
+
 /** The page a signature is placed on. */
 export interface SignaturePage {
   readonly pageIndex: number;
@@ -220,8 +241,9 @@ export interface SignaturePage {
 
 /**
  * The annotation that places a signature: a Stamp for an image, an Ink for a drawn one, its
- * points and widths scaled to the placed size and turned upright for the viewer. An ink's
- * /Rect is its outline's box, as the engine writes and lists it back.
+ * points and widths scaled to the placed size and turned upright for the viewer, its /NM
+ * marked (`signatureId`). An ink's /Rect is its outline's box, as the engine writes and lists
+ * it back.
  */
 export function placeSignature(
   appearance: SignatureAppearance,
@@ -229,7 +251,10 @@ export function placeSignature(
   placed: SignaturePlacement,
 ): NewAnnotation {
   const rect = placedSignatureRect(naturalSignatureSize(appearance), page.rotation, placed);
-  if (appearance.kind === 'image') return imageStampDraft(page.pageIndex, rect, appearance.blob);
+  const id = signatureId();
+  if (appearance.kind === 'image') {
+    return { ...imageStampDraft(page.pageIndex, rect, appearance.blob), id };
+  }
   const odd = page.rotation === 90 || page.rotation === 270;
   const scale = (odd ? rect.height : rect.width) / appearance.width;
   const paths = appearance.strokes.map((stroke) =>
@@ -243,6 +268,7 @@ export function placeSignature(
   );
   return {
     kind: 'ink',
+    id,
     pageIndex: page.pageIndex,
     rect: outlineBounds(paths, widths),
     color: SIGNATURE_INK,
