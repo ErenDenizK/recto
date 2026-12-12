@@ -56,16 +56,23 @@ full rows.
     pages are prepared.
   - Signing: the typed signature's face does not ship, so a typed signature draws in a fallback
     italic; signatures placed before the marker of #245 count as pictures.
-  - Marks: a moved mark shows at its old place until the page repaints, and the Delete pill
-    does not follow it until the page scrolls; a line resizes by its box, not its ends; shapes
-    resize only from the corners; on a page with `/Rotate` a text box being typed stays upright.
+  - Marks: the Delete pill does not follow a moved mark until the page scrolls; a line resizes
+    by its box, not its ends; shapes resize only from the corners; on a page with `/Rotate` a
+    text box being typed stays upright.
   - Pen: the highlighter's ends are round (the engine writes round caps); one-finger scrolling
-    under a drawing tool has no fling; the first-stroke latency check in `e2e/pen.spec.ts` is
-    timing-based.
+    under a drawing tool has no fling.
   - Paragraph style: "ours" is recognised by its shape, not remembered; the bold is a stroke
     and the italic a slant.
-  - An image being dragged veils its old place in paper colour; the engine cannot render a
-    page without one object.
+  - Moving (#253, DSN-120, PF-34): a moved annotation is not kept over by a later annotation
+    lying on it while it moves; an annotation with no /F keeps the paper veil; the page drawn
+    without the thing is asked of the engine at every selection, and its cost on dense scanned
+    pages is not measured. The shared-form check may refuse a safe edit when a document gives
+    one name to different objects.
+  - Motion (#251, DSN-119): frame times are known only from software GL (median 16.7 ms, worst
+    83 ms locally; worst 183 ms on CI). `e2e/pen.spec.ts:509` failed three times on one CI run
+    of the lane and passed on the next with no change to that path; not explained.
+  - Scroll bars are hidden everywhere and nothing replaces them yet; the owner chooses between
+    the page pill as a scrubber, a thin track, or the pages mode alone.
   - Redaction and removing an OCR layer are not guarded by PF-29 (neither is in the new app).
   - Nothing has run on a real tablet, a real stylus, a real GPU, a real printer, Safari or
     Firefox. CI's Chromium hints text and the local one does not: a text measure proven only
