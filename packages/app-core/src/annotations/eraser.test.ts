@@ -125,6 +125,30 @@ describe('erasing with the engine', () => {
     expect(back).toHaveLength(2);
   });
 
+  it('sweeps of one drag erasing as it goes are one entry, and ink only leaves a highlight', async () => {
+    const { source, target } = await openFixture('simple-text.pdf');
+    const t = target();
+    await createAnnotations(t, [draft([line(100, 200, 600)])]);
+    await createAnnotations(t, [draft([line(100, 200, 560)])]);
+    await createAnnotations(t, [
+      markupDraft('highlight', 0, [{ x: 140, y: 590, width: 30, height: 12 }], '#FFEA00', 1),
+    ]);
+    await whenIdle();
+    const entries = labels().length;
+    const drag = { coalesceKey: 'erase:drag', coalesceWindowMs: Infinity, inkOnly: true };
+    // The first sweep crosses the highlight and the first ink, the second the other ink.
+    await commitErase(t, pass(150, 610, 580, 3), 'stroke', drag);
+    await commitErase(t, pass(150, 580, 550, 3), 'stroke', drag);
+    await whenIdle();
+    expect(labels()).toHaveLength(entries + 1);
+    const after = await readAnnotations(source, 0);
+    expect(after.map((a) => a.kind)).toEqual(['highlight']);
+    model().undo();
+    await whenIdle();
+    const back = await readAnnotations(source, 0);
+    expect(back.filter((a) => a.kind === 'ink')).toHaveLength(2);
+  });
+
   it('nothing under the eraser is no entry', async () => {
     const { target } = await openFixture('simple-text.pdf');
     await createAnnotations(target(), [draft([line(100, 200, 600)])]);

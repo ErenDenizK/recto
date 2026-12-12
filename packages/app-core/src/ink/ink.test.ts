@@ -11,10 +11,12 @@ import {
   finishStroke,
   inkDedupeDistance,
   INK_DEDUPE_PT,
+  INK_HANDOVER_PX,
   INK_MOUSE_DEDUPE_CSS_PX,
   INK_OUTLINE_TOLERANCE_PT,
   INK_TOLERANCE_PT,
   InkStrokeModel,
+  inkTolerance,
   simplify,
   smoothPiece,
   smoothStroke,
@@ -87,6 +89,38 @@ describe('finishInkStroke', () => {
       expect(Math.abs(half - p.w / 2)).toBeLessThan(INK_OUTLINE_TOLERANCE_PT + 0.02);
     }
     expect(INK_TOLERANCE_PT).toBe(0.3);
+  });
+
+  it('zoomed in or dense, simplifies finer, so the line kept stays within a fraction of a pixel', () => {
+    expect(inkTolerance(1)).toBe(INK_TOLERANCE_PT);
+    expect(inkTolerance(0.5)).toBe(INK_TOLERANCE_PT);
+    expect(inkTolerance(4) * 4).toBeCloseTo(INK_HANDOVER_PX, 6);
+    // A gentle curve: 0.3 pt keeps few points, the finer tolerance more, each within it.
+    const raw: WidthPoint[] = Array.from({ length: 201 }, (_, i) => ({
+      x: i / 2,
+      y: 6 * Math.sin(i / 40),
+      w: 2,
+    }));
+    const coarse = finishInkStroke(raw);
+    const fine = finishInkStroke(raw, inkTolerance(4));
+    expect(fine.points.length).toBeGreaterThan(coarse.points.length);
+    const smooth = smoothStroke(raw);
+    for (const p of smooth) {
+      let best = Number.POSITIVE_INFINITY;
+      for (let i = 1; i < fine.points.length; i++) {
+        const a = fine.points[i - 1] as { x: number; y: number };
+        const b = fine.points[i] as { x: number; y: number };
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const t = Math.max(
+          0,
+          Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)),
+        );
+        best = Math.min(best, Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy));
+      }
+      // Rounded to 0.01 pt in the file.
+      expect(best).toBeLessThanOrEqual(inkTolerance(4) + 0.01);
+    }
   });
 
   it('drops jitter with its widths and keeps the last point', () => {

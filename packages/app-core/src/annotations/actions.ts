@@ -503,6 +503,18 @@ export interface EraseResult {
   readonly erased: readonly Annotation[];
 }
 
+export interface EraseOptions {
+  /**
+   * Later erases with the same key join this entry: a drag that erases as it goes, one sweep
+   * a step, is still one undo step (DSN-115).
+   */
+  readonly coalesceKey?: string;
+  /** The window for `coalesceKey` (default 800 ms). */
+  readonly coalesceWindowMs?: number;
+  /** Ink only: Highlights and every other mark are left as they are (DSN-115). */
+  readonly inkOnly?: boolean;
+}
+
 /**
  * Erases what one drag swept on a page (`erasePlan` of the ink core) as one history entry,
  * planned from the engine's annotations when the queued action runs. The inks that keep some
@@ -513,10 +525,15 @@ export function commitErase(
   target: PageTarget,
   sweep: EraserSweep,
   mode: EraserMode,
+  options: EraseOptions = {},
 ): Promise<EraseResult | undefined> {
   return runAction(async (ctx): Promise<ActionResult<EraseResult> | undefined> => {
     const list = await readAnnotations(target.source, target.pageIndex, ctx);
-    const plan = erasePlan(list, sweep, mode);
+    const plan = erasePlan(
+      options.inkOnly === true ? list.filter((a) => a.kind === 'ink') : list,
+      sweep,
+      mode,
+    );
     const { updates, removals } = plan;
     const erased = [...removals, ...updates.flatMap((u) => list.filter((a) => a.id === u.id))];
     const edits: EngineEdit[] = [];
@@ -550,6 +567,7 @@ export function commitErase(
       edits,
       label: wordLabel({ kind: 'erase', strokes: plan.strokes, cuts: plan.cuts }),
       value: { count: updates.length + removals.length, erased },
+      ...coalescing(options),
     };
   });
 }
