@@ -396,16 +396,17 @@ function measureFrame(): Row[] {
     add('menu: radius T/2', T / 2, f(radius(menuEl, menu.w)), near(radius(menuEl, menu.w), T / 2));
     const rowsEl = [...menuEl.querySelectorAll('[data-row]')].filter(vis).map((r) => R(r));
     const firstRow = rowsEl[0];
-    const lastRow = rowsEl[rowsEl.length - 1];
+    // The last child, not the last row: the build line closes the menu (DSN-121).
+    const last = menuEl.lastElementChild ? R(menuEl.lastElementChild) : undefined;
     add(
       `menu rows: C tall, padding 4 (n=${rowsEl.length})`,
       `${C}, 4, 4`,
-      `${rowsEl.map((r) => f(r.h)).join(' ')}, ${f((firstRow?.y ?? 0) - menu.y)}, ${f(menu.b - (lastRow?.b ?? 0))}`,
+      `${rowsEl.map((r) => f(r.h)).join(' ')}, ${f((firstRow?.y ?? 0) - menu.y)}, ${f(menu.b - (last?.b ?? 0))}`,
       firstRow !== undefined &&
-        lastRow !== undefined &&
+        last !== undefined &&
         rowsEl.every((r) => near(r.h, C)) &&
         near(firstRow.y - menu.y, 4) &&
-        near(menu.b - lastRow.b, 4),
+        near(menu.b - last.b, 4),
     );
   }
 
