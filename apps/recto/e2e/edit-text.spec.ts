@@ -150,6 +150,47 @@ test('the keyboard opens a paragraph, and text no font has is refused in one lin
   await expect(page.locator('[data-edit-note]')).toHaveCount(0);
 });
 
+test('what was typed shows while the question of running over stands', async ({ page }) => {
+  await openFixture(page);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const body = page.getByRole('button', { name: /^Edit text: Test fixtures are small/ });
+  await expect(body).toBeVisible({ timeout: 30_000 });
+  const box = await body.boundingBox();
+  if (!box) throw new Error('The paragraph has no box');
+  await page.mouse.click(box.x + box.width - 3, box.y + box.height - 4);
+  await expect(page.locator('[data-edit-field]')).toBeFocused();
+  // The moment the question comes, the engine's preview of the text and the editor's laid-out
+  // lines, as boxes.
+  const asked = page.evaluate(
+    () =>
+      new Promise<{ preview: DOMRect | null; area: DOMRect | null }>((resolve) => {
+        const read = () => {
+          if (!document.querySelector('[data-edit-note]')?.textContent?.includes('runs into')) {
+            return false;
+          }
+          observer.disconnect();
+          const preview = document.querySelector<HTMLCanvasElement>('[data-edit-preview]');
+          resolve({
+            preview: preview && !preview.hidden ? preview.getBoundingClientRect() : null,
+            area: document.querySelector('[data-edit-editor]')?.getBoundingClientRect() ?? null,
+          });
+          return true;
+        };
+        const observer = new MutationObserver(read);
+        observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+      }),
+  );
+  await page.keyboard.type(' and then some more words to make it run long'.repeat(4));
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-edit-note]')).toContainText('The text runs into what is below.');
+  const { preview, area } = await asked;
+  if (!area) throw new Error('No editor');
+  // The preview reaches the last laid-out line: it is the text as typed, not an older one.
+  expect(preview).not.toBeNull();
+  expect((preview?.bottom ?? 0) + 6).toBeGreaterThanOrEqual(area.bottom);
+  await expect(editor(page)).toHaveCount(1);
+});
+
 test('a page whose text cannot be changed says so once and offers nothing (PF-29)', async ({
   page,
 }) => {

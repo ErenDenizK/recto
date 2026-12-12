@@ -1,6 +1,6 @@
 /**
- * The pixels of the drawing layer (DSN-115) that the ink core does not draw itself: the
- * highlighter's line, and the wait for the page to paint what was committed.
+ * The pixels of the drawing layer (DSN-115) that the ink core does not draw itself: where the
+ * live canvas lies, the highlighter's line, and the wait for the page to paint what was committed.
  *
  * - **The highlighter** is a constant-width line, round at its ends and joins as the engine
  *   writes a Multiply ink (EmbedPDF's own appearance), stroked on a canvas the layer blends with
@@ -19,6 +19,57 @@ export interface Point {
 
 /** A dropped stroke's canvas waits at most this long for the page to paint it (ms). */
 export const SETTLE_MAX_MS = 2000;
+
+/** Where the live canvas lies on a page: CSS px of the page, and its device pixels. */
+export interface LivePlace {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+  readonly pixelWidth: number;
+  readonly pixelHeight: number;
+  /** The device pixel of the page at the canvas's pixel (0, 0). */
+  readonly originX: number;
+  readonly originY: number;
+}
+
+/**
+ * The live canvas on a page `rect` (its client origin, its size in CSS px) in a view of
+ * `viewWidth` × `viewHeight`: as large as the part of the page in view can ever be, inside the
+ * page, over the part in view now. Its size does not change as the page scrolls, nor from one
+ * page to another of the same size, so a press only moves it: giving a canvas a new size makes
+ * its pixels again, and that, at the first press on each page, held the stroke's first frames
+ * back (lane Q2).
+ */
+export function livePlace(
+  rect: {
+    readonly left: number;
+    readonly top: number;
+    readonly width: number;
+    readonly height: number;
+  },
+  viewWidth: number,
+  viewHeight: number,
+  dpr: number,
+): LivePlace {
+  const pageWidth = Math.ceil(rect.width * dpr);
+  const pageHeight = Math.ceil(rect.height * dpr);
+  const pixelWidth = Math.max(1, Math.min(pageWidth, Math.ceil(viewWidth * dpr)));
+  const pixelHeight = Math.max(1, Math.min(pageHeight, Math.ceil(viewHeight * dpr)));
+  const clamp = (v: number, max: number) => Math.max(0, Math.min(v, max));
+  const originX = clamp(Math.floor(Math.max(0, -rect.left) * dpr), pageWidth - pixelWidth);
+  const originY = clamp(Math.floor(Math.max(0, -rect.top) * dpr), pageHeight - pixelHeight);
+  return {
+    left: originX / dpr,
+    top: originY / dpr,
+    width: pixelWidth / dpr,
+    height: pixelHeight / dpr,
+    pixelWidth,
+    pixelHeight,
+    originX,
+    originY,
+  };
+}
 
 /**
  * Strokes `points` (CSS px of the page) `width` CSS px wide in `color` on `ctx`, whose pixel

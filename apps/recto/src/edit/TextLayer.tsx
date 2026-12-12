@@ -14,6 +14,10 @@
  *   geometry; the text itself is the engine's dry run of the edit (`renderParagraphPreview`),
  *   drawn over the paragraph as it arrives, so it is the document's own font, size and colour,
  *   exactly what will be written. One dry run is in flight at a time; the latest text wins.
+ *   Escape and the focus leaving commit once the preview shows the text as typed (at most
+ *   `SETTLE_MAX_MS` later), so a question the commit asks (the text runs into what is below)
+ *   stands beside what was typed, never beside the page's old text or an older dry run (lane
+ *   Q2: the first dry run of a paragraph took half a second, and the question came at once).
  *   Up, Down, Home and End move by the laid-out lines, not the field's.
  * - **Line editor.** A line outside paragraphs is typed in place in a field on paper; the
  *   engine checks the line a moment after typing stops (fallback face, refusal) and on leaving.
@@ -87,7 +91,10 @@ type Rect = ParagraphBlock['box'];
 
 /** Pause after the last key before the engine checks a line (the old editor's 300 ms). */
 const CHECK_DELAY_MS = 300;
-/** A committed editor waits at most this long for the page to paint the change. */
+/**
+ * A committed editor waits at most this long for the page to paint the change, and a commit at
+ * most this long for the preview of the text as typed.
+ */
 const SETTLE_MAX_MS = 2000;
 /** Room around a target's box, CSS px. */
 const PAD = 2;
@@ -99,13 +106,17 @@ export function TextLayer(props: PageOverlayProps) {
   return <SourceTextLayer {...props} sourceId={props.sourceId} />;
 }
 
-/** Leaving the editor when the focus goes elsewhere in the window (not to its piece). */
-function leaveOnBlur(event: FocusEvent): void {
+/**
+ * Leaving the editor when the focus goes elsewhere in the window (not to its piece), once
+ * `ready` (the paragraph's preview of the text as typed).
+ */
+function leaveOnBlur(event: FocusEvent, ready?: () => Promise<void>): void {
   const to = event.relatedTarget;
   if (to instanceof Element && to.closest('[data-piece="edit"]')) return;
   // The window lost focus (another app): the editor waits for the person to come back.
   if (!document.hasFocus()) return;
-  void commit();
+  if (ready) void ready().then(() => commit());
+  else void commit();
 }
 
 function SourceTextLayer({
@@ -350,6 +361,31 @@ function ParagraphEditor({
   // The engine's dry run of the text as typed, one at a time, the latest text winning.
   const running = useRef(false);
   const drawn = useRef<unknown>(null);
+  /** Who waits for the preview to show the text as typed (`ready`). */
+  const waiting = useRef(new Set<() => void>());
+  /** Resolves once the preview shows the open text as laid out now, or after `SETTLE_MAX_MS`. */
+  const ready = () =>
+    new Promise<void>((resolve) => {
+      const open = editStore.getState().editor;
+      if (open?.kind !== 'paragraph' || drawn.current === open.session.laid) {
+        resolve();
+        return;
+      }
+      const done = () => {
+        window.clearTimeout(timer);
+        waiting.current.delete(done);
+        resolve();
+      };
+      const timer = window.setTimeout(done, SETTLE_MAX_MS);
+      waiting.current.add(done);
+    });
+  // An editor that goes lets its waiters go.
+  useEffect(() => {
+    const all = waiting.current;
+    return () => {
+      for (const done of [...all]) done();
+    };
+  }, []);
   const pump = async () => {
     if (running.current) return;
     running.current = true;
@@ -365,7 +401,10 @@ function ParagraphEditor({
         }
         if (drawn.current === laid) break;
         const draft = paragraphDraft(open.session);
-        if (!draft) break;
+        if (!draft) {
+          drawn.current = laid;
+          break;
+        }
         const { frame: f, dpr: ratio } = view.current;
         try {
           const preview = await getEngineService().renderParagraphPreview(
@@ -391,6 +430,10 @@ function ParagraphEditor({
       }
     } finally {
       running.current = false;
+      const open = editStore.getState().editor;
+      if (open?.kind !== 'paragraph' || drawn.current === open.session.laid) {
+        for (const done of [...waiting.current]) done();
+      }
     }
   };
   const laid = session.laid;
@@ -450,7 +493,7 @@ function ParagraphEditor({
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      void commit();
+      void ready().then(() => commit());
       return;
     }
     if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !mod && !event.altKey) {
@@ -578,7 +621,7 @@ function ParagraphEditor({
         data-edit-field=""
         onInput={onInput}
         onKeyDown={onKeyDown}
-        onBlur={leaveOnBlur}
+        onBlur={(event) => leaveOnBlur(event, ready)}
         onCompositionStart={() => {
           composing.current = true;
         }}
