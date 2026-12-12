@@ -23,7 +23,7 @@ function history(past: readonly Entry[], present: Entry, future: readonly Entry[
 }
 
 describe('the rail', () => {
-  test('holds every tool of phases 3 to 5, and marking, edit text, images and signing work', () => {
+  test('holds every tool of phases 3 to 5; all but shapes work', () => {
     expect(TOOLS).toEqual([
       'pen',
       'highlighter',
@@ -35,7 +35,16 @@ describe('the rail', () => {
       'image',
       'sign',
     ]);
-    expect([...BUILT]).toEqual(['pen', 'highlighter', 'eraser', 'text', 'image', 'sign']);
+    expect([...BUILT]).toEqual([
+      'pen',
+      'highlighter',
+      'textbox',
+      'eraser',
+      'select',
+      'text',
+      'image',
+      'sign',
+    ]);
   });
 
   test('divides the groups and ends with undo and redo', () => {

@@ -189,5 +189,15 @@
   "find_close": "Close find",
   "find_count": "Match {current} of {total}",
   "find_none": "No matches",
-  "find_failed": "Could not search"
+  "find_failed": "Could not search",
+  "select_piece": "Selection",
+  "select_hint": "Select a mark to move or remove it.",
+  "select_delete": "Delete",
+  "select_selected": "Selected mark",
+  "select_mark": "Mark {number}",
+  "textbox_style_label": "Colour and size",
+  "textbox_field": "Text box",
+  "size_small": "Small",
+  "size_medium": "Medium",
+  "size_large": "Large"
 }

@@ -189,5 +189,15 @@
   "find_close": "Bulmayı kapat",
   "find_count": "Eşleşme {current} / {total}",
   "find_none": "Eşleşme yok",
-  "find_failed": "Aranamadı"
+  "find_failed": "Aranamadı",
+  "select_piece": "Seçim",
+  "select_hint": "Taşımak ya da kaldırmak için bir işaret seçin.",
+  "select_delete": "Sil",
+  "select_selected": "Seçili işaret",
+  "select_mark": "İşaret {number}",
+  "textbox_style_label": "Renk ve boyut",
+  "textbox_field": "Metin kutusu",
+  "size_small": "Küçük",
+  "size_medium": "Orta",
+  "size_large": "Büyük"
 }

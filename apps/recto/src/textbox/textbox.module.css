@@ -1,0 +1,67 @@
+/*
+ * The text box (DSN-116): the box being typed and a box's lines while it moves, set in the box's
+ * own face (`face.ts`) at the committed annotation's place, size and line breaks: no padding, no
+ * border, the face's line box, no kerning (the engine's embedded font advances without it).
+ * The page is paper in both themes, so what lies on it uses the day accent.
+ */
+.editor,
+.lines {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  font-kerning: none;
+  font-weight: 400;
+  font-style: normal;
+  letter-spacing: 0;
+  word-spacing: 0;
+  text-align: left;
+  text-transform: none;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+}
+
+/* The field: the open editor's outline, a little clear of the letters (as the selected box's,
+   edit.module.css), nothing else; the text is the page's ink. */
+.editor {
+  resize: none;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  background: transparent;
+  outline: 1px solid var(--accent-mid);
+  outline-offset: 3px;
+  caret-color: var(--accent);
+  pointer-events: auto;
+  touch-action: manipulation;
+  user-select: text;
+  -webkit-user-select: text;
+}
+/* Opened again: its old text, painted on the page beneath, is covered while it is typed. */
+.editor[data-again] {
+  background: var(--paper);
+}
+.editor::selection {
+  background: color-mix(in srgb, var(--accent-mid) 30%, transparent);
+}
+/* Committed: shown as the page will paint it until it does. */
+.editor[data-settling] {
+  outline: none;
+  caret-color: transparent;
+  pointer-events: none;
+}
+
+/* A box's lines, laid out by the engine's rule (each line its own). */
+.lines {
+  white-space: pre;
+  pointer-events: none;
+}
+
+/* The pill's sizes: a letter A at three sizes, on the control's own ink. */
+.size {
+  font-family: var(--font-ui);
+  font-weight: 500;
+  line-height: 1;
+}
