@@ -477,6 +477,12 @@ export function createPdfiumProxy(worker: Worker, options: PdfiumProxyOptions): 
         remote.locateImages(id, pageIndex, wire, withPort(port, port)),
       );
     },
+    imageAbsenceAt(id, pageIndex, point, callOptions) {
+      const { signal, ...wire } = callOptions ?? {};
+      return invoke('imageAbsenceAt', signal, (port) =>
+        remote.imageAbsenceAt(id, pageIndex, point, wire, withPort(port, port)),
+      );
+    },
     extractImage(ref, callOptions) {
       const { signal, ...wire } = callOptions ?? {};
       return invoke('extractImage', signal, (port) =>

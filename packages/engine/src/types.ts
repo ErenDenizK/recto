@@ -112,7 +112,30 @@ export interface RenderOptions extends EngineCallOptions {
   readonly withAnnotations?: boolean;
   readonly withForms?: boolean;
   readonly background?: 'white' | 'transparent';
+  /**
+   * The page as it would be without this piece (PF-34): it is left out of this render only,
+   * and nothing of the document changes. Needs the adapter's raw access.
+   */
+  readonly without?: PagePiece;
+  /**
+   * This piece alone, on a transparent background (PF-34): the page's other content and every
+   * other annotation are left out of this render only. `background`, `withAnnotations` and
+   * `withForms` do not apply. Needs the adapter's raw access.
+   */
+  readonly only?: PagePiece;
+  /**
+   * What is drawn over this image object, on a transparent background (PF-34): the content
+   * painted after it, and the annotations and forms unless `withAnnotations` or `withForms` is
+   * false. Image objects only. Needs the adapter's raw access.
+   */
+  readonly over?: Extract<PagePiece, { kind: 'image' }>;
 }
+
+/** One thing on a page that a render can leave out or draw alone (PF-34). */
+export type PagePiece =
+  | { readonly kind: 'image'; readonly ref: ImageObjectRef }
+  /** An annotation, by its /NM (`Annotation.id`). */
+  | { readonly kind: 'annotation'; readonly id: string };
 
 export interface RenderResult {
   /** Transferred to the caller; the adapter must not retain it. */
@@ -1948,13 +1971,14 @@ export interface LocatedImage extends ImageObjectRef {
    * is itself a stencil mask. Saving the original JPEG (`ExtractedImage.original`) drops it.
    */
   readonly hasSMask: boolean;
-  /**
-   * The image is drawn by a Form XObject (`objectPath.length > 1`). A form may be drawn more
-   * than once (other pages, or several places on this one), and changing an image inside it
-   * changes every place the form is drawn; PDFium does not tell which forms are shared, so
-   * the UI warns for every image in a form.
-   */
+  /** The image is drawn by a Form XObject (`objectPath.length > 1`). */
   readonly inForm: boolean;
+  /**
+   * Set by `locateImages` when a form around the image is drawn more than once (other pages,
+   * or several places on this one): an edit takes the image out of its form, so the other
+   * places would lose it, and every edit of it is refused (`shared-form`, DSN-120).
+   */
+  readonly sharedForm?: boolean;
   /** Bits per pixel and colour space (`FPDFImageObj_GetImageMetadata`), when known. */
   readonly bitsPerPixel: number;
   readonly colorSpace: string;
@@ -2034,7 +2058,23 @@ export interface PdfImageEditor {
     replacement: ImageReplacement,
     options?: EngineCallOptions,
   ): Promise<ImageEditResult>;
+  /**
+   * Why the image tool lists nothing at `point` (user space) on the page (`ImageAbsence`,
+   * DSN-120); undefined: nothing to say (text, paper, a background, a listed image). Read-only.
+   */
+  imageAbsenceAt?(
+    source: SourceId,
+    pageIndex: number,
+    point: { readonly x: number; readonly y: number },
+    options?: EngineCallOptions,
+  ): Promise<ImageAbsence | undefined>;
 }
+
+/**
+ * Why the image tool lists nothing at a place (DSN-120): an image in forms nested deeper than
+ * it walks (`nested`), or a drawn shape, which is no image (`drawing`).
+ */
+export type ImageAbsence = 'nested' | 'drawing';
 
 // ---------------------------------------------------------------------------
 // Digital signatures (M5, spec recognize-and-compare §3, ADR-0013)

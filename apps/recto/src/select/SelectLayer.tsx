@@ -29,6 +29,7 @@ import type { Grab } from '../edit/SelectionBox';
 import { m } from '../i18n';
 import type { PageOverlayProps } from '../reader/overlay';
 import { useStore } from '../reader/use-store';
+import { ShapeGhost } from '../shapes/ShapeGhost';
 import { textBoxHandling, useTextBoxMeasure } from '../textbox/boxing';
 import { markKind, selectable } from './kinds';
 import { MarkBox, type MarkBoxProps } from './MarkBox';
@@ -160,11 +161,18 @@ export function PageMarks({
   };
 
   const transform: MarkBoxProps['transform'] = (to) => transformSelected(to);
-  // A text box is made wider from its sides, its lines flowing again, whichever tool has it.
+  // A text box is made wider from its sides, its lines flowing again, whichever tool has it; a
+  // shape moves as its outline, its line keeping its width as its box grows.
+  const selectedMark = mine?.mark;
   const handling =
-    mine?.mark.kind === 'free-text' && measure !== null
-      ? textBoxHandling(mine.mark, frame, measure)
-      : { transform };
+    selectedMark?.kind === 'free-text' && measure !== null
+      ? textBoxHandling(selectedMark, frame, measure)
+      : selectedMark && markKind(selectedMark) === 'shape'
+        ? {
+            transform,
+            ghost: (b: Box) => <ShapeGhost mark={selectedMark} frame={frame} page={page} box={b} />,
+          }
+        : { transform };
 
   return (
     <div
@@ -207,6 +215,8 @@ export function PageMarks({
       {mine ? (
         <MarkBox
           key={mine.mark.id}
+          source={place.source}
+          index={place.index}
           mark={mine.mark}
           kind={markKind(mine.mark) ?? 'pen'}
           pageIndex={pageIndex}

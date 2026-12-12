@@ -45,7 +45,16 @@ export type ImageRefusal =
   /** The page changed since the image was listed: list again. */
   | 'stale'
   /** The history moved (an undo) while the change ran: it was taken back. */
-  | 'interrupted';
+  | 'interrupted'
+  /**
+   * The image is in a form the document draws more than once (`LocatedImage.sharedForm`): an
+   * edit takes it out of the form, so the other places would lose it (DSN-120).
+   */
+  | 'shared-form'
+  /** What was pressed is an image inside forms nested deeper than the engine walks. */
+  | 'nested'
+  /** What was pressed is a drawn shape, not an image (`imageAbsenceAt`). */
+  | 'drawing';
 
 /** Largest file read, in bytes. */
 export const IMAGE_MAX_BYTES = 50 * 1024 * 1024;

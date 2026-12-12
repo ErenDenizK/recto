@@ -87,19 +87,6 @@ export function locateOne(
   };
 }
 
-/** Every image of the page. */
-export function locatePageImages(
-  raw: RawImages,
-  docPtr: number,
-  pagePtr: number,
-  source: SourceId,
-  pageIndex: number,
-): LocatedImage[] {
-  return imageObjects(raw, pagePtr).map((place) =>
-    locateOne(raw, docPtr, pagePtr, source, pageIndex, place),
-  );
-}
-
 /** The image object at `path` and its enclosing forms, or undefined. */
 export function imageAt(
   raw: RawImages,

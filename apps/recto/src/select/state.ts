@@ -144,6 +144,30 @@ export function transformSelected(
   });
 }
 
+/**
+ * Moves the selected mark by `by` (user space) from where the change before it left it: a nudge,
+ * written once those asked for before it are (`useMove`); one history step.
+ */
+export function nudgeSelected(by: { readonly x: number; readonly y: number }): Promise<boolean> {
+  return serial(async () => {
+    const selected = state.selected;
+    if (selected === null) return false;
+    const { place, mark } = selected;
+    const updated = await updateAnnotations(
+      targetOf(place),
+      [mark.id],
+      (current) =>
+        transformMark(current, {
+          ...current.rect,
+          x: current.rect.x + by.x,
+          y: current.rect.y + by.y,
+        }),
+      { action: 'move' },
+    );
+    return keepMark(place, updated);
+  });
+}
+
 /** Deletes the selected mark; one history step. */
 export function deleteSelected(): Promise<boolean> {
   return serial(async () => {

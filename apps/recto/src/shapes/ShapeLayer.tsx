@@ -236,22 +236,28 @@ export function ShapeLayer(props: PageOverlayProps) {
   );
 }
 
-/** One shape, drawn as the engine draws it. */
-function Drawn({
+/** One shape, drawn as the engine draws it: being drawn, settling, or moved by the select tool. */
+export function Drawn({
   outline: o,
   color,
   settling = false,
+  moved = false,
 }: {
   readonly outline: Outline;
   readonly color: string | undefined;
   readonly settling?: boolean;
+  readonly moved?: boolean;
 }) {
   const common = {
     fill: 'none',
     stroke: color,
     strokeWidth: o.width,
     'data-outline': outlineText(o),
-    ...(settling ? { 'data-settling': '' } : { 'data-shape-live': '' }),
+    ...(moved
+      ? { 'data-shape-moved': '' }
+      : settling
+        ? { 'data-settling': '' }
+        : { 'data-shape-live': '' }),
   };
   if (o.kind === 'rectangle') {
     const b = o.box;

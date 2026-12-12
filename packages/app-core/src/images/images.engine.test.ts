@@ -243,7 +243,8 @@ describe('the image core on the engine', () => {
     if (!first || !second) throw new Error('not listed');
     expect(listed.map((i) => i.kind)).toEqual(['stamp', 'stamp']);
     expect([first.key, second.key]).toEqual([png.image?.key, jpeg.image?.key]);
-    near(first.bounds, { x: 260, y: 380, width: 80, height: 40 });
+    // At 150 dpi (DSN-120): 80 × 40 px is 38.4 × 19.2 pt, centred on the tap.
+    near(first.bounds, { x: 280.8, y: 390.4, width: 38.4, height: 19.2 });
     near(second.bounds, { x: 100, y: 240, width: 120, height: 60 });
     const page = await render(source, 0);
     const [r, g, b] = colorAt(page, 300, 400);
@@ -334,7 +335,8 @@ describe('the image core on the engine', () => {
     });
     await whenIdle();
     near((await only(source, 0)).bounds, moved);
-    expect((await only(source, 0, 'stamp')).bounds.width).toBeCloseTo(40, 1);
+    // 40 px at 150 dpi is 19.2 pt; a first picture's longer side is at least 24 (DSN-120).
+    expect((await only(source, 0, 'stamp')).bounds.width).toBeCloseTo(24, 1);
     const replaced = await only(source, 1);
     expect(replaced.kind === 'object' && replaced.image.pixelWidth).toBe(16);
     expect(await listPageImages(source, 2)).toEqual([]);
@@ -379,7 +381,8 @@ describe('the image core on the engine', () => {
       (a) => a.kind === 'stamp',
     );
     expect(stamps).toHaveLength(1);
-    expect(stamps[0]?.rect.width).toBeCloseTo(50, 1);
+    // 50 px at 150 dpi is 24 pt (DSN-120).
+    expect(stamps[0]?.rect.width).toBeCloseTo(24, 1);
     await service.close(copy);
   });
 
