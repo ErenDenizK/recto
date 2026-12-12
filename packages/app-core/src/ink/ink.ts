@@ -34,6 +34,19 @@ export interface WidthPoint extends Point {
 export const INK_TOLERANCE_PT = 0.3;
 /** Tolerance of the outline edges (half widths) under simplification, points (spec §9). */
 export const INK_OUTLINE_TOLERANCE_PT = 0.1;
+/**
+ * The furthest the committed centre line may lie from the line drawn live, device px: where
+ * `INK_TOLERANCE_PT` would exceed it (zoomed in, or on a dense screen), the simplification
+ * keeps more points (`inkTolerance`), so the line neither shifts nor turns into visible
+ * straight pieces at pen-up.
+ */
+export const INK_HANDOVER_PX = 0.4;
+
+/** The simplification's tolerance, points, for a stroke drawn at `scale` device px a point. */
+export function inkTolerance(scale: number): number {
+  return scale > 0 ? Math.min(INK_TOLERANCE_PT, INK_HANDOVER_PX / scale) : INK_TOLERANCE_PT;
+}
+
 /** Samples closer than this to the previous kept one are pointer jitter (points). */
 export const INK_DEDUPE_PT = 0.5;
 /** A mouse's samples are integer pixels: closer than this (CSS px) they are jitter too. */
@@ -336,13 +349,17 @@ export interface FinishedInk {
  * two input points they lie between, and simplification keeps the points the outline needs
  * within 0.1 pt. Points and widths are rounded to 0.01 pt (the `/PdfEditorInkWidths`
  * precision); widths stay ≥ 0.01. Given an `InkStrokeModel`'s `handover()` (in points), the
- * dedupe keeps every point and the result is that model's `finish()` simplified.
+ * dedupe keeps every point and the result is that model's `finish()` simplified. A stroke
+ * drawn zoomed in passes a finer `tolerance` (`inkTolerance`).
  */
-export function finishInkStroke(points: readonly WidthPoint[]): FinishedInk {
+export function finishInkStroke(
+  points: readonly WidthPoint[],
+  tolerance = INK_TOLERANCE_PT,
+): FinishedInk {
   const kept = dedupeIndices(points, INK_DEDUPE_PT).map((i) => points[i] as WidthPoint);
   const smooth = smoothStroke(kept);
   const widths = smooth.map((p) => p.w);
-  const keep = simplifyMask(smooth, INK_TOLERANCE_PT, widths, INK_OUTLINE_TOLERANCE_PT);
+  const keep = simplifyMask(smooth, tolerance, widths, INK_OUTLINE_TOLERANCE_PT);
   const out: FinishedInk = { points: [], widths: [] };
   smooth.forEach((p, i) => {
     if (keep[i] !== 1) return;

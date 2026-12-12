@@ -6,8 +6,9 @@
  * and zoom pill stays.
  *
  * - **Rail.** Every tool the roadmap gives this mode, in its groups (`tools.ts`), then undo and
- *   redo. Edit text (on at first), images (DSN-112: `ImageLayer`, `ImagePiece`) and signing
- *   (DSN-114: `SignLayer`, `SignPiece`, `SignCard`) work; the others are disabled and named in
+ *   redo. Edit text (on at first), images (DSN-112: `ImageLayer`, `ImagePiece`), signing
+ *   (DSN-114: `SignLayer`, `SignPiece`, `SignCard`), the pen, the highlighter and the eraser
+ *   (DSN-115: `mark/`) work; the others are disabled and named in
  *   their tooltips, never faked (DSN-105).
  * - **Undo and redo** (the rail's, Mod+Z, Shift+Mod+Z, Ctrl+Y) leave an open editor first (its
  *   text is committed, so undo then takes it back as one step) and walk content edits only.
@@ -36,6 +37,7 @@ import {
   type Rect,
 } from '../design';
 import { m } from '../i18n';
+import { isMarkTool, MarkLayer, MarkPiece } from '../mark';
 import { setPageOverlay } from '../reader/overlay';
 import { useStore } from '../reader/use-store';
 import { BandPiece } from './BandPiece';
@@ -128,7 +130,9 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
   // The sign tool reads the saved signatures as it comes on (and asks for one when none is).
   useEffect(() => {
     const remove = setPageOverlay((page) =>
-      tool === 'image' ? (
+      isMarkTool(tool) ? (
+        <MarkLayer {...page} tool={tool} />
+      ) : tool === 'image' ? (
         <ImageLayer {...page} />
       ) : tool === 'sign' ? (
         <SignLayer {...page} />
@@ -234,7 +238,9 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
           <IconRedo />
         </IconButton>
       </Rail>
-      {tool === 'image' ? (
+      {isMarkTool(tool) ? (
+        <MarkPiece pill={pill} tool={tool} />
+      ) : tool === 'image' ? (
         <ImagePiece pill={pill} />
       ) : tool === 'sign' ? (
         <SignPiece pill={pill} />

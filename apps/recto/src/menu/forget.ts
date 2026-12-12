@@ -6,7 +6,8 @@
  * last in its queue (`forgetEverything` leaves open documents open; here they go, because the
  * page reloads). The stores the app does not hold yet (signatures, the pen's settings) are made
  * here only to be cleared. The app's own keys go with them: the rail's dock (`forgetDock`), the
- * language and the appearance (`forgetPreferences`). The tab's id in `sessionStorage` stays, as
+ * language and the appearance (`forgetPreferences`), the pen's and the highlighter's ink and
+ * width (`forgetMarkChoice`). The tab's id in `sessionStorage` stays, as
  * the core keeps it: it names this tab's lock and holds nothing of the person's.
  */
 import { forgetEverything, type ForgetReport } from '@pdf-editor/app-core/forget';
@@ -21,6 +22,7 @@ import { createSavedSignatures } from '@pdf-editor/app-core/signatures';
 import { workspaceStore } from '@pdf-editor/app-core/workspace';
 
 import { forgetDock } from '../design';
+import { forgetMarkChoice } from '../mark';
 import { forgetPreferences } from './preferences';
 
 /** Closes every document and removes everything kept on this device; resolves to each store's outcome. */
@@ -39,5 +41,6 @@ export async function forgetAll(session: Session): Promise<ForgetReport> {
   });
   forgetDock();
   forgetPreferences();
+  forgetMarkChoice();
   return report;
 }
