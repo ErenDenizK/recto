@@ -11,8 +11,8 @@
  *   of its adding) is deselected.
  * - **Refusals.** A refused change changed nothing; its code is kept until the next change, a
  *   press elsewhere or Escape, and the pill says it in one sentence.
- * - **Adding** places the picture centred on the page in view (the page pill's page), at the
- *   core's natural size (72 dpi, at most 200 pt wide), and selects it.
+ * - **Adding** places the picture on the page in view (the page pill's page), centred on the
+ *   part of it on screen, at the core's first size (DSN-120), and selects it.
  * - **Signatures** placed by the sign tool are its own (`isPlacedSignature`, DSN-116): the image
  *   tool lists every other picture (`pageImages`).
  */
@@ -139,14 +139,17 @@ export function notePageBlocked(pageIndex: number, blocked: boolean): void {
   set({ blocked: next });
 }
 
-/** Where an added picture goes: each mounted page's place and its centre in user space. */
-const pages = new Map<number, { place: ImagePlace; centre: { x: number; y: number } }>();
+/** A point in user space. */
+type Point = { readonly x: number; readonly y: number };
 
-/** A page's layer is mounted (its centre is where an added picture lands); returns its leaving. */
-export function registerImagePage(
-  place: ImagePlace,
-  centre: { readonly x: number; readonly y: number },
-): () => void {
+/** Where an added picture goes: each mounted page's place and where on it, in user space. */
+const pages = new Map<number, { place: ImagePlace; centre: () => Point }>();
+
+/**
+ * A page's layer is mounted (`centre` says where an added picture lands, asked when one is
+ * added); returns its leaving.
+ */
+export function registerImagePage(place: ImagePlace, centre: () => Point): () => void {
   const entry = { place, centre };
   pages.set(place.pageIndex, entry);
   return () => {
@@ -252,13 +255,13 @@ export function replaceSelected(file: Blob): Promise<boolean> {
   );
 }
 
-/** Adds the picture in `file` centred on the page in view, and selects it. */
+/** Adds the picture in `file` centred on the part of the page in view shown, and selects it. */
 export function addToPage(file: Blob): Promise<boolean> {
   return run(async () => {
     const page = addTarget();
     const entry = page === null ? undefined : pages.get(page);
     if (entry === undefined) return null;
-    return keep(entry.place, await addImage(target(entry.place), file, { at: entry.centre }));
+    return keep(entry.place, await addImage(target(entry.place), file, { at: entry.centre() }));
   });
 }
 

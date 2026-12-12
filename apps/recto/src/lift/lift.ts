@@ -92,3 +92,17 @@ export function aloneScale(
   const budget = Math.sqrt(ALONE_PIXELS / Math.max(1e-3, rect.width * rect.height));
   return { now: Math.min(now, budget), reach: Math.min(wanted, budget) };
 }
+
+/** The part of the page `sheet` shows on screen, CSS px of a page `page` large; null if none. */
+export function shownPart(sheet: Element | null, page: Box): Box | null {
+  if (!sheet) return null;
+  const at = sheet.getBoundingClientRect();
+  if (at.width <= 0 || at.height <= 0) return null;
+  const k = page.width / at.width;
+  const left = Math.max(0, -at.left);
+  const top = Math.max(0, -at.top);
+  const right = Math.min(at.width, window.innerWidth - at.left);
+  const bottom = Math.min(at.height, window.innerHeight - at.top);
+  if (right <= left || bottom <= top) return null;
+  return { left: left * k, top: top * k, width: (right - left) * k, height: (bottom - top) * k };
+}

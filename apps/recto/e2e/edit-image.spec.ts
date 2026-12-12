@@ -1,12 +1,13 @@
 /**
  * The image tool (DSN-112), against the built app: the rail's image tool outlines a page's
  * images; one is selected, moved, resized from a corner (its ratio kept) and a side, nudged,
- * deleted, each one undo step; while it moves the image alone moves and its old place shows the
- * page without it (PF-34), sharp at 300 % mid-resize; a picture is added centred on the page in
- * view and selected, then given new pixels; a refused file is said in the pill and changes nothing; a change comes
- * back after a reload and is in the saved file; a page that keeps a text clip offers no image
- * (PF-29); on a tablet a finger moves the selected image without scrolling, and scrolls the page
- * from one not selected.
+ * deleted, each one undo step; while it moves the image alone moves, what lies over it stays
+ * over it, and its old place shows the page without it (PF-34), sharp at 300 % mid-resize; a
+ * picture is added centred on the part of the page in view, at its first size (DSN-120), and
+ * selected, then given new pixels; a refused file is said in the pill and changes nothing; a
+ * change comes back after a reload and is in the saved file; a page that keeps a text clip
+ * offers no image (PF-29); on a tablet a finger moves the selected image without scrolling, and
+ * scrolls the page from one not selected.
  *
  * Listing, moving and writing images is the engine's work, so this spec runs it.
  */
@@ -262,14 +263,22 @@ test('a picture is added centred and selected, replaced, and a refused file chan
 }) => {
   await imageTool(page);
   await pick(page, 'Add image', { name: 'red.png', buffer: await png(page, 120, 60, '#ff0000') });
-  // Added on the page in view, centred, at 72 dpi, selected.
+  // Added on the page in view, centred on its part on screen, at 150 dpi, selected (DSN-120).
   await expect(selection(page)).toBeVisible({ timeout: 20_000 });
   await expect(choices(page)).toHaveText(['Replace', 'Delete']);
   const added = await rectOf(page);
-  expect(added[2]).toBeCloseTo(120, 0);
-  expect(added[3]).toBeCloseTo(60, 0);
-  expect((added[0] ?? 0) + (added[2] ?? 0) / 2).toBeCloseTo(306, 0);
-  expect((added[1] ?? 0) + (added[3] ?? 0) / 2).toBeCloseTo(396, 0);
+  expect(added[2]).toBeCloseTo(57.6, 1);
+  expect(added[3]).toBeCloseTo(28.8, 1);
+  const sheet = await canvasOf(page).boundingBox();
+  const size = page.viewportSize();
+  const placed = await selection(page).boundingBox();
+  if (!sheet || !size || !placed) throw new Error('No page');
+  const seen = {
+    x: (Math.max(0, sheet.x) + Math.min(size.width, sheet.x + sheet.width)) / 2,
+    y: (Math.max(0, sheet.y) + Math.min(size.height, sheet.y + sheet.height)) / 2,
+  };
+  expect(Math.abs(placed.x + placed.width / 2 - seen.x)).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(placed.y + placed.height / 2 - seen.y)).toBeLessThanOrEqual(1.5);
   const at = await centreOf(selection(page));
   await expect.poll(() => colourAt(page, at), { timeout: 20_000 }).toEqual([255, 0, 0]);
   await expect(targets(page)).toHaveCount(1);

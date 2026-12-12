@@ -11,6 +11,7 @@ import type { Box, PageFrame } from '@pdf-editor/app-core/viewer';
 import { useEffect, useRef, useState } from 'react';
 
 import { whenPainted } from '../mark/draw';
+import { shownPart } from './lift';
 import { type Lift, type LiftSpec, useLift } from './useLift';
 
 export interface MoveOptions {
@@ -45,27 +46,13 @@ export interface Move {
   readonly drop: (to: Box) => void;
 }
 
-/** The part of the page `sheet` shows on screen, CSS px of a page `page` large. */
-function inView(sheet: Element | null, page: Box): Box | null {
-  if (!sheet) return null;
-  const at = sheet.getBoundingClientRect();
-  if (at.width <= 0 || at.height <= 0) return null;
-  const k = page.width / at.width;
-  const left = Math.max(0, -at.left);
-  const top = Math.max(0, -at.top);
-  const right = Math.min(at.width, window.innerWidth - at.left);
-  const bottom = Math.min(at.height, window.innerHeight - at.top);
-  if (right <= left || bottom <= top) return null;
-  return { left: left * k, top: top * k, width: (right - left) * k, height: (bottom - top) * k };
-}
-
 export function useMove(options: MoveOptions): Move {
   const { id, spec, base, frame, page, dpr, sheet, shape, commit } = options;
   const [live, setLive] = useState<{ box: Box; keys: boolean } | null>(null);
   const [pending, setPending] = useState<{ box: Box; written: boolean } | null>(null);
   const [from, setFrom] = useState<Box | null>(null);
   const moving = live !== null || pending !== null;
-  const lift = useLift(spec, frame, page, dpr, moving, () => inView(sheet(), page));
+  const lift = useLift(spec, frame, page, dpr, moving, () => shownPart(sheet(), page));
 
   // Another thing (or none) selected: what was moving goes.
   const [idFor, setIdFor] = useState(id);

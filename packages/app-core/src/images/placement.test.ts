@@ -2,7 +2,7 @@
 // `annotations/stamps.test.ts` (`placedStampRect`).
 import { describe, expect, it } from 'vitest';
 
-import { IMAGE_MAX_WIDTH, imageStampDraft, naturalImageSize, placedImageRect } from './placement';
+import { imageStampDraft, naturalImageSize, placedImageRect } from './placement';
 
 describe('placedImageRect (DSN-81)', () => {
   const natural = { width: 120, height: 40 };
@@ -47,12 +47,33 @@ describe('placedImageRect (DSN-81)', () => {
 });
 
 describe('naturalImageSize', () => {
-  it('places at 72 dpi, at most 200 pt and at least 24 pt wide, the aspect kept', () => {
-    expect(naturalImageSize(160, 120)).toEqual({ width: 160, height: 120 });
-    expect(naturalImageSize(1600, 800)).toEqual({ width: IMAGE_MAX_WIDTH, height: 100 });
-    expect(naturalImageSize(10, 20)).toEqual({ width: 24, height: 48 });
-    // A thin strip is never thinner than 8 pt.
-    expect(naturalImageSize(1000, 10).height).toBe(8);
+  const letter = { width: 612, height: 792 };
+
+  it('places a picture at 150 dpi when it fits, the aspect kept (DSN-120)', () => {
+    expect(naturalImageSize(300, 150, letter)).toEqual({ width: 144, height: 72 });
+  });
+
+  it('keeps a large picture within half the page wide and a third of it high', () => {
+    // A wide photo: half the page's width decides.
+    const wide = naturalImageSize(4000, 2000, letter);
+    expect(wide.width).toBeCloseTo(306, 6);
+    expect(wide.height).toBeCloseTo(153, 6);
+    // A tall one: a third of the page's height decides.
+    const tall = naturalImageSize(1000, 3000, letter);
+    expect(tall.height).toBeCloseTo(264, 6);
+    expect(tall.width).toBeCloseTo(88, 6);
+    // On a landscape page the same picture is measured against it as seen.
+    const landscape = naturalImageSize(4000, 2000, { width: 792, height: 612 });
+    expect(landscape.width).toBeCloseTo(396, 6);
+    expect(landscape.height).toBeCloseTo(198, 6);
+  });
+
+  it('gives a tiny picture a longer side of 24 pt, the aspect kept', () => {
+    const tiny = naturalImageSize(10, 20, letter);
+    expect(tiny.height).toBeCloseTo(24, 6);
+    expect(tiny.width).toBeCloseTo(12, 6);
+    const strip = naturalImageSize(1000, 10, letter);
+    expect(strip.width / strip.height).toBeCloseTo(100, 6);
   });
 
   it('makes a stamp of the picture, its rect rounded to hundredths', () => {

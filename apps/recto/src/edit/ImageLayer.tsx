@@ -37,6 +37,7 @@ import {
 } from 'react';
 
 import { m } from '../i18n';
+import { shownPart } from '../lift/lift';
 import { Lifted } from '../lift/Lifted';
 import { useMove } from '../lift/useMove';
 import type { PageOverlayProps } from '../reader/overlay';
@@ -132,15 +133,22 @@ function SourceImageLayer({
     return () => notePageBlocked(pageIndex, false);
   }, [pageIndex, blocked]);
 
-  // An added picture lands on the centre of the page in view.
-  const centre = cssToUser(frame, { x: box.width / 2, y: box.height / 2 });
+  // An added picture lands on the centre of the part of the page on screen (DSN-120).
   useEffect(
     () =>
-      registerImagePage(
-        { source: sourceId, index, pageIndex, pageId },
-        { x: centre.x, y: centre.y },
-      ),
-    [sourceId, index, pageIndex, pageId, centre.x, centre.y],
+      registerImagePage({ source: sourceId, index, pageIndex, pageId }, () => {
+        const seen = shownPart(pageSheet(layer.current, pageIndex), box) ?? {
+          left: 0,
+          top: 0,
+          width: box.width,
+          height: box.height,
+        };
+        return cssToUser(frame, {
+          x: seen.left + seen.width / 2,
+          y: seen.top + seen.height / 2,
+        });
+      }),
+    [sourceId, index, pageIndex, pageId, frame, box],
   );
 
   const mine = selected?.place.pageId === pageId && !blocked ? selected : null;
