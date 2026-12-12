@@ -88,7 +88,16 @@ describe('noteWords', () => {
 describe('imageRefusalWords', () => {
   test('says each refusal of an image change in one sentence', () => {
     const said = (
-      ['unsupported-format', 'too-large', 'not-editable', 'stale', 'interrupted'] as const
+      [
+        'unsupported-format',
+        'too-large',
+        'not-editable',
+        'stale',
+        'interrupted',
+        'shared-form',
+        'nested',
+        'drawing',
+      ] as const
     ).map(imageRefusalWords);
     expect(said).toEqual([
       m.edit_image_unsupported(),
@@ -96,6 +105,9 @@ describe('imageRefusalWords', () => {
       m.edit_image_not_editable(),
       m.edit_image_stale(),
       m.edit_image_interrupted(),
+      m.edit_image_shared(),
+      m.edit_image_nested(),
+      m.edit_image_drawing(),
     ]);
     expect(new Set(said).size).toBe(said.length);
     for (const sentence of said) expect(sentence.match(/[.!?]/g)).toHaveLength(1);

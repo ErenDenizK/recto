@@ -131,5 +131,11 @@ export function imageRefusalWords(refusal: ImageRefusal): string {
       return m.edit_image_stale();
     case 'interrupted':
       return m.edit_image_interrupted();
+    case 'shared-form':
+      return m.edit_image_shared();
+    case 'nested':
+      return m.edit_image_nested();
+    case 'drawing':
+      return m.edit_image_drawing();
   }
 }

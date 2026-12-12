@@ -2,7 +2,7 @@
 // ratio, a side stretches.
 import { describe, expect, test } from 'vitest';
 
-import { dragBox, isCorner, keepCentreIn } from './selection';
+import { dragBox, gripArea, isCorner, keepCentreIn } from './selection';
 
 const box = { left: 100, top: 100, width: 200, height: 100 };
 const page = { left: 0, top: 0, width: 600, height: 800 };
@@ -56,5 +56,17 @@ describe('the handles', () => {
 describe('keepCentreIn', () => {
   test('leaves a box whose centre is inside as it is', () => {
     expect(keepCentreIn(box, page)).toBe(box);
+  });
+});
+
+describe('gripArea', () => {
+  test('a thin box is taken across at least MIN_GRIP, about its centre', () => {
+    expect(gripArea({ width: 300, height: 4 })).toEqual({
+      left: 0,
+      top: -10,
+      right: 0,
+      bottom: -10,
+    });
+    expect(gripArea({ width: 10, height: 30 })).toEqual({ left: -7, top: 0, right: -7, bottom: 0 });
   });
 });

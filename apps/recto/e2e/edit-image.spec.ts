@@ -6,7 +6,8 @@
  * picture is added centred on the part of the page in view, at its first size (DSN-120), and
  * selected, then given new pixels; a refused file is said in the pill and changes nothing; a
  * change comes back after a reload and is in the saved file; a page that keeps a text clip
- * offers no image (PF-29); on a tablet a finger moves the selected image without scrolling, and
+ * offers no image (PF-29); a press on what the tool does not take (a drawing, an image in a form
+ * drawn on two pages) says why, and one on empty paper says nothing (DSN-120); on a tablet a finger moves the selected image without scrolling, and
  * scrolls the page from one not selected.
  *
  * Listing, moving and writing images is the engine's work, so this spec runs it.
@@ -366,11 +367,40 @@ function overlapPdf(): Buffer {
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R ' +
       '/Resources << /XObject << /Im1 5 0 R >> /Font << /F1 6 0 R >> >> >>',
     `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
-    '<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB ' +
-      '/BitsPerComponent 8 /Filter /ASCIIHexDecode /Length 25 >>\nstream\n' +
-      '0000FF0000FF0000FF0000FF>\nendstream',
+    BLUE_IMAGE,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
   ];
+  return rawPdf(objects);
+}
+
+/** A blue 2 × 2 image XObject. */
+const BLUE_IMAGE =
+  '<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB ' +
+  '/BitsPerComponent 8 /Filter /ASCIIHexDecode /Length 25 >>\nstream\n' +
+  '0000FF0000FF0000FF0000FF>\nendstream';
+
+/** Two Letter pages that both draw one form holding a blue image (100..300 × 480..630 pt). */
+function sharedFormPdf(): Buffer {
+  const page = 'q 1 0 0 1 100 480 cm /Fm1 Do Q';
+  const form = 'q 200 0 0 150 0 0 cm /Im1 Do Q';
+  const pageDict =
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R ' +
+    '/Resources << /XObject << /Fm1 6 0 R >> >> >>';
+  return rawPdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+    pageDict,
+    pageDict,
+    `<< /Length ${page.length} >>\nstream\n${page}\nendstream`,
+    '<< /Type /XObject /Subtype /Form /BBox [0 0 200 150] ' +
+      `/Resources << /XObject << /Im1 7 0 R >> >> /Length ${form.length} >>\n` +
+      `stream\n${form}\nendstream`,
+    BLUE_IMAGE,
+  ]);
+}
+
+/** A PDF of `objects` (numbered from 1, the first the catalog), with its cross-reference table. */
+function rawPdf(objects: readonly string[]): Buffer {
   let out = '%PDF-1.7\n';
   const offsets: number[] = [];
   objects.forEach((body, i) => {
@@ -384,11 +414,16 @@ function overlapPdf(): Buffer {
   return Buffer.from(out, 'latin1');
 }
 
-/** Opens the overlap page and turns `tool` on. */
-async function overlapTool(page: Page, tool: string): Promise<void> {
+/** Opens the overlap page (or `name`, made of `bytes`) and turns `tool` on. */
+async function overlapTool(
+  page: Page,
+  tool: string,
+  name = 'overlap.pdf',
+  bytes = overlapPdf(),
+): Promise<void> {
   await page.goto('./');
   await page.getByRole('button', { name: 'Open the sample' }).waitFor();
-  await drop(page, 'overlap.pdf', overlapPdf());
+  await drop(page, name, bytes);
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await rail(page).locator(`[data-tool="${tool}"]`).click();
 }
@@ -430,6 +465,38 @@ function census(p: { data: number[] }) {
   }
   return { dark, blue, red, opaque };
 }
+
+test('a press on what the image tool does not take says why; on empty paper, nothing (DSN-120)', async ({
+  page,
+}) => {
+  await overlapTool(page, 'image');
+  await expect(targets(page)).toHaveCount(1, { timeout: 30_000 });
+  const hint = 'Select an image to move or change it.';
+  await expect(note(page)).toHaveText(hint);
+  // The image is 200 pt wide; the red bar runs 80 pt past its right edge, 10 pt above its foot.
+  const box = await targets(page).boundingBox();
+  if (!box) throw new Error('No box');
+  const k = box.width / 200;
+  const foot = box.y + box.height - 10 * k;
+  await page.mouse.click(box.x + box.width + 40 * k, foot);
+  await expect(note(page)).toHaveText(
+    'This is a drawing, not an image, so it cannot be changed here.',
+  );
+  await page.mouse.click(box.x + box.width + 150 * k, foot);
+  await expect(note(page)).toHaveText(hint);
+});
+
+test('an image in a form both pages draw is outlined, never selected, and says why (DSN-120)', async ({
+  page,
+}) => {
+  await overlapTool(page, 'image', 'shared.pdf', sharedFormPdf());
+  await expect(targets(page)).toHaveCount(1, { timeout: 30_000 });
+  await targets(page).click();
+  await expect(note(page)).toHaveText(
+    'This image is also drawn elsewhere in the document, so it is left as it is.',
+  );
+  await expect(selection(page)).toHaveCount(0);
+});
 
 test.describe('what moves is the image alone (PF-34)', () => {
   test('mid-drag the image moves without the text over it, and its old place is the page without it', async ({

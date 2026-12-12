@@ -16,6 +16,9 @@
  *   tiles have painted the change (`whenPainted`), so it never jumps back in between.
  * - **PF-29.** A page whose text keeps a clip (the text tool's whole-page refusal) offers no
  *   images: the engine refuses to rewrite it. The pill says why once (`ImagePiece`).
+ * - **Not taken** (DSN-120). An image in a form drawn more than once is a target that is never
+ *   selected; a tap on the page where no image is listed asks the engine what lies there. Either
+ *   way the pill says why in one sentence when there is a thing to say (`images.ts`).
  */
 import { cssBoxToUser } from '@pdf-editor/app-core/annotations';
 import { getEngineService } from '@pdf-editor/app-core/engine';
@@ -47,17 +50,19 @@ import { cssBox, cssToUser } from './geometry';
 import {
   deleteSelected,
   deselectImage,
+  explainTap,
   type ImagePlace,
   imageStore,
   noteListed,
   notePageBlocked,
   pageImages,
+  refuseImage,
   registerImagePage,
   selectImage,
   transformSelected,
 } from './images';
 import { type Grab, SelectionBox } from './SelectionBox';
-import { keepCentreIn } from './selection';
+import { gripArea, keepCentreIn } from './selection';
 import { pageTargets } from './state';
 import { pageRefusal } from './targets';
 
@@ -151,6 +156,20 @@ function SourceImageLayer({
     [sourceId, index, pageIndex, pageId, frame, box],
   );
 
+  // A tap on the page beside the images says why when what lies there is not taken (DSN-120).
+  useEffect(() => {
+    const sheet = pageSheet(layer.current, pageIndex);
+    if (!sheet || blocked) return;
+    const onClick = (event: Event) => {
+      const at = layer.current?.getBoundingClientRect();
+      if (!at || !(event instanceof MouseEvent)) return;
+      const point = cssToUser(frame, { x: event.clientX - at.left, y: event.clientY - at.top });
+      explainTap({ source: sourceId, index, pageIndex, pageId }, point);
+    };
+    sheet.addEventListener('click', onClick);
+    return () => sheet.removeEventListener('click', onClick);
+  }, [sourceId, index, pageIndex, pageId, frame, blocked]);
+
   const mine = selected?.place.pageId === pageId && !blocked ? selected : null;
   const key = mine?.image.key ?? null;
 
@@ -216,11 +235,18 @@ function SourceImageLayer({
     if (live?.keys) drop(live.box);
   };
 
-  const pick = (image: PageImage) => selectImage(place, image, listedAt);
+  /** An image in a form drawn more than once is listed but never edited (DSN-120). */
+  const shared = (image: PageImage) => image.kind === 'object' && image.image.sharedForm === true;
+  const pick = (image: PageImage) =>
+    shared(image) ? refuseImage('shared-form') : selectImage(place, image, listedAt);
   // A mouse moves what it presses at once; a finger selects by a tap and scrolls otherwise.
   const pressTarget = (image: PageImage, event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType !== 'mouse' || event.button !== 0) return;
     event.preventDefault();
+    if (shared(image)) {
+      pick(image);
+      return;
+    }
     setGrab({ pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY });
     // The box takes the press when it comes; after the release no box may take it again.
     window.addEventListener('pointerup', () => setGrab(null), { once: true });
@@ -254,7 +280,13 @@ function SourceImageLayer({
               event.preventDefault();
               pick(image);
             }}
-          />
+          >
+            {/* A thin picture is taken across MIN_GRIP (DSN-120). */}
+            <span
+              aria-hidden="true"
+              style={{ position: 'absolute', ...gripArea(cssBox(frame, image.bounds)) }}
+            />
+          </div>
         ),
       )}
       {move.moving && shown && move.from ? (

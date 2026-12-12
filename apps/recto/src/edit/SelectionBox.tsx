@@ -26,7 +26,7 @@ import {
 } from 'react';
 
 import styles from './edit.module.css';
-import { dragBox, type Grip, isCorner } from './selection';
+import { dragBox, type Grip, gripArea, isCorner } from './selection';
 
 /** Travel before a press on the body is a drag, CSS px. */
 const MOVE_AFTER = 4;
@@ -145,6 +145,8 @@ export function SelectionBox({
       onPointerDown={(event) => press('body', event)}
     >
       {children}
+      {/* A thin box is taken across MIN_GRIP (DSN-120); its handles lie over this. */}
+      <span aria-hidden="true" style={{ position: 'absolute', ...gripArea(box) }} />
       {(corners ? CORNERS : LAID).map((handle) => {
         const p = handlePoint({ left: 0, top: 0, width: box.width, height: box.height }, handle);
         return (

@@ -10,7 +10,9 @@
  *   undo moved it) once its list is at least as new as the selection; an image gone (an undo
  *   of its adding) is deselected.
  * - **Refusals.** A refused change changed nothing; its code is kept until the next change, a
- *   press elsewhere or Escape, and the pill says it in one sentence.
+ *   press elsewhere or Escape, and the pill says it in one sentence. So does a press on what the
+ *   tool does not take (DSN-120): an image in a form drawn more than once, a drawn shape, an
+ *   image nested too deep. A press on empty paper or text says nothing.
  * - **Adding** places the picture on the page in view (the page pill's page), centred on the
  *   part of it on screen, at the core's first size (DSN-120), and selects it.
  * - **Signatures** placed by the sign tool are its own (`isPlacedSignature`, DSN-116): the image
@@ -21,6 +23,7 @@ import {
   addImage,
   deleteImage,
   findImage,
+  imageAbsenceAt,
   type ImageOutcome,
   listPageImages,
   type ImageRefusal,
@@ -96,6 +99,29 @@ export function deselectImage(): void {
 
 export function clearImageRefusal(): void {
   if (state.refusal !== null) set({ refusal: null });
+}
+
+/** A press on an image the tool lists but does not edit (`sharedForm`): it says why. */
+export function refuseImage(refusal: ImageRefusal): void {
+  set({ selected: null, refusal });
+}
+
+/** Taps on the page asked about so far; only the last one's answer is said. */
+let taps = 0;
+
+/**
+ * A tap at `point` (user space) on the page at `place`, where no image is listed: says why when
+ * there is a thing to say (a drawn shape, an image nested too deep). An answer that comes after
+ * another tap, or after the state changed, says nothing.
+ */
+export function explainTap(place: ImagePlace, point: Point): void {
+  const tap = ++taps;
+  const before = state;
+  void imageAbsenceAt(place.source, place.index, point)
+    .catch(() => undefined)
+    .then((absence) => {
+      if (absence !== undefined && tap === taps && state === before) set({ refusal: absence });
+    });
 }
 
 /**

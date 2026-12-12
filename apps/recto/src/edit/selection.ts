@@ -34,3 +34,17 @@ export function dragBox(start: Box, grip: Grip, dx: number, dy: number, limit?: 
   }
   return resizeBox(start, grip, dx, dy, { keepAspect: isCorner(grip) });
 }
+
+/** The least a thing on the page is wide and high to a press, CSS px (DSN-120). */
+export const MIN_GRIP = 24;
+
+/**
+ * Where a press takes a thing `box` large, laid over it (its own px): the box itself, widened
+ * about its centre to at least `MIN_GRIP` each way, so a thin picture or stroke can be taken
+ * without its look or its size changing.
+ */
+export function gripArea(box: { readonly width: number; readonly height: number }) {
+  const x = box.width < MIN_GRIP ? (box.width - MIN_GRIP) / 2 : 0;
+  const y = box.height < MIN_GRIP ? (box.height - MIN_GRIP) / 2 : 0;
+  return { left: x, top: y, right: x, bottom: y };
+}
