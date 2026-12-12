@@ -29,7 +29,6 @@
   overflow-y: auto;
   contain: strict;
   touch-action: pan-y;
-  scrollbar-width: none;
   outline: none;
   -webkit-touch-callout: none;
 }
