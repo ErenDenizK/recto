@@ -75,7 +75,7 @@ function renderRect(access: RawAccess, r: PieceRender, options: PdfRenderPageOpt
     throw new EngineError('internal', `The page could not be rendered: ${JSON.stringify(failed)}`);
   }
   return {
-    data: new Uint8ClampedArray(out.data) as Uint8ClampedArray<ArrayBuffer>,
+    data: new Uint8ClampedArray(out.data),
     width: out.width,
     height: out.height,
   };
