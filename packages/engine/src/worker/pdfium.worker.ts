@@ -445,6 +445,12 @@ const api: PdfiumWorkerApi = {
       (await getImageEditor()).locateImages(id, pageIndex, withSignal(options, signal)),
     );
   },
+  imageAbsenceAt(id, pageIndex, point, options, abortPort) {
+    return call(abortPort, async (signal) => {
+      const editor = await getImageEditor();
+      return editor.imageAbsenceAt(id, pageIndex, point, withSignal(options, signal));
+    });
+  },
   extractImage(ref, options, abortPort) {
     return call(
       abortPort,

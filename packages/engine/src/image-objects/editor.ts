@@ -12,8 +12,9 @@
  * - Images inside Form XObjects are first moved out of their form to the page, right after
  *   the outermost form, with their page-space matrix and clip (`FPDFPage_GenerateContent`
  *   does not rewrite a form's stream for a changed child, only for a removed one, the same
- *   finding as text edits' "moved out of form"). The form, and so every other place it is
- *   drawn, no longer shows the image; the UI warns for every image in a form.
+ *   finding as text edits' "moved out of form"). The form no longer shows the image, so an
+ *   image in a form the document draws more than once is refused (`shared-form`, DSN-120):
+ *   its other places would lose it.
  * - Transform sets the object's matrix and moves its clip path along, so a clipped image
  *   stays visible where it goes.
  * - Replace creates a new image object with the new pixels, puts it at the same index with
@@ -29,6 +30,7 @@ import {
   EngineError,
   type EngineCallOptions,
   type ExtractedImage,
+  type ImageAbsence,
   type ImageEditResult,
   type ImageObjectRef,
   type ImageReplacement,
@@ -37,6 +39,7 @@ import {
   type PdfImageEditor,
   type TextMatrix,
 } from '../types';
+import { imageAbsenceAt, sharedForms } from './absence';
 import { imageEditError } from './errors';
 import { imageBounds, invertMatrix, matrixForRect, multiplyMatrix, rectDistance } from './geometry';
 import {
@@ -45,7 +48,6 @@ import {
   imageObjects,
   type ImagePlace,
   locateOne,
-  locatePageImages,
   pageMatrixOf,
   resolveImage,
 } from './locate';
@@ -187,6 +189,25 @@ function checkPage(access: RawAccess, pageIndex: number): void {
   }
 }
 
+/** Refuses an edit of an image in a form drawn more than once (`absence.ts`, DSN-120). */
+async function refuseShared(access: RawAccess, raw: RawImages, ref: ImageObjectRef) {
+  if (ref.objectPath.length <= 1) return;
+  checkPage(access, ref.pageIndex);
+  const page = access.doc.acquirePage(ref.pageIndex);
+  try {
+    const place = resolveImage(raw, page.pagePtr, ref);
+    const [shared] = await sharedForms(access, raw, ref.pageIndex, page.pagePtr, [place]);
+    if (shared) {
+      throw imageEditError(
+        'shared-form',
+        'The image is in a form the document draws more than once; the others would lose it',
+      );
+    }
+  } finally {
+    page.release();
+  }
+}
+
 /**
  * Moves an image out of its Form XObject(s) to the page, right after the outermost form,
  * keeping where it shows (page-space matrix, clip mapped to page space). A page-level image
@@ -222,12 +243,39 @@ export class HostedImageEditor implements PdfImageEditor {
   ): Promise<readonly LocatedImage[]> {
     return this.host.withRawAccess(
       source,
+      async (access) => {
+        const raw = new RawImages(access.module, access.memory);
+        checkPage(access, pageIndex);
+        const page = access.doc.acquirePage(pageIndex);
+        try {
+          const places = imageObjects(raw, page.pagePtr);
+          const shared = await sharedForms(access, raw, pageIndex, page.pagePtr, places);
+          return places.map((place, i) => {
+            const image = locateOne(raw, access.docPtr, page.pagePtr, source, pageIndex, place);
+            return shared[i] ? { ...image, sharedForm: true } : image;
+          });
+        } finally {
+          page.release();
+        }
+      },
+      withSignal(options),
+    );
+  }
+
+  imageAbsenceAt(
+    source: SourceId,
+    pageIndex: number,
+    point: { readonly x: number; readonly y: number },
+    options?: EngineCallOptions,
+  ): Promise<ImageAbsence | undefined> {
+    return this.host.withRawAccess(
+      source,
       (access) => {
         const raw = new RawImages(access.module, access.memory);
         checkPage(access, pageIndex);
         const page = access.doc.acquirePage(pageIndex);
         try {
-          return locatePageImages(raw, access.docPtr, page.pagePtr, source, pageIndex);
+          return imageAbsenceAt(access, raw, page.pagePtr, point);
         } finally {
           page.release();
         }
@@ -298,8 +346,9 @@ export class HostedImageEditor implements PdfImageEditor {
   ): Promise<ImageEditResult> {
     return this.host.withRawAccess(
       ref.source,
-      (access) => {
+      async (access) => {
         const raw = new RawImages(access.module, access.memory);
+        await refuseShared(access, raw, ref);
         let previousMatrix: TextMatrix = [1, 0, 0, 1, 0, 0];
         let wanted: TextMatrix = previousMatrix;
         let path = ref.objectPath;
@@ -336,8 +385,9 @@ export class HostedImageEditor implements PdfImageEditor {
   removeImage(ref: ImageObjectRef, options?: EngineCallOptions): Promise<ImageEditResult> {
     return this.host.withRawAccess(
       ref.source,
-      (access) => {
+      async (access) => {
         const raw = new RawImages(access.module, access.memory);
+        await refuseShared(access, raw, ref);
         const { m } = raw;
         let previousMatrix: TextMatrix = [1, 0, 0, 1, 0, 0];
         let count = 0;
@@ -389,8 +439,9 @@ export class HostedImageEditor implements PdfImageEditor {
     }
     return this.host.withRawAccess(
       ref.source,
-      (access) => {
+      async (access) => {
         const raw = new RawImages(access.module, access.memory);
+        await refuseShared(access, raw, ref);
         const { m } = raw;
         let previousMatrix: TextMatrix = [1, 0, 0, 1, 0, 0];
         let path = ref.objectPath;
