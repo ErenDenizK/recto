@@ -63,8 +63,8 @@ export type Editor =
       readonly check: { readonly text: string; readonly result: TextEditability } | null;
     });
 
-/** The tools of the edit mode that work (`BUILT`): edit text, the default, and images. */
-export type EditTool = 'text' | 'image';
+/** The tools of the edit mode that work (`BUILT`): edit text, the default, images and signing. */
+export type EditTool = 'text' | 'image' | 'sign';
 
 export interface EditState {
   readonly tool: EditTool;

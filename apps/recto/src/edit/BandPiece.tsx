@@ -2,7 +2,7 @@
  * The edit mode's one pill in the frame's bottom band (DSN-109, DSN-112): a line and the
  * actions that answer it, on the page pill's line (`piecePlace`), so it covers nothing being
  * worked on. The text tool puts its editor's note there, the image tool its hint, its actions
- * and its refusals. Tied to something on a page (`anchored`: the open editor, the selected
+ * and its refusals, the sign tool its hint and its actions. Tied to something on a page (`anchored`: the open editor, the selected
  * image), it shows while that is in view and stands under the top bar when it reaches the band.
  */
 import { Toolbar } from '@base-ui/react/toolbar';
@@ -26,6 +26,7 @@ import pieceStyles from '../design/pieces/pieces.module.css';
 import styles from './edit.module.css';
 import { piecePlace } from './geometry';
 import { imageStore } from './images';
+import { signStore } from './signing';
 import { editStore } from './state';
 import { RAIL_ITEMS } from './tools';
 
@@ -78,8 +79,9 @@ function useAnchor(watching: boolean): Rect | null {
     window.addEventListener('resize', soon);
     const stopEdit = editStore.subscribe(soon);
     const stopView = viewStore.subscribe(soon);
-    // A selected image moved or written.
+    // A selected image or signature moved or written.
     const stopImage = imageStore.subscribe(soon);
+    const stopSign = signStore.subscribe(soon);
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener('scroll', soon, capture);
@@ -87,6 +89,7 @@ function useAnchor(watching: boolean): Rect | null {
       stopEdit();
       stopView();
       stopImage();
+      stopSign();
       // The next watch starts from nothing, not from where the last one ended.
       setRect(null);
     };

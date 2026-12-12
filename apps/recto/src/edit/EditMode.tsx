@@ -6,8 +6,9 @@
  * and zoom pill stays.
  *
  * - **Rail.** Every tool the roadmap gives this mode, in its groups (`tools.ts`), then undo and
- *   redo. Edit text (on at first) and images work (DSN-112: `ImageLayer`, `ImagePiece`); the
- *   others are disabled and named in their tooltips, never faked (DSN-105).
+ *   redo. Edit text (on at first), images (DSN-112: `ImageLayer`, `ImagePiece`) and signing
+ *   (DSN-114: `SignLayer`, `SignPiece`, `SignCard`) work; the others are disabled and named in
+ *   their tooltips, never faked (DSN-105).
  * - **Undo and redo** (the rail's, Mod+Z, Shift+Mod+Z, Ctrl+Y) leave an open editor first (its
  *   text is committed, so undo then takes it back as one step) and walk content edits only.
  * - **The piece** holds the editor's one line and the choices that answer it, in the frame's
@@ -42,6 +43,10 @@ import { IconEditText, IconImage, IconSign } from './icons';
 import { ImageLayer } from './ImageLayer';
 import { ImagePiece } from './ImagePiece';
 import { clearImageRefusal, deselectImage, imageStore, resetImages } from './images';
+import { SignCard } from './SignCard';
+import { deselectSignature, resetSigning, signStore, startSigning } from './signing';
+import { SignLayer } from './SignLayer';
+import { SignPiece } from './SignPiece';
 import {
   cancelEditing,
   chooseTool,
@@ -114,18 +119,28 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
     return () => {
       resetEditing();
       resetImages();
+      resetSigning();
       setImageWording(null);
     };
   }, []);
 
   // The tool's layer lies over the pages while it is on; another tool forgets the selection.
+  // The sign tool reads the saved signatures as it comes on (and asks for one when none is).
   useEffect(() => {
     const remove = setPageOverlay((page) =>
-      tool === 'image' ? <ImageLayer {...page} /> : <TextLayer {...page} />,
+      tool === 'image' ? (
+        <ImageLayer {...page} />
+      ) : tool === 'sign' ? (
+        <SignLayer {...page} />
+      ) : (
+        <TextLayer {...page} />
+      ),
     );
+    if (tool === 'sign') void startSigning();
     return () => {
       remove();
       resetImages();
+      resetSigning();
     };
   }, [tool]);
 
@@ -137,6 +152,7 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
       if (event.key === 'Escape') {
         clearRefusal();
         deselectImage();
+        deselectSignature();
       }
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       const key = event.key.toLowerCase();
@@ -165,8 +181,12 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
     const onClick = (event: MouseEvent) => {
       const on = event.target instanceof Element ? event.target : null;
       if (!on?.closest('[data-reader-viewport]')) return;
-      if (on.closest('[data-image-target], [data-selection-box]')) return;
+      if (on.closest('[data-image-target], [data-sign-target], [data-selection-box]')) return;
       if (imageStore.getState().selected !== null) deselectImage();
+      // A tap on a page is the sign layer's own (it deselects there before it signs again).
+      if (signStore.getState().selected !== null && !on.closest('[data-sign-surface]')) {
+        deselectSignature();
+      }
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('pointerdown', onPress, true);
@@ -214,7 +234,14 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
           <IconRedo />
         </IconButton>
       </Rail>
-      {tool === 'image' ? <ImagePiece pill={pill} /> : <NotePiece pill={pill} />}
+      {tool === 'image' ? (
+        <ImagePiece pill={pill} />
+      ) : tool === 'sign' ? (
+        <SignPiece pill={pill} />
+      ) : (
+        <NotePiece pill={pill} />
+      )}
+      {tool === 'sign' ? <SignCard /> : null}
     </>
   );
 }
