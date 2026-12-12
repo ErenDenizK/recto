@@ -13,7 +13,7 @@
  * per-revision cache and the React hook: the interface keeps what it shows.
  */
 import type { Rect, SourceId } from '@pdf-editor/document-model';
-import type { LocatedImage, StampAnnotation, TextMatrix } from '@pdf-editor/engine';
+import type { ImageAbsence, LocatedImage, StampAnnotation, TextMatrix } from '@pdf-editor/engine';
 
 import { readAnnotations } from '../annotations/edit-runner';
 import { getEngineService } from '../engine';
@@ -72,6 +72,23 @@ export async function listPageImages(
     (a): a is StampAnnotation => a.kind === 'stamp' && isPictureStamp(a),
   );
   return [...objects.map(objectImage), ...stamps.map(stampImage)];
+}
+
+/**
+ * Why the image tool lists nothing at user-space `point` of a source page, when there is a
+ * thing to say (a drawn shape, an image nested too deep, DSN-120); undefined for text, paper,
+ * a background, or an engine that cannot tell.
+ */
+export async function imageAbsenceAt(
+  source: SourceId,
+  pageIndex: number,
+  point: { readonly x: number; readonly y: number },
+): Promise<ImageAbsence | undefined> {
+  const service = getEngineService();
+  const opened = await service.ensureOpen(source);
+  if (!opened.ok) return undefined;
+  const editor = await service.imageEditor();
+  return editor.imageAbsenceAt?.(source, pageIndex, point);
 }
 
 /** Whether user-space point `p` lies on the unit square `m` maps (the image, any turn). */

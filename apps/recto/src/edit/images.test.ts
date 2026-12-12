@@ -11,6 +11,7 @@ import {
   imageStore,
   noteListed,
   notePageBlocked,
+  refuseImage,
   resetImages,
   selectImage,
 } from './images';
@@ -51,6 +52,13 @@ describe('the pill', () => {
     expect(imagePill(state(), 3)).toEqual({ say: 'hint', actions: ['add'] });
     notePageBlocked(4, false);
     expect(imagePill(state(), 4)).toEqual({ say: 'hint', actions: ['add'] });
+  });
+
+  test('says why an image in a shared form is not taken, the selection gone (DSN-120)', () => {
+    selectImage(place, picture('a'), 1);
+    refuseImage('shared-form');
+    expect(state().selected).toBeNull();
+    expect(imagePill(state(), 4)).toEqual({ say: 'shared-form', actions: ['add'] });
   });
 });
 

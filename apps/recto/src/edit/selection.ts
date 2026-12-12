@@ -5,11 +5,23 @@
  * drag never loses what it moves off the sheet. The handles' own maths is the image core's
  * (`handles.ts`); nothing here knows what the box selects.
  */
+import { cssBoxToUser } from '@pdf-editor/app-core/annotations';
 import { type Handle, handleSides, moveBox, resizeBox } from '@pdf-editor/app-core/images';
-import type { Box } from '@pdf-editor/app-core/viewer';
+import type { Box, PageFrame } from '@pdf-editor/app-core/viewer';
 
 /** What a press grabbed: the body, or one of the eight handles. */
 export type Grip = 'body' | Handle;
+
+/**
+ * How far a box moved from `from` to `to`, in user space, rounded as the engine keeps it: a
+ * nudge is written as this offset (`useMove`).
+ */
+export function userOffset(frame: PageFrame, from: Box, to: Box): { x: number; y: number } {
+  const a = cssBoxToUser(frame, from);
+  const b = cssBoxToUser(frame, to);
+  const q = (v: number) => Math.round(v * 1000) / 1000;
+  return { x: q(b.x - a.x), y: q(b.y - a.y) };
+}
 
 /** Whether a handle is a corner (it keeps the ratio). */
 export function isCorner(handle: Handle): boolean {
@@ -33,4 +45,18 @@ export function dragBox(start: Box, grip: Grip, dx: number, dy: number, limit?: 
     return limit ? keepCentreIn(moved, limit) : moved;
   }
   return resizeBox(start, grip, dx, dy, { keepAspect: isCorner(grip) });
+}
+
+/** The least a thing on the page is wide and high to a press, CSS px (DSN-120). */
+export const MIN_GRIP = 24;
+
+/**
+ * Where a press takes a thing `box` large, laid over it (its own px): the box itself, widened
+ * about its centre to at least `MIN_GRIP` each way, so a thin picture or stroke can be taken
+ * without its look or its size changing.
+ */
+export function gripArea(box: { readonly width: number; readonly height: number }) {
+  const x = box.width < MIN_GRIP ? (box.width - MIN_GRIP) / 2 : 0;
+  const y = box.height < MIN_GRIP ? (box.height - MIN_GRIP) / 2 : 0;
+  return { left: x, top: y, right: x, bottom: y };
 }

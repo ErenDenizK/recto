@@ -10,9 +10,11 @@
  *   undo moved it) once its list is at least as new as the selection; an image gone (an undo
  *   of its adding) is deselected.
  * - **Refusals.** A refused change changed nothing; its code is kept until the next change, a
- *   press elsewhere or Escape, and the pill says it in one sentence.
- * - **Adding** places the picture centred on the page in view (the page pill's page), at the
- *   core's natural size (72 dpi, at most 200 pt wide), and selects it.
+ *   press elsewhere or Escape, and the pill says it in one sentence. So does a press on what the
+ *   tool does not take (DSN-120): an image in a form drawn more than once, a drawn shape, an
+ *   image nested too deep. A press on empty paper or text says nothing.
+ * - **Adding** places the picture on the page in view (the page pill's page), centred on the
+ *   part of it on screen, at the core's first size (DSN-120), and selects it.
  * - **Signatures** placed by the sign tool are its own (`isPlacedSignature`, DSN-116): the image
  *   tool lists every other picture (`pageImages`).
  */
@@ -21,6 +23,7 @@ import {
   addImage,
   deleteImage,
   findImage,
+  imageAbsenceAt,
   type ImageOutcome,
   listPageImages,
   type ImageRefusal,
@@ -98,6 +101,29 @@ export function clearImageRefusal(): void {
   if (state.refusal !== null) set({ refusal: null });
 }
 
+/** A press on an image the tool lists but does not edit (`sharedForm`): it says why. */
+export function refuseImage(refusal: ImageRefusal): void {
+  set({ selected: null, refusal });
+}
+
+/** Taps on the page asked about so far; only the last one's answer is said. */
+let taps = 0;
+
+/**
+ * A tap at `point` (user space) on the page at `place`, where no image is listed: says why when
+ * there is a thing to say (a drawn shape, an image nested too deep). An answer that comes after
+ * another tap, or after the state changed, says nothing.
+ */
+export function explainTap(place: ImagePlace, point: Point): void {
+  const tap = ++taps;
+  const before = state;
+  void imageAbsenceAt(place.source, place.index, point)
+    .catch(() => undefined)
+    .then((absence) => {
+      if (absence !== undefined && tap === taps && state === before) set({ refusal: absence });
+    });
+}
+
 /**
  * The page at `place` listed `images` at `revision`: the selected image there is taken from the
  * list, or deselected when the list has it no more. A list older than the selection says
@@ -139,14 +165,20 @@ export function notePageBlocked(pageIndex: number, blocked: boolean): void {
   set({ blocked: next });
 }
 
-/** Where an added picture goes: each mounted page's place and its centre in user space. */
-const pages = new Map<number, { place: ImagePlace; centre: { x: number; y: number } }>();
+/** A point in user space. */
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
 
-/** A page's layer is mounted (its centre is where an added picture lands); returns its leaving. */
-export function registerImagePage(
-  place: ImagePlace,
-  centre: { readonly x: number; readonly y: number },
-): () => void {
+/** Where an added picture goes: each mounted page's place and where on it, in user space. */
+const pages = new Map<number, { place: ImagePlace; centre: () => Point }>();
+
+/**
+ * A page's layer is mounted (`centre` says where an added picture lands, asked when one is
+ * added); returns its leaving.
+ */
+export function registerImagePage(place: ImagePlace, centre: () => Point): () => void {
   const entry = { place, centre };
   pages.set(place.pageIndex, entry);
   return () => {
@@ -233,6 +265,22 @@ async function onSelected(
   return keep(place, now === undefined ? outcome : await change(target(place), now));
 }
 
+/**
+ * Moves the selected image by `by` (user space) from where the change before it left it: a
+ * nudge, written once those asked for before it are (`useMove`).
+ */
+export function nudgeSelected(by: Point): Promise<boolean> {
+  return run(() =>
+    onSelected((at, image) =>
+      transformImage(at, image, {
+        ...image.bounds,
+        x: image.bounds.x + by.x,
+        y: image.bounds.y + by.y,
+      }),
+    ),
+  );
+}
+
 /** Moves or resizes the selected image to `rect` (user space); resolves to whether it did. */
 export function transformSelected(rect: Rect): Promise<boolean> {
   return run(() => onSelected((at, image) => transformImage(at, image, rect)));
@@ -252,13 +300,13 @@ export function replaceSelected(file: Blob): Promise<boolean> {
   );
 }
 
-/** Adds the picture in `file` centred on the page in view, and selects it. */
+/** Adds the picture in `file` centred on the part of the page in view shown, and selects it. */
 export function addToPage(file: Blob): Promise<boolean> {
   return run(async () => {
     const page = addTarget();
     const entry = page === null ? undefined : pages.get(page);
     if (entry === undefined) return null;
-    return keep(entry.place, await addImage(target(entry.place), file, { at: entry.centre }));
+    return keep(entry.place, await addImage(target(entry.place), file, { at: entry.centre() }));
   });
 }
 

@@ -13,15 +13,16 @@
  *   body moves, a corner resizes keeping the ratio, nothing stretches a signature. Arrow keys
  *   nudge by 1 pt (Shift: 10), one change for each press; Delete or Backspace deletes; Escape
  *   deselects. Each change is one history step (`signing.ts`).
- * - **While it moves** a copy of the signature as painted moves in the box (multiplied, so the
- *   paper around its strokes does not show), and stays where it was dropped until the page has
- *   painted the change. The engine draws the signature itself at every zoom.
+ * - **While it moves** the signature itself moves in the box and its old place shows the page
+ *   without it, both rendered by the engine when it is selected (`lift/`, PF-34), and it stays
+ *   where it was dropped until the page has painted the change. The engine draws the signature
+ *   itself at every zoom.
  * - **PF-29.** A signature is an annotation: it never rewrites the page's content, so a page that
  *   keeps a text clip takes one like any other (PF-29: annotations are byte-identical).
  */
 import { cssBoxToUser } from '@pdf-editor/app-core/annotations';
 import { getEngineService } from '@pdf-editor/app-core/engine';
-import { boxChanged, moveBox, nudgeOffset } from '@pdf-editor/app-core/images';
+import { moveBox, nudgeOffset } from '@pdf-editor/app-core/images';
 import type { PlacedSignature } from '@pdf-editor/app-core/signatures';
 import type { Box } from '@pdf-editor/app-core/viewer';
 import {
@@ -40,18 +41,21 @@ import {
 } from 'react';
 
 import { m } from '../i18n';
+import { Lifted } from '../lift/Lifted';
+import { useMove } from '../lift/useMove';
 import type { PageOverlayProps } from '../reader/overlay';
 import { useStore } from '../reader/use-store';
 import styles from './edit.module.css';
 import { cssBox } from './geometry';
 import { type Grab, SelectionBox } from './SelectionBox';
-import { keepCentreIn } from './selection';
+import { keepCentreIn, userOffset } from './selection';
 import {
   closedByPress,
   deleteSelected,
   deselectSignature,
   listSignatures,
   noteListed,
+  nudgeSelected,
   placeAt,
   selectSignature,
   type SignPlace,
@@ -59,8 +63,6 @@ import {
   transformSelected,
 } from './signing';
 
-/** A dropped change waits at most this long for the page to paint it. */
-const SETTLE_MAX_MS = 2000;
 /** Travel past which a press is a drag, not a tap, CSS px. */
 const TAP_SLOP = 4;
 const ARROWS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
@@ -83,39 +85,9 @@ function userRect(frame: PageOverlayProps['frame'], box: Box) {
   return { x: q(r.x), y: q(r.y), width: q(r.width), height: q(r.height) };
 }
 
-/** The painted page canvas beside `layer`. */
-function pageCanvas(layer: HTMLElement | null, pageIndex: number): HTMLCanvasElement | null {
-  return (
-    layer?.parentElement?.querySelector<HTMLCanvasElement>(
-      `[data-page-index="${pageIndex}"] canvas[data-layer="page"]`,
-    ) ?? null
-  );
-}
-
-/** Copies the part `region` (CSS px of the page, `page` wide) of the painted page into `ghost`. */
-function snapshot(
-  ghost: HTMLCanvasElement,
-  canvas: HTMLCanvasElement | null,
-  pageWidth: number,
-  region: Box,
-  dpr: number,
-): void {
-  const g = ghost.getContext('2d');
-  if (!canvas || canvas.width === 0 || pageWidth <= 0 || !g) return;
-  const k = canvas.width / pageWidth;
-  ghost.width = Math.max(1, Math.round(region.width * dpr));
-  ghost.height = Math.max(1, Math.round(region.height * dpr));
-  g.drawImage(
-    canvas,
-    region.left * k,
-    region.top * k,
-    region.width * k,
-    region.height * k,
-    0,
-    0,
-    ghost.width,
-    ghost.height,
-  );
+/** The page sheet beside `layer`. */
+function pageSheet(layer: HTMLElement | null, pageIndex: number): Element | null {
+  return layer?.parentElement?.querySelector(`[data-page-index="${pageIndex}"]`) ?? null;
 }
 
 function SourceSignLayer({
@@ -133,15 +105,10 @@ function SourceSignLayer({
   );
   const selected = useStore(signStore, (s) => s.selected);
   const layer = useRef<HTMLDivElement>(null);
-  const ghost = useRef<HTMLCanvasElement>(null);
   const [marks, setMarks] = useState<readonly PlacedSignature[]>([]);
   /** The page's revision `marks` were listed at. */
   const [listedAt, setListedAt] = useState(0);
   const [grab, setGrab] = useState<Grab | null>(null);
-  /** The box while it is dragged by the pointer or nudged by the keys. */
-  const [live, setLive] = useState<{ box: Box; keys: boolean } | null>(null);
-  /** A dropped box: being written, then shown until the page has painted it. */
-  const [pending, setPending] = useState<{ box: Box; written: boolean } | null>(null);
   /** Where a press on the page began (a tap places; a drag does not). */
   const press = useRef<{ id: number; x: number; y: number } | null>(null);
   const place: SignPlace = { source: sourceId, index, pageIndex, pageId };
@@ -174,57 +141,31 @@ function SourceSignLayer({
       ?.focus({ preventScroll: true });
   }, [id]);
 
-  // Another signature (or none) selected: what was moving goes.
-  const [idFor, setIdFor] = useState(id);
-  if (idFor !== id) {
-    setIdFor(id);
-    setLive(null);
-    setPending(null);
-  }
-
-  // A written change goes once the page shows it.
-  const written = pending?.written === true;
-  useEffect(() => {
-    if (!written) return;
-    const canvas = pageCanvas(layer.current, pageIndex);
-    const done = () => setPending(null);
-    if (!canvas) {
-      done();
-      return;
-    }
-    const observer = new MutationObserver(() => {
-      if (canvas.dataset.state === 'rendered') done();
-    });
-    observer.observe(canvas, { attributes: true, attributeFilter: ['data-state'] });
-    const timer = window.setTimeout(done, SETTLE_MAX_MS);
-    return () => {
-      observer.disconnect();
-      window.clearTimeout(timer);
-    };
-  }, [written, pageIndex]);
-
   const page: Box = { left: 0, top: 0, width: box.width, height: box.height };
   const base = mine ? cssBox(frame, mine.mark.rect) : null;
-
-  /** The box moves: the first step takes the signature as painted from the page. */
-  const follow = (to: Box, keys = false) => {
-    if (live === null && pending === null && base && ghost.current) {
-      snapshot(ghost.current, pageCanvas(layer.current, pageIndex), box.width, base, dpr);
-    }
-    setLive({ box: to, keys });
-  };
-  const cancel = () => setLive(null);
-  /** The latest drop: an earlier one's outcome does not undo what a later one shows. */
-  const drops = useRef(0);
-  const drop = (to: Box) => {
-    cancel();
-    if (!base || !boxChanged(pending?.box ?? base, to)) return;
-    const n = ++drops.current;
-    setPending({ box: to, written: false });
-    void transformSelected(userRect(frame, to)).then((ok) => {
-      if (drops.current === n) setPending(ok ? { box: to, written: true } : null);
-    });
-  };
+  const rect = mine?.mark.rect;
+  const move = useMove({
+    id,
+    spec:
+      mine && rect
+        ? {
+            source: sourceId,
+            index,
+            piece: { kind: 'annotation', id: mine.mark.id },
+            rect,
+            alone: true,
+            key: `${mine.mark.id}|${revision}|${rect.x} ${rect.y} ${rect.width} ${rect.height}`,
+          }
+        : null,
+    base,
+    frame,
+    page,
+    dpr,
+    sheet: () => pageSheet(layer.current, pageIndex),
+    commit: (to, from) =>
+      from ? nudgeSelected(userOffset(frame, from, to)) : transformSelected(userRect(frame, to)),
+  });
+  const { live, follow, cancel, drop } = move;
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
@@ -244,7 +185,7 @@ function SourceSignLayer({
     event.preventDefault();
     // A drag of the pointer is not interrupted by the keys.
     if (live !== null && !live.keys) return;
-    const from = live?.box ?? pending?.box ?? base;
+    const from = move.shown ?? base;
     follow(keepCentreIn(moveBox(from, offset.dx, offset.dy), page), true);
   };
   // A nudge is one change for each press, however long the key is held.
@@ -293,8 +234,7 @@ function SourceSignLayer({
     });
   };
 
-  const shown = live?.box ?? pending?.box ?? base;
-  const moving = live !== null || pending !== null;
+  const shown = move.shown;
 
   return (
     <div
@@ -337,13 +277,9 @@ function SourceSignLayer({
           />
         ),
       )}
-      <canvas
-        ref={ghost}
-        className={`${styles.ghost} ${styles.signGhost}`}
-        data-sign-ghost=""
-        hidden={!moving || shown === null}
-        style={shown ?? undefined}
-      />
+      {move.moving && shown && move.from ? (
+        <Lifted lift={move.lift} from={move.from} at={shown} dpr={dpr} />
+      ) : null}
       {mine && shown ? (
         <SelectionBox
           key={mine.mark.id}

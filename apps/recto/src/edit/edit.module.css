@@ -247,12 +247,6 @@
   display: none;
 }
 
-/* The image's pixels as painted, moving with the box until the page shows the change. */
-.ghost {
-  position: absolute;
-  pointer-events: none;
-}
-
 /* The file picker behind Add image and Replace: opened by them, never seen. */
 .file {
   display: none;
@@ -282,10 +276,6 @@
 }
 .signTarget:focus-visible {
   box-shadow: 0 0 0 2px var(--accent-mid);
-}
-/* The signature as painted, moving with the box: multiplied, so its paper does not show. */
-.signGhost {
-  mix-blend-mode: multiply;
 }
 
 /* The signature card: the password card's surface, radius and padding (app/shell.module.css,

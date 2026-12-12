@@ -30,6 +30,7 @@ import { applyRedactions, RedactionFailedError } from '../redaction/apply';
 import { withForensicDeps } from '../redaction/engine-session';
 import { computeSaveReceiptOn } from '../redaction/receipt';
 import { verifyRedactedOutput } from '../redaction/verify-output';
+import { Snapshots } from '../image-objects/absence';
 import { createImageEditor, type HostedImageEditor } from '../image-objects/editor';
 import { createTextEditor, type HostedTextEditor } from '../text-edit/editor';
 import { throwIfAborted } from '../pdfium/task-bridge';
@@ -51,6 +52,7 @@ import {
   type PdfiumWorkerConfig,
   type Wire,
 } from './pdfium-protocol';
+import { gateWrites } from './write-gate';
 
 let config: PdfiumWorkerConfig | undefined;
 let inspector: SourceInspector | undefined;
@@ -115,10 +117,13 @@ function getTextEditor(): Promise<HostedTextEditor> {
   return textEditor;
 }
 
+/** The image editor's kept snapshot, told of every write (`gateWrites`, DSN-120). */
+const snapshots = new Snapshots(true);
+
 /** The image editor on the hosted engine; like the text editor, not wrapped in `onSource`. */
 function getImageEditor(): Promise<HostedImageEditor> {
   if (!imageEditor) {
-    const created = host().then((hosted) => createImageEditor(hosted));
+    const created = host().then((hosted) => createImageEditor(hosted, snapshots));
     created.catch(() => {
       if (imageEditor === created) imageEditor = undefined;
     });
@@ -445,6 +450,12 @@ const api: PdfiumWorkerApi = {
       (await getImageEditor()).locateImages(id, pageIndex, withSignal(options, signal)),
     );
   },
+  imageAbsenceAt(id, pageIndex, point, options, abortPort) {
+    return call(abortPort, async (signal) => {
+      const editor = await getImageEditor();
+      return editor.imageAbsenceAt(id, pageIndex, point, withSignal(options, signal));
+    });
+  },
   extractImage(ref, options, abortPort) {
     return call(
       abortPort,
@@ -618,5 +629,7 @@ const api: PdfiumWorkerApi = {
     await current?.destroy();
   },
 };
+
+gateWrites(api, snapshots);
 
 expose(api);

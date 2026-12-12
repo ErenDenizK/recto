@@ -336,6 +336,25 @@ export function transformSelected(to: Rect): Promise<boolean> {
   });
 }
 
+/**
+ * Moves the selected signature by `by` (user space) from where the change before it left it: a
+ * nudge, written once those asked for before it are (`useMove`); one history step.
+ */
+export function nudgeSelected(by: { readonly x: number; readonly y: number }): Promise<boolean> {
+  return serial(async () => {
+    const selected = state.selected;
+    if (selected === null) return false;
+    const { place, mark } = selected;
+    const updated = await updateAnnotations(
+      target(place),
+      [mark.id],
+      (current) => (isPlacedSignature(current) ? moveSignature(current, by.x, by.y) : undefined),
+      { action: 'move' },
+    );
+    return keep(place, updated);
+  });
+}
+
 export function deleteSelected(): Promise<boolean> {
   return serial(async () => {
     const selected = state.selected;

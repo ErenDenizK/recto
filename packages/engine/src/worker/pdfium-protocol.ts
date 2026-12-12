@@ -21,6 +21,7 @@ import type {
   ForensicReport,
   FormField,
   GlyphOutlineSegment,
+  ImageAbsence,
   ImageEditResult,
   InkAnnotation,
   ImageObjectRef,
@@ -311,6 +312,13 @@ export interface PdfiumWorkerApi {
     options: WireCallOptions,
     abortPort?: MessagePort,
   ): Promise<Wire<readonly LocatedImage[]>>;
+  imageAbsenceAt(
+    id: SourceId,
+    pageIndex: number,
+    point: { readonly x: number; readonly y: number },
+    options: WireCallOptions,
+    abortPort?: MessagePort,
+  ): Promise<Wire<ImageAbsence | undefined>>;
   /** The pixels (and original bytes) are transferred to the caller. */
   extractImage(
     ref: ImageObjectRef,

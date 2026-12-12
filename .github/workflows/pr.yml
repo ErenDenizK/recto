@@ -168,7 +168,7 @@ jobs:
   build-smoke:
     name: Build and smoke (Chromium)
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     container:
       image: mcr.microsoft.com/playwright:v1.63.0-noble
       options: --user 1001 --ipc=host --init

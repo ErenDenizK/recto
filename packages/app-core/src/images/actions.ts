@@ -103,6 +103,8 @@ function refusalOf(error: unknown): ImageRefusal {
       return 'stale';
     case 'invalid-replacement':
       return 'unsupported-format';
+    case 'shared-form':
+      return 'shared-form';
     default:
       return 'not-editable';
   }
@@ -271,11 +273,11 @@ export async function addImage(
   if (!prepared.ok) return prepared;
   const { image } = prepared;
   const page = workspaceStore.getState().workspace.sources[target.source]?.pages[target.pageIndex];
-  const rect = placedImageRect(
-    naturalImageSize(image.width, image.height),
-    page?.rotation ?? 0,
-    placed,
-  );
+  const rotation = page?.rotation ?? 0;
+  const size = page?.size ?? { width: 612, height: 792 };
+  const odd = rotation === 90 || rotation === 270;
+  const seen = odd ? { width: size.height, height: size.width } : size;
+  const rect = placedImageRect(naturalImageSize(image.width, image.height, seen), rotation, placed);
   try {
     const created = await createAnnotations(target, [
       imageStampDraft(target.pageIndex, rect, blobOf(image)),

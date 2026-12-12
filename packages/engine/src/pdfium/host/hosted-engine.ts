@@ -41,7 +41,7 @@ import { SourceLocks } from './source-lock';
  * EmbedPDF's `Priority` (the enum is not exported): raw tasks run at CRITICAL by default,
  * ahead of raw renders (HIGH); read-only work may ask for MEDIUM, behind them.
  */
-const RAW_TASK_PRIORITY = { critical: 3, normal: 1 } as const;
+const RAW_TASK_PRIORITY = { critical: 3, render: 2, normal: 1 } as const;
 
 export interface HostedEngineOptions {
   /**
@@ -84,10 +84,12 @@ export interface RawAccessOptions {
    */
   readonly signal?: AbortSignal;
   /**
-   * Queue priority. `critical` (default): ahead of renders, for edits. `normal`: behind
-   * pending renders, with EmbedPDF's own reads, for read-only analysis (craft spec §4.8).
+   * Queue priority. `critical` (default): ahead of renders, for edits. `render`: in turn with
+   * EmbedPDF's page and tile renders, for a render made with raw calls (PF-34). `normal`:
+   * behind pending renders, with EmbedPDF's own reads, for read-only analysis (craft spec
+   * §4.8).
    */
-  readonly priority?: 'critical' | 'normal';
+  readonly priority?: 'critical' | 'render' | 'normal';
 }
 
 export interface HostedEngine {

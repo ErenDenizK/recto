@@ -17,6 +17,9 @@ import { EngineError, type EngineErrorCode } from '../types';
  *   reopen + replay.
  * - `text-clip`: the edit would rewrite a stream that draws text as a clip, which PDFium's
  *   writer drops (PF-29, `text-edit/text-clip.ts`); nothing was changed.
+ * - `shared-form`: the image is in a form the document draws more than once; an edit takes it
+ *   out of the form, so the other places would lose it (DSN-120, `absence.ts`); nothing was
+ *   changed.
  */
 export type ImageEditFailure =
   | 'stale-image'
@@ -24,7 +27,8 @@ export type ImageEditFailure =
   | 'invalid-replacement'
   | 'verification-failed'
   | 'replay-required'
-  | 'text-clip';
+  | 'text-clip'
+  | 'shared-form';
 
 const CODES: Readonly<Record<ImageEditFailure, EngineErrorCode>> = {
   'stale-image': 'internal',
@@ -33,6 +37,7 @@ const CODES: Readonly<Record<ImageEditFailure, EngineErrorCode>> = {
   'verification-failed': 'internal',
   'replay-required': 'unsupported',
   'text-clip': 'unsupported',
+  'shared-form': 'unsupported',
 };
 
 /** An `EngineError` carrying an `ImageEditFailure` reason. */
