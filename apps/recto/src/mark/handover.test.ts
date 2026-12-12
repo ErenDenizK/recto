@@ -109,7 +109,6 @@ describe('at pen-up', () => {
         if (!ink) throw new Error('nothing committed');
         const committed = ink.path.map((p) => userToCss(frame, p));
         const distance = apart(live, committed);
-        console.info(`pen ${pointerType} ${name}: ${distance.toFixed(3)} CSS px`);
         expect(distance).toBeLessThan(bound);
       });
     }
@@ -119,7 +118,6 @@ describe('at pen-up', () => {
       const { live, handed } = draw('mouse', scale);
       const committed = highlighterPath(handed, frame, 12, dpr).map((p) => userToCss(frame, p));
       const distance = apart(live, committed);
-      console.info(`highlighter ${name}: ${distance.toFixed(3)} CSS px`);
       expect(distance).toBeLessThan(bound);
     });
   }
