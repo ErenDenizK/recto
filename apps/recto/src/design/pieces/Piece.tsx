@@ -144,6 +144,7 @@ export function Piece(props: PieceProps) {
     layer: props.layer ?? 0,
     step: (dt: number) => motion.stepLive(dt),
     part: (tone: Tone) => motion.partLive(tone),
+    finish: () => motion.finish(),
   }));
 
   // The frame loop reads the piece as it is now: its element, fills and props.
@@ -425,6 +426,16 @@ class PieceMotion {
     this.laid = true;
   }
 
+  /** Ends every motion where it is going, at once (a stroke's press, DSN-119). */
+  finish(): void {
+    for (const s of [this.cx, this.cy, this.hw, this.hh, this.pressed, this.light, this.bud]) {
+      s.jump(s.target);
+    }
+    for (const p of this.pucks) p.at.jump(p.at.target);
+    for (const f of [this.budFade, this.presence, this.passing]) f.x = f.target;
+    this.reveal = 1;
+  }
+
   setPresent(on: boolean): void {
     if (!this.hasPresence) {
       this.hasPresence = true;
@@ -678,6 +689,7 @@ function leave(
       return moving;
     },
     part: (tone) => motion.partLive(tone),
+    finish: () => motion.finish(),
   });
   passages.leave(arrival.passage, motion, end);
 }

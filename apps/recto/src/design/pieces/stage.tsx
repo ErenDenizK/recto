@@ -75,6 +75,8 @@ export interface GlassEntry {
   step(dt: number): boolean;
   /** This frame's glass, or null when it shows nothing. */
   part(tone: Tone): GlassPart | null;
+  /** Ends its motion where it is going, at once. */
+  finish?(): void;
 }
 
 interface StageApi {
@@ -275,10 +277,19 @@ export function Stage({
       loop.pointer.leave();
       loop.wake();
     };
+    // A press that starts a stroke on a page (pen, highlighter, eraser, a shape's drag) ends
+    // every piece's motion at once, as it puts the light out: the stroke's first frames draw its
+    // ink, not the glass of a pill still turning (DSN-119).
+    const press = (e: PointerEvent) => {
+      if (e.target instanceof Element && e.target.closest('[data-mark-layer], [data-shapes-layer]'))
+        loop.finish();
+    };
+    el.addEventListener('pointerdown', press, { capture: true, passive: true });
     el.addEventListener('pointermove', move, { passive: true });
     el.addEventListener('pointerdown', move, { passive: true });
     el.addEventListener('pointerleave', leave);
     return () => {
+      el.removeEventListener('pointerdown', press, { capture: true });
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerdown', move);
       el.removeEventListener('pointerleave', leave);
@@ -452,6 +463,12 @@ class FrameLoop {
 
   settled(): boolean {
     return this.raf === 0 && !this.moving;
+  }
+
+  /** Ends every piece's motion at once and draws the glass once, where they were going. */
+  finish(): void {
+    for (const e of this.entries) e.finish?.();
+    this.wake();
   }
 
   private tick = (now: number): void => {
