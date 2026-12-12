@@ -46,6 +46,17 @@ lane's result is known and reads the table every Saturday (`working.md`, rule 7)
 | 2026-12-11 | Write at leaving (#236) | builder | 279K | 71 | Merged after review and one fix. |
 | 2026-12-11 | Review of the write at leaving | builder | 85K | 5 | One blocker, reproduced: a leave write could name a source already swept. |
 | 2026-12-11 | Find (#237) | builder | 319K | 42 | Merged. |
+| 2026-12-11 | Known flaws of the interface (#239) | builder | 304K | 58 | Merged. Edit note to the bottom band, one refusal line per page, find searches again, the name-block test reads frame time. |
+| 2026-12-11 | Session flaws (#240) and its review | builder | 241K + 124K | n/a | Merged. Takeover at restore, write after 0.1 s of quiet (PF-31). The lost reload change was not reproduced. |
+| 2026-12-11 | Image tool (#241) | builder | 365K | 52 | Merged. The lead formatted a spec with the wrong formatter and had to redo it. |
+| 2026-12-11 | Links and print (#242) | builder | 339K | 58 | Merged. Print as page images after measuring (PF-32). |
+| 2026-12-12 | Sign tool (#243) | builder | 89K (after a context summary) | 50 | Merged. Typed face not shipped; marker left for the next lane. |
+| 2026-12-12 | Pen, highlighter, eraser (#244) | builder | 307K | 64 | Merged. First-stroke stall found, cause left open. |
+| 2026-12-12 | Text style probe | builder | 258K | 23 | No code. Colour and synthetic bold and slant are truthful; size is not. |
+| 2026-12-12 | Select and text box (#245), its review and CI fix | builder | 504K + 60K + 180K | 110 | Merged. CI was red on a text measure that passed locally: CI hints text. Found from an evidence line printed by the test. |
+| 2026-12-12 | Second round of flaws (#246) | builder | 83K (after a context summary) | 76 | Merged. Pen stall cause found by trace: glass fade plus canvas setup. |
+| 2026-12-12 | Shapes (#247) | builder | 247K | 27 | Merged. |
+| 2026-12-12 | Paragraph style (#248) and its review | builder | 333K + 78K | 53 | Merged after two review fixes. The maker stopped after the engine thinking time was up; resumed for the interface. |
 
 Lanes run earlier on 2026-12-10 (scaffold #201, brand lab, feature table, glass study and spike,
 port plan, decisions docs) were not recorded per lane.

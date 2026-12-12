@@ -36,14 +36,40 @@ full rows.
   (#232), save, the session at launch and the more menu (#234, #235), find (#237). An edit on
   a page that holds a text clip is refused, because the engine's writer loses the clip (#233,
   PF-29); a change made just before the page is left is kept (#236, PF-30).
-- Not built yet: pen and markup (their own round with the owner on a tablet), images, signing,
-  print, outline and links, a replacement sample document (the present one has grain, and its
-  cover and last page cannot be edited under PF-29).
-- Known and open: a write while a restore replays its edits can list the session twice
-  (PF-30); find's marks are not searched again after a text edit; the e2e "the name block
-  becomes a piece by moving, never by a jump" fails under load (cause not established);
-  redaction and removing an OCR layer are not guarded by PF-29 (neither is in the new app);
-  nothing has run on a real tablet, a real GPU, Safari or Firefox.
+- The edit mode holds every tool of phases 3 to 5 (the night of 2026-12-11, lanes #239 to
+  #248): images (#241, DSN-112), signing (#243, DSN-114), pen, highlighter and eraser (#244,
+  DSN-115), select and text box (#245, DSN-116), shapes (#247, DSN-117), and colour, bold and
+  italic for an open paragraph (#248, DSN-118, PF-33). Links work while reading and the
+  document prints from the more menu (#242, DSN-113, PF-32). Two rounds of known flaws were
+  closed (#239, #240 with PF-31, #246). The owner has seen none of these screens yet.
+- Not built yet: an outline panel, find and replace, changing text size or font (the writer
+  cannot do size truthfully yet; measured), initials on every page, form filling (PRD-45), a
+  replacement sample document (the present one stays for now, by the owner's word; its cover
+  and last page cannot be edited under PF-29).
+- Known and open:
+  - Edit text: right after two redos the first press on a paragraph opened no editor (seen in
+    `e2e/edit-style.spec.ts`, which presses again and so hides it); cause not established.
+  - Session: a page moved just before a reload was lost once in a full e2e run at four workers
+    and never again in 40 repeats; cause not established. A crash can still lose the last
+    0.1 to 1.8 s (PF-31).
+  - Print is raster (PF-32): 150 dpi, down to 72 dpi on a 500-page file; nothing shows while
+    pages are prepared.
+  - Signing: the typed signature's face does not ship, so a typed signature draws in a fallback
+    italic; signatures placed before the marker of #245 count as pictures.
+  - Marks: a moved mark shows at its old place until the page repaints, and the Delete pill
+    does not follow it until the page scrolls; a line resizes by its box, not its ends; shapes
+    resize only from the corners; on a page with `/Rotate` a text box being typed stays upright.
+  - Pen: the highlighter's ends are round (the engine writes round caps); one-finger scrolling
+    under a drawing tool has no fling; the first-stroke latency check in `e2e/pen.spec.ts` is
+    timing-based.
+  - Paragraph style: "ours" is recognised by its shape, not remembered; the bold is a stroke
+    and the italic a slant.
+  - An image being dragged veils its old place in paper colour; the engine cannot render a
+    page without one object.
+  - Redaction and removing an OCR layer are not guarded by PF-29 (neither is in the new app).
+  - Nothing has run on a real tablet, a real stylus, a real GPU, a real printer, Safari or
+    Firefox. CI's Chromium hints text and the local one does not: a text measure proven only
+    locally is not proven (#245).
 - Approved by the owner: the frame, side rail with glass (DSN-102).
 
 ## Left for the interface lanes
