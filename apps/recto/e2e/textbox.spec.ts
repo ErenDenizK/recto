@@ -6,6 +6,9 @@
  * box is dropped; the pill's ink and size are kept with the pen's; the box comes back after a
  * reload and is a free-text annotation of that text, colour, size and rect in the saved file.
  *
+ * While a box over an image moves, its old place shows the page without it (the image under,
+ * no text: PF-34) and the box's own lines move, nothing of the image with them.
+ *
  * The selection box says what it holds: `data-mark-text`, `data-mark-style` (colour, size) and
  * `data-mark-rect` (points).
  */
@@ -457,6 +460,80 @@ test('the pill’s ink and size are kept, and the box is in the saved file after
   await expect(selection(page)).toHaveAttribute('data-mark-style', '#1760EE 20');
   const reopened = await rectOf(page);
   for (const [i, v] of reopened.entries()) expect(Math.abs(v - (rect[i] ?? 0))).toBeLessThan(0.2);
+});
+
+/** A Letter page holding one pale yellow image (72..540 × 400..700 pt) and nothing else. */
+function imagePdf(): Buffer {
+  const content = 'q 468 0 0 300 72 400 cm /Im1 Do Q';
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R ' +
+      '/Resources << /XObject << /Im1 5 0 R >> >> >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    '<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB ' +
+      '/BitsPerComponent 8 /Filter /ASCIIHexDecode /Length 25 >>\nstream\n' +
+      'FFE678FFE678FFE678FFE678>\nendstream',
+  ];
+  let out = '%PDF-1.7\n';
+  const offsets: number[] = [];
+  objects.forEach((body, i) => {
+    offsets.push(out.length);
+    out += `${i + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const at of offsets) out += `${String(at).padStart(10, '0')} 00000 n \n`;
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, 'latin1');
+}
+
+test('a box over an image moves alone: its old place shows the image without its text', async ({
+  page,
+}) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Open the sample' }).waitFor();
+  await drop(page, 'image.pdf', imagePdf());
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await chooseTextBox(page);
+  await tapPage(page, 0.3, 0.25);
+  await page.keyboard.type('Merhaba');
+  await tapPage(page, 0.5, 0.8);
+  await committed(page);
+  await expect(canvasOf(page)).toHaveAttribute('data-state', 'rendered');
+
+  const box = await selection(page).boundingBox();
+  if (!box) throw new Error('No box');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 50, { steps: 8 });
+  const under = page.locator('[data-lift-under] canvas');
+  await expect(under).toHaveCount(1);
+  // The box's lines are drawn by the box itself; no render of it moves.
+  await expect(page.locator('[data-lift-thing]')).toHaveCount(0);
+  await expect(page.locator('[data-textbox-lines]')).toBeVisible();
+
+  // The old place is the image and no text; the text is where the box is now.
+  const shown = await under.evaluate((canvas: HTMLCanvasElement) => {
+    const g = canvas.getContext('2d');
+    if (!g) throw new Error('no 2d');
+    const data = g.getImageData(0, 0, canvas.width, canvas.height).data;
+    let dark = 0;
+    let yellow = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const [r = 0, gr = 0, b = 0] = [data[i], data[i + 1], data[i + 2]];
+      if (r < 100 && gr < 100 && b < 100) dark++;
+      else if (r > 230 && gr > 200 && b < 160) yellow++;
+    }
+    return { dark, yellow, all: data.length / 4 };
+  });
+  expect(shown.dark).toBe(0);
+  expect(shown.yellow / shown.all).toBeGreaterThan(0.5);
+  const moved = await selection(page).boundingBox();
+  if (!moved) throw new Error('No box');
+  expect(inkOf(await pixels(page, moved)).count).toBeGreaterThan(20);
+  await page.mouse.up();
+  await expect(page.locator('[data-lift-under]')).toHaveCount(0, { timeout: 20_000 });
 });
 
 test.describe('on a tablet', () => {

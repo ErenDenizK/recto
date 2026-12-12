@@ -6,28 +6,29 @@
  *   from its two sides instead, its lines flowing again (`reflow`), its other handles not shown.
  * - **Keys.** Arrows nudge by 1 pt (Shift: 10), one change for each press, however long it is
  *   held; Delete or Backspace deletes; Escape deselects. Each change is one history step.
- * - **While it moves** a copy of the mark as painted moves in the box (multiplied, so the paper
- *   around it does not show), or, for a text box, its text set again at the box's width; it
+ * - **While it moves** the mark itself moves in the box and its old place shows the page
+ *   without it (`lift/`, PF-34): the engine's render of the mark alone, or what its owner draws
+ *   instead (`ghost`: a text box's text set again at the box's width, a shape's outline). It
  *   stays where it was dropped until the page has painted the change, so nothing jumps back.
  * - **A tap** on the box (a press that did not drag) is `onTap`'s: the text box tool opens the
  *   box's text again.
  */
 import { cssBoxToUser } from '@pdf-editor/app-core/annotations';
-import { boxChanged, moveBox, nudgeOffset } from '@pdf-editor/app-core/images';
+import { getEngineService } from '@pdf-editor/app-core/engine';
+import { moveBox, nudgeOffset } from '@pdf-editor/app-core/images';
 import type { Box, PageFrame } from '@pdf-editor/app-core/viewer';
+import type { SourceId } from '@pdf-editor/app-core/workspace';
 import type { Annotation } from '@pdf-editor/engine';
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useSyncExternalStore } from 'react';
 
-import styles from '../edit/edit.module.css';
 import { cssBox } from '../edit/geometry';
 import { type Grab, SelectionBox } from '../edit/SelectionBox';
 import { keepCentreIn } from '../edit/selection';
 import { m } from '../i18n';
+import { Lifted } from '../lift/Lifted';
+import { useMove } from '../lift/useMove';
 import { type MarkKind, sizingOf } from './kinds';
 import { deleteSelected, deselectMark, type Rect } from './state';
-
-/** A dropped change waits at most this long for the page to paint it. */
-const SETTLE_MAX_MS = 2000;
 const ARROWS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
 const KEYS =
   'ArrowLeft ArrowRight ArrowUp ArrowDown Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown Delete Backspace Escape';
@@ -39,42 +40,9 @@ export function userRect(frame: PageFrame, box: Box): Rect {
   return { x: q(r.x), y: q(r.y), width: q(r.width), height: q(r.height) };
 }
 
-/** The painted page canvas beside `layer`. */
-function pageCanvas(layer: HTMLElement | null, pageIndex: number): HTMLCanvasElement | null {
-  return (
-    layer?.parentElement?.querySelector<HTMLCanvasElement>(
-      `[data-page-index="${pageIndex}"] canvas[data-layer="page"]`,
-    ) ?? null
-  );
-}
-
-/** Copies the part `region` (CSS px of the page, `pageWidth` wide) of the painted page. */
-function snapshot(
-  ghost: HTMLCanvasElement,
-  canvas: HTMLCanvasElement | null,
-  pageWidth: number,
-  region: Box,
-  dpr: number,
-): void {
-  const g = ghost.getContext('2d');
-  if (!canvas || canvas.width === 0 || pageWidth <= 0 || !g) return;
-  const k = canvas.width / pageWidth;
-  ghost.width = Math.max(1, Math.round(region.width * dpr));
-  ghost.height = Math.max(1, Math.round(region.height * dpr));
-  g.drawImage(
-    canvas,
-    region.left * k,
-    region.top * k,
-    region.width * k,
-    region.height * k,
-    0,
-    0,
-    ghost.width,
-    ghost.height,
-  );
-}
-
 export interface MarkBoxProps {
+  readonly source: SourceId;
+  readonly index: number;
   readonly mark: Annotation;
   readonly kind: MarkKind;
   readonly pageIndex: number;
@@ -85,7 +53,7 @@ export interface MarkBoxProps {
   readonly grab: Grab | null;
   /** A text box's box at a new width: its height from its lines. */
   readonly reflow?: (box: Box) => Box;
-  /** What moves in the box instead of the painted copy (a text box's text). */
+  /** What moves in the box instead of the mark's render (a text box's text, a shape). */
   readonly ghost?: (box: Box) => ReactNode;
   /** Writes the dropped box (user space); resolves to whether it was written. */
   readonly transform: (to: Rect, sized: boolean) => Promise<boolean>;
@@ -93,6 +61,8 @@ export interface MarkBoxProps {
 }
 
 export function MarkBox({
+  source,
+  index,
   mark,
   kind,
   pageIndex,
@@ -105,67 +75,53 @@ export function MarkBox({
   transform,
   onTap,
 }: MarkBoxProps) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  /** The box while it is dragged by the pointer or nudged by the keys. */
-  const [live, setLive] = useState<{ box: Box; keys: boolean } | null>(null);
-  /** A dropped box: being written, then shown until the page has painted it. */
-  const [pending, setPending] = useState<{ box: Box; written: boolean } | null>(null);
+  const anchor = useRef<HTMLSpanElement>(null);
+  const service = getEngineService();
+  const revision = useSyncExternalStore(service.subscribeRevisions, () =>
+    service.pageRevision(source, index),
+  );
   /** The last press dragged (its click is no tap). */
   const dragged = useRef(false);
   const base = cssBox(frame, mark.rect);
   const width = sizingOf(kind) === 'width';
+  const r = mark.rect;
+  const move = useMove({
+    id: mark.id,
+    spec: {
+      source,
+      index,
+      piece: { kind: 'annotation', id: mark.id },
+      rect: r,
+      alone: drawn === undefined,
+      key: `${mark.id}|${revision}|${r.x} ${r.y} ${r.width} ${r.height}`,
+    },
+    base,
+    frame,
+    page,
+    dpr,
+    sheet: () =>
+      anchor.current?.parentElement?.parentElement?.querySelector(
+        `[data-page-index="${pageIndex}"]`,
+      ) ?? null,
+    shape: (to) => (reflow && to.width !== base.width ? reflow(to) : to),
+    commit: (box) => {
+      const sized =
+        Math.abs(box.width - base.width) > 0.01 || Math.abs(box.height - base.height) > 0.01;
+      return transform(userRect(frame, box), sized);
+    },
+  });
+  const { live, cancel, drop } = move;
 
   // A new selection takes the keyboard (arrows, Delete, Escape).
   useEffect(() => {
-    canvas.current?.parentElement
+    anchor.current?.parentElement
       ?.querySelector<HTMLElement>('[data-selection-box]')
       ?.focus({ preventScroll: true });
   }, []);
 
-  // A written change goes once the page shows it.
-  const written = pending?.written === true;
-  useEffect(() => {
-    if (!written) return;
-    const painted = pageCanvas(canvas.current?.parentElement ?? null, pageIndex);
-    const done = () => setPending(null);
-    if (!painted) {
-      done();
-      return;
-    }
-    const observer = new MutationObserver(() => {
-      if (painted.dataset.state === 'rendered') done();
-    });
-    observer.observe(painted, { attributes: true, attributeFilter: ['data-state'] });
-    const timer = window.setTimeout(done, SETTLE_MAX_MS);
-    return () => {
-      observer.disconnect();
-      window.clearTimeout(timer);
-    };
-  }, [written, pageIndex]);
-
-  /** The box moves: the first step takes the mark as painted from the page. */
   const follow = (to: Box, keys = false) => {
     dragged.current = true;
-    if (live === null && pending === null && canvas.current && !drawn) {
-      const layer = canvas.current.parentElement;
-      snapshot(canvas.current, pageCanvas(layer, pageIndex), page.width, base, dpr);
-    }
-    setLive({ box: reflow && to.width !== base.width ? reflow(to) : to, keys });
-  };
-  const cancel = () => setLive(null);
-  /** The latest drop: an earlier one's outcome does not undo what a later one shows. */
-  const drops = useRef(0);
-  const drop = (to: Box) => {
-    cancel();
-    const box = reflow && to.width !== base.width ? reflow(to) : to;
-    if (!boxChanged(pending?.box ?? base, box)) return;
-    const n = ++drops.current;
-    setPending({ box, written: false });
-    const sized =
-      Math.abs(box.width - base.width) > 0.01 || Math.abs(box.height - base.height) > 0.01;
-    void transform(userRect(frame, box), sized).then((ok) => {
-      if (drops.current === n) setPending(ok ? { box, written: true } : null);
-    });
+    move.follow(to, keys);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -185,7 +141,7 @@ export function MarkBox({
     event.preventDefault();
     // A drag of the pointer is not interrupted by the keys.
     if (live !== null && !live.keys) return;
-    const from = live?.box ?? pending?.box ?? base;
+    const from = move.shown ?? base;
     follow(keepCentreIn(moveBox(from, offset.dx, offset.dy), page), true);
   };
   // A nudge is one change for each press, however long the key is held.
@@ -196,19 +152,21 @@ export function MarkBox({
     if (live?.keys) drop(live.box);
   };
 
-  const shown = live?.box ?? pending?.box ?? base;
-  const moving = live !== null || pending !== null;
+  const shown = move.shown ?? base;
 
   return (
     <>
-      <canvas
-        ref={canvas}
-        className={`${styles.ghost} ${styles.signGhost}`}
-        data-mark-ghost=""
-        hidden={!moving || drawn !== undefined}
-        style={shown}
-      />
-      {moving && drawn ? drawn(shown) : null}
+      <span ref={anchor} hidden />
+      {move.moving && move.from ? (
+        <Lifted
+          lift={move.lift}
+          from={move.from}
+          at={shown}
+          dpr={dpr}
+          multiply={kind === 'highlighter'}
+          drawn={drawn?.(shown)}
+        />
+      ) : null}
       <SelectionBox
         box={shown}
         limit={page}

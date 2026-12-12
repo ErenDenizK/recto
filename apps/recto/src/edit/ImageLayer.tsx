@@ -10,18 +10,16 @@
  *   moves, a corner resizes keeping the ratio, a side stretches. Arrow keys nudge by 1 pt
  *   (Shift: 10), one change for each press, however long it is held; Delete or Backspace
  *   deletes; Escape deselects. Each change is one history step (`images.ts`).
- * - **While it moves** a copy of the image's pixels, taken from the page as painted (its sharp
- *   tiles over the whole-page bitmap), moves in the box, and stays where it was dropped until the
- *   page and its tiles have painted the change (`whenPainted`), so the image never jumps back in
- *   between. Its old place is veiled with the paper's colour, not quite opaque: the page does not
- *   say what lies under an image, so the veil does not claim the place is blank, and the image
- *   reads as moved, not copied (lane Q2).
+ * - **While it moves** the image itself moves in the box and its old place shows the page
+ *   without it, both rendered by the engine when it is selected (`lift/`, PF-34): nothing that
+ *   lies over or under it moves with it. It stays where it was dropped until the page and its
+ *   tiles have painted the change (`whenPainted`), so it never jumps back in between.
  * - **PF-29.** A page whose text keeps a clip (the text tool's whole-page refusal) offers no
  *   images: the engine refuses to rewrite it. The pill says why once (`ImagePiece`).
  */
 import { cssBoxToUser } from '@pdf-editor/app-core/annotations';
 import { getEngineService } from '@pdf-editor/app-core/engine';
-import { boxChanged, moveBox, nudgeOffset, type PageImage } from '@pdf-editor/app-core/images';
+import { moveBox, nudgeOffset, type PageImage, pieceOf } from '@pdf-editor/app-core/images';
 import type { Box } from '@pdf-editor/app-core/viewer';
 import {
   activeDocument,
@@ -39,8 +37,9 @@ import {
 } from 'react';
 
 import { m } from '../i18n';
+import { Lifted } from '../lift/Lifted';
+import { useMove } from '../lift/useMove';
 import type { PageOverlayProps } from '../reader/overlay';
-import { whenPainted } from '../mark/draw';
 import { useStore } from '../reader/use-store';
 import styles from './edit.module.css';
 import { cssBox, cssToUser } from './geometry';
@@ -61,8 +60,6 @@ import { keepCentreIn } from './selection';
 import { pageTargets } from './state';
 import { pageRefusal } from './targets';
 
-/** The old place while the image moves: the paper, not quite opaque (lane Q2). */
-const VEIL = { background: 'var(--paper)', opacity: 0.9 } as const;
 const ARROWS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
 const KEYS =
   'ArrowLeft ArrowRight ArrowUp ArrowDown Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown Delete Backspace Escape';
@@ -88,63 +85,6 @@ function pageSheet(layer: HTMLElement | null, pageIndex: number): Element | null
   return layer?.parentElement?.querySelector(`[data-page-index="${pageIndex}"]`) ?? null;
 }
 
-/**
- * Copies the part `region` (CSS px of the page, `pageWidth` wide) of the page as painted into
- * `ghost`, at `dpr`: the whole-page bitmap, then each painted tile over it, sharper where the
- * page is zoomed in. Every canvas is placed by its box on screen against the layer's.
- */
-function snapshot(
-  ghost: HTMLCanvasElement,
-  layer: HTMLElement | null,
-  pageIndex: number,
-  pageWidth: number,
-  region: Box,
-  dpr: number,
-): void {
-  const g = ghost.getContext('2d');
-  const sheet = pageSheet(layer, pageIndex);
-  if (!layer || !sheet || pageWidth <= 0 || !g) return;
-  const at = layer.getBoundingClientRect();
-  if (at.width <= 0) return;
-  // CSS px of the page a CSS px on screen (the stage may be scaled).
-  const k = pageWidth / at.width;
-  ghost.width = Math.max(1, Math.round(region.width * dpr));
-  ghost.height = Math.max(1, Math.round(region.height * dpr));
-  const out = ghost.width / region.width;
-  const painted = [
-    ...sheet.querySelectorAll<HTMLCanvasElement>('canvas[data-layer="page"]'),
-    ...sheet.querySelectorAll<HTMLCanvasElement>(
-      'canvas[data-layer="tile"][data-state="rendered"]',
-    ),
-  ];
-  for (const canvas of painted) {
-    if (canvas.width === 0) continue;
-    const r = canvas.getBoundingClientRect();
-    const left = (r.left - at.left) * k;
-    const top = (r.top - at.top) * k;
-    const width = r.width * k;
-    const height = r.height * k;
-    const x1 = Math.max(left, region.left);
-    const y1 = Math.max(top, region.top);
-    const x2 = Math.min(left + width, region.left + region.width);
-    const y2 = Math.min(top + height, region.top + region.height);
-    if (x2 <= x1 || y2 <= y1 || width <= 0 || height <= 0) continue;
-    const sx = canvas.width / width;
-    const sy = canvas.height / height;
-    g.drawImage(
-      canvas,
-      (x1 - left) * sx,
-      (y1 - top) * sy,
-      (x2 - x1) * sx,
-      (y2 - y1) * sy,
-      (x1 - region.left) * out,
-      (y1 - region.top) * out,
-      (x2 - x1) * out,
-      (y2 - y1) * out,
-    );
-  }
-}
-
 function SourceImageLayer({
   sourceId,
   pageId,
@@ -160,18 +100,11 @@ function SourceImageLayer({
   );
   const selected = useStore(imageStore, (s) => s.selected);
   const layer = useRef<HTMLDivElement>(null);
-  const ghost = useRef<HTMLCanvasElement>(null);
   const [images, setImages] = useState<readonly PageImage[]>([]);
   /** The page's revision `images` were listed at. */
   const [listedAt, setListedAt] = useState(0);
   const [blocked, setBlocked] = useState(false);
   const [grab, setGrab] = useState<Grab | null>(null);
-  /** The box while it is dragged by the pointer or nudged by the keys. */
-  const [live, setLive] = useState<{ box: Box; keys: boolean } | null>(null);
-  /** A dropped box: being written, then shown until the page has painted it. */
-  const [pending, setPending] = useState<{ box: Box; written: boolean } | null>(null);
-  /** Where the image was when it began to move: veiled until the page shows it gone. */
-  const [veil, setVeil] = useState<Box | null>(null);
   const place: ImagePlace = { source: sourceId, index, pageIndex, pageId };
 
   // The page's images at its current revision, and whether its text keeps a clip (PF-29).
@@ -221,44 +154,30 @@ function SourceImageLayer({
       ?.focus({ preventScroll: true });
   }, [key]);
 
-  // Another image (or none) selected: what was moving goes.
-  const [keyFor, setKeyFor] = useState(key);
-  if (keyFor !== key) {
-    setKeyFor(key);
-    setLive(null);
-    setPending(null);
-  }
-
-  // A written change goes once the page and its tiles show it.
-  const written = pending?.written === true;
-  useEffect(() => {
-    if (!written) return;
-    return whenPainted(pageSheet(layer.current, pageIndex), () => setPending(null));
-  }, [written, pageIndex]);
-
   const page: Box = { left: 0, top: 0, width: box.width, height: box.height };
   const base = mine ? cssBox(frame, mine.image.bounds) : null;
-
-  /** The box moves: the first step takes the image's pixels from the page as painted. */
-  const follow = (to: Box, keys = false) => {
-    if (live === null && pending === null && base && ghost.current) {
-      snapshot(ghost.current, layer.current, pageIndex, box.width, base, dpr);
-      setVeil(base);
-    }
-    setLive({ box: to, keys });
-  };
-  const cancel = () => setLive(null);
-  /** The latest drop: an earlier one's outcome does not undo what a later one shows. */
-  const drops = useRef(0);
-  const drop = (to: Box) => {
-    cancel();
-    if (!base || !boxChanged(pending?.box ?? base, to)) return;
-    const id = ++drops.current;
-    setPending({ box: to, written: false });
-    void transformSelected(userRect(frame, to)).then((ok) => {
-      if (drops.current === id) setPending(ok ? { box: to, written: true } : null);
-    });
-  };
+  const bounds = mine?.image.bounds;
+  const move = useMove({
+    id: key,
+    spec:
+      mine && bounds
+        ? {
+            source: sourceId,
+            index,
+            piece: pieceOf(mine.image),
+            rect: bounds,
+            alone: true,
+            key: `${mine.image.key}|${revision}|${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`,
+          }
+        : null,
+    base,
+    frame,
+    page,
+    dpr,
+    sheet: () => pageSheet(layer.current, pageIndex),
+    commit: (to) => transformSelected(userRect(frame, to)),
+  });
+  const { live, follow, cancel, drop } = move;
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
@@ -278,7 +197,7 @@ function SourceImageLayer({
     event.preventDefault();
     // A drag of the pointer is not interrupted by the keys.
     if (live !== null && !live.keys) return;
-    const from = live?.box ?? pending?.box ?? base;
+    const from = move.shown ?? base;
     follow(keepCentreIn(moveBox(from, offset.dx, offset.dy), page), true);
   };
   // A nudge is one change for each press, however long the key is held.
@@ -300,8 +219,7 @@ function SourceImageLayer({
     pick(image);
   };
 
-  const shown = live?.box ?? pending?.box ?? base;
-  const moving = live !== null || pending !== null;
+  const shown = move.shown;
 
   return (
     <div
@@ -331,16 +249,9 @@ function SourceImageLayer({
           />
         ),
       )}
-      {moving && veil ? (
-        <div className={styles.ghost} data-image-veil="" style={{ ...veil, ...VEIL }} />
+      {move.moving && shown && move.from ? (
+        <Lifted lift={move.lift} from={move.from} at={shown} dpr={dpr} />
       ) : null}
-      <canvas
-        ref={ghost}
-        className={styles.ghost}
-        data-image-ghost=""
-        hidden={!moving || shown === null}
-        style={shown ?? undefined}
-      />
       {mine && shown ? (
         <SelectionBox
           key={mine.image.key}

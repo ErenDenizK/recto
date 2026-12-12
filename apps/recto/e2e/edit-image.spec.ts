@@ -1,8 +1,9 @@
 /**
  * The image tool (DSN-112), against the built app: the rail's image tool outlines a page's
  * images; one is selected, moved, resized from a corner (its ratio kept) and a side, nudged,
- * deleted, each one undo step, its old place veiled while it moves; a picture is added centred on the page in view and selected,
- * then given new pixels; a refused file is said in the pill and changes nothing; a change comes
+ * deleted, each one undo step; while it moves the image alone moves and its old place shows the
+ * page without it (PF-34), sharp at 300 % mid-resize; a picture is added centred on the page in
+ * view and selected, then given new pixels; a refused file is said in the pill and changes nothing; a change comes
  * back after a reload and is in the saved file; a page that keeps a text clip offers no image
  * (PF-29); on a tablet a finger moves the selected image without scrolling, and scrolls the page
  * from one not selected.
@@ -18,6 +19,8 @@ import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
 /** Headless Chromium draws WebGL2 through SwiftShader. */
 const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const FIXTURE = new URL('../../../test/fixtures/images.pdf', import.meta.url);
+/** Screenshots of the checks, for the lead to look at (not compared). */
+const SHOTS = process.env.LIFT_SHOTS ?? 'test-results/lift';
 
 test.use({
   launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
@@ -43,6 +46,8 @@ const targets = (page: Page, index = 0) =>
 const selection = (page: Page) => page.locator('[data-selection-box]');
 const undo = (page: Page) => rail(page).getByRole('button', { name: 'Undo', exact: true });
 const redo = (page: Page) => rail(page).getByRole('button', { name: 'Redo', exact: true });
+const under = (page: Page) => page.locator('[data-lift-under]');
+const thing = (page: Page) => page.locator('[data-lift-thing]');
 const canvasOf = (page: Page, index = 0) =>
   page.locator(`[data-page-index="${index}"] canvas[data-layer="page"]`);
 
@@ -175,18 +180,24 @@ test('an image is selected, moved, resized, nudged and deleted, each one undo st
     const rect = document.querySelector('[data-selection-box]')?.getAttribute('data-image-rect');
     return (box?.width ?? 0) / Number(rect?.split(' ')[2] ?? 1);
   });
-  // While it moves, its old place is veiled with the paper; the veil goes with the drop's paint.
+  // While it moves, its old place shows the page without it and the image itself moves; both
+  // go with the drop's paint.
   const from = await selection(page).boundingBox();
   if (!from) throw new Error('No box');
   const grip = await centreOf(selection(page));
   await page.mouse.move(grip.x, grip.y);
   await page.mouse.down();
   await page.mouse.move(grip.x + 60, grip.y + 40, { steps: 8 });
-  const veil = page.locator('[data-image-veil]');
-  await expect(veil).toBeVisible();
-  expect(await veil.boundingBox()).toEqual(from);
+  await expect(under(page)).toBeVisible();
+  const old = await under(page).boundingBox();
+  // On the page's pixel grid, a device pixel wider on each side.
+  expect(old && Math.abs(old.x - from.x) <= 2 && Math.abs(old.width - from.width) <= 4).toBe(true);
+  await expect(thing(page)).toHaveAttribute('data-drawn', '');
+  expect(await thing(page).boundingBox()).toEqual({ ...from, x: from.x + 60, y: from.y + 40 });
+  await expect(page.locator('[data-lift-veil]')).toHaveCount(0);
   await page.mouse.up();
-  await expect(veil).toHaveCount(0, { timeout: 20_000 });
+  await expect(under(page)).toHaveCount(0, { timeout: 20_000 });
+  await expect(thing(page)).toHaveCount(0);
   const moved = [
     (start[0] ?? 0) + 60 / scale,
     (start[1] ?? 0) - 40 / scale,
@@ -329,6 +340,291 @@ test('a page that keeps a text clip offers no image and says why (PF-29)', async
   await expect(choices(page)).toHaveCount(0);
   await expect(targets(page)).toHaveCount(0);
 });
+
+/**
+ * A Letter page with a red bar, a blue image over part of it (100..300 × 480..630 pt) and the
+ * word OVER in black over the image: what lies under and over the image while it moves.
+ */
+function overlapPdf(): Buffer {
+  const content = [
+    'q 1 0 0 rg 80 470 300 40 re f Q',
+    'q 200 0 0 150 100 480 cm /Im1 Do Q',
+    'BT /F1 40 Tf 0 g 110 560 Td (OVER) Tj ET',
+  ].join('\n');
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R ' +
+      '/Resources << /XObject << /Im1 5 0 R >> /Font << /F1 6 0 R >> >> >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    '<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB ' +
+      '/BitsPerComponent 8 /Filter /ASCIIHexDecode /Length 25 >>\nstream\n' +
+      '0000FF0000FF0000FF0000FF>\nendstream',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let out = '%PDF-1.7\n';
+  const offsets: number[] = [];
+  objects.forEach((body, i) => {
+    offsets.push(out.length);
+    out += `${i + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const at of offsets) out += `${String(at).padStart(10, '0')} 00000 n \n`;
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, 'latin1');
+}
+
+/** Opens the overlap page and turns `tool` on. */
+async function overlapTool(page: Page, tool: string): Promise<void> {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Open the sample' }).waitFor();
+  await drop(page, 'overlap.pdf', overlapPdf());
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await rail(page).locator(`[data-tool="${tool}"]`).click();
+}
+
+/** RGBA pixels of a canvas: a lifted one, or the page's over a client rect. */
+async function pixelsOf(
+  locator: Locator,
+  rect?: { x: number; y: number; width: number; height: number },
+): Promise<{ width: number; height: number; data: number[] }> {
+  return locator.evaluate((canvas: HTMLCanvasElement, r) => {
+    const g = canvas.getContext('2d');
+    if (!g) throw new Error('no 2d');
+    if (!r) {
+      const all = g.getImageData(0, 0, canvas.width, canvas.height);
+      return { width: all.width, height: all.height, data: [...all.data] };
+    }
+    const at = canvas.getBoundingClientRect();
+    const k = canvas.width / at.width;
+    const x = Math.round((r.x - at.left) * k);
+    const y = Math.round((r.y - at.top) * k);
+    const part = g.getImageData(x, y, Math.round(r.width * k), Math.round(r.height * k));
+    return { width: part.width, height: part.height, data: [...part.data] };
+  }, rect);
+}
+
+/** How many pixels are dark ink, blue image and red bar (opaque ones only). */
+function census(p: { data: number[] }) {
+  let dark = 0;
+  let blue = 0;
+  let red = 0;
+  let opaque = 0;
+  for (let i = 0; i < p.data.length; i += 4) {
+    const [r = 0, g = 0, b = 0, a = 0] = p.data.slice(i, i + 4);
+    if (a < 200) continue;
+    opaque++;
+    if (r < 90 && g < 90 && b < 90) dark++;
+    else if (b > 200 && r < 60 && g < 60) blue++;
+    else if (r > 200 && g < 60 && b < 60) red++;
+  }
+  return { dark, blue, red, opaque };
+}
+
+test.describe('what moves is the image alone (PF-34)', () => {
+  test('mid-drag the image moves without the text over it, and its old place is the page without it', async ({
+    page,
+  }) => {
+    await overlapTool(page, 'image');
+    await expect(targets(page)).toHaveCount(1, { timeout: 30_000 });
+    await targets(page).click();
+    const from = await selection(page).boundingBox();
+    if (!from) throw new Error('No box');
+    const grip = await centreOf(selection(page));
+    // Press, move clear of the old place, hold.
+    await page.mouse.move(grip.x, grip.y);
+    await page.mouse.down();
+    await page.mouse.move(grip.x + from.width + 20, grip.y, { steps: 8 });
+    await expect(thing(page)).toHaveAttribute('data-drawn', '');
+    await expect(under(page).locator('canvas')).toHaveCount(1);
+
+    // The moving layer is the image's blue alone: the black word over it stays on the page.
+    const moving = census(await pixelsOf(thing(page)));
+    expect(moving.dark).toBe(0);
+    expect(moving.blue / moving.opaque).toBeGreaterThan(0.98);
+    const word = {
+      x: from.x + from.width * 0.1,
+      y: from.y + from.height * 0.25,
+      width: 20,
+      height: 12,
+    };
+    expect(census(await pixelsOf(canvasOf(page), word)).dark).toBeGreaterThan(10);
+
+    // The old place shows the word and the bar, and no image.
+    const old = await under(page).boundingBox();
+    if (!old) throw new Error('No old place');
+    const without = await pixelsOf(under(page).locator('canvas'));
+    const shown = census(without);
+    expect(shown.blue).toBe(0);
+    expect(shown.dark).toBeGreaterThan(50);
+    expect(shown.red).toBeGreaterThan(50);
+    await page.screenshot({ path: shot('image-drag', page) });
+
+    // Moved a little, the image stays under the word: what the page paints over it moves not.
+    await page.mouse.move(grip.x + 15, grip.y + 10, { steps: 4 });
+    await expect(page.locator('[data-lift-over] canvas')).toHaveCount(1);
+    expect(census(await screenPixels(page, word)).dark).toBeGreaterThan(10);
+    await page.mouse.move(grip.x + from.width + 20, grip.y, { steps: 4 });
+
+    // Dropped and painted, the page at the old place is what the drag showed there.
+    await page.mouse.up();
+    await expect(under(page)).toHaveCount(0, { timeout: 20_000 });
+    const painted = await pixelsOf(canvasOf(page), old);
+    expect([painted.width, painted.height]).toEqual([without.width, without.height]);
+    let off = 0;
+    for (let i = 0; i < painted.data.length; i++) {
+      if (Math.abs((painted.data[i] ?? 0) - (without.data[i] ?? 0)) > 2) off++;
+    }
+    expect(off).toBe(0);
+  });
+
+  test('press to first frame of a drag: the lift is ready within a few frames', async ({
+    page,
+  }) => {
+    await overlapTool(page, 'image');
+    await expect(targets(page)).toHaveCount(1, { timeout: 30_000 });
+    const times: number[] = [];
+    for (let i = 0; i < 9; i++) {
+      await expect(selection(page)).toHaveCount(0);
+      const at = await centreOf(targets(page));
+      // The first frame that shows the image itself and the page without it, after the press.
+      const shown = page.evaluate(
+        () =>
+          new Promise<number>((resolve) => {
+            let start = 0;
+            window.addEventListener(
+              'pointerdown',
+              () => {
+                start = performance.now();
+              },
+              { once: true, capture: true },
+            );
+            const tick = () => {
+              const ready =
+                document.querySelector('[data-lift-thing][data-drawn]') !== null &&
+                document.querySelector('[data-lift-under] canvas') !== null;
+              if (start > 0 && ready) resolve(performance.now() - start);
+              else requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+          }),
+      );
+      const dx = i % 2 === 0 ? 30 : -30;
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      await page.mouse.move(at.x + dx, at.y, { steps: 4 });
+      times.push(await shown);
+      await page.mouse.up();
+      await expect(under(page)).toHaveCount(0, { timeout: 20_000 });
+      await page.keyboard.press('Escape');
+    }
+    times.sort((a, b) => a - b);
+    const median = times[Math.floor(times.length / 2)] ?? 0;
+    const worst = times[times.length - 1] ?? 0;
+    console.log(
+      `press to first frame: median ${median.toFixed(1)} ms, worst ${worst.toFixed(1)} ms`,
+    );
+    test.info().annotations.push({
+      type: 'press-to-first-frame',
+      description: `median ${median.toFixed(1)} ms, worst ${worst.toFixed(1)} ms (${times.map((t) => t.toFixed(0)).join(', ')})`,
+    });
+    // A budget, not a timing wait: several frames even on a loaded machine.
+    expect(median).toBeLessThan(500);
+  });
+
+  test('at 300 % mid-resize the image is as sharp as once it is dropped', async ({ page }) => {
+    await overlapTool(page, 'image');
+    await expect(targets(page)).toHaveCount(1, { timeout: 30_000 });
+    const viewport = page.locator('[data-reader-viewport]');
+    await viewport.click({ position: { x: 5, y: 5 } });
+    while (Number(await viewport.getAttribute('data-zoom')) < 3) {
+      const was = Number(await viewport.getAttribute('data-zoom'));
+      await page.keyboard.press('Control+Equal');
+      await expect
+        .poll(async () => Number(await viewport.getAttribute('data-zoom')))
+        .toBeGreaterThan(was);
+    }
+    await targets(page).evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center' }));
+    await targets(page).click();
+    const se = await centreOf(selection(page).locator('[data-handle="se"]'));
+    await page.mouse.move(se.x, se.y);
+    await page.mouse.down();
+    await page.mouse.move(se.x + 60, se.y + 45, { steps: 6 });
+    await expect(thing(page)).toHaveAttribute('data-drawn', '');
+    // Its source is at least as wide as it is drawn: the larger render has come.
+    await expect
+      .poll(() =>
+        thing(page).evaluate((c: HTMLCanvasElement) => Number(c.dataset.source ?? 0) >= c.width),
+      )
+      .toBe(true);
+    const box = await thing(page).boundingBox();
+    if (!box) throw new Error('No box');
+    const edge = { x: box.x + box.width - 12, y: box.y + box.height / 2 - 2, width: 24, height: 4 };
+    const moving = edgeWidth(await page.screenshot({ clip: edge }), page);
+    await page.mouse.up();
+    await expect(under(page)).toHaveCount(0, { timeout: 20_000 });
+    const dropped = edgeWidth(await page.screenshot({ clip: edge }), page);
+    console.log(`edge at 300 %: moving ${await moving} px, dropped ${await dropped} px`);
+    expect(await moving).toBeLessThanOrEqual((await dropped) + 1);
+    expect(await moving).toBeLessThanOrEqual(2);
+  });
+});
+
+/** RGBA pixels of the screen over a client rect, as shown. */
+async function screenPixels(
+  page: Page,
+  rect: { x: number; y: number; width: number; height: number },
+): Promise<{ data: number[] }> {
+  const png = await page.screenshot({ clip: rect });
+  return page.evaluate(
+    async (bytes) => {
+      const bitmap = await createImageBitmap(
+        new Blob([new Uint8Array(bytes)], { type: 'image/png' }),
+      );
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const g = canvas.getContext('2d');
+      if (!g) throw new Error('no 2d');
+      g.drawImage(bitmap, 0, 0);
+      return { data: [...g.getImageData(0, 0, bitmap.width, bitmap.height).data] };
+    },
+    [...png],
+  );
+}
+
+/**
+ * The image's right edge in a screenshot row: how many pixels lie between 15 % and 85 % of the
+ * way from its blue to the paper (the gradient's step width; 1 or 2 is a sharp edge).
+ */
+async function edgeWidth(png: Buffer, page: Page): Promise<number> {
+  return page.evaluate(
+    async (data) => {
+      // The page's policy refuses a data: fetch; the bytes come as numbers.
+      const bitmap = await createImageBitmap(
+        new Blob([new Uint8Array(data)], { type: 'image/png' }),
+      );
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const g = canvas.getContext('2d');
+      if (!g) throw new Error('no 2d');
+      g.drawImage(bitmap, 0, 0);
+      const row = g.getImageData(0, Math.floor(bitmap.height / 2), bitmap.width, 1).data;
+      // Blue's lightness against the paper's: the red channel goes from 0 to 255.
+      let between = 0;
+      for (let x = 0; x < bitmap.width; x++) {
+        const r = row[x * 4] ?? 0;
+        if (r > 0.15 * 255 && r < 0.85 * 255) between++;
+      }
+      return between;
+    },
+    [...png],
+  );
+}
+
+/** Where a screenshot of this check goes. */
+function shot(name: string, page: Page): string {
+  const size = page.viewportSize();
+  return `${SHOTS}/${name}-${size?.width ?? 0}x${size?.height ?? 0}.png`;
+}
 
 test.describe('on a tablet', () => {
   test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true });
