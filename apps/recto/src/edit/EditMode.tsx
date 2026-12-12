@@ -6,8 +6,9 @@
  * and zoom pill stays.
  *
  * - **Rail.** Every tool the roadmap gives this mode, in its groups (`tools.ts`), then undo and
- *   redo. Edit text (on at first) and images work (DSN-112: `ImageLayer`, `ImagePiece`); the
- *   others are disabled and named in their tooltips, never faked (DSN-105).
+ *   redo. Edit text (on at first), images (DSN-112: `ImageLayer`, `ImagePiece`), the pen, the
+ *   highlighter and the eraser (DSN-115: `mark/`) work; the others are disabled and named in
+ *   their tooltips, never faked (DSN-105).
  * - **Undo and redo** (the rail's, Mod+Z, Shift+Mod+Z, Ctrl+Y) leave an open editor first (its
  *   text is committed, so undo then takes it back as one step) and walk content edits only.
  * - **The piece** holds the editor's one line and the choices that answer it, in the frame's
@@ -35,6 +36,7 @@ import {
   type Rect,
 } from '../design';
 import { m } from '../i18n';
+import { isMarkTool, MarkLayer, MarkPiece } from '../mark';
 import { setPageOverlay } from '../reader/overlay';
 import { useStore } from '../reader/use-store';
 import { BandPiece } from './BandPiece';
@@ -121,7 +123,13 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
   // The tool's layer lies over the pages while it is on; another tool forgets the selection.
   useEffect(() => {
     const remove = setPageOverlay((page) =>
-      tool === 'image' ? <ImageLayer {...page} /> : <TextLayer {...page} />,
+      isMarkTool(tool) ? (
+        <MarkLayer {...page} tool={tool} />
+      ) : tool === 'image' ? (
+        <ImageLayer {...page} />
+      ) : (
+        <TextLayer {...page} />
+      ),
     );
     return () => {
       remove();
@@ -214,7 +222,13 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
           <IconRedo />
         </IconButton>
       </Rail>
-      {tool === 'image' ? <ImagePiece pill={pill} /> : <NotePiece pill={pill} />}
+      {isMarkTool(tool) ? (
+        <MarkPiece pill={pill} tool={tool} />
+      ) : tool === 'image' ? (
+        <ImagePiece pill={pill} />
+      ) : (
+        <NotePiece pill={pill} />
+      )}
     </>
   );
 }

@@ -35,6 +35,7 @@ import type { SourceId } from '@pdf-editor/app-core/workspace';
 import type { LocatedRun, ParagraphBlock, TextEditability } from '@pdf-editor/engine';
 
 import { m } from '../i18n';
+import type { MarkTool } from '../mark';
 import { type Target, targetsOf } from './targets';
 import { type Choice, type Note, noteOfRefusal, noteOfVerdict } from './words';
 
@@ -63,8 +64,11 @@ export type Editor =
       readonly check: { readonly text: string; readonly result: TextEditability } | null;
     });
 
-/** The tools of the edit mode that work (`BUILT`): edit text, the default, and images. */
-export type EditTool = 'text' | 'image';
+/**
+ * The tools of the edit mode that work (`BUILT`): edit text, the default, images, and the
+ * marking tools (`mark/`, DSN-115).
+ */
+export type EditTool = 'text' | 'image' | MarkTool;
 
 export interface EditState {
   readonly tool: EditTool;

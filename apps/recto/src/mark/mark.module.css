@@ -1,0 +1,36 @@
+/*
+ * The drawing layer over a page and the marking pill's dots (DSN-115). The layer takes every
+ * pointer on the page: the browser neither scrolls, selects nor shows a callout under a tip.
+ */
+.layer {
+  position: absolute;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* The live line and the strokes waiting for the page to paint them. */
+.layer > canvas {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* The highlighter's tint darkens the page under it, as the file's Multiply ink does. */
+.layer > canvas[data-blend='multiply'] {
+  mix-blend-mode: multiply;
+}
+
+/* An ink or a tint in its control. */
+.swatch {
+  width: var(--swatch);
+  height: var(--swatch);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--swatch-ring);
+}
+
+/* A pen width: a dot of the control's own ink, as large as the line is thick. */
+.widthDot {
+  border-radius: 50%;
+  background: currentColor;
+}
