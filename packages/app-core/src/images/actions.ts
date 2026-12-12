@@ -103,6 +103,8 @@ function refusalOf(error: unknown): ImageRefusal {
       return 'stale';
     case 'invalid-replacement':
       return 'unsupported-format';
+    case 'shared-form':
+      return 'shared-form';
     default:
       return 'not-editable';
   }
