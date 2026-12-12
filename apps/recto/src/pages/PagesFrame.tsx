@@ -7,7 +7,7 @@
  *   nothing selected it waits under the stage's edge, out of reach (`inert`), and springs up
  *   when the first page is selected, as pieces arrive (DSN-102).
  * - **Undo, redo and insert**, at the bottom right where the page pill stands while reading:
- *   always there. Pointing at insert (or opening its file dialog) shows in the grid where the
+ *   always there; the page pill turns into them as the mode opens, and back (DSN-119). Pointing at insert (or opening its file dialog) shows in the grid where the
  *   pages will land.
  * - **The line** that says why an action changed nothing, above them.
  *
@@ -21,6 +21,7 @@ import { useState } from 'react';
 
 import styles from '../app/shell.module.css';
 import {
+  type Arrival,
   capLength,
   CARD_W,
   CTL,
@@ -57,6 +58,8 @@ import own from './pages.module.css';
 import { type PagesNotice, pagesUi, usePagesUi } from './ui';
 
 const TOOL_ITEMS: readonly Item[] = [CTL, CTL, DIV, CTL];
+/** The tools take over from the page pill in its corner, and give it back (DSN-119). */
+const CORNER: Arrival = { passage: 'corner' };
 
 function noticeText(notice: PagesNotice): string {
   return notice.kind === 'every-page'
@@ -171,6 +174,7 @@ export function PagesFrame() {
         rect={tools}
         items={TOOL_ITEMS}
         tipSide="top"
+        arrival={CORNER}
       >
         <IconButton label={m.undo()} disabled={!act.canUndo(history)} onClick={run(act.undo)}>
           <IconUndo />

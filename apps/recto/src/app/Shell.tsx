@@ -12,6 +12,9 @@
  *   reader scrolls natively, so the glass is asked for a frame only when something behind it
  *   changed: a scroll, a repaint (a canvas's `data-state`), a page moving (a sheet's `style`),
  *   a mount; pieces and the tone wake it themselves. At rest nothing runs.
+ * - **Modes.** Read, edit (DSN-109) and pages (DSN-108). Between reading and the pages mode the
+ *   pages on screen travel to their new places (`pages/flight.ts`, DSN-119): they board as one
+ *   mode is left and land, in the flight layer over the backdrop, once the other has laid out.
  * - **The ground** is the stage's drawn sky (`ground="sky"`, design/ground.ts, DSN-107): the reader
  *   is transparent over it and the glass refracts it; nothing else in the frame paints it.
  * - **Save** (DSN-110), the solid button and Mod+S, goes through the save core
@@ -60,6 +63,7 @@ import { IconForget } from '../menu/icons';
 import { useAppearance } from '../menu/preferences';
 import { moreRows } from '../menu/rows';
 import { PagesLayer } from '../pages';
+import { board, type Arrival as Landing, land } from '../pages/flight';
 import { Reader, readerCanvases } from '../reader';
 import { type OpenFailure, openFiles, openTheSample } from '../reader/open';
 import { useStore } from '../reader/use-store';
@@ -107,6 +111,11 @@ export function Shell() {
   // Read, edit (DSN-109) or pages (DSN-108): the pages mode's grid takes the reader's place on
   // the backdrop.
   const [mode, setMode] = useState<FrameMode>('read');
+  // The pages on screen board as reading and the pages mode give way to each other.
+  const changeMode = (next: FrameMode) => {
+    if ((next === 'pages') !== (mode === 'pages')) board(mode === 'pages' ? 'pages' : 'read');
+    setMode(next);
+  };
   // A restored document shows once its edits are replayed: never first as it was opened.
   const doc =
     launching || ws.activeDocument === undefined ? undefined : ws.documents[ws.activeDocument];
@@ -374,10 +383,15 @@ export function Shell() {
         height={h}
         ground="sky"
         backdrop={
-          launching ? null : doc !== undefined && mode === 'pages' ? (
-            <PagesLayer insetY={insetY} onRead={() => setMode('read')} />
-          ) : (
-            <ReaderLayer insetY={insetY} links={mode === 'read'} />
+          launching ? null : (
+            <>
+              {doc !== undefined && mode === 'pages' ? (
+                <PagesLayer insetY={insetY} onRead={() => changeMode('read')} />
+              ) : (
+                <ReaderLayer insetY={insetY} links={mode === 'read'} />
+              )}
+              <div className={styles.flight} data-flight="" aria-hidden="true" />
+            </>
           )
         }
       >
@@ -400,7 +414,7 @@ export function Shell() {
             title={doc.title}
             pageCount={doc.pages.length}
             mode={mode}
-            onMode={setMode}
+            onMode={changeMode}
             save={saving ? 'saving' : isInFile(ws, doc.id, marks) ? 'saved' : 'changed'}
             onSave={save}
             menuRows={menuRows}
@@ -438,7 +452,7 @@ function readPages() {
 
 /** The reader on the stage, feeding the glass and waking it when what is behind it changed. */
 function ReaderLayer({ insetY, links }: { readonly insetY: number; readonly links: boolean }) {
-  const { wake } = useStage();
+  const { wake, stage } = useStage();
   const ref = useRef<HTMLDivElement>(null);
   usePageSource(readPages);
   useEffect(() => {
@@ -459,9 +473,21 @@ function ReaderLayer({ insetY, links }: { readonly insetY: number; readonly link
       observer.disconnect();
     };
   }, [wake]);
+  // Pages flying in from the pages mode land on the reader's pages in view (DSN-119).
+  const laid = (viewport: HTMLElement) => {
+    const view = viewport.getBoundingClientRect();
+    const pages = new Map<number, Landing>();
+    for (const sheet of viewport.querySelectorAll<HTMLElement>('[data-page-index]')) {
+      const r = sheet.getBoundingClientRect();
+      if (r.bottom > view.top && r.top < view.bottom) {
+        pages.set(Number(sheet.dataset.pageIndex), { sheet });
+      }
+    }
+    land('read', stage.current?.querySelector('[data-flight]') ?? null, pages, wake);
+  };
   return (
     <div ref={ref} className={styles.reader}>
-      <Reader insetY={insetY} links={links} />
+      <Reader insetY={insetY} links={links} onLaid={laid} />
     </div>
   );
 }

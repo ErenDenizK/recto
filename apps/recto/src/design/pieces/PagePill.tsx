@@ -7,7 +7,7 @@ import { Toolbar } from '@base-ui/react/toolbar';
 
 import { capLength, type Item, type Rect } from '../system';
 import { textWidth } from '../text';
-import { Piece } from './Piece';
+import { type Arrival, Piece } from './Piece';
 import styles from './pieces.module.css';
 import { Tooltip } from './Tooltip';
 
@@ -28,6 +28,8 @@ interface PagePillProps {
   zoom: string;
   zoomLabel: string;
   onZoom: () => void;
+  /** How it hands over to the piece that takes its place (DSN-119). */
+  arrival?: Arrival;
 }
 
 export function PagePill({
@@ -39,13 +41,14 @@ export function PagePill({
   zoom,
   zoomLabel,
   onZoom,
+  arrival,
 }: PagePillProps) {
   const len = (i: number) => {
     const it = items[i];
     return it?.kind === 'cap' ? it.len : 0;
   };
   return (
-    <Piece name="pill" label={label} rect={rect} items={items} tipSide="top">
+    <Piece name="pill" label={label} rect={rect} items={items} tipSide="top" arrival={arrival}>
       <span className={styles.cap} data-cap="" aria-live="polite" style={{ width: len(0) }}>
         <span>
           {page}

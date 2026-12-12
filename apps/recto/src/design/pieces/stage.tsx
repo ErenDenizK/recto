@@ -75,6 +75,8 @@ export interface GlassEntry {
   step(dt: number): boolean;
   /** This frame's glass, or null when it shows nothing. */
   part(tone: Tone): GlassPart | null;
+  /** Ends its motion where it is going, at once. */
+  finish?(): void;
 }
 
 interface StageApi {
@@ -88,6 +90,47 @@ interface StageApi {
   readonly wake: () => void;
   readonly register: (entry: GlassEntry) => () => void;
   readonly registerPage: (page: () => PageSources) => () => void;
+  /** The pieces on their way out, by passage (`Piece`'s `arrival`, DSN-119). */
+  readonly passages: Passages;
+}
+
+/**
+ * The pieces leaving the stage, one per passage (DSN-119): a piece that unmounts with an arrival
+ * leaves a copy of itself that springs away, and the next piece of the same passage takes it
+ * over, starting from where the copy is. The copies are laid in the stage's chrome.
+ */
+export class Passages {
+  private readonly leaving = new Map<string, { end: () => void; state: unknown }>();
+  private layer: HTMLElement | null = null;
+
+  /** The stage's chrome, where leaving copies are laid. */
+  attach(el: HTMLElement | null): void {
+    this.layer = el;
+  }
+
+  chrome(): HTMLElement | null {
+    return this.layer;
+  }
+
+  /** `state` leaves by `passage` until `end` (called once it is gone or taken over). */
+  leave(passage: string, state: unknown, end: () => void): void {
+    this.leaving.get(passage)?.end();
+    this.leaving.set(passage, { end, state });
+  }
+
+  /** The passage's leaving piece, taken over: it ends now and its state is returned. */
+  claim(passage: string): unknown {
+    const out = this.leaving.get(passage);
+    if (!out) return undefined;
+    this.leaving.delete(passage);
+    out.end();
+    return out.state;
+  }
+
+  /** The leaving piece's own end: forgets it if it is still the passage's. */
+  gone(passage: string, state: unknown): void {
+    if (this.leaving.get(passage)?.state === state) this.leaving.delete(passage);
+  }
 }
 
 const StageContext = createContext<StageApi | null>(null);
@@ -98,10 +141,13 @@ export function useStage(): StageApi {
   return api;
 }
 
-/** Registers a glass entry with the stage for the component's life. */
+/**
+ * Registers a glass entry with the stage for the component's life: before the first paint and
+ * gone with the DOM, so a piece's glass is never a frame early or late.
+ */
 export function useGlassEntry(entry: GlassEntry): void {
   const { register } = useStage();
-  useEffect(() => register(entry), [register, entry]);
+  useLayoutEffect(() => register(entry), [register, entry]);
 }
 
 /** What a page source gives the glass each frame: one canvas, several (a reader's), or none. */
@@ -171,6 +217,11 @@ export function Stage({
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const groundRef = useRef<HTMLCanvasElement>(null);
+  const chromeRef = useRef<HTMLDivElement>(null);
+  const [passages] = useState(() => new Passages());
+  useLayoutEffect(() => {
+    passages.attach(chromeRef.current);
+  }, [passages]);
   const [scale, setScale] = useState(1);
   const solid = useSyncExternalStore(subscribeSolid, solidReason, () => '');
   const [mode, setMode] = useState<GlassMode>('solid');
@@ -226,10 +277,19 @@ export function Stage({
       loop.pointer.leave();
       loop.wake();
     };
+    // A press that starts a stroke on a page (pen, highlighter, eraser, a shape's drag) ends
+    // every piece's motion at once, as it puts the light out: the stroke's first frames draw its
+    // ink, not the glass of a pill still turning (DSN-119).
+    const press = (e: PointerEvent) => {
+      if (e.target instanceof Element && e.target.closest('[data-mark-layer], [data-shapes-layer]'))
+        loop.finish();
+    };
+    el.addEventListener('pointerdown', press, { capture: true, passive: true });
     el.addEventListener('pointermove', move, { passive: true });
     el.addEventListener('pointerdown', move, { passive: true });
     el.addEventListener('pointerleave', leave);
     return () => {
+      el.removeEventListener('pointerdown', press, { capture: true });
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerdown', move);
       el.removeEventListener('pointerleave', leave);
@@ -273,8 +333,9 @@ export function Stage({
       wake: loop.wake,
       register: loop.register,
       registerPage: loop.registerPage,
+      passages,
     }),
-    [loop, mode, sys],
+    [loop, mode, sys, passages],
   );
 
   return (
@@ -311,7 +372,9 @@ export function Stage({
             data-glass-canvas=""
             aria-hidden="true"
           />
-          <div className={styles.chrome}>{children}</div>
+          <div ref={chromeRef} className={styles.chrome}>
+            {children}
+          </div>
         </StageContext>
       </div>
     </div>
@@ -402,9 +465,17 @@ class FrameLoop {
     return this.raf === 0 && !this.moving;
   }
 
+  /** Ends every piece's motion at once and draws the glass once, where they were going. */
+  finish(): void {
+    for (const e of this.entries) e.finish?.();
+    this.wake();
+  }
+
   private tick = (now: number): void => {
     this.raf = 0;
-    const dt = this.last > 0 ? Math.min((now - this.last) / 1000, 1 / 20) : 1 / 60;
+    // The frame's real time, however long: the springs are solved in closed form, so a slow
+    // frame moves them further and a motion takes its own time on a slow machine (DSN-119).
+    const dt = this.last > 0 ? (now - this.last) / 1000 : 1 / 60;
     this.last = now;
     let moving = false;
     for (const e of this.entries) if (e.step(dt)) moving = true;

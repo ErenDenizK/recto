@@ -1,0 +1,673 @@
+/**
+ * The modes' motion (DSN-119), against the built app, sampled frame by frame: the tool rail
+ * slides in from beyond its edge and back out the way it came, the bottom band's pill rises with
+ * it, and the glass is on each piece in every frame; reading to the pages mode carries the page
+ * in view to its cell, and back, with no jump; only pages in view fly, on a 500-page file too,
+ * where the frame times of the change are measured; no scroll bar takes room or shows, while the
+ * wheel and the keys still scroll; under reduced motion every change is at once.
+ *
+ * Every claim on a motion is read against the time between frames, never against the count of
+ * frames, so a loaded machine paints fewer frames of the same motion, not a different one; one
+ * case gives every frame 200 ms and checks that it does.
+ */
+import { readFileSync } from 'node:fs';
+
+import { expect, type Page, test } from '@playwright/test';
+
+import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
+
+const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+const FIXTURES = new URL('../../../test/fixtures/', import.meta.url);
+const fixture = (name: string) => readFileSync(new URL(name, FIXTURES));
+
+test.use({
+  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
+  deviceScaleFactor: 1,
+  locale: 'en-US',
+  viewport: { width: 1440, height: 900 },
+});
+
+/** The pieces' and flights' springs: the dock's (ω 10.8) and a page's flight (0.45 s). */
+const OMEGA = { dock: 10.8, flight: (2 * Math.PI) / 0.45 } as const;
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const viewport = (page: Page) => page.locator('[data-reader-viewport]');
+const grid = (page: Page) => page.locator('[data-pages-grid]');
+
+async function start(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>;
+    delete w.showOpenFilePicker;
+    delete w.showSaveFilePicker;
+  });
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Open the sample' }).waitFor();
+}
+
+async function openSample(page: Page): Promise<void> {
+  await start(page);
+  await page.getByRole('button', { name: 'Open the sample' }).click();
+  await expect(viewport(page).locator('canvas').first()).toHaveAttribute('data-state', 'rendered', {
+    timeout: 30_000,
+  });
+}
+
+/** Waits until nothing moves: the glass at rest, no animation running, no page in flight. */
+async function still(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    const el = document.querySelector<HTMLElement & { inspect?: { settled(): boolean } }>(
+      '[data-stage="app"]',
+    );
+    return (
+      el?.inspect?.settled() === true &&
+      document.getAnimations().length === 0 &&
+      document.querySelector('[data-flying], [data-leaving]') === null
+    );
+  });
+}
+
+/** Drops a file on the window, as a drag from the desktop would. */
+async function drop(page: Page, name: string, bytes: Buffer): Promise<void> {
+  await page.evaluate(
+    ({ name, data }) => {
+      const transfer = new DataTransfer();
+      const array = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+      transfer.items.add(new File([array], name, { type: 'application/pdf' }));
+      document.body.dispatchEvent(
+        new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }),
+      );
+    },
+    { name, data: bytes.toString('base64') },
+  );
+}
+
+/** A plain PDF of `count` A4 pages, each with its number large and a few lines of text. */
+function manyPages(count: number): Buffer {
+  const objects: string[] = [];
+  const kids: string[] = [];
+  objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
+  objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>';
+  for (let i = 0; i < count; i++) {
+    const pageId = 4 + 2 * i;
+    kids.push(`${pageId} 0 R`);
+    const lines = Array.from(
+      { length: 12 },
+      (_, l) => `0 -28 Td (Line ${l + 1} of page ${i + 1}) Tj`,
+    );
+    const content = `BT /F1 120 Tf 72 640 Td (${i + 1}) Tj /F1 16 Tf 0 -60 Td ${lines.join(' ')} ET`;
+    objects[pageId] =
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] ' +
+      `/Resources << /Font << /F1 3 0 R >> >> /Contents ${pageId + 1} 0 R >>`;
+    objects[pageId + 1] = `<< /Length ${content.length} >>\nstream\n${content}\nendstream`;
+  }
+  objects[2] = `<< /Type /Pages /Kids [${kids.join(' ')}] /Count ${count} >>`;
+  let pdf = '%PDF-1.7\n';
+  const offsets: number[] = [];
+  for (let id = 1; id < objects.length; id++) {
+    offsets[id] = pdf.length;
+    pdf += `${id} 0 obj\n${objects[id]}\nendobj\n`;
+  }
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objects.length}\n0000000000 65535 f \n`;
+  for (let id = 1; id < objects.length; id++)
+    pdf += `${String(offsets[id]).padStart(10, '0')} 00000 n \n`;
+  pdf += `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(pdf, 'latin1');
+}
+
+interface Sample {
+  readonly t: number;
+  /** Glass shapes as drawn in the frame, by piece name. */
+  readonly shapes: Record<string, { cx: number; cy: number; hw: number; hh: number }>;
+  /** DOM boxes (centre and size) of the pieces and copies asked for. */
+  readonly boxes: Record<string, Box | null>;
+}
+
+interface Box {
+  readonly cx: number;
+  readonly cy: number;
+  readonly w: number;
+  readonly h: number;
+  /**
+   * The element's own Web Animation in this frame, if it has one: seconds past its delay
+   * (negative while it waits) and its active seconds.
+   */
+  readonly clock: { readonly at: number; readonly span: number } | null;
+}
+
+/**
+ * Starts sampling every frame on the page: the glass shapes drawn and the boxes of `selectors`
+ * (name → CSS selector), until `stop()` is awaited on the returned handle.
+ */
+async function sampleFrames(page: Page, selectors: Record<string, string>): Promise<void> {
+  await page.evaluate((selectors) => {
+    const stage = document.querySelector<
+      HTMLElement & { inspect?: { shapes(): Sample['shapes'] } }
+    >('[data-stage="app"]');
+    const w = window as unknown as { __samples: Sample[]; __sampling: boolean };
+    w.__samples = [];
+    w.__sampling = true;
+    const frame = (t: number) => {
+      const boxes: Sample['boxes'] = {};
+      for (const [name, selector] of Object.entries(selectors)) {
+        const el = document.querySelector(selector);
+        const r = el?.getBoundingClientRect();
+        const timing = el?.getAnimations()[0]?.effect?.getComputedTiming();
+        const delay = timing?.delay ?? 0;
+        const clock =
+          timing?.localTime === null || timing?.localTime === undefined
+            ? null
+            : {
+                at: (Number(timing.localTime) - delay) / 1000,
+                span: Number(timing.activeDuration) / 1000,
+              };
+        boxes[name] = r
+          ? { cx: r.x + r.width / 2, cy: r.y + r.height / 2, w: r.width, h: r.height, clock }
+          : null;
+      }
+      w.__samples.push({ t, shapes: stage?.inspect?.shapes() ?? {}, boxes });
+      if (w.__sampling) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }, selectors);
+}
+
+async function stopSampling(page: Page): Promise<Sample[]> {
+  return page.evaluate(() => {
+    const w = window as unknown as { __samples: Sample[]; __sampling: boolean };
+    w.__sampling = false;
+    return w.__samples;
+  });
+}
+
+/**
+ * The track of one value over the samples where it is defined: it must move by many frames and
+ * never by more than a spring of `omega` starting `distance` away can carry it between two
+ * samples. Its speed is at most ω·distance; a sample may be read before or after the frame
+ * loop's step in its frame, so the time is one frame longer. A jump from nothing to the whole
+ * distance is several times this.
+ */
+function expectContinuous(
+  track: readonly { t: number; v: number }[],
+  omega: number,
+  distance: number,
+): void {
+  expect(track.length).toBeGreaterThan(2);
+  const moving = new Set(track.map((p) => Math.round(p.v))).size;
+  expect(moving).toBeGreaterThanOrEqual(4);
+  for (let i = 1; i < track.length; i++) {
+    const a = track[i - 1];
+    const b = track[i];
+    if (!a || !b) continue;
+    const dt = (b.t - a.t) / 1000 + 1 / 60;
+    const at = `step at ${Math.round(b.t - (track[0]?.t ?? 0))} ms`;
+    expect(Math.abs(b.v - a.v), at).toBeLessThanOrEqual(omega * distance * dt + 1);
+  }
+}
+
+/**
+ * A page's flight read against its own clock: in every frame its copy is where the flight's
+ * critically damped spring of `omega` puts it at the animation's time, from where it boarded to
+ * `end`, so a loaded machine that paints fewer frames still sees the same motion and no jump.
+ * Before its animation starts it waits where it boarded; after, it holds `end`. The keyframes are
+ * the spring sampled at 120 Hz, the last one snapped to the target once 0.1 % of the energy is
+ * left (3.2 % of the distance): a frame inside that last step may be that far off.
+ */
+function expectOnSpring(flight: readonly Box[], key: 'cx' | 'w', end: number, omega: number): void {
+  const start = flight[0]?.[key] ?? Number.NaN;
+  const distance = Math.abs(start - end);
+  let timed = 0;
+  for (const box of flight) {
+    const at = box.clock?.at;
+    const left =
+      at === undefined
+        ? timed === 0
+          ? 1
+          : 0
+        : at <= 0
+          ? 1
+          : at >= (box.clock?.span ?? 0)
+            ? 0
+            : (1 + omega * at) * Math.exp(-omega * at);
+    if (at !== undefined) timed += 1;
+    const snapping = box.clock !== null && box.clock.at > box.clock.span - 1 / 120;
+    const slack = 2 + (snapping ? 0.032 * distance : 0);
+    expect(
+      Math.abs(box[key] - (end + (start - end) * left)),
+      `${key} at ${at === undefined ? 'no clock' : `${Math.round(at * 1000)} ms`}`,
+    ).toBeLessThanOrEqual(slack);
+  }
+  expect(timed).toBeGreaterThan(0);
+}
+
+test('the rail slides in from its edge and back out, the glass on it in every frame', async ({
+  page,
+}) => {
+  await openSample(page);
+  // The edit mode's code is loaded once, so the frames show the motion, not the load.
+  await button(page, 'Edit').click();
+  await expect(page.locator('[data-piece="rail"]')).toBeVisible();
+  await button(page, 'Read').click();
+  await still(page);
+
+  await sampleFrames(page, { rail: '[data-piece="rail"]', leaving: '[data-leaving="rail"]' });
+  await button(page, 'Edit').click();
+  await still(page);
+  const entering = await stopSampling(page);
+
+  const rest = entering.at(-1)?.boxes.rail;
+  expect(rest).toBeTruthy();
+  if (!rest) return;
+  // Its glass and its element agree in every frame it is drawn: no frame of glass off its piece.
+  const drawn = entering.filter((s) => s.shapes.rail && s.boxes.rail);
+  for (const s of drawn) {
+    expect(Math.abs((s.shapes.rail?.cx ?? 0) - (s.boxes.rail?.cx ?? 0))).toBeLessThanOrEqual(1);
+    expect(Math.abs((s.shapes.rail?.cy ?? 0) - (s.boxes.rail?.cy ?? 0))).toBeLessThanOrEqual(1);
+  }
+  // It comes from beyond the left edge: first drawn wholly off the stage, never at full size in
+  // place from nothing.
+  const first = drawn[0]?.shapes.rail;
+  expect((first?.cx ?? 0) + (first?.hw ?? 0)).toBeLessThanOrEqual(0);
+  const track = drawn.map((s) => ({ t: s.t, v: s.shapes.rail?.cx ?? 0 }));
+  expectContinuous(track, OMEGA.dock, rest.cx - (first?.cx ?? 0));
+
+  // The bottom band's pill rises from below the stage with it, never blinking in.
+  const band = Object.keys(entering.at(-1)?.shapes ?? {}).find(
+    (name) => !(name in (entering[0]?.shapes ?? {})) && name !== 'rail',
+  );
+  expect(band).toBeTruthy();
+  const rise = entering
+    .filter((s) => band !== undefined && s.shapes[band])
+    .map((s) => ({ t: s.t, v: band === undefined ? 0 : (s.shapes[band]?.cy ?? 0) }));
+  expect(rise[0]?.v ?? 0).toBeGreaterThan(900);
+  expectContinuous(rise, OMEGA.dock, (rise[0]?.v ?? 0) - (rise.at(-1)?.v ?? 0));
+
+  // Leaving, it goes back the way it came: a copy slides off the left edge and then is gone,
+  // while the rail itself is gone from the page at once.
+  await sampleFrames(page, { leaving: '[data-leaving="rail"]' });
+  await button(page, 'Read').click();
+  await expect(page.locator('[data-piece="rail"]')).toHaveCount(0);
+  await still(page);
+  const leaving = await stopSampling(page);
+  const out = leaving
+    .filter((s) => s.shapes['rail:leaving'] && s.boxes.leaving)
+    .map((s) => ({ t: s.t, v: s.shapes['rail:leaving']?.cx ?? 0 }));
+  expect(out[0]?.v ?? 0).toBeGreaterThan(0);
+  const gone = leaving.filter((s) => s.shapes['rail:leaving']).at(-1)?.shapes['rail:leaving'];
+  expect((gone?.cx ?? 0) + (gone?.hw ?? 0)).toBeLessThanOrEqual(1);
+  expectContinuous(out, OMEGA.dock, rest.cx - (gone?.cx ?? 0));
+  for (const s of leaving.filter((s) => s.shapes['rail:leaving'] && s.boxes.leaving)) {
+    expect(
+      Math.abs((s.shapes['rail:leaving']?.cx ?? 0) - (s.boxes.leaving?.cx ?? 0)),
+    ).toBeLessThanOrEqual(1);
+  }
+});
+
+test('reading to pages carries the page in view to its cell, and back', async ({ page }) => {
+  await openSample(page);
+  await still(page);
+  const from = await viewport(page).locator('[data-page-index="0"]').boundingBox();
+  expect(from).toBeTruthy();
+  if (!from) return;
+
+  await sampleFrames(page, { copy: '[data-flying="0"]' });
+  await button(page, 'Pages').click();
+  await grid(page).waitFor();
+  await still(page);
+  const going = await stopSampling(page);
+  const to = await grid(page).locator('[data-page-index="0"]').boundingBox();
+  expect(to).toBeTruthy();
+  if (!to) return;
+  const flight = going.flatMap((s) => (s.boxes.copy ? [s.boxes.copy] : []));
+  // It starts where the page stood in the reader and flies on the spring to its cell's sheet.
+  expect(Math.abs((flight[0]?.w ?? 0) - from.width)).toBeLessThan(from.width * 0.2);
+  expectOnSpring(flight, 'cx', to.x + to.width / 2, OMEGA.flight);
+  expectOnSpring(flight, 'w', to.width, OMEGA.flight);
+
+  // Back: the page chosen grows to where it is read.
+  await sampleFrames(page, { copy: '[data-flying="0"]' });
+  await button(page, 'Read').click();
+  await viewport(page).waitFor();
+  await still(page);
+  const back = (await stopSampling(page)).flatMap((s) => (s.boxes.copy ? [s.boxes.copy] : []));
+  const landed = await viewport(page).locator('[data-page-index="0"]').boundingBox();
+  if (!landed) throw new Error('no page');
+  expect(Math.abs((back[0]?.w ?? 0) - to.width)).toBeLessThan(to.width * 0.2);
+  expectOnSpring(back, 'w', landed.width, OMEGA.flight);
+  // The page in the reader shows once its copy has gone, with pixels of its own.
+  await expect(viewport(page).locator('[data-page-index="0"]')).toBeVisible();
+  await expect(page.locator('[data-flight] > *')).toHaveCount(0);
+});
+
+test("a stroke's press puts a turning pill at rest on the next frame", async ({ page }) => {
+  await openSample(page);
+  await button(page, 'Edit').click();
+  await page.locator('[data-tool="pen"]').click();
+  await expect(page.locator('[data-mark-layer="0"]')).toBeVisible({ timeout: 30_000 });
+  await still(page);
+  const sheet = await viewport(page).locator('[data-page-index="0"]').boundingBox();
+  if (!sheet) throw new Error('no page');
+
+  // The pen's pill turns into the eraser's; the eraser's press lands while it still turns.
+  await page.locator('[data-tool="eraser"]').click();
+  const turning = await page.evaluate(
+    () =>
+      document
+        .querySelector<HTMLElement & { inspect?: { settled(): boolean } }>('[data-stage="app"]')
+        ?.inspect?.settled() === false,
+  );
+  await page.mouse.move(sheet.x + sheet.width * 0.3, sheet.y + sheet.height * 0.3);
+  await page.mouse.down();
+  // Two frames: the first may run before the frame loop's step in it.
+  const next = await page.evaluate(async () => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    await frame();
+    await frame();
+    return {
+      shapes:
+        document
+          .querySelector<HTMLElement & { inspect?: { shapes(): Sample['shapes'] } }>(
+            '[data-stage="app"]',
+          )
+          ?.inspect?.shapes() ?? {},
+      leaving: document.querySelector('[data-leaving]') !== null,
+    };
+  });
+  await page.mouse.up();
+  await still(page);
+  const rest = await page.evaluate(
+    () =>
+      document
+        .querySelector<HTMLElement & { inspect?: { shapes(): Sample['shapes'] } }>(
+          '[data-stage="app"]',
+        )
+        ?.inspect?.shapes() ?? {},
+  );
+
+  expect(turning).toBe(true);
+  expect(next.leaving).toBe(false);
+  const names = Object.keys(rest).filter((name) => !name.endsWith(':leaving'));
+  expect(names).toContain('rail');
+  for (const name of names) {
+    const a = next.shapes[name];
+    const b = rest[name];
+    for (const key of ['cx', 'cy', 'hw', 'hh'] as const) {
+      expect(Math.abs((a?.[key] ?? Number.NaN) - (b?.[key] ?? 0)), `${name}.${key}`).toBeLessThan(
+        0.5,
+      );
+    }
+  }
+});
+
+test('on slow frames a pill turns in its own time, in fewer frames', async ({ page }) => {
+  await openSample(page);
+  await button(page, 'Edit').click();
+  await page.locator('[data-tool="pen"]').click();
+  await expect(page.locator('[data-mark-layer="0"]')).toBeVisible({ timeout: 30_000 });
+  await still(page);
+
+  // Every frame from here on is told 200 ms have passed (a loaded machine's frames, as on CI),
+  // and the frames the stage is not at rest in are counted.
+  await page.evaluate((ms) => {
+    const w = window as unknown as { __busy: number };
+    w.__busy = 0;
+    const real = window.requestAnimationFrame.bind(window);
+    let now = 0;
+    let seen = -1;
+    window.requestAnimationFrame = (callback) =>
+      real((t) => {
+        if (t !== seen) {
+          seen = t;
+          now = now === 0 ? t : now + ms;
+          const stage = document.querySelector<HTMLElement & { inspect?: { settled(): boolean } }>(
+            '[data-stage="app"]',
+          );
+          if (stage?.inspect?.settled() === false) w.__busy++;
+        }
+        callback(now);
+      });
+  }, 200);
+  // The pen's pill turns into the eraser's on the dock's spring.
+  await page.locator('[data-tool="eraser"]').click();
+  await still(page);
+  const busy = await page.evaluate(() => (window as unknown as { __busy: number }).__busy);
+
+  // The dock's spring (ζω 8.1 /s) comes within 0.01 px of rest from across the whole stage in
+  // under 1.5 s: at 200 ms a frame that is 8 frames, and one each for the first frame's step and
+  // the frame drawn at rest. A loop that steps less than the time that passed takes more: at
+  // most 1/20 s a frame, it takes 17 or more for a turn of 10 px or more.
+  expect(busy).toBeGreaterThan(0);
+  expect(busy).toBeLessThanOrEqual(10);
+});
+
+test('a mode pressed again mid-flight leaves no copy and every page shown', async ({ page }) => {
+  await openSample(page);
+  await button(page, 'Pages').click();
+  await grid(page).waitFor();
+  await still(page);
+  await button(page, 'Read').click();
+  // Pages are in flight to the reader when the pages mode is asked for again.
+  await expect(page.locator('[data-flying]').first()).toBeAttached();
+  await button(page, 'Pages').click();
+  await grid(page).waitFor();
+  await still(page);
+
+  /** Pages in the flight layer, and pages, cells or numbers not fully shown. */
+  const leftovers = () =>
+    page.evaluate(() => {
+      const sheets = [...document.querySelectorAll<HTMLElement>('[data-page-index]')].filter(
+        (el) => {
+          const style = getComputedStyle(el);
+          return (
+            style.visibility === 'hidden' ||
+            style.opacity !== '1' ||
+            style.transform.includes('0.96')
+          );
+        },
+      );
+      const cells = [...document.querySelectorAll<HTMLElement>('[role="option"]')].filter(
+        (el) => getComputedStyle(el).opacity !== '1',
+      );
+      // What a flight sets on a page's own elements (a sheet hidden, a number faded) is gone.
+      const styled = [
+        ...document.querySelectorAll<HTMLElement>(
+          '[data-pages-grid] [style*="opacity: 0"], [data-reader-viewport] [style*="opacity: 0"]',
+        ),
+      ];
+      const hidden = [...sheets, ...cells, ...styled];
+      return {
+        copies: document.querySelectorAll('[data-flight] > *').length,
+        hidden: hidden.map((el) => el.outerHTML.slice(0, 80)),
+      };
+    });
+  expect(await leftovers()).toEqual({ copies: 0, hidden: [] });
+  expect(await grid(page).locator('[data-page-index]').count()).toBeGreaterThan(0);
+
+  await button(page, 'Read').click();
+  await viewport(page).waitFor();
+  await still(page);
+  expect(await leftovers()).toEqual({ copies: 0, hidden: [] });
+});
+
+test('on a 500-page file only the pages in view fly, and the frames are timed', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await start(page);
+  await drop(page, 'Five hundred.pdf', manyPages(500));
+  const canvas = viewport(page).locator('canvas').first();
+  await expect(canvas).toHaveAttribute('data-state', 'rendered', { timeout: 60_000 });
+  // Deep in the file, so there are pages before and after the one read.
+  await viewport(page).evaluate(async (el) => {
+    el.scrollTop = el.scrollHeight * 0.5;
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
+  await expect(viewport(page).locator('canvas[data-state="rendered"]').first()).toBeVisible({
+    timeout: 30_000,
+  });
+  await still(page);
+  const glass = await page.evaluate(
+    () =>
+      document
+        .querySelector<HTMLElement & { inspect?: { mode(): string } }>('[data-stage="app"]')
+        ?.inspect?.mode() ?? 'solid',
+  );
+
+  /** Pages of the mode on screen now: the reader's sheets or the grid's cells in view. */
+  const inView = () =>
+    page.evaluate(() => {
+      const reader = document.querySelector('[data-reader-viewport]');
+      const scroller = reader ?? document.querySelector('[data-pages-grid]');
+      const view = scroller?.getBoundingClientRect();
+      if (!scroller || !view) return 0;
+      const pages = scroller.querySelectorAll(reader ? '[data-page-index]' : '[data-page-id]');
+      return [...pages].filter((el) => {
+        const r = el.getBoundingClientRect();
+        return (
+          r.bottom > view.top && r.top < view.bottom && r.right > view.left && r.left < view.right
+        );
+      }).length;
+    });
+
+  /**
+   * Frame intervals from the click until everything is still, and the most copies in flight and
+   * animations running in any frame.
+   */
+  const timed = async (click: () => Promise<void>) => {
+    await page.evaluate(() => {
+      const w = window as unknown as { __frames: number[]; __most: number[]; __run: number };
+      const run = (w.__run ?? 0) + 1;
+      w.__run = run;
+      w.__frames = [];
+      w.__most = [0, 0];
+      const frame = (t: number) => {
+        if (w.__run !== run) return;
+        w.__frames.push(t);
+        const [copies = 0, animations = 0] = w.__most;
+        w.__most = [
+          Math.max(copies, document.querySelectorAll('[data-flight] > *').length),
+          Math.max(animations, document.getAnimations().length),
+        ];
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    });
+    await click();
+    await still(page);
+    return page.evaluate(() => {
+      const w = window as unknown as { __frames: number[]; __most: number[]; __run: number };
+      w.__run += 1;
+      const gaps = w.__frames.slice(1).map((t, i) => t - (w.__frames[i] ?? t));
+      const sorted = [...gaps].sort((a, b) => a - b);
+      const at = (q: number) =>
+        sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))] ?? 0;
+      return {
+        frames: gaps.length,
+        median: at(0.5),
+        p95: at(0.95),
+        worst: sorted.at(-1) ?? 0,
+        copies: w.__most[0] ?? 0,
+        animations: w.__most[1] ?? 0,
+      };
+    });
+  };
+  const line = (r: Awaited<ReturnType<typeof timed>>) =>
+    `${r.frames} frames, median ${r.median.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, worst ${r.worst.toFixed(1)} ms, at most ${r.copies} copies and ${r.animations} animations`;
+
+  const reading = await inView();
+  const toPages = await timed(async () => {
+    await button(page, 'Pages').click();
+    await grid(page).waitFor();
+  });
+  const cells = await inView();
+  const toRead = await timed(async () => {
+    await button(page, 'Read').click();
+    await viewport(page).waitFor();
+  });
+  const landed = await inView();
+  const note = `glass ${glass}; to pages: ${line(toPages)}; to reading: ${line(toRead)}`;
+  test.info().annotations.push({ type: 'frame times', description: note });
+  console.log(`[mode-motion] 500 pages, ${note}`);
+  expect(glass).not.toBe('solid');
+  // Only what is in view moves: the pages on screen, never the file.
+  expect(toPages.copies).toBeGreaterThan(0);
+  expect(toPages.copies).toBeLessThanOrEqual(reading);
+  // Each cell left fades as a copy, and a page that flies on to the reader is one more.
+  expect(toRead.copies).toBeLessThanOrEqual(cells + landed);
+  expect(cells).toBeLessThan(100);
+  // A copy flies or fades in two to four animations, a page arriving in view in two; a few
+  // more are the frame's own transitions.
+  expect(toPages.animations).toBeLessThanOrEqual(3 * (reading + cells) + 8);
+  expect(toRead.animations).toBeLessThanOrEqual(2 * cells + 4 * landed + 8);
+});
+
+test('no scroll bar takes room or shows, and the wheel and the keys still scroll', async ({
+  page,
+}) => {
+  await start(page);
+  await drop(page, 'Long report.pdf', fixture('many-pages.pdf'));
+  const bar = (selector: string) =>
+    page.locator(selector).evaluate((el) => ({
+      room: (el as HTMLElement).offsetWidth - el.clientWidth,
+      scrolls: el.scrollHeight > el.clientHeight,
+      style: getComputedStyle(el).scrollbarWidth,
+      top: el.scrollTop,
+    }));
+
+  await expect.poll(async () => (await bar('[data-reader-viewport]')).scrolls).toBe(true);
+  const reader = await bar('[data-reader-viewport]');
+  expect(reader).toMatchObject({ room: 0, scrolls: true, style: 'none' });
+  const box = await viewport(page).boundingBox();
+  if (!box) throw new Error('no reader');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 800);
+  await expect
+    .poll(async () => (await bar('[data-reader-viewport]')).top)
+    .toBeGreaterThan(reader.top);
+  const wheeled = (await bar('[data-reader-viewport]')).top;
+  await viewport(page).focus();
+  await page.keyboard.press('PageDown');
+  await expect.poll(async () => (await bar('[data-reader-viewport]')).top).toBeGreaterThan(wheeled);
+
+  await button(page, 'Pages').click();
+  await grid(page).waitFor();
+  await still(page);
+  const scroller = '[data-pages-grid]';
+  const pages = await bar(scroller);
+  expect(pages).toMatchObject({ room: 0, scrolls: true, style: 'none' });
+  const gbox = await grid(page).boundingBox();
+  if (!gbox) throw new Error('no grid');
+  await page.mouse.move(gbox.x + gbox.width / 2, gbox.y + gbox.height / 2);
+  await page.mouse.wheel(0, 800);
+  await expect.poll(async () => (await bar(scroller)).top).toBeGreaterThan(pages.top);
+});
+
+test.describe('under reduced motion', () => {
+  test.use({ reducedMotion: 'reduce' });
+
+  test('the rail is in place at once and no page flies', async ({ page }) => {
+    await openSample(page);
+    await button(page, 'Edit').click();
+    await expect(page.locator('[data-piece="rail"]')).toBeVisible();
+    await button(page, 'Read').click();
+    await still(page);
+
+    await sampleFrames(page, { rail: '[data-piece="rail"]' });
+    await button(page, 'Edit').click();
+    await still(page);
+    const entering = await stopSampling(page);
+    const rest = entering.at(-1)?.shapes.rail;
+    for (const s of entering.filter((s) => s.shapes.rail)) {
+      expect(Math.abs((s.shapes.rail?.cx ?? 0) - (rest?.cx ?? 0))).toBeLessThanOrEqual(0.5);
+    }
+
+    await button(page, 'Read').click();
+    await still(page);
+    await sampleFrames(page, { copy: '[data-flying]' });
+    await button(page, 'Pages').click();
+    await grid(page).waitFor();
+    await still(page);
+    const going = await stopSampling(page);
+    expect(going.filter((s) => s.boxes.copy)).toHaveLength(0);
+  });
+});

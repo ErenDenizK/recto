@@ -9,8 +9,11 @@
  * spring); a press swells it and lets light in; selection fills ("pucks") slide between
  * controls; a piece with `bud` grows out of its rail when opened and melts back when closed.
  * A piece given `present` fades its body in and out with it while its content stays (the name
- * block, plain on the ground until a page is beneath it, DSN-105). Under reduced motion every
- * spring jumps and a bud fades instead.
+ * block, plain on the ground until a page is beneath it, DSN-105). A piece given an `arrival`
+ * (DSN-119) slides in from beyond the stage's edge when it mounts and out again when it unmounts,
+ * as the approved frame's rail does: what leaves is a copy of it, inert, that the next piece of
+ * the same passage takes over, so one tool's pill turns into the next instead of blinking. Under
+ * reduced motion every spring jumps, and a bud, an arrival and a departure fade instead.
  */
 import { Toolbar } from '@base-ui/react/toolbar';
 import {
@@ -43,7 +46,7 @@ import {
 import { reducedMotion, spring } from '@pdf-editor/app-core/motion';
 import { type Dock, type Item, PAD, type Rect, run, type Side } from '../system';
 import styles from './pieces.module.css';
-import { type GlassPart, useGlassEntry, useStage } from './stage';
+import { type GlassEntry, type GlassPart, type Passages, useGlassEntry, useStage } from './stage';
 
 const SLIDE = fromOmega(SPRINGS.slide);
 const PRESS = fromOmega(SPRINGS.press);
@@ -69,6 +72,21 @@ export interface PieceHandle {
   /** Lets go: it springs to its rect. */
   release(): void;
 }
+
+/** Where a piece comes from and goes to (DSN-119). */
+export interface Arrival {
+  /** Pieces of one passage hand over: one that arrives as another leaves starts at its shape. */
+  readonly passage: string;
+  /**
+   * The rect it slides in from and out to, beyond the stage's edge; its size is the piece's.
+   * Without one it only hands over: it appears in place when nothing leaves its passage, and fades
+   * out in place when nothing takes it over.
+   */
+  readonly away?: Rect | undefined;
+}
+
+/** The arrival of the pieces under it that name none of their own (the edit mode's pills). */
+export const ArrivalContext = createContext<((rest: Rect) => Arrival) | null>(null);
 
 export interface PieceBud {
   readonly open: boolean;
@@ -96,6 +114,8 @@ interface PieceProps {
   settle?: 'slide' | 'dock';
   /** Grows out of a rail (a flyout). */
   bud?: PieceBud;
+  /** Slides in from beyond the stage's edge, and out again (DSN-119). */
+  arrival?: Arrival | undefined;
   /**
    * Whether its body shows; its content shows either way. The body fades in and out, the first
    * value is taken as it is. Leave it out for a piece that always shows.
@@ -111,7 +131,9 @@ interface PieceProps {
 }
 
 export function Piece(props: PieceProps) {
-  const { sys, mode, toStage, wake } = useStage();
+  const { sys, mode, toStage, wake, passages, register } = useStage();
+  const arrivalOf = use(ArrivalContext);
+  const arrival = props.arrival ?? arrivalOf?.(props.rect);
   const elRef = useRef<HTMLDivElement>(null);
   const puckRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const vertical = props.vertical ?? false;
@@ -122,20 +144,36 @@ export function Piece(props: PieceProps) {
     layer: props.layer ?? 0,
     step: (dt: number) => motion.stepLive(dt),
     part: (tone: Tone) => motion.partLive(tone),
+    finish: () => motion.finish(),
   }));
 
   // The frame loop reads the piece as it is now: its element, fills and props.
   useLayoutEffect(() => {
-    motion.sync(elRef.current, puckRefs.current, props);
+    motion.sync(elRef.current, puckRefs.current, props, arrival);
   });
 
-  // A new rect (or a new size of the system) is sprung to; the first is jumped to.
+  // A new rect (or a new size of the system) is sprung to; the first is jumped to, unless the
+  // piece arrives: then it starts beyond the edge, or where the piece leaving its passage is.
   const { x, y, w, h } = props.rect;
   useLayoutEffect(() => {
-    motion.setRest({ x, y, w, h }, props.settle === 'dock' ? DOCK : SLIDE);
+    const spec = props.settle === 'dock' ? DOCK : SLIDE;
+    const passage = motion.arrival?.passage;
+    const from = passage === undefined ? undefined : passages.claim(passage);
+    if (passage !== undefined && (!motion.laid || from !== undefined)) {
+      motion.enter({ x, y, w, h }, from instanceof PieceMotion ? from : undefined);
+    } else motion.setRest({ x, y, w, h }, spec);
     motion.stepLive(0);
     wake();
-  }, [motion, x, y, w, h, props.settle, wake]);
+  }, [motion, x, y, w, h, props.settle, wake, passages]);
+
+  // Unmounted with an arrival: a copy leaves the stage the way the piece came.
+  useLayoutEffect(() => {
+    const el = elRef.current;
+    return () => {
+      const away = motion.arrival;
+      if (el && away) leave(motion, el, away, passages, register, entry);
+    };
+  }, [motion, passages, register, entry]);
 
   // Selection fills slide to their item along the axis.
   const at = run(sys, props.items);
@@ -250,10 +288,16 @@ export function Piece(props: PieceProps) {
   );
 }
 
+/** How much of a piece's content shows with its body at half-size `hw`×`hh` of `w`×`h`. */
+function shownAt(hw: number, hh: number, w: number, h: number): number {
+  const d = Math.abs(hw - w) + Math.abs(hh - h);
+  return d < 0.5 ? 1 : Math.max(0, 1 - d / 16);
+}
+
 /** A piece's springs and what it draws from them; no React. */
 class PieceMotion {
   rest: Rect = { x: 0, y: 0, w: 0, h: 0 };
-  private laid = false;
+  laid = false;
   private held = false;
   private readonly cx = new Spring(0, SLIDE, 0.01);
   private readonly cy = new Spring(0, SLIDE, 0.01);
@@ -268,6 +312,13 @@ class PieceMotion {
   private hasBud = false;
   private readonly presence = new Fade();
   private hasPresence = false;
+  /** An arrival or a departure under reduced motion: a fade in place. */
+  private readonly passing = new Fade();
+  private hasPassing = false;
+  /** The arrival it was last rendered with (DSN-119). */
+  arrival: Arrival | undefined;
+  /** How much of the content shows while the body changes size; it only rises until the next. */
+  private reveal = 1;
 
   private live: {
     el: HTMLElement | null;
@@ -276,8 +327,69 @@ class PieceMotion {
   } | null = null;
 
   /** The piece as rendered last: what the frame loop steps and draws. */
-  sync(el: HTMLElement | null, pucks: (HTMLSpanElement | null)[], props: PieceProps): void {
+  sync(
+    el: HTMLElement | null,
+    pucks: (HTMLSpanElement | null)[],
+    props: PieceProps,
+    arrival?: Arrival,
+  ): void {
     this.live = { el, pucks, props };
+    if (arrival !== undefined) this.arrival = arrival;
+  }
+
+  /**
+   * Arrives at `r`: from where `from` (a piece leaving the same passage) is, else from beyond the
+   * stage's edge (`arrival.away`), on the dock's spring; under reduced motion it fades in there.
+   */
+  enter(r: Rect, from: PieceMotion | undefined): void {
+    const away = this.arrival?.away;
+    if (reducedMotion()) {
+      if (from !== this && (from !== undefined || away !== undefined)) {
+        this.passing.x = 0;
+        this.hasPassing = true;
+      }
+    } else if (from !== undefined && from !== this) {
+      for (const [mine, theirs] of [
+        [this.cx, from.cx],
+        [this.cy, from.cy],
+        [this.hw, from.hw],
+        [this.hh, from.hh],
+      ] as const) {
+        mine.x = theirs.x;
+        mine.v = theirs.v;
+      }
+      this.laid = true;
+    } else if (!this.laid && away !== undefined) {
+      const t = shapeOf({ ...away, w: r.w, h: r.h });
+      this.cx.jump(t.cx);
+      this.cy.jump(t.cy);
+      this.hw.jump(t.hw);
+      this.hh.jump(t.hh);
+      this.laid = true;
+    }
+    this.passing.target = 1;
+    this.setRest(r, DOCK);
+  }
+
+  /**
+   * Leaves through `el` (its copy): springs to `arrival.away`; fades out where it is without one,
+   * and under reduced motion.
+   */
+  leave(el: HTMLElement, pucks: HTMLSpanElement[]): void {
+    const l = this.live;
+    if (!l) return;
+    this.live = { el, pucks, props: l.props };
+    const away = this.arrival?.away;
+    if (away === undefined || reducedMotion()) {
+      if (!this.hasPassing) this.passing.x = 1;
+      this.hasPassing = true;
+      this.passing.target = 0;
+      return;
+    }
+    this.held = false;
+    const t = shapeOf({ ...away, w: this.rest.w, h: this.rest.h });
+    this.cx.to(t.cx, DOCK);
+    this.cy.to(t.cy, DOCK);
   }
 
   /** Whether the piece grows out of a rail (a bud lets light in but does not swell). */
@@ -298,6 +410,9 @@ class PieceMotion {
   setRest(r: Rect, spec: SpringSpec): void {
     this.rest = r;
     const t = shapeOf(r);
+    // A new size hides the content as far as the body is from it (DSN-119).
+    if (this.laid && (t.hw !== this.hw.target || t.hh !== this.hh.target))
+      this.reveal = Math.min(this.reveal, shownAt(this.hw.x, this.hh.x, t.hw, t.hh));
     const springs: [Spring, number][] = [
       [this.cx, t.cx],
       [this.cy, t.cy],
@@ -309,6 +424,16 @@ class PieceMotion {
       else if (!this.held || s === this.hw || s === this.hh) s.to(v, spec);
     }
     this.laid = true;
+  }
+
+  /** Ends every motion where it is going, at once (a stroke's press, DSN-119). */
+  finish(): void {
+    for (const s of [this.cx, this.cy, this.hw, this.hh, this.pressed, this.light, this.bud]) {
+      s.jump(s.target);
+    }
+    for (const p of this.pucks) p.at.jump(p.at.target);
+    for (const f of [this.budFade, this.presence, this.passing]) f.x = f.target;
+    this.reveal = 1;
   }
 
   setPresent(on: boolean): void {
@@ -400,6 +525,7 @@ class PieceMotion {
     for (const p of this.pucks) if (p.at.step(dt)) moving = true;
     if (this.budFade.step(dt)) moving = true;
     if (this.presence.step(dt)) moving = true;
+    if (this.passing.step(dt)) moving = true;
     if (!el) return moving;
     const vertical = props.vertical ?? false;
     if (this.hasBud) {
@@ -413,9 +539,16 @@ class PieceMotion {
         dx === 0 && dy === 0 && sx === 1 && sy === 1
           ? ''
           : `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
-      // Content fades while the body changes size (the rail turning under the finger).
-      const d = Math.abs(this.hw.x - this.rest.w / 2) + Math.abs(this.hh.x - this.rest.h / 2);
-      el.style.opacity = d < 0.5 ? '' : String(Math.max(0, 1 - d / 16));
+      // Content fades while the body changes size (the rail turning under the finger, one pill
+      // turning into another), and with the body as it arrives or leaves under reduced motion.
+      // It comes back as the body nears its size and does not dip again in the spring's
+      // overshoot, which would blink it (DSN-119).
+      this.reveal = Math.max(
+        this.reveal,
+        shownAt(this.hw.x, this.hh.x, this.rest.w / 2, this.rest.h / 2),
+      );
+      const shown = Math.min(this.reveal, this.hasPassing ? this.passing.x : 1);
+      el.style.opacity = shown === 1 ? '' : String(shown);
     }
     this.pucks.forEach((p, i) => {
       const node = pucks[i];
@@ -488,9 +621,77 @@ class PieceMotion {
       ink: content,
       light,
       bud: props.bud !== undefined,
-      alpha: props.bud && reduced ? this.budFade.x : this.hasPresence ? this.presence.x : undefined,
+      alpha:
+        props.bud && reduced
+          ? this.budFade.x
+          : this.hasPresence
+            ? this.presence.x
+            : this.hasPassing
+              ? this.passing.x
+              : undefined,
     };
   }
+}
+
+/** Attributes a leaving copy keeps: only those its look depends on. */
+const LOOKS = new Set([
+  'data-vertical',
+  'data-disabled',
+  'data-present',
+  'data-glass-mode',
+  'data-style',
+  'data-divider',
+]);
+
+/**
+ * A copy of the unmounting piece `el` leaves the stage (DSN-119): out of reach and out of the
+ * accessibility tree, with no id and no data attribute a test or a script looks for, laid in the
+ * stage's chrome and moved by the piece's own springs until it is gone or taken over.
+ */
+function leave(
+  motion: PieceMotion,
+  el: HTMLElement,
+  arrival: Arrival,
+  passages: Passages,
+  register: (entry: GlassEntry) => () => void,
+  entry: { readonly name: string; readonly layer: number },
+): void {
+  const chrome = passages.chrome();
+  if (!chrome?.isConnected || !el.isConnected) return;
+  const copy = el.cloneNode(true) as HTMLElement;
+  const pucks = [...copy.querySelectorAll<HTMLSpanElement>(':scope > [data-puck]')];
+  for (const node of [copy, ...copy.querySelectorAll('*')]) {
+    node.removeAttribute('id');
+    for (const { name } of [...node.attributes]) {
+      if (name.startsWith('data-') && !LOOKS.has(name)) node.removeAttribute(name);
+    }
+  }
+  copy.setAttribute('data-leaving', entry.name);
+  copy.setAttribute('aria-hidden', 'true');
+  copy.inert = true;
+  copy.style.pointerEvents = 'none';
+  chrome.append(copy);
+  motion.leave(copy, pucks);
+  let unregister: (() => void) | undefined;
+  const end = () => {
+    unregister?.();
+    unregister = undefined;
+    copy.remove();
+    passages.gone(arrival.passage, motion);
+  };
+  unregister = register({
+    name: `${entry.name}:leaving`,
+    group: `leaving:${entry.name}`,
+    layer: entry.layer,
+    step: (dt) => {
+      const moving = motion.stepLive(dt);
+      if (!moving) end();
+      return moving;
+    },
+    part: (tone) => motion.partLive(tone),
+    finish: () => motion.finish(),
+  });
+  passages.leave(arrival.passage, motion, end);
 }
 
 const settledShape = (s: Shape, r: Rect): boolean =>
