@@ -63,6 +63,7 @@ import type {
   ParagraphLayoutAnalysis,
   ParagraphMovedAnnotation,
   ParagraphRef,
+  ParagraphRestyle,
   TextMatrix,
 } from '../types';
 import { analysisChars } from './analysis';
@@ -82,6 +83,7 @@ import {
   textSpaceExtent,
   userPoint,
 } from './paragraph-input';
+import { restyleParagraph } from './paragraph-style';
 import { multiply, PAGEOBJ_TEXT, type Point, RawText } from './raw';
 
 /** Glyph origins may differ from the plan by this much (points). */
@@ -1333,6 +1335,7 @@ export class ParagraphWriter {
     const prepared = await prepareParagraph(target, edit.ref, edit.text, this.faces, this.cache);
     if (prepared.refusal) throw paragraphRefusalError(prepared.refusal);
     const { model, metrics } = prepared;
+    if (edit.restyle) return { result: this.restyle(target, prepared, edit, commit) };
     const layoutEdit = layoutEditOf(model.block.text, edit);
     // A frame that neither moves nor resizes is no frame: plain text edits keep their refusals.
     const frame =
@@ -1663,6 +1666,56 @@ export class ParagraphWriter {
       for (const obj of removed) m.FPDFPageObj_Destroy(obj);
       for (const font of fonts) m.FPDFFont_Close(font);
     }
+  }
+
+  /**
+   * A style change of the whole paragraph (PF-33, `paragraph-style.ts`): the same text in the
+   * same place, so the layout is the paragraph's own; refused where a move is refused for
+   * objects shared with other text.
+   */
+  private restyle(
+    target: PageTarget,
+    prepared: PreparedParagraph,
+    edit: ParagraphEdit,
+    commit: boolean,
+  ): ParagraphEditResult {
+    const { model, infos } = prepared;
+    const restyle = edit.restyle as ParagraphRestyle;
+    if (edit.text !== model.block.text || edit.frame) {
+      throw textEditError('invalid-range', 'A style change keeps the text and its place');
+    }
+    if (prepared.frameRefusal === 'move-shared-object') {
+      throw paragraphRefusalError('shared-object');
+    }
+    const objects = [...model.objectStyle].map(([index, style]) => ({
+      index,
+      fontBold: infos[style]?.font.bold === true,
+      fontItalic: infos[style]?.font.italic === true,
+    }));
+    const done = restyleParagraph(target.access, target.pageIndex, objects, restyle, commit);
+    const layout = layoutParagraph(prepared.input, layoutEditOf(model.block.text, edit));
+    return {
+      committed: commit && done.changed > 0,
+      layout,
+      decision: classifyLayout(layout, prepared.gapBelow, prepared.paragraphGap, prepared.pageRoom),
+      tier: 2,
+      honesty: [...prepared.metrics.values()].every((s) => s.embedded)
+        ? 'same-font'
+        : 'same-font-not-embedded',
+      substitutions: [],
+      moved: [],
+      restyled: { before: done.before, after: done.after },
+      verification: {
+        readback: done.readback ?? '',
+        expected: model.block.text,
+        maxDrift: 0,
+        maxBoxError: 0,
+        changedPixelsOutside: 0,
+        objectsWritten: done.changed,
+        objectsMoved: 0,
+      },
+      box: model.block.box,
+    };
   }
 
   /**

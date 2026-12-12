@@ -29,6 +29,8 @@ import {
   type ParagraphEditSpan,
   type ParagraphFrameChange,
   type ParagraphLayout,
+  type ParagraphLook,
+  type ParagraphRestyle,
   type PdfParagraphEditor,
   type PdfTextEditor,
   type TextEditRequest,
@@ -224,6 +226,12 @@ export interface TextEditParagraphPayload {
   readonly tier?: 1 | 2;
   /** Move and/or resize (TXT-24, `ParagraphEdit.frame`); payloads recorded before it have none. */
   readonly frame?: ParagraphFrameChange;
+  /**
+   * A style change of the whole paragraph (PF-33, `ParagraphEdit.restyle`), with the look
+   * before it once applied. A build before it would replay such an edit as an unchanged text,
+   * so the session format was raised with it.
+   */
+  readonly restyle?: ParagraphRestyle;
 }
 
 function invalidParagraph(why: string): EngineError {
@@ -255,7 +263,7 @@ export function readParagraphEditPayload(payload: unknown): TextEditParagraphPay
   if (!isObject(payload) || !isObject(payload.paragraph) || !isObject(payload.caretSpan)) {
     throw invalidParagraph('expected { paragraph, text, caretSpan, … }');
   }
-  const { paragraph, text, caretSpan, style, spans, layout, tier, frame } = payload;
+  const { paragraph, text, caretSpan, style, spans, layout, tier, frame, restyle } = payload;
   if (!Number.isInteger(paragraph.index) || (paragraph.index as number) < 0) {
     throw invalidParagraph('paragraph.index must be a non-negative integer');
   }
@@ -284,6 +292,55 @@ export function readParagraphEditPayload(payload: unknown): TextEditParagraphPay
     ...(layout === undefined ? {} : { layout: layout as unknown as ParagraphLayout }),
     ...(tier === undefined ? {} : { tier }),
     ...(frame !== undefined && { frame: readFrameChange(frame) }),
+    ...(restyle !== undefined && { restyle: readRestyle(restyle) }),
+  };
+}
+
+const LOOK_TRAITS = ['none', 'font', 'synthetic', 'mixed'];
+
+function readRgb(value: unknown): readonly [number, number, number] | undefined {
+  if (value === undefined) return undefined;
+  if (
+    !Array.isArray(value) ||
+    value.length !== 3 ||
+    !value.every((v) => Number.isInteger(v) && v >= 0 && v <= 255)
+  ) {
+    throw invalidParagraph('a colour must be three integers 0–255');
+  }
+  return [value[0], value[1], value[2]];
+}
+
+/** A recorded style change, checked: a colour, bold and italic flags, the look before. */
+function readRestyle(value: unknown): ParagraphRestyle {
+  if (!isObject(value)) throw invalidParagraph('bad restyle');
+  const { bold, italic, before } = value;
+  const fill = readRgb(value.fill);
+  if (bold !== undefined && typeof bold !== 'boolean') throw invalidParagraph('bad bold');
+  if (italic !== undefined && typeof italic !== 'boolean') throw invalidParagraph('bad italic');
+  if (fill === undefined && bold === undefined && italic === undefined) {
+    throw invalidParagraph('a restyle changes something');
+  }
+  let look: ParagraphLook | undefined;
+  if (before !== undefined) {
+    if (
+      !isObject(before) ||
+      !LOOK_TRAITS.includes(before.bold as string) ||
+      !LOOK_TRAITS.includes(before.italic as string)
+    ) {
+      throw invalidParagraph('bad restyle.before');
+    }
+    const was = readRgb(before.fill);
+    look = {
+      ...(was === undefined ? {} : { fill: was }),
+      bold: before.bold as ParagraphLook['bold'],
+      italic: before.italic as ParagraphLook['italic'],
+    };
+  }
+  return {
+    ...(fill === undefined ? {} : { fill }),
+    ...(bold === undefined ? {} : { bold }),
+    ...(italic === undefined ? {} : { italic }),
+    ...(look === undefined ? {} : { before: look }),
   };
 }
 
@@ -352,6 +409,7 @@ export function paragraphEditOf(
     ...(payload.spans === undefined ? {} : { spans: payload.spans }),
     ...(payload.layout === undefined ? {} : { layout: payload.layout }),
     ...(payload.frame && { frame: payload.frame }),
+    ...(payload.restyle && { restyle: payload.restyle }),
   };
 }
 
@@ -381,6 +439,12 @@ export function paragraphEditPayloadOf(
     ...(layout === undefined ? {} : { layout }),
     ...(result ? { tier: result.tier } : {}),
     ...(edit.frame && { frame: edit.frame }),
+    ...(edit.restyle && {
+      restyle: {
+        ...edit.restyle,
+        ...(result?.restyled && { before: result.restyled.before }),
+      },
+    }),
   };
 }
 

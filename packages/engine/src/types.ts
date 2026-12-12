@@ -3206,6 +3206,42 @@ export interface ParagraphFrameChange {
   readonly measure?: { readonly left: number; readonly right: number };
 }
 
+/**
+ * A style change of the whole paragraph (PF-33), set on its own text objects with no reflow:
+ * its fill colour, a synthetic bold (fill and stroke, `SYNTHETIC_BOLD_STROKE` em, in the fill
+ * colour) and a synthetic slant (`ITALIC_SKEW`). Off removes only what a style change added.
+ * `before` is recorded by the first application; a replay on a page that reads otherwise
+ * fails with `stale-run`.
+ */
+export interface ParagraphRestyle {
+  /** The new fill colour, RGB 0–255. */
+  readonly fill?: readonly [number, number, number];
+  readonly bold?: boolean;
+  readonly italic?: boolean;
+  readonly before?: ParagraphLook;
+}
+
+/**
+ * How a paragraph is drawn, as a style change reads it (PF-33). `bold` and `italic`: `none`,
+ * `font` (every object's font is bold or italic), `synthetic` (every object is, some by a
+ * style change), `mixed` (some are, some are not).
+ */
+export interface ParagraphLook {
+  /** The fill every object shares, RGB 0–255; absent when they differ. */
+  readonly fill?: readonly [number, number, number];
+  readonly bold: 'none' | 'font' | 'synthetic' | 'mixed';
+  readonly italic: 'none' | 'font' | 'synthetic' | 'mixed';
+}
+
+/**
+ * Why a paragraph's style cannot be changed (PF-33), failing like the others with
+ * `(paragraph:<code>)`:
+ * - `style-drawn`: its text is drawn with an outline, a render mode or a slant of its own,
+ *   which the change would lose;
+ * - `style-font`: the bold or slant asked off is the font's own.
+ */
+export type ParagraphStyleRefusal = 'style-drawn' | 'style-font';
+
 /** How a style of the paragraph is drawn (for the overlay) and its tier-1 substitute. */
 export interface ParagraphStyleInfo {
   /** The style's `FPDF_FONT` number on the page (`LocatedRun.fontId`). */
@@ -3317,6 +3353,11 @@ export interface ParagraphEdit {
    * new `measure` lays the whole paragraph out again.
    */
   readonly frame?: ParagraphFrameChange;
+  /**
+   * Restyles the whole paragraph (PF-33) instead of writing text: `text` must be the
+   * paragraph's own, with no `frame`.
+   */
+  readonly restyle?: ParagraphRestyle;
 }
 
 export interface ParagraphEditOptions extends EngineCallOptions {
@@ -3375,6 +3416,8 @@ export interface ParagraphEditResult {
   readonly translated?: { readonly dx: number; readonly dy: number };
   /** Some glyphs are written in new objects in DeviceRGB while the original is not RGB. */
   readonly colorSpaceChanged?: boolean;
+  /** A style change (`ParagraphEdit.restyle`): the paragraph as read before and after it. */
+  readonly restyled?: { readonly before: ParagraphLook; readonly after: ParagraphLook };
   readonly verification: ParagraphEditVerification;
   /** The area the edit may change (old and new paragraph), unrotated user space. */
   readonly box: Rect;

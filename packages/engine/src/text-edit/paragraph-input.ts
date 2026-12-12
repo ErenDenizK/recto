@@ -69,6 +69,7 @@ import type {
   ParagraphBlock,
   ParagraphEditRefusal,
   ParagraphFrameRefusal,
+  ParagraphStyleRefusal,
   ParagraphRef,
   ParagraphSpan,
   ParagraphStyleInfo,
@@ -372,7 +373,7 @@ function sameRef(a: TextRunRef, b: TextRunRef): boolean {
 
 /** A refusal as the error `applyParagraphEdit` fails with. */
 export function paragraphRefusalError(
-  refusal: ParagraphEditRefusal | ParagraphFrameRefusal,
+  refusal: ParagraphEditRefusal | ParagraphFrameRefusal | ParagraphStyleRefusal,
   detail = '',
 ): Error {
   return textEditError(
@@ -390,11 +391,12 @@ const REFUSAL_PATTERN = /\(paragraph:([a-z0-9-]+)\)/;
 /** The refusal of a failed paragraph edit (also across the worker), or undefined. */
 export function paragraphRefusalReason(
   error: unknown,
-): ParagraphEditRefusal | ParagraphFrameRefusal | undefined {
+): ParagraphEditRefusal | ParagraphFrameRefusal | ParagraphStyleRefusal | undefined {
   if (!(error instanceof Error)) return undefined;
   return REFUSAL_PATTERN.exec(error.message)?.[1] as
     | ParagraphEditRefusal
     | ParagraphFrameRefusal
+    | ParagraphStyleRefusal
     | undefined;
 }
 
