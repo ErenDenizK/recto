@@ -6,12 +6,16 @@
  *   of its form (`editor.ts`), so the other places would lose it without a word: such an image
  *   is listed (`LocatedImage.sharedForm`) and not edited. Told from a snapshot of the document,
  *   as text edits tell a shared form (`text-edit/analysis.ts`): one save and parse of the
- *   document, only for a page with an image in a form.
+ *   whole document, only for a page with an image in a form. That is about 0.5 s for 500 pages
+ *   and 1.1 s for 53 MB, so one snapshot is kept (`Snapshots`) and serves every listing and
+ *   edit until a call that may change a document begins (`SnapshotGate`, the worker's).
  * - **At a point** (`imageAbsenceAt`), where no image is listed: `nested`, an image inside forms
  *   deeper than the image tool walks (`MAX_FORM_DEPTH`); `drawing`, a drawn shape (a path that
  *   paints) smaller than the page. Text, empty paper and a shape the size of the page (a
  *   background) say nothing.
  */
+import type { PDFDocument, PDFRef } from '@cantoo/pdf-lib';
+
 import type { RawAccess } from '../pdfium/host/hosted-engine';
 import {
   formData,
@@ -48,6 +52,59 @@ function countBefore(raw: RawImages, objects: readonly number[], index: number, 
 }
 
 /**
+ * Tells whether a document may have changed since a moment: the worker counts every call that
+ * may change one, when it begins and when it ends, and knows whether one is running.
+ */
+export interface SnapshotGate {
+  /** Counts each call that may change a document when it begins and when it ends. */
+  revision(): number;
+  /** How many such calls are running. */
+  running(): number;
+}
+
+/** A parsed snapshot of a document, and how often it draws each form (by object number). */
+interface Snapshot {
+  readonly doc: PDFDocument;
+  readonly uses: Map<string, number>;
+}
+
+/**
+ * The last document snapshot taken, kept while the gate says nothing may have changed it: it
+ * is kept only when no change ran while it was taken, and given again only when none began
+ * since, but for the edit asking (`inEdit`: its own call has begun and changed nothing yet).
+ * Without a gate (tests on the engine itself) every call takes a fresh one.
+ */
+export class Snapshots {
+  private kept:
+    | { source: string; docPtr: number; revision: number; snapshot: Snapshot }
+    | undefined;
+
+  constructor(private readonly gate?: SnapshotGate) {}
+
+  async of(access: RawAccess, inEdit = false): Promise<Snapshot> {
+    const { gate, kept } = this;
+    const mine = inEdit ? 1 : 0;
+    if (
+      gate?.running() === mine &&
+      kept?.revision === gate.revision() - mine &&
+      kept.source === access.sourceId &&
+      kept.docPtr === access.docPtr
+    ) {
+      return kept.snapshot;
+    }
+    this.kept = undefined;
+    const revision = gate?.revision();
+    const bytes = savePagesBytes(access.module, access.memory, access.docPtr, 'all');
+    const { doc } = await loadSnapshot(bytes, 0);
+    const snapshot = { doc, uses: new Map<string, number>() };
+    if (!inEdit && gate?.running() === 0 && revision === gate.revision()) {
+      this.kept = { source: access.sourceId, docPtr: access.docPtr, revision, snapshot };
+    }
+    return snapshot;
+  }
+}
+
+/**
  * For each of `places` (images of the page at `pageIndex`), whether a form around it is drawn
  * more than once in the document. A form the snapshot cannot tell apart is taken as shared:
  * nothing is lost by refusing it.
@@ -55,13 +112,22 @@ function countBefore(raw: RawImages, objects: readonly number[], index: number, 
 export async function sharedForms(
   access: RawAccess,
   raw: RawImages,
+  snapshots: Snapshots,
   pageIndex: number,
   pagePtr: number,
   places: readonly Pick<ImagePlace, 'path' | 'forms'>[],
+  inEdit = false,
 ): Promise<boolean[]> {
   if (places.every((place) => place.forms.length === 0)) return places.map(() => false);
-  const bytes = savePagesBytes(access.module, access.memory, access.docPtr, 'all');
-  const { doc } = await loadSnapshot(bytes, pageIndex);
+  const { doc, uses } = await snapshots.of(access, inEdit);
+  const usesOf = (ref: PDFRef) => {
+    const key = ref.toString();
+    const known = uses.get(key);
+    if (known !== undefined) return known;
+    const count = formUseCount(doc, ref);
+    uses.set(key, count);
+    return count;
+  };
   const page = doc.getPage(pageIndex).node;
   return places.map((place) => {
     let resources = pageResources(doc, page);
@@ -70,7 +136,7 @@ export async function sharedForms(
     for (const [depth, form] of place.forms.entries()) {
       const index = place.path[depth] ?? 0;
       const use = level.forms[countBefore(raw, objects, index, PAGEOBJ_FORM)];
-      if (!use?.ref || formUseCount(doc, use.ref) > 1) return true;
+      if (!use?.ref || usesOf(use.ref) > 1) return true;
       const data = formData(use.stream);
       if (!data) return true;
       resources = formResources(doc, use.stream, resources);

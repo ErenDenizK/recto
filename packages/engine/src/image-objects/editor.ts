@@ -39,7 +39,7 @@ import {
   type PdfImageEditor,
   type TextMatrix,
 } from '../types';
-import { imageAbsenceAt, sharedForms } from './absence';
+import { imageAbsenceAt, sharedForms, type SnapshotGate, Snapshots } from './absence';
 import { imageEditError } from './errors';
 import { imageBounds, invertMatrix, matrixForRect, multiplyMatrix, rectDistance } from './geometry';
 import {
@@ -190,13 +190,26 @@ function checkPage(access: RawAccess, pageIndex: number): void {
 }
 
 /** Refuses an edit of an image in a form drawn more than once (`absence.ts`, DSN-120). */
-async function refuseShared(access: RawAccess, raw: RawImages, ref: ImageObjectRef) {
+async function refuseShared(
+  access: RawAccess,
+  raw: RawImages,
+  snapshots: Snapshots,
+  ref: ImageObjectRef,
+) {
   if (ref.objectPath.length <= 1) return;
   checkPage(access, ref.pageIndex);
   const page = access.doc.acquirePage(ref.pageIndex);
   try {
     const place = resolveImage(raw, page.pagePtr, ref);
-    const [shared] = await sharedForms(access, raw, ref.pageIndex, page.pagePtr, [place]);
+    const [shared] = await sharedForms(
+      access,
+      raw,
+      snapshots,
+      ref.pageIndex,
+      page.pagePtr,
+      [place],
+      true,
+    );
     if (shared) {
       throw imageEditError(
         'shared-form',
@@ -234,7 +247,14 @@ function hoist(raw: RawImages, place: ImagePlace, pagePtr: number): ImagePlace {
 
 /** The image editor of a hosted engine. */
 export class HostedImageEditor implements PdfImageEditor {
-  constructor(private readonly host: ImageEditorHost) {}
+  private readonly snapshots: Snapshots;
+
+  constructor(
+    private readonly host: ImageEditorHost,
+    gate?: SnapshotGate,
+  ) {
+    this.snapshots = new Snapshots(gate);
+  }
 
   locateImages(
     source: SourceId,
@@ -249,7 +269,14 @@ export class HostedImageEditor implements PdfImageEditor {
         const page = access.doc.acquirePage(pageIndex);
         try {
           const places = imageObjects(raw, page.pagePtr);
-          const shared = await sharedForms(access, raw, pageIndex, page.pagePtr, places);
+          const shared = await sharedForms(
+            access,
+            raw,
+            this.snapshots,
+            pageIndex,
+            page.pagePtr,
+            places,
+          );
           return places.map((place, i) => {
             const image = locateOne(raw, access.docPtr, page.pagePtr, source, pageIndex, place);
             return shared[i] ? { ...image, sharedForm: true } : image;
@@ -348,7 +375,7 @@ export class HostedImageEditor implements PdfImageEditor {
       ref.source,
       async (access) => {
         const raw = new RawImages(access.module, access.memory);
-        await refuseShared(access, raw, ref);
+        await refuseShared(access, raw, this.snapshots, ref);
         let previousMatrix: TextMatrix = [1, 0, 0, 1, 0, 0];
         let wanted: TextMatrix = previousMatrix;
         let path = ref.objectPath;
@@ -387,7 +414,7 @@ export class HostedImageEditor implements PdfImageEditor {
       ref.source,
       async (access) => {
         const raw = new RawImages(access.module, access.memory);
-        await refuseShared(access, raw, ref);
+        await refuseShared(access, raw, this.snapshots, ref);
         const { m } = raw;
         let previousMatrix: TextMatrix = [1, 0, 0, 1, 0, 0];
         let count = 0;
@@ -441,7 +468,7 @@ export class HostedImageEditor implements PdfImageEditor {
       ref.source,
       async (access) => {
         const raw = new RawImages(access.module, access.memory);
-        await refuseShared(access, raw, ref);
+        await refuseShared(access, raw, this.snapshots, ref);
         const { m } = raw;
         let previousMatrix: TextMatrix = [1, 0, 0, 1, 0, 0];
         let path = ref.objectPath;
@@ -579,6 +606,7 @@ export class HostedImageEditor implements PdfImageEditor {
 }
 
 /** A `PdfImageEditor` for a hosted engine (worker or, in tests, the calling thread). */
-export function createImageEditor(host: ImageEditorHost): HostedImageEditor {
-  return new HostedImageEditor(host);
+/** `gate`: when the worker's calls may have changed a document (keeps one snapshot, DSN-120). */
+export function createImageEditor(host: ImageEditorHost, gate?: SnapshotGate): HostedImageEditor {
+  return new HostedImageEditor(host, gate);
 }

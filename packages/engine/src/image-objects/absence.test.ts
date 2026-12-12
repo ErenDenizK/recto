@@ -8,6 +8,10 @@ import type { SourceId } from '@pdf-editor/document-model';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { toBuffer } from '../../test/helpers';
+import { rejection } from '../text-edit/test-helpers';
+import type { LocatedImage } from '../types';
+import { createImageEditor } from './editor';
+import { imageEditFailureReason } from './errors';
 import { createImageHarness, type ImageHarness, imagePdf, solidPng } from './test-helpers';
 
 let h: ImageHarness;
@@ -90,7 +94,8 @@ describe('what the image tool does not take', () => {
     for (const id of [once, shared]) await h.adapter.close(id);
   });
 
-  test('a form drawn twice on one page is shared too', async () => {
+  /** A page that draws one form twice. */
+  async function twicePdf(): Promise<ArrayBuffer> {
     const doc = await PDFDocument.load(
       await imagePdf({ imageMatrix: [40, 0, 0, 30, 10, 10], formMatrix: [1, 0, 0, 1, 0, 0] }),
     );
@@ -99,9 +104,52 @@ describe('what the image tool does not take', () => {
       PDFName.of('Contents'),
       doc.context.register(doc.context.stream('/Fm1 Do\nq 1 0 0 1 200 100 cm /Fm1 Do Q')),
     );
-    const id = await h.open(toBuffer(await doc.save()));
+    return toBuffer(await doc.save());
+  }
+
+  test('a form drawn twice on one page is shared too', async () => {
+    const id = await h.open(await twicePdf());
     const images = await h.editor.locateImages(id, 0);
     expect(images.map((image) => image.sharedForm)).toEqual([true, true]);
+    await h.adapter.close(id);
+  });
+
+  test('one snapshot serves every listing until a change may have begun (the worker gate)', async () => {
+    let revision = 0;
+    let running = 0;
+    const editor = createImageEditor(h.host, { revision: () => revision, running: () => running });
+    const id = await h.open(await twicePdf());
+    const shared = async () => (await editor.locateImages(id, 0)).map((i) => i.sharedForm);
+    expect(await shared()).toEqual([true, true]);
+    // The second drawing goes behind the gate's back: the kept snapshot still counts it.
+    await h.host.withRawAccess(id, (access) => {
+      const page = access.doc.acquirePage(0);
+      const m = access.module;
+      const second = m.FPDFPage_GetObject(page.pagePtr, m.FPDFPage_CountObjects(page.pagePtr) - 1);
+      expect(m.FPDFPage_RemoveObject(page.pagePtr, second)).toBeTruthy();
+      m.FPDFPageObj_Destroy(second);
+      expect(m.FPDFPage_GenerateContent(page.pagePtr)).toBeTruthy();
+      page.release();
+      access.dropPageCache(0);
+    });
+    expect(await shared()).toEqual([true]);
+    // An edit that has begun, with nothing else since, reads the kept snapshot too.
+    const [image] = await editor.locateImages(id, 0);
+    revision++;
+    running++;
+    const move = editor.transformImage(image as LocatedImage, {
+      rect: { x: 300, y: 200, width: 40, height: 30 },
+    });
+    expect(imageEditFailureReason(await rejection(move))).toBe('shared-form');
+    // Another change running beside it: a fresh snapshot, not kept.
+    revision++;
+    running++;
+    expect(await shared()).toEqual([undefined]);
+    // Both ended: fresh again, then kept.
+    revision += 2;
+    running -= 2;
+    expect(await shared()).toEqual([undefined]);
+    expect(await shared()).toEqual([undefined]);
     await h.adapter.close(id);
   });
 

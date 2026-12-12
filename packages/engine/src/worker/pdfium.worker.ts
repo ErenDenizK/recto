@@ -30,6 +30,7 @@ import { applyRedactions, RedactionFailedError } from '../redaction/apply';
 import { withForensicDeps } from '../redaction/engine-session';
 import { computeSaveReceiptOn } from '../redaction/receipt';
 import { verifyRedactedOutput } from '../redaction/verify-output';
+import type { SnapshotGate } from '../image-objects/absence';
 import { createImageEditor, type HostedImageEditor } from '../image-objects/editor';
 import { createTextEditor, type HostedTextEditor } from '../text-edit/editor';
 import { throwIfAborted } from '../pdfium/task-bridge';
@@ -115,10 +116,15 @@ function getTextEditor(): Promise<HostedTextEditor> {
   return textEditor;
 }
 
+/** Calls that may change a document: begun and ended, and running now (`SnapshotGate`). */
+let writes = 0;
+let writing = 0;
+const gate: SnapshotGate = { revision: () => writes, running: () => writing };
+
 /** The image editor on the hosted engine; like the text editor, not wrapped in `onSource`. */
 function getImageEditor(): Promise<HostedImageEditor> {
   if (!imageEditor) {
-    const created = host().then((hosted) => createImageEditor(hosted));
+    const created = host().then((hosted) => createImageEditor(hosted, gate));
     created.catch(() => {
       if (imageEditor === created) imageEditor = undefined;
     });
@@ -624,5 +630,75 @@ const api: PdfiumWorkerApi = {
     await current?.destroy();
   },
 };
+
+/**
+ * Whether each call may change a document. Every call is listed, so a new one must be placed;
+ * one in doubt is a `write`, which only costs the image editor a fresh snapshot (DSN-120).
+ */
+const ACCESS: Record<keyof PdfiumWorkerApi, 'read' | 'write'> = {
+  configure: 'write',
+  wasmModule: 'read',
+  open: 'write',
+  close: 'write',
+  renderPage: 'read',
+  getPageText: 'read',
+  search: 'read',
+  listAnnotations: 'read',
+  createAnnotation: 'write',
+  updateAnnotation: 'write',
+  deleteAnnotation: 'write',
+  getAnnotationAppearance: 'read',
+  appendInkPath: 'write',
+  listFormFields: 'read',
+  setFormFieldValue: 'write',
+  applyRedactions: 'write',
+  save: 'write',
+  verify: 'read',
+  locateRuns: 'read',
+  analyzeRun: 'read',
+  analyzeParagraphs: 'read',
+  glyphPaths: 'read',
+  checkEditability: 'read',
+  applyTextEdit: 'write',
+  analyzeParagraphLayout: 'read',
+  applyParagraphEdit: 'write',
+  renderParagraphPreview: 'write',
+  locateImages: 'read',
+  imageAbsenceAt: 'read',
+  extractImage: 'read',
+  transformImage: 'write',
+  removeImage: 'write',
+  replaceImage: 'write',
+  applyRedactionPlan: 'write',
+  verifyRedactedOutput: 'read',
+  computeSaveReceipt: 'read',
+  ocrPageFacts: 'read',
+  renderForOcr: 'read',
+  applyOcrLayer: 'write',
+  destroy: 'write',
+};
+
+// A write is counted when it begins and when it has ended, and is running in between.
+for (const name of Object.keys(ACCESS) as (keyof PdfiumWorkerApi)[]) {
+  if (ACCESS[name] !== 'write') continue;
+  const run = (api[name] as (...args: unknown[]) => unknown).bind(api);
+  const ended = () => {
+    writes++;
+    writing--;
+  };
+  (api as unknown as Record<string, unknown>)[name] = (...args: unknown[]) => {
+    writes++;
+    writing++;
+    try {
+      const result = run(...args);
+      if (result instanceof Promise) return result.finally(ended);
+      ended();
+      return result;
+    } catch (error) {
+      ended();
+      throw error;
+    }
+  };
+}
 
 expose(api);
