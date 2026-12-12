@@ -14,6 +14,7 @@
  * - **Settling.** A committed editor stays on the page, read-only, until the page has painted
  *   the change (`settled`), so the old text never flashes back in between.
  */
+import { whenIdle } from '@pdf-editor/app-core/annotations';
 import { getEngineService } from '@pdf-editor/app-core/engine';
 import {
   checkRun,
@@ -324,6 +325,10 @@ export function styleParagraph(change: ParagraphRestyle): Promise<void> {
  * Opens the editor at a user-space point of a page, the caret there; whatever was open is
  * left first (and stays, with its question, when it cannot be). A point inside the paragraph
  * `paragraph` (its index) but on no run, between its lines, opens that paragraph.
+ *
+ * The page is read once the edit runner is idle: a press during an undo or redo's replay would
+ * read the page under the revision it had before the replay, and open the text the replay is
+ * replacing, or nothing when the engine refuses the stale paragraph (lane Q3).
  */
 export function openAt(
   place: Place,
@@ -333,6 +338,7 @@ export function openAt(
   return serial(async () => {
     if (!(await commitNow())) return;
     set({ refused: null });
+    await whenIdle();
     const target = await textPages().openAt(place.source, place.index, point);
     if (target.kind === 'none' && paragraph !== undefined) {
       const found = await textPages().paragraphAt(place.source, place.index, paragraph, point);
