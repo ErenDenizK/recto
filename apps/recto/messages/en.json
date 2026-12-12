@@ -25,6 +25,11 @@
   "colour_yellow": "Yellow",
   "colour_pink": "Pink",
   "highlighter_style_label": "Colour",
+  "shape_style_label": "Shape, colour and width",
+  "shape_rectangle": "Rectangle",
+  "shape_ellipse": "Ellipse",
+  "shape_line": "Line",
+  "shape_arrow": "Arrow",
   "mark_eraser_hint": "Touch a stroke to erase it.",
   "document_label": "Document",
   "find": "Find",
@@ -197,5 +202,15 @@
   "find_close": "Close find",
   "find_count": "Match {current} of {total}",
   "find_none": "No matches",
-  "find_failed": "Could not search"
+  "find_failed": "Could not search",
+  "select_piece": "Selection",
+  "select_hint": "Select a mark to move or remove it.",
+  "select_delete": "Delete",
+  "select_selected": "Selected mark",
+  "select_mark": "Mark {number}",
+  "textbox_style_label": "Colour and size",
+  "textbox_field": "Text box",
+  "size_small": "Small",
+  "size_medium": "Medium",
+  "size_large": "Large"
 }

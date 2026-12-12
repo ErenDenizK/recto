@@ -2,7 +2,7 @@
  * The image tool on a page (DSN-112): laid over each mounted page by the edit mode while its
  * image tool is on (`reader/overlay.ts`), so it scrolls and zooms with the page.
  *
- * - **Targets.** The page's images (`listPageImages`, read per page revision), each a quiet
+ * - **Targets.** The page's images but placed signatures (`pageImages`, read per page revision), each a quiet
  *   outline on hover and keyboard focus, as text targets are. A mouse press selects one and a
  *   drag moves it at once; a tap or Enter selects it. A finger dragged on an image that is not
  *   selected scrolls the page as anywhere else.
@@ -21,13 +21,7 @@
  */
 import { cssBoxToUser } from '@pdf-editor/app-core/annotations';
 import { getEngineService } from '@pdf-editor/app-core/engine';
-import {
-  boxChanged,
-  listPageImages,
-  moveBox,
-  nudgeOffset,
-  type PageImage,
-} from '@pdf-editor/app-core/images';
+import { boxChanged, moveBox, nudgeOffset, type PageImage } from '@pdf-editor/app-core/images';
 import type { Box } from '@pdf-editor/app-core/viewer';
 import {
   activeDocument,
@@ -57,6 +51,7 @@ import {
   imageStore,
   noteListed,
   notePageBlocked,
+  pageImages,
   registerImagePage,
   selectImage,
   transformSelected,
@@ -183,7 +178,7 @@ function SourceImageLayer({
   useEffect(() => {
     let live = true;
     const at = service.pageRevision(sourceId, index);
-    void listPageImages(sourceId, index)
+    void pageImages(sourceId, index)
       .catch(() => [] as PageImage[])
       .then((list) => {
         if (!live) return;

@@ -13,6 +13,8 @@
  *   press elsewhere or Escape, and the pill says it in one sentence.
  * - **Adding** places the picture centred on the page in view (the page pill's page), at the
  *   core's natural size (72 dpi, at most 200 pt wide), and selects it.
+ * - **Signatures** placed by the sign tool are its own (`isPlacedSignature`, DSN-116): the image
+ *   tool lists every other picture (`pageImages`).
  */
 import { getEngineService } from '@pdf-editor/app-core/engine';
 import {
@@ -26,6 +28,7 @@ import {
   replaceImage,
   transformImage,
 } from '@pdf-editor/app-core/images';
+import { isPlacedSignature } from '@pdf-editor/app-core/signatures';
 import { viewStore } from '@pdf-editor/app-core/viewer';
 import type { PageId, SourceId } from '@pdf-editor/app-core/workspace';
 
@@ -70,6 +73,12 @@ export const imageStore = {
     return () => listeners.delete(listener);
   },
 };
+
+/** The images of a source page the tool takes: all but placed signatures. */
+export async function pageImages(source: SourceId, index: number): Promise<readonly PageImage[]> {
+  const listed = await listPageImages(source, index);
+  return listed.filter((image) => image.kind !== 'stamp' || !isPlacedSignature(image.stamp));
+}
 
 const revisionOf = (place: ImagePlace) =>
   getEngineService().pageRevision(place.source, place.index);
@@ -219,7 +228,7 @@ async function onSelected(
   const { place, image } = selected;
   const outcome = await change(target(place), image);
   if (outcome.ok || outcome.refusal !== 'stale') return keep(place, outcome);
-  const listed = await listPageImages(place.source, place.index).catch(() => []);
+  const listed = await pageImages(place.source, place.index).catch(() => []);
   const now = findImage(listed, image) ?? samePlace(listed, image);
   return keep(place, now === undefined ? outcome : await change(target(place), now));
 }

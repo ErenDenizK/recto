@@ -1,10 +1,13 @@
 // A saved drawn signature placed through the real engine (PDFium in its worker) and read back.
 import type { InkAnnotation } from '@pdf-editor/engine';
-import { expect, test } from 'vitest';
+import { afterEach, expect, test } from 'vitest';
 
+import { createAnnotations } from '../annotations/actions';
+import { readAnnotations, runExclusive } from '../annotations/edit-runner';
+import { model, openFixture, resetCore } from '../annotations/test-page';
 import { getEngineService } from '../engine';
 import { bootTestEngine, fixtureFile } from '../workspace/test-engine';
-import { moveSignature, placeSignature, signatureAppearance } from './placement';
+import { isPlacedSignature, moveSignature, placeSignature, signatureAppearance } from './placement';
 import { createSavedSignatures, memorySignatureBackend } from './saved-signatures';
 import { drawnInk } from './signature-ink';
 
@@ -64,4 +67,56 @@ test('places a saved drawn signature as an ink the engine keeps, and moves it', 
   close(after.rect.width, listed.rect.width);
 
   expect((await service.close(id)).ok).toBe(true);
+});
+
+afterEach(() => resetCore());
+
+test('a placed signature keeps its mark through undo, redo, save and reopen (DSN-116)', async () => {
+  const { source, target } = await openFixture('simple-text.pdf');
+  const canvas = new OffscreenCanvas(40, 20);
+  const g = canvas.getContext('2d');
+  if (!g) throw new Error('no 2d');
+  g.fillRect(0, 0, 40, 20);
+  const png = await canvas.convertToBlob({ type: 'image/png' });
+  const page = { pageIndex: 0, rotation: 0 } as const;
+  const drawn = placeSignature(
+    {
+      kind: 'vector',
+      strokes: [
+        [
+          { x: 0, y: 0, pressure: 0.5 },
+          { x: 50, y: 20, pressure: 0.5 },
+        ],
+      ],
+      width: 50,
+      height: 20,
+    },
+    page,
+    { at: { x: 200, y: 300 } },
+  );
+  const picture = placeSignature({ kind: 'image', blob: png, width: 40, height: 20 }, page, {
+    at: { x: 300, y: 300 },
+  });
+  await createAnnotations(target(0), [drawn]);
+  await createAnnotations(target(0), [picture]);
+  // A picture placed without the mark (the image tool's) is not a signature.
+  const { id: _id, ...plain } = picture;
+  await createAnnotations(target(0), [{ ...plain, rect: { ...plain.rect, y: 100 } }]);
+  model().undo();
+  model().redo();
+
+  const marked = (list: readonly { id: string }[]) =>
+    (list as Parameters<typeof isPlacedSignature>[0][]).filter(isPlacedSignature).map((a) => a.id);
+  const before = marked(await readAnnotations(source, 0));
+  expect(before.sort()).toEqual([drawn.id, picture.id].sort());
+
+  const service = getEngineService();
+  const saved = await runExclusive(() => service.saveSource(source));
+  if (!saved.ok) throw new Error(saved.error.message);
+  const opened = await service.open(new File([saved.value], 'saved.pdf'));
+  if (!opened.ok) throw new Error(opened.error.message);
+  const listed = await (await service.editor()).listAnnotations(opened.value.id, 0);
+  expect(listed).toHaveLength(3);
+  expect(marked(listed).sort()).toEqual(before.sort());
+  await service.close(opened.value.id);
 });

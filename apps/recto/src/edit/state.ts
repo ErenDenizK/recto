@@ -42,6 +42,7 @@ import type {
 
 import { m } from '../i18n';
 import type { MarkTool } from '../mark';
+import { leaveTextBox } from '../textbox/state';
 import { type Look, lookOfAfter, lookOfRuns } from './style';
 import { type Target, targetsOf } from './targets';
 import { type Choice, type Note, noteOfRefusal, noteOfVerdict } from './words';
@@ -77,10 +78,11 @@ export type Editor =
     });
 
 /**
- * The tools of the edit mode that work (`BUILT`): edit text, the default, images, signing, and
- * the marking tools (`mark/`, DSN-115).
+ * The tools of the edit mode that work (`BUILT`): edit text, the default, images, signing, the
+ * marking tools (`mark/`, DSN-115), select and the text box (`select/`, `textbox/`, DSN-116),
+ * shapes (`shapes/`, DSN-117).
  */
-export type EditTool = 'text' | 'image' | 'sign' | MarkTool;
+export type EditTool = 'text' | 'image' | 'sign' | 'select' | 'textbox' | 'shapes' | MarkTool;
 
 export interface EditState {
   readonly tool: EditTool;
@@ -225,8 +227,12 @@ export function commit(choice?: Choice): Promise<boolean> {
   return serial(() => commitNow(choice));
 }
 
-/** Leaves before something else happens (another mode); true when nothing is left open. */
-export function finishEditing(): Promise<boolean> {
+/**
+ * Leaves before something else happens (another mode, another tool); true when nothing is left
+ * open. An open text box is committed first (DSN-116: nothing typed is lost).
+ */
+export async function finishEditing(): Promise<boolean> {
+  await leaveTextBox();
   return commit();
 }
 

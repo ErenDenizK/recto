@@ -10,9 +10,9 @@
  * - **Placing.** A tap on a page places the default signature (`defaultSignature`) at its natural
  *   size, centred on the tap and kept inside the page, and selects it. A drawn signature is an
  *   Ink annotation (sharp at every zoom), a typed or uploaded one a picture (signature core).
- * - **A signature on a page** is what the tool can select again: an ink in the signature's one
- *   ink, or a picture stamp. The core keeps no mark of its own on what it placed, so a picture
- *   added with the image tool is one too (the image tool reaches pictures likewise).
+ * - **A signature on a page** is what the tool can select again: one the tool placed, known by
+ *   the core's mark (`isPlacedSignature`, DSN-116), never a picture or a pen stroke in the same
+ *   ink. Signatures placed before the mark existed are pictures and inks to the other tools.
  * - **Changes** asked for quickly wait in line, each made on the signature as the one before left
  *   it. The selection follows its page's listing: an undo that took it away deselects it.
  */
@@ -20,18 +20,17 @@ import {
   annotationStore,
   createAnnotations,
   deleteAnnotations,
-  normalizeHex,
   pageKey,
   type PageTarget,
   updateAnnotations,
   visibleAnnotations,
 } from '@pdf-editor/app-core/annotations';
 import { getEngineService } from '@pdf-editor/app-core/engine';
-import { isPictureStamp } from '@pdf-editor/app-core/images';
 import {
   defaultSignature,
   drawnInk,
   getSavedSignatures,
+  isPlacedSignature,
   moveSignature,
   naturalSignatureSize,
   type PlacedSignature,
@@ -41,7 +40,6 @@ import {
   SAVED_SIGNATURE_LIMIT,
   type SavedSignature,
   type SavedSignaturesState,
-  SIGNATURE_INK,
   type SignatureAppearance,
   signatureAppearance,
   type SignatureInk,
@@ -99,18 +97,6 @@ export const signStore = {
 
 /** This device's saved signatures (the signature core's store). */
 export const saved = () => getSavedSignatures();
-
-/** Whether an annotation is a signature the tool can select: its one ink, or a picture. */
-export function isSignatureMark(a: Annotation): a is PlacedSignature {
-  if (a.flags?.hidden) return false;
-  if (a.kind === 'stamp') return isPictureStamp(a);
-  return (
-    a.kind === 'ink' &&
-    a.blendMode !== 'multiply' &&
-    a.color !== undefined &&
-    normalizeHex(a.color) === SIGNATURE_INK
-  );
-}
 
 /** What the pill offers. */
 export type SignAction = 'list' | 'delete';
@@ -281,7 +267,7 @@ export async function listSignatures(
   const store = annotationStore.getState();
   await store.reloadPage(place.source, place.index);
   const entry = annotationStore.getState().pages[pageKey(place.source, place.index)];
-  return visibleAnnotations(entry).filter(isSignatureMark);
+  return visibleAnnotations(entry).filter(isPlacedSignature);
 }
 
 /** The changes asked for: each waits for the one before. */
@@ -296,7 +282,7 @@ function serial<T>(change: () => Promise<T>): Promise<T> {
 /** The signature an action gave back, selected at the page's revision now. */
 function keep(place: SignPlace, marks: readonly Annotation[] | undefined): boolean {
   const mark = marks?.[0];
-  if (!mark || !isSignatureMark(mark)) return false;
+  if (!mark || !isPlacedSignature(mark)) return false;
   set({ selected: { place, mark, revision: revisionOf(place) } });
   return true;
 }
@@ -339,7 +325,7 @@ export function transformSelected(to: Rect): Promise<boolean> {
       target(place),
       [mark.id],
       (current) => {
-        if (!isSignatureMark(current)) return undefined;
+        if (!isPlacedSignature(current)) return undefined;
         return moved
           ? moveSignature(current, to.x - current.rect.x, to.y - current.rect.y)
           : resizeSignature(current, to);

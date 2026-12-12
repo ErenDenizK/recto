@@ -217,6 +217,36 @@
   cursor: ew-resize;
 }
 
+/* A text box is made wider or narrower from its sides only (DSN-116): its height is its lines.
+   Its outline stands a little clear of the letters, as the box being typed does
+   (textbox.module.css), and the two handles on it. */
+.selectionBox[data-sizing='width'] {
+  box-shadow: none;
+  outline: 1px solid var(--accent-mid);
+  outline-offset: 3px;
+}
+.selectionBox[data-sizing='width']:focus-visible {
+  box-shadow: none;
+  outline-width: 2px;
+}
+.selectionBox[data-sizing='width'] .handle[data-handle='w'] {
+  margin-left: -3.5px;
+}
+.selectionBox[data-sizing='width'] .handle[data-handle='e'] {
+  margin-left: 3.5px;
+}
+.selectionBox[data-sizing='width']
+  .handle:is(
+    [data-handle='n'],
+    [data-handle='s'],
+    [data-handle='nw'],
+    [data-handle='ne'],
+    [data-handle='sw'],
+    [data-handle='se']
+  ) {
+  display: none;
+}
+
 /* The image's pixels as painted, moving with the box until the page shows the change. */
 .ghost {
   position: absolute;
@@ -437,4 +467,27 @@
 .styleLetter[data-style='italic'] {
   font-weight: 500;
   font-style: italic;
+}
+/* The select and text box tools (DSN-116). The page takes the pointer; the mark under it, found
+   by its stroke or its box, shows the quiet outline the other tools' targets do. Each mark is a
+   button for the keyboard too. */
+.markTarget {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  outline: none;
+  transition: box-shadow var(--dur-quick) var(--ease);
+}
+.markTarget[data-hover] {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-mid) 70%, transparent);
+}
+.markTarget:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent-mid);
+}
+[data-mark-surface][data-hovering] {
+  cursor: move;
+}
+/* The text box tool writes: the page shows the text cursor, on a box too (a tap opens it). */
+[data-marks-tool='textbox'] > [data-mark-surface] {
+  cursor: text;
 }

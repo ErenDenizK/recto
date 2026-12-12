@@ -1,0 +1,162 @@
+/**
+ * The one mark selected by the select tool or the text box tool (DSN-116), apart from how it is
+ * drawn, and every change made to it, each through the annotations core, so it is one history
+ * entry the edit runner replays, kept by the session and written by save. Changes asked for
+ * quickly (arrow presses) wait in line, each made on the mark as the one before left it.
+ *
+ * The selection follows its page's listing (`noteListed`): a new listing gives the mark as it is
+ * now; one that no longer holds it (an undo of its making, a delete) deselects it, once the
+ * engine confirms it is gone, so a listing begun before the change that made it does not.
+ */
+import {
+  annotationStore,
+  deleteAnnotations,
+  pageKey,
+  type PageTarget,
+  transformMark,
+  updateAnnotations,
+  visibleAnnotations,
+} from '@pdf-editor/app-core/annotations';
+import type { PageId, SourceId } from '@pdf-editor/app-core/workspace';
+import type { Annotation } from '@pdf-editor/engine';
+
+/** A rect in the page's unrotated user space, points. */
+export interface Rect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** A page of the open document, and its source page. */
+export interface MarkPlace {
+  readonly source: SourceId;
+  readonly index: number;
+  readonly pageIndex: number;
+  readonly pageId: PageId;
+}
+
+export interface MarkSelected {
+  readonly place: MarkPlace;
+  readonly mark: Annotation;
+}
+
+export interface MarkState {
+  readonly selected: MarkSelected | null;
+}
+
+const START: MarkState = { selected: null };
+let state: MarkState = START;
+const listeners = new Set<() => void>();
+
+function set(next: Partial<MarkState>): void {
+  state = { ...state, ...next };
+  for (const listener of listeners) listener();
+}
+
+export const markStore = {
+  getState: (): MarkState => state,
+  subscribe: (listener: () => void): (() => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+};
+
+export const targetOf = (place: MarkPlace): PageTarget => ({
+  source: place.source,
+  pageIndex: place.index,
+  pageId: place.pageId,
+  position: place.pageIndex + 1,
+});
+
+export function selectMark(place: MarkPlace, mark: Annotation): void {
+  const was = state.selected;
+  if (was?.place.pageId === place.pageId && was.mark === mark) return;
+  set({ selected: { place, mark } });
+}
+
+export function deselectMark(): void {
+  if (state.selected !== null) set({ selected: null });
+}
+
+/**
+ * The page at `place` listed `marks`: the selected mark there is taken from the list; when the
+ * list has it no more, the engine is asked, and it is deselected if it is gone.
+ */
+export function noteListed(place: MarkPlace, marks: readonly Annotation[]): void {
+  const selected = state.selected;
+  if (selected?.place.pageId !== place.pageId) return;
+  const found = marks.find((m) => m.id === selected.mark.id);
+  if (found) {
+    if (found !== selected.mark) set({ selected: { place, mark: found } });
+    return;
+  }
+  const store = annotationStore.getState();
+  void store.reloadPage(place.source, place.index).then(() => {
+    const current = state.selected;
+    if (current?.place.pageId !== place.pageId || current.mark.id !== selected.mark.id) return;
+    const entry = annotationStore.getState().pages[pageKey(place.source, place.index)];
+    const still = visibleAnnotations(entry).find((m) => m.id === selected.mark.id);
+    set({ selected: still ? { place, mark: still } : null });
+  });
+}
+
+/** The changes asked for: each waits for the one before. */
+let queue: Promise<unknown> = Promise.resolve();
+
+/** Runs `change` after those asked for before it. */
+export function serial<T>(change: () => Promise<T>): Promise<T> {
+  const made = queue.then(change);
+  queue = made.catch(() => undefined);
+  return made;
+}
+
+/** The mark an action gave back, selected. */
+export function keepMark(place: MarkPlace, marks: readonly Annotation[] | undefined): boolean {
+  const mark = marks?.[0];
+  if (!mark) return false;
+  set({ selected: { place, mark } });
+  return true;
+}
+
+const same = (a: number, b: number) => Math.abs(a - b) < 0.01;
+
+/**
+ * Moves or sizes the selected mark so that its /Rect is `to` (user space); one history step.
+ * `change` makes the new mark from the current one instead (a text box's lines flow again).
+ */
+export function transformSelected(
+  to: Rect,
+  change?: (current: Annotation) => Annotation | undefined,
+): Promise<boolean> {
+  return serial(async () => {
+    const selected = state.selected;
+    if (selected === null) return false;
+    const { place, mark } = selected;
+    const moved = same(to.width, mark.rect.width) && same(to.height, mark.rect.height);
+    const updated = await updateAnnotations(
+      targetOf(place),
+      [mark.id],
+      (current) => (change ? change(current) : transformMark(current, to)),
+      { action: moved ? 'move' : 'resize' },
+    );
+    return keepMark(place, updated);
+  });
+}
+
+/** Deletes the selected mark; one history step. */
+export function deleteSelected(): Promise<boolean> {
+  return serial(async () => {
+    const selected = state.selected;
+    if (selected === null) return false;
+    const count = await deleteAnnotations(targetOf(selected.place), [selected.mark.id]);
+    if (state.selected?.mark.id === selected.mark.id) set({ selected: null });
+    return (count ?? 0) > 0;
+  });
+}
+
+/** Forgets the selection (the tool or the mode is left). */
+export function resetMarks(): void {
+  state = START;
+  for (const listener of listeners) listener();
+}

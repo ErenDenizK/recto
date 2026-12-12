@@ -92,6 +92,7 @@ import {
 } from '../types';
 import { loadForSignatures, readSignatureFields } from '../signatures/fields';
 import {
+  FREE_TEXT_FACE_KEY,
   freeTextAppearancePdf,
   freeTextFace,
   freeTextFitsWinAnsi,
@@ -819,7 +820,34 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
         );
       }
     }
-    return this.withInkWidths(id, pageIndex, result, options);
+    return this.withFaces(
+      id,
+      pageIndex,
+      await this.withInkWidths(id, pageIndex, result, options),
+      options,
+    );
+  }
+
+  /**
+   * Text boxes of `annotations` with `bundledFace` where their `/PdfEditorFace` says so (one raw
+   * read per page with a text box). Without raw access, or for a page without one, as given.
+   */
+  private async withFaces(
+    id: SourceId,
+    pageIndex: number,
+    annotations: Annotation[],
+    options: EngineCallOptions | undefined,
+  ): Promise<Annotation[]> {
+    const rawTask = this.rawTask;
+    if (!rawTask || !annotations.some((a) => a.kind === 'free-text')) return annotations;
+    const stored = await rawTask(
+      id,
+      (raw) => annotationStringsOnPage(raw, pageIndex, FREE_TEXT_FACE_KEY),
+      options?.signal ? { signal: options.signal } : {},
+    );
+    return annotations.map((a) =>
+      a.kind === 'free-text' && stored.get(a.id) === 'bundled' ? { ...a, bundledFace: true } : a,
+    );
   }
 
   /**
@@ -910,7 +938,8 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
     const mapped = found ? this.mapRaw(id, found, g) : undefined;
     if (!mapped) return fallback;
     const [withWidths] = await this.withInkWidths(id, pageIndex, [mapped], options);
-    return withWidths ?? mapped;
+    const [withFace] = await this.withFaces(id, pageIndex, [withWidths ?? mapped], options);
+    return withFace ?? mapped;
   }
 
   /**
@@ -967,10 +996,14 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
    * PDFium's standard-14 WinAnsi appearance shows its text, else the bundled face for its family.
    * Checked before the annotation is written, so text that face cannot show either (a character
    * outside its Latin, Greek and Cyrillic repertoire) is refused and nothing changes; so is any
-   * text outside WinAnsi when there is no raw access to write the appearance with.
+   * text outside WinAnsi when there is no raw access to write the appearance with. A box that
+   * asks for the bundled face (`bundledFace`, opt-in) gets it for any text when there is raw
+   * access.
    */
   private async freeTextFont(annotation: NewAnnotation): Promise<FreeTextFont | undefined> {
-    if (annotation.kind !== 'free-text' || freeTextFitsWinAnsi(annotation.text)) return undefined;
+    if (annotation.kind !== 'free-text') return undefined;
+    const bundled = annotation.bundledFace === true && this.rawTask !== undefined;
+    if (!bundled && freeTextFitsWinAnsi(annotation.text)) return undefined;
     const outside = () =>
       [...new Set(Array.from(annotation.text).filter((ch) => !isWinAnsi(ch)))].join(' ');
     if (!this.rawTask) {
@@ -1056,6 +1089,32 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
     });
   }
 
+  /**
+   * Keeps a text box's `bundledFace` in its private `/PdfEditorFace` key (listed back by
+   * `withFaces`): written when the box asks for the face, emptied when an update no longer does
+   * (a no-op for a box that never had it). A create without it writes nothing.
+   */
+  private async keepFace(
+    id: SourceId,
+    nm: string,
+    annotation: Extract<NewAnnotation, { kind: 'free-text' }>,
+    update: boolean,
+  ): Promise<void> {
+    const rawTask = this.rawTask;
+    if (!rawTask) return;
+    if (annotation.bundledFace === true) {
+      await rawTask(id, (raw) =>
+        updateAnnotationInPlace(raw, annotation.pageIndex, nm, {
+          strings: { [FREE_TEXT_FACE_KEY]: 'bundled' },
+        }),
+      );
+    } else if (update) {
+      await rawTask(id, (raw) =>
+        clearAnnotationString(raw, annotation.pageIndex, nm, FREE_TEXT_FACE_KEY),
+      );
+    }
+  }
+
   private remember(id: SourceId, annotation: NewAnnotation, nm: string): void {
     const state = this.entry(id).annotations;
     state.dirty = true;
@@ -1119,6 +1178,7 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
     if (annotation.kind === 'free-text' && freeTextFont) {
       await this.writeFreeText(id, newId, annotation, freeTextFont);
     }
+    if (annotation.kind === 'free-text') await this.keepFace(id, newId, annotation, false);
     if (annotation.kind === 'ink') {
       try {
         await this.writeInk(id, newId, annotation, false);
@@ -1229,6 +1289,7 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
       // EmbedPDF regenerated its WinAnsi appearance from the new state: ours replaces it.
       await this.writeFreeText(id, annotation.id, next, freeTextFont);
     }
+    if (next.kind === 'free-text') await this.keepFace(id, annotation.id, next, true);
     if (next.kind === 'ink') {
       try {
         await this.writeInk(id, annotation.id, next, true);
