@@ -66,6 +66,16 @@ test('leaving the stage fades the light out', () => {
   expect(groups[0]?.hover).toBeUndefined();
 });
 
+test('a press of another pointer puts the light out at once', () => {
+  const light = new PointerLight();
+  lit(light, 120, 40);
+  light.leave(true);
+  expect(light.step(1 / 60)).toBe(false);
+  const groups = [group('near', 100)];
+  light.apply(groups, TONE);
+  expect(groups[0]?.hover).toBeUndefined();
+});
+
 test('under reduced motion the pointer lights nothing', () => {
   document.documentElement.dataset.motion = 'reduced';
   const [near] = lit(new PointerLight(), 120, 40);

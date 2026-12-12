@@ -215,7 +215,7 @@ export function Stage({
     if (!el) return;
     const move = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse') {
-        loop.pointer.leave();
+        loop.pointer.leave(e.type === 'pointerdown');
       } else {
         const r = el.getBoundingClientRect();
         loop.pointer.move((e.clientX - r.left) / loop.scale, (e.clientY - r.top) / loop.scale);
