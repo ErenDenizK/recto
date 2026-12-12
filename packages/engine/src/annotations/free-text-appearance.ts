@@ -19,7 +19,8 @@
  * - /Contents keeps the text (a UTF-16 text string, written by PDFium), so the text a reader
  *   lists and edits is the same text the appearance shows.
  *
- * Text WinAnsi encodes keeps PDFium's appearance, unchanged.
+ * Text WinAnsi encodes keeps PDFium's appearance, unchanged, unless the box asks for the bundled
+ * face (`FreeTextAnnotation.bundledFace`, opt-in: the new app's text box, DSN-116).
  */
 import type { Font } from '@cantoo/fontkit';
 import {
@@ -40,6 +41,12 @@ import {
 
 import { bundledFace, type BundledFace } from '../fonts/font-catalog';
 import { isWinAnsi } from '../pdfium/annotation-mapping';
+
+/**
+ * The private key that says a text box asked for the bundled face (`bundledFace`, opt-in):
+ * `bundled`, or empty once an update no longer asks.
+ */
+export const FREE_TEXT_FACE_KEY = 'PdfEditorFace';
 
 /** Whether PDFium's WinAnsi appearance can show `text` (else this module writes one). */
 export function freeTextFitsWinAnsi(text: string): boolean {
