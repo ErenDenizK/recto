@@ -333,8 +333,9 @@ test('with hinted text, the typed box still commits where it was typed', async (
     args: [...GL_ARGS, '--font-render-hinting=full'],
   });
   try {
+    const baseURL = test.info().project.use.baseURL;
     const page = await browser.newPage({
-      baseURL: test.info().project.use.baseURL,
+      ...(baseURL === undefined ? {} : { baseURL }),
       deviceScaleFactor: 1,
       locale: 'en-US',
       viewport: { width: 1440, height: 900 },
