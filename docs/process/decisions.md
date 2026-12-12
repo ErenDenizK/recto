@@ -110,6 +110,7 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PF-29](decisions/product.md) | An edit is refused on a page whose rewrite would drop a text clip (PDFium's writer loses them) | In force | 2026-12-11 |
 | [PF-30](decisions/product.md) | The session writes at beforeunload in a transaction opened before any answer; a write begun at pagehide is lost | In force | 2026-12-11 |
 | [PF-31](decisions/product.md) | A change to the documents after a quiet spell is written 0.1 s after it; the changes after it wait as before | In force | 2026-12-11 |
+| [PF-32](decisions/product.md) | Print renders each page to an image in a print-only document on every browser; no PDF frame | In force | 2026-12-11 |
 
 ## Design
 
@@ -226,6 +227,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-110](decisions/design.md) | Save is the one button (Save/Saved); more menu: copy, language, appearance, forget, close; restore is silent | In force | 2026-12-11 |
 | [DSN-111](decisions/design.md) | Find grows out of the search control: field, previous, next, close in one row; quiet marks, the current ringed | In force | 2026-12-11 |
 | [DSN-112](decisions/design.md) | Image tool: outlined images, a box with eight handles, one bottom-band pill (Add image; Replace, Delete) | In force | 2026-12-11 |
+| [DSN-113](decisions/design.md) | Links in read mode only, invisible, Tab and Enter; Print one more-menu row and Mod+P; browser's dialog only | In force | 2026-12-11 |
 
 ## Motion
 

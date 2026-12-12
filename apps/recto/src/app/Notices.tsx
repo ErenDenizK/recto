@@ -2,11 +2,11 @@
  * The reader's states, dressed (DSN-105): asking for a password (and saying a password was
  * wrong) in a card where the opening card stands, and every failure in one line: a damaged
  * file, a file that is not a PDF, the sample that did not load, a recent file that is gone, a
- * save that failed, and what the session's launch has to say (DSN-110). A question (replace the
- * file, forget everything) is a card in the password card's place and grammar. Cards are the
- * opening card's surface,
- * hairline and shadow (the one shadow recipe, DSN-103); a line is a card T tall, centred, 16
- * under the opening card or 16 above the stage's bottom edge while reading. Each is announced
+ * save or a print that failed, and what the session's launch has to say (DSN-110). A question
+ * (replace the file, forget everything) is a card in the password card's place and grammar.
+ * Cards are the opening card's surface, hairline and shadow (the one shadow recipe, DSN-103); a
+ * line is a card T tall, centred, 16 under the opening card or 16 above the stage's bottom edge
+ * while reading. Each is announced
  * (`role="alert"`, the form by its title) and reachable from the keyboard.
  */
 import type { PasswordRequest } from '@pdf-editor/app-core/workspace';
@@ -26,6 +26,7 @@ export type Notice =
   | LaunchNotice
   | { readonly kind: 'missing'; readonly name: string }
   | { readonly kind: 'save'; readonly name: string }
+  | { readonly kind: 'print'; readonly name: string }
   | { readonly kind: 'session-full' };
 
 export function noticeText(notice: Notice): string {
@@ -42,6 +43,8 @@ export function noticeText(notice: Notice): string {
       return m.recent_missing({ name: notice.name });
     case 'save':
       return m.save_failed({ name: notice.name });
+    case 'print':
+      return m.print_failed({ name: notice.name });
     case 'session-replay':
       return m.session_replay_failed({ name: notice.name });
     case 'session-failed':
