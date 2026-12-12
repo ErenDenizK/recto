@@ -7,7 +7,7 @@ full rows.
 
 The project was parked on 2026-12-12 at the owner's word, to be picked up when he has time.
 `develop` is live at `/recto/next/`; the more menu's last line names the build (DSN-121). Its
-checks pass, with one timing test that can need its retry on a slow runner (see Motion under
+checks pass on a quick runner; two timing tests of the motion can fail on a slow one (see Motion under
 "Known and open"). Nothing is running and no lane is open. On return, in this order:
 
 1. The owner's look at the live build: the day's work (#251 motion, #253 moving, #255 the
@@ -100,6 +100,9 @@ checks pass, with one timing test that can need its retry on a slow runner (see 
     mid-turn press showed three to four long frames where the readback explains one or two.
     The test prints what its frames held on every run; start from those lines. The long
     restyle test in `e2e/edit-style.spec.ts` has 90 s since the pieces move.
+    `e2e/mode-motion.spec.ts` "the rail slides in from its edge" failed three times on one
+    slow runner (a step of 38.6 px where the spring allows 32.6 in the time between two
+    samples): its bound takes one frame of slack, and a slow runner's frames are longer.
   - Scroll bars are hidden everywhere and nothing replaces them yet; the owner chooses between
     the page pill as a scrubber, a thin track, or the pages mode alone, on the working
     prototype [scroll-ways](scroll-ways/index.html).
