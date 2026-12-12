@@ -14,6 +14,9 @@
  *   card's icon column), the ink after it, a quiet Remove; a row tapped becomes the default and
  *   the card closes. One action, New signature, disabled at the core's limit with one sentence.
  *
+ * The card fetches the typed face when it opens (PRC-47); typed text, in the field or in a row,
+ * shows only once the face has loaded or failed, so it never jumps from the fallback to the face.
+ *
  * Escape or a press outside closes it (the press does nothing else); with none saved the tool
  * goes off too (`closeCard`). A refusal (a file that is no image, a photo without ink, a window
  * that keeps nothing) takes the sentence's place until the next change.
@@ -52,8 +55,10 @@ import {
   canAddSignature,
   chooseDefault,
   closeCard,
+  faceSettled,
   inkOf,
   keepSignature,
+  loadTypedFace,
   openCard,
   removeSaved,
   saved,
@@ -101,6 +106,7 @@ function CardFrame({
   useEffect(() => {
     if (shown) root.current?.focus({ preventScroll: true });
   }, [shown]);
+  useEffect(() => void loadTypedFace(), []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') closeCard();
@@ -163,6 +169,7 @@ const PROBLEM: Record<Problem, () => string> = {
 
 function NewSignature() {
   const status = useStore(saved().store, (s) => s.status);
+  const settled = useStore(signStore, (s) => faceSettled(s.face));
   const [way, setWay] = useState<Way>('draw');
   const [strokes, setStrokes] = useState<readonly StrokePoint[][]>([]);
   const [text, setText] = useState('');
@@ -175,7 +182,7 @@ function NewSignature() {
 
   useEffect(() => {
     if (way === 'type') typed.current?.focus({ preventScroll: true });
-  }, [way]);
+  }, [way, settled]);
 
   const choose = (next: Way) => {
     setProblem(null);
@@ -236,27 +243,29 @@ function NewSignature() {
             }}
           />
         ) : way === 'type' ? (
-          <input
-            ref={typed}
-            className={styles.signTyped}
-            type="text"
-            autoComplete="name"
-            spellCheck={false}
-            maxLength={TYPED_MAX}
-            aria-label={m.sign_typed_label()}
-            value={text}
-            style={{
-              font: typedSignatureFont(TYPED_SIGNATURE_SIZE * PAD_SCALE),
-              color: SIGNATURE_INK,
-            }}
-            onChange={(event) => {
-              setProblem(null);
-              setText(event.target.value);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') void save();
-            }}
-          />
+          settled && (
+            <input
+              ref={typed}
+              className={styles.signTyped}
+              type="text"
+              autoComplete="name"
+              spellCheck={false}
+              maxLength={TYPED_MAX}
+              aria-label={m.sign_typed_label()}
+              value={text}
+              style={{
+                font: typedSignatureFont(TYPED_SIGNATURE_SIZE * PAD_SCALE),
+                color: SIGNATURE_INK,
+              }}
+              onChange={(event) => {
+                setProblem(null);
+                setText(event.target.value);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') void save();
+              }}
+            />
+          )
         ) : photo?.kind === 'image' ? (
           <img className={styles.signPhoto} src={photo.dataUrl} alt={m.sign_photo()} />
         ) : null}
@@ -437,6 +446,7 @@ function Pad({
 
 /** A saved signature's ink, in the interface's ink, to recognise it by (not its colour or weight). */
 function Preview({ signature }: { readonly signature: SavedSignature }) {
+  const settled = useStore(signStore, (s) => faceSettled(s.face));
   if (signature.kind === 'image') {
     return (
       <span
@@ -449,6 +459,7 @@ function Preview({ signature }: { readonly signature: SavedSignature }) {
     );
   }
   if (signature.kind === 'typed') {
+    if (!settled) return null;
     return (
       <span style={{ font: typedSignatureFont(TYPED_SIGNATURE_SIZE * 0.6) }}>{signature.text}</span>
     );

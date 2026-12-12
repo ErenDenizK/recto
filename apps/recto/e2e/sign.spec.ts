@@ -6,7 +6,8 @@
  * placed signature moves, resizes from a corner (its ratio kept), nudges and deletes, each one
  * undo step; it comes back after a reload and is in the saved file; a page that keeps a text clip
  * takes one too (PF-29: an annotation never rewrites the page); on a tablet a finger draws on the
- * pad without scrolling, and moves a selected signature.
+ * pad without scrolling, and moves a selected signature. The typed face (PRC-47) is fetched when
+ * the card opens, never at launch, and the placed typed signature is drawn in it.
  *
  * Placing and listing signatures is the engine's work, so this spec runs it.
  */
@@ -312,10 +313,25 @@ test('typed and uploaded signatures, the default, removal and the limit', async 
   await signTool(page);
   await drawAndSave(page);
 
-  // Typed: the field takes the name in the typed face; placed, it is a picture.
+  // Typed: the field takes the name in the typed face; placed, it is a picture of it, as wide as
+  // the face sets the name (the core's picture: the advance at 144 px, 32 px either side, 216 px
+  // tall), not as the fallback would.
   await typeAndSave(page, 'Ada Lovelace');
   await tapPage(page, 0.4, 0.2);
   await expect(selection(page)).toHaveAttribute('data-sign-kind', 'stamp');
+  const ratios = await page.evaluate(() => {
+    const g = new OffscreenCanvas(1, 1).getContext('2d');
+    if (!g) throw new Error('no 2d');
+    const ratio = (family: string) => {
+      g.font = `italic 300 144px ${family}`;
+      return (Math.ceil(g.measureText('Ada Lovelace').width) + 64) / 216;
+    };
+    return { face: ratio("'Recto Signature'"), fallback: ratio('Helvetica, Arial, sans-serif') };
+  });
+  const placed = await selection(page).boundingBox();
+  if (!placed) throw new Error('No selection');
+  expect(Math.abs(placed.width / placed.height - ratios.face)).toBeLessThan(0.02 * ratios.face);
+  expect(Math.abs(ratios.fallback - ratios.face)).toBeGreaterThan(0.1 * ratios.face);
   await page.keyboard.press('Escape');
   await expect(selection(page)).toHaveCount(0);
 
@@ -394,6 +410,36 @@ test('typed and uploaded signatures, the default, removal and the limit', async 
   await expect(card(page).locator('[data-sign-note]')).toHaveText(
     'You can keep 5 signatures; remove one to add another.',
   );
+});
+
+test('the typed face is fetched when the card opens, never at launch (PRC-47)', async ({
+  page,
+}) => {
+  const fetched: string[] = [];
+  page.on('request', (request) => {
+    if (/Hurricane-latin[^/]*\.woff2$/.test(request.url())) fetched.push(request.url());
+  });
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Open the sample' }).waitFor();
+  await drop(page, 'markdown-source.pdf', fixture('markdown-source.pdf'));
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(rail(page).locator('[data-tool="sign"]')).toBeVisible();
+  expect(fetched).toEqual([]);
+
+  await chooseSign(page);
+  await expect(card(page)).toHaveAttribute('data-sign-card', 'new');
+  await expect.poll(() => fetched.length).toBe(1);
+  // The field comes only with the face, so its text never jumps from the fallback.
+  await card(page).locator('[data-sign-way="type"]').click();
+  const field = card(page).getByRole('textbox', { name: 'Your name as a signature' });
+  await expect(field).toBeFocused();
+  expect(
+    await page.evaluate(() =>
+      [...document.fonts]
+        .filter((f) => f.status === 'loaded')
+        .map((f) => f.family.replaceAll('"', '')),
+    ),
+  ).toContain('Recto Signature');
 });
 
 test('Forget everything takes the saved signatures', async ({ page }) => {

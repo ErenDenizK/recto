@@ -9,6 +9,10 @@
  * fallbacks of the stack draw. The text is drawn as a PNG at four pixels per point (sharp to
  * about 400 % zoom); it is not a vector, because a vector needs the face's outlines in the
  * appearance, which the engine does not take from here.
+ *
+ * The picture is sized by the ink's own bounds, not by the text's advance: a handwriting face
+ * reaches past its advance (a final t's bar, an f's tail), and was cut off at the edge
+ * (PRC-47). Its height is the 1.5 em band it always had, grown only where the ink leaves it.
  */
 
 /** The family a typed signature is drawn in. */
@@ -41,6 +45,9 @@ export function loadSignatureFace(): Promise<unknown> {
   return faceLoad;
 }
 
+/** The clear margin around a typed signature's ink, points. */
+const INK_MARGIN = 4;
+
 /** A typed signature as a PNG, with its pixel size (the aspect of the placed stamp). */
 export async function typedSignatureImage(
   text: string,
@@ -49,17 +56,23 @@ export async function typedSignatureImage(
   await loadSignatureFace();
   const size = TYPED_SIGNATURE_SIZE * TYPED_IMAGE_SCALE;
   const font = typedSignatureFont(size);
+  const margin = INK_MARGIN * TYPED_IMAGE_SCALE;
   const probe = new OffscreenCanvas(1, 1).getContext('2d');
   if (!probe) throw new Error('No 2D context for the signature');
   probe.font = font;
-  const width = Math.ceil(probe.measureText(text).width) + 16 * TYPED_IMAGE_SCALE;
-  const height = Math.round(size * 1.5);
-  const canvas = new OffscreenCanvas(width, height);
+  probe.textBaseline = 'middle';
+  const ink = probe.measureText(text);
+  const left = Math.ceil(ink.actualBoundingBoxLeft);
+  const width = left + Math.ceil(ink.actualBoundingBoxRight) + 2 * margin;
+  const band = Math.round(size * 0.75);
+  const above = Math.max(band, Math.ceil(ink.actualBoundingBoxAscent) + margin);
+  const below = Math.max(band, Math.ceil(ink.actualBoundingBoxDescent) + margin);
+  const canvas = new OffscreenCanvas(width, above + below);
   const g = canvas.getContext('2d');
   if (!g) throw new Error('No 2D context for the signature');
   g.font = font;
   g.fillStyle = color;
   g.textBaseline = 'middle';
-  g.fillText(text, 8 * TYPED_IMAGE_SCALE, height / 2);
-  return { blob: await canvas.convertToBlob({ type: 'image/png' }), width, height };
+  g.fillText(text, margin + left, above);
+  return { blob: await canvas.convertToBlob({ type: 'image/png' }), width, height: above + below };
 }
