@@ -86,7 +86,9 @@ function wordmarkWidth(text: string): number {
 
 /**
  * Whether a page of the reader lies under `rect` (stage px): checked once a frame at most, as
- * the reader scrolls, zooms, mounts pages or the window changes size.
+ * the reader scrolls, zooms, mounts pages or the window changes size. A sheet hidden while its
+ * page flies in from the pages mode does not count: the name turns into a piece once the page
+ * has landed under it and its copy has gone (DSN-119).
  */
 function usePageBeneath(rect: Rect): boolean {
   const { stage, toStage } = useStage();
@@ -100,6 +102,8 @@ function usePageBeneath(rect: Rect): boolean {
       raf = 0;
       let hit = false;
       for (const page of root.querySelectorAll<HTMLElement>('[data-page-index]')) {
+        if ('checkVisibility' in page && !page.checkVisibility({ visibilityProperty: true }))
+          continue;
         const r = page.getBoundingClientRect();
         const [left, top] = toStage(r.left, r.top);
         const [right, bottom] = toStage(r.right, r.bottom);
