@@ -225,7 +225,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-106](decisions/design.md) | Open and read approved; ground is the drawn sky by day and a sky image by night; the app says "siz"; glass answers the pointer even where it cannot be clicked; edges aligned by eye | In force | 2026-12-11 |
 | [DSN-107](decisions/design.md) | Edges levelled at 4x: glass at its box, wordmark on the name's baseline; drawn sky; Export solid; password card | In force | 2026-12-11 |
 | [DSN-108](decisions/design.md) | Pages mode: windowed grid, one thumb size, glass selection bar, undo/redo/insert piece; each action one undo step | In force | 2026-12-11 |
-| [DSN-109](decisions/design.md) | Edit mode: rail with every phase 3–5 tool, only edit text works; undo walks content edits; piece shows notes only | In force; its piece stands in the bottom band; a page refused whole says so once (lane Q); images work (DSN-112) | 2026-12-11 |
+| [DSN-109](decisions/design.md) | Edit mode: rail with every phase 3–5 tool, only edit text works; undo walks content edits; piece shows notes only | In force; its piece stands in the bottom band; a page refused whole says so once (lane Q), now only when its text is pressed (DSN-124); images work (DSN-112) | 2026-12-11 |
 | [DSN-110](decisions/design.md) | Save is the one button (Save/Saved); more menu: copy, language, appearance, forget, close; restore is silent | In force | 2026-12-11 |
 | [DSN-111](decisions/design.md) | Find grows out of the search control: field, previous, next, close in one row; quiet marks, the current ringed | In force | 2026-12-11 |
 | [DSN-112](decisions/design.md) | Image tool: outlined images, a box with eight handles, one bottom-band pill (Add image; Replace, Delete) | In force | 2026-12-11 |
@@ -240,6 +240,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-121](decisions/design.md) | The more menu's last line: short commit and build time, quiet text, not an action | In force | 2026-12-12 |
 | [DSN-122](decisions/design.md) | Page end clears what rests at the bottom; shapes sized as drawn (line by ends); fling under drawing tools | In force | 2026-12-18 |
 | [DSN-123](decisions/design.md) | Popups come and go one way (--pop-in, --pop-out); hover, pressed, focus, selected are four looks; sign card ways | In force | 2026-12-18 |
+| [DSN-124](decisions/design.md) | Rail in the next frame, code behind it; press outlines at once, early keys kept; refusal only when pressed | In force | 2026-12-18 |
 | [DSN-125](decisions/design.md) | Pages move like sheets: lift, land, turn, copies take off, leavers fade; Escape returns to the page it opened on | In force | 2026-12-18 |
 
 ## Motion

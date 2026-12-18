@@ -380,10 +380,9 @@ test('a page that keeps a text clip offers no image and says why (PF-29)', async
   await expect(canvasOf(page)).toHaveAttribute('data-state', 'rendered', { timeout: 30_000 });
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await rail(page).locator('[data-tool="image"]').click();
-  await expect(note(page)).toHaveText(
-    "This page's design cannot be kept if its text changes, so it is left as it is.",
-    { timeout: 30_000 },
-  );
+  await expect(note(page)).toHaveText('This page cannot be edited; its design would break.', {
+    timeout: 30_000,
+  });
   await expect(choices(page)).toHaveCount(0);
   await expect(targets(page)).toHaveCount(0);
 });

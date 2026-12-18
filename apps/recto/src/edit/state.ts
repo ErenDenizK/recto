@@ -33,7 +33,7 @@ import {
   type TextRefusal,
   verdictOf,
 } from '@pdf-editor/app-core/text-edit';
-import type { SourceId } from '@pdf-editor/app-core/workspace';
+import { type SourceId, workspaceStore } from '@pdf-editor/app-core/workspace';
 import type {
   LocatedRun,
   ParagraphBlock,
@@ -42,73 +42,15 @@ import type {
 } from '@pdf-editor/engine';
 
 import { m } from '../i18n';
-import type { MarkTool } from '../mark';
 import { leaveTextBox } from '../textbox/state';
-import { type Look, lookOfAfter, lookOfRuns } from './style';
+import { type EditState, type EditTool, type Place, set, state } from './store';
+import { lookOfAfter, lookOfRuns } from './style';
 import { type Target, targetsOf } from './targets';
+import { canRedoEdit, canUndoEdit } from './tools';
 import { type Choice, type Note, noteOfRefusal, noteOfVerdict } from './words';
 
-/** Where an editor is: the source page, and the page's place in the document. */
-export interface Place {
-  readonly source: SourceId;
-  readonly index: number;
-  readonly pageIndex: number;
-}
-
-interface Open extends Place {
-  /** Asked or said on leaving; cleared by the next change of the text. */
-  readonly ask: Note | null;
-  /** Committed; shown read-only until the page has painted the change. */
-  readonly settling: boolean;
-  /** A commit is running. */
-  readonly busy: boolean;
-}
-
-export type Editor =
-  | (Open & {
-      readonly kind: 'paragraph';
-      readonly session: ParagraphSession;
-      /** How the paragraph is drawn (DSN-118); null until its runs are read. */
-      readonly look: Look | null;
-    })
-  | (Open & {
-      readonly kind: 'line';
-      readonly session: RunSession;
-      /** The engine's check of `check.text`, the line as it was then. */
-      readonly check: { readonly text: string; readonly result: TextEditability } | null;
-    });
-
-/**
- * The tools of the edit mode that work (`BUILT`): edit text, the default, images, signing, the
- * marking tools (`mark/`, DSN-115), select and the text box (`select/`, `textbox/`, DSN-116),
- * shapes (`shapes/`, DSN-117).
- */
-export type EditTool = 'text' | 'image' | 'sign' | 'select' | 'textbox' | 'shapes' | MarkTool;
-
-export interface EditState {
-  readonly tool: EditTool;
-  readonly editor: Editor | null;
-  /** Text that cannot be edited, last pointed at: where, which run, and why. */
-  readonly refused: (Place & { readonly run: LocatedRun; readonly reason: TextRefusal }) | null;
-  /** Pages in view whose text is all refused, by page index, with the reason (`pageRefusal`). */
-  readonly refusedPages: ReadonlyMap<number, TextRefusal>;
-}
-
-let state: EditState = { tool: 'text', editor: null, refused: null, refusedPages: new Map() };
-const listeners = new Set<() => void>();
-
-function set(next: Partial<EditState>): void {
-  state = { ...state, ...next };
-  for (const listener of listeners) listener();
-}
-
-export const editStore = {
-  getState: (): EditState => state,
-  subscribe: (listener: () => void): (() => void) => {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-  },
-};
+export { editStore } from './store';
+export type { EditState, EditTool, Editor, Place } from './store';
 
 let pages: TextEditPages | null = null;
 
@@ -132,16 +74,12 @@ export async function pageTargets(source: SourceId, index: number): Promise<Targ
 }
 
 /**
- * The one line the editor shows now, and its choices: the open editor's, else a refusal's,
- * else that of a page in view that cannot be edited at all.
+ * The one line the editor shows now, and its choices: the open editor's, else that of the text
+ * pressed that cannot be edited (DSN-124).
  */
 export function noteNow(s: EditState = state): Note | null {
   const editor = s.editor;
-  if (editor === null) {
-    if (s.refused !== null) return noteOfRefusal(s.refused.reason);
-    const [page] = s.refusedPages.values();
-    return page === undefined ? null : noteOfRefusal(page);
-  }
+  if (editor === null) return s.refused === null ? null : noteOfRefusal(s.refused.reason);
   if (editor.settling) return null;
   if (editor.ask !== null) return editor.ask;
   if (editor.kind === 'paragraph') return noteOfVerdict(paragraphVerdict(editor.session));
@@ -243,7 +181,23 @@ export async function finishEditing(): Promise<boolean> {
  */
 export async function chooseTool(tool: EditTool): Promise<void> {
   if (state.tool === tool || !(await finishEditing())) return;
-  set({ tool, editor: null, refused: null, refusedPages: new Map() });
+  set({ tool, editor: null, refused: null });
+}
+
+/**
+ * Undo or redo one content edit, after the open editor is left. A draft that cannot be written
+ * (refused, or waiting on a choice) is what undo would take back, so undo drops it.
+ */
+export async function step(direction: 'undo' | 'redo'): Promise<void> {
+  if (!(await finishEditing())) {
+    if (direction === 'undo') cancelEditing();
+    return;
+  }
+  const store = workspaceStore.getState();
+  if (direction === 'undo' ? canUndoEdit(store.history) : canRedoEdit(store.history)) {
+    if (direction === 'undo') store.undo();
+    else store.redo();
+  }
 }
 
 /** Closes the open editor without writing (its draft is dropped). */
@@ -259,6 +213,11 @@ export function settled(): void {
 /** Closes the refusal line. */
 export function clearRefusal(): void {
   if (state.refused !== null) set({ refused: null });
+}
+
+/** The pointer or the focus left `run`: its refusal goes, if it is the one said (DSN-124). */
+export function leaveRefused(run: LocatedRun): void {
+  if (state.refused?.run === run) set({ refused: null });
 }
 
 /** A new paragraph session for the open paragraph editor (a key, a press, a selection). */
@@ -285,6 +244,53 @@ export function noteCheck(text: string, result: TextEditability): void {
 }
 
 const fresh = { ask: null, settling: false, busy: false } as const;
+
+/**
+ * What is typed while an editor opens (DSN-124): a press shows the block's outline at once, but
+ * the engine takes a moment to open it, and keys typed meanwhile go in at its caret once its
+ * field has the focus (`takeTyped`). The newest open owns the buffer.
+ */
+let early: { text: string } | null = null;
+
+/**
+ * Runs `open` with a buffer for what is typed meanwhile; `open` resolves to whether it opened
+ * an editor, whose field then takes the buffer.
+ */
+function opening(open: () => Promise<boolean>): Promise<void> {
+  const typed = { text: '' };
+  early = typed;
+  return serial(open).then(
+    (opened) => {
+      if (!opened && early === typed) early = null;
+    },
+    () => {
+      if (early === typed) early = null;
+    },
+  );
+}
+
+/**
+ * A key typed while an editor opens: a character or Backspace changes what the editor takes,
+ * any other key is dropped. False when no editor is opening.
+ */
+export function typeWhileOpening(key: string): boolean {
+  if (early === null) return false;
+  if (key === 'Backspace') early.text = characters(early.text).slice(0, -1).join('');
+  else if (characters(key).length === 1) early.text += key;
+  return true;
+}
+
+/** The characters of `text` as a person sees them (a key's own name is many). */
+function characters(text: string): string[] {
+  return Array.from(new Intl.Segmenter().segment(text), (part) => part.segment);
+}
+
+/** What was typed while the editor opened, once, as its field takes the focus. */
+export function takeTyped(): string {
+  const text = early?.text ?? '';
+  early = null;
+  return text;
+}
 
 /** Opens the paragraph editor on `session`, then reads how the paragraph is drawn. */
 function openedParagraph(place: Place, session: ParagraphSession): void {
@@ -335,23 +341,23 @@ export function openAt(
   point: { readonly x: number; readonly y: number },
   paragraph?: number,
 ): Promise<void> {
-  return serial(async () => {
-    if (!(await commitNow())) return;
+  return opening(async () => {
+    if (!(await commitNow())) return false;
     set({ refused: null });
     await whenIdle();
     const target = await textPages().openAt(place.source, place.index, point);
     if (target.kind === 'none' && paragraph !== undefined) {
       const found = await textPages().paragraphAt(place.source, place.index, paragraph, point);
-      if (found === undefined) return;
+      if (found === undefined) return false;
       const opened = await openParagraphSession(textPages(), found.block, found.revision, {
         caret: found.caret,
       });
       if (opened.ok) openedParagraph(place, opened.session);
-      return;
+      return opened.ok;
     }
     if (target.kind === 'refused') {
       set({ refused: { ...place, run: target.run, reason: target.reason } });
-      return;
+      return false;
     }
     if (target.kind === 'paragraph') {
       const opened = await openParagraphSession(textPages(), target.block, target.revision, {
@@ -359,13 +365,14 @@ export function openAt(
       });
       if (opened.ok) {
         openedParagraph(place, opened.session);
-        return;
+        return true;
       }
       const caret = Math.min(target.run.text.length, Math.max(0, target.caret));
       openLine(place, target.run, target.revision, caret);
-      return;
+      return true;
     }
     if (target.kind === 'line') openLine(place, target.run, target.revision, target.caret);
+    return target.kind === 'line';
   });
 }
 
@@ -376,14 +383,15 @@ function openLine(place: Place, run: LocatedRun, revision: number, caret: number
 
 /** Opens a paragraph from the keyboard, the caret at its end. */
 export function openParagraph(place: Place, block: ParagraphBlock): Promise<void> {
-  return serial(async () => {
-    if (!(await commitNow())) return;
+  return opening(async () => {
+    if (!(await commitNow())) return false;
     set({ refused: null });
     const revision = textPages().revision(place.source, place.index);
     const opened = await openParagraphSession(textPages(), block, revision, {
       caret: block.text.length,
     });
     if (opened.ok) openedParagraph(place, opened.session);
+    return opened.ok;
   });
 }
 
@@ -398,18 +406,9 @@ export function openRun(place: Place, run: LocatedRun): Promise<void> {
   });
 }
 
-/** Points at text that cannot be edited (from the keyboard). */
+/** Says why the text pressed cannot be edited (DSN-124). */
 export function refuse(place: Place, run: LocatedRun, reason: TextRefusal): void {
   set({ refused: { ...place, run, reason } });
-}
-
-/** A page whose text is all refused for `reason` came into view, or left it (`null`). */
-export function notePageRefused(pageIndex: number, reason: TextRefusal | null): void {
-  if (state.refusedPages.get(pageIndex) === (reason ?? undefined)) return;
-  const refusedPages = new Map(state.refusedPages);
-  if (reason === null) refusedPages.delete(pageIndex);
-  else refusedPages.set(pageIndex, reason);
-  set({ refusedPages });
 }
 
 /**
@@ -417,5 +416,6 @@ export function notePageRefused(pageIndex: number, reason: TextRefusal | null): 
  * stays: the mode opens again with the one last used.
  */
 export function resetEditing(): void {
-  set({ editor: null, refused: null, refusedPages: new Map() });
+  early = null;
+  set({ editor: null, refused: null });
 }

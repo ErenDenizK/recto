@@ -7,7 +7,8 @@
  * Glass registers with the stage as the pieces mount; the reader's canvases are its backdrop.
  *
  * The mode pill's middle button opens the edit mode (DSN-109), which brings its rail and
- * leaves any open editor before another mode comes. Pages opens the pages mode, whose pieces
+ * leaves any open editor before another mode comes. The rail comes in the next frame; the rest of
+ * the mode's code loads behind it (DSN-124). Pages opens the pages mode, whose pieces
  * stand where the page pill does (DSN-108). The search control opens find (DSN-111): the piece
  * it stands on turns into find's row, growing to the left from its right end, until find closes.
  * The page pill's zoom steps as the prototype's does (`nextPillZoom`); it and the pages mode's
@@ -55,6 +56,7 @@ import {
   useStage,
 } from '../design';
 import pieceStyles from '../design/pieces/pieces.module.css';
+import { EditRail } from '../edit/EditRail';
 import { FindControls, findPlace, useFind } from '../find';
 import { getLocale, m } from '../i18n';
 import { PagesFrame } from '../pages';
@@ -309,9 +311,12 @@ export function ReadingFrame({
       )}
 
       {mode === 'mark' ? (
-        <Suspense fallback={null}>
-          <EditMode pill={f.pagePill} />
-        </Suspense>
+        <>
+          <EditRail />
+          <Suspense fallback={null}>
+            <EditMode pill={f.pagePill} />
+          </Suspense>
+        </>
       ) : null}
     </>
   );
