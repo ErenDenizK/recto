@@ -3,13 +3,15 @@
  * surface, radius and padding: rows C tall, 4 apart, so every control is concentric with the
  * card's corners. Two states, nothing else:
  *
- * - **New.** The pad is the main thing: paper in both themes, the signature's one ink, drawn
- *   with a pen, a finger or a mouse in the core's pad units (`PAD_WIDTH` × `PAD_HEIGHT`). Under
- *   it one quiet row: the two other ways (Draw, Type, Upload: the one in use is left out), which
- *   swap the pad for a field in the typed face or for the photo's cleaned ink, and Clear at the
- *   row's end. Then the one sentence that it is a visual signature, and Save, disabled until
- *   there is ink. Text in the row and the sentence starts on one line (20 in from the controls'
- *   edge), and Clear's text ends where Save's does.
+ * - **New.** The pad is the main thing: paper (dimmed towards the night's blue by night, so it
+ *   does not glare), the signature's one ink, drawn with a pen, a finger or a mouse in the core's
+ *   pad units (`PAD_WIDTH` × `PAD_HEIGHT`), with one quiet line in it until the first stroke.
+ *   Under it the way of signing as one choice of three (Draw, Type, Upload; the one in use
+ *   carries the selection's fill and ink, DSN-123), which swaps the pad for a field in the typed
+ *   face or for the photo's cleaned ink, and Clear at the row's end. Then the one sentence that
+ *   it is a visual signature, and Save, disabled until there is ink. Text in the row and the
+ *   sentence starts on one line (20 in from the controls' edge), and Clear's text ends where
+ *   Save's does.
  * - **List.** The saved signatures as rows: the default's check in a C-wide column (the password
  *   card's icon column), the ink after it, a quiet Remove; a row tapped becomes the default and
  *   the card closes. One action, New signature, disabled at the core's limit with one sentence.
@@ -18,7 +20,9 @@
  * shows only once the face has loaded or failed, so it never jumps from the fallback to the face.
  *
  * Escape or a press outside closes it (the press does nothing else); with none saved the tool
- * goes off too (`closeCard`). A refusal (a file that is no image, a photo without ink, a window
+ * goes off too once it has gone (`closeCard`, `cardGone`). It comes and goes as every popup
+ * does (DSN-123): it grows in over `--pop-in` and out over `--pop-out`, staying on screen, out of
+ * reach, until it has gone. A refusal (a file that is no image, a photo without ink, a window
  * that keeps nothing) takes the sentence's place until the next change.
  */
 import {
@@ -53,6 +57,7 @@ import styles from './edit.module.css';
 import { IconCheck } from './icons';
 import {
   canAddSignature,
+  cardGone,
   chooseDefault,
   closeCard,
   faceSettled,
@@ -63,6 +68,7 @@ import {
   removeSaved,
   saved,
   signStore,
+  type Card,
   type Way,
 } from './signing';
 
@@ -73,22 +79,41 @@ const PHOTO_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';
 
 export function SignCard() {
   const card = useStore(signStore, (s) => s.card);
-  if (card === null) return null;
+  // The card on screen: the open one, or the one leaving after it closed.
+  const [shown, setShown] = useState<Card | null>(card);
+  if (card !== null && card !== shown) setShown(card);
+  if (shown === null) return null;
   return (
-    <CardFrame key={card} label={card === 'list' ? m.sign_list() : m.sign_new()} kind={card}>
-      {card === 'list' ? <SavedList /> : <NewSignature />}
+    <CardFrame
+      key={shown}
+      label={shown === 'list' ? m.sign_list() : m.sign_new()}
+      kind={shown}
+      leaving={card === null}
+      onGone={() => {
+        setShown(null);
+        cardGone();
+      }}
+    >
+      {shown === 'list' ? <SavedList /> : <NewSignature />}
     </CardFrame>
   );
 }
 
-/** Centred like the password card (its height is its content's); closes on Escape or outside. */
+/**
+ * Centred like the password card (its height is its content's); closes on Escape or outside.
+ * Leaving, it plays its way out out of reach and says when that has ended.
+ */
 function CardFrame({
   label,
   kind,
+  leaving,
+  onGone,
   children,
 }: {
   readonly label: string;
   readonly kind: string;
+  readonly leaving: boolean;
+  readonly onGone: () => void;
   readonly children: ReactNode;
 }) {
   const { sys: s } = useStage();
@@ -107,7 +132,26 @@ function CardFrame({
     if (shown) root.current?.focus({ preventScroll: true });
   }, [shown]);
   useEffect(() => void loadTypedFace(), []);
+  const gone = useRef(onGone);
   useEffect(() => {
+    gone.current = onGone;
+  });
+  useLayoutEffect(() => {
+    if (!leaving) return;
+    let live = true;
+    const end = () => {
+      if (live) gone.current();
+    };
+    // Its way out is the CSS animation `data-leaving` starts; a cancelled one ends it too.
+    const out = root.current?.getAnimations() ?? [];
+    if (out.length === 0) end();
+    else void Promise.allSettled(out.map((a) => a.finished)).then(end);
+    return () => {
+      live = false;
+    };
+  }, [leaving]);
+  useEffect(() => {
+    if (leaving) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') closeCard();
     };
@@ -132,7 +176,7 @@ function CardFrame({
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('pointerdown', onPress, true);
     };
-  }, []);
+  }, [leaving]);
   return (
     <div
       ref={root}
@@ -141,6 +185,8 @@ function CardFrame({
       tabIndex={-1}
       className={styles.signCard}
       data-sign-card={kind}
+      data-leaving={leaving || undefined}
+      inert={leaving || undefined}
       style={{
         left: snap((s.W - CARD_W) / 2),
         top: snap((s.H - height) / 2 - s.T / 2),
@@ -186,6 +232,7 @@ function NewSignature() {
 
   const choose = (next: Way) => {
     setProblem(null);
+    if (next === way && next !== 'upload') return;
     if (next === 'upload') {
       file.current?.click();
       return;
@@ -252,6 +299,7 @@ function NewSignature() {
               spellCheck={false}
               maxLength={TYPED_MAX}
               aria-label={m.sign_typed_label()}
+              placeholder={m.sign_type_hint()}
               value={text}
               style={{
                 font: typedSignatureFont(TYPED_SIGNATURE_SIZE * PAD_SCALE),
@@ -271,18 +319,21 @@ function NewSignature() {
         ) : null}
       </div>
       <div className={styles.signRow}>
-        {WAYS.filter((w) => w !== way).map((w) => (
-          <button
-            key={w}
-            type="button"
-            className={styles.signQuiet}
-            data-sign-way={w}
-            disabled={busy}
-            onClick={() => choose(w)}
-          >
-            {WAY_LABEL[w]()}
-          </button>
-        ))}
+        <div className={styles.signWays} role="group" aria-label={m.sign_ways()}>
+          {WAYS.map((w) => (
+            <button
+              key={w}
+              type="button"
+              className={styles.signWay}
+              data-sign-way={w}
+              aria-pressed={w === way}
+              disabled={busy}
+              onClick={() => choose(w)}
+            >
+              {WAY_LABEL[w]()}
+            </button>
+          ))}
+        </div>
         <button
           type="button"
           className={`${styles.signQuiet} ${styles.signEnd}`}
@@ -363,6 +414,8 @@ function Pad({
   const live = useRef<{ id: number; points: StrokePoint[] } | null>(null);
   const frame = useRef(0);
   const [size, setSize] = useState({ w: 0, h: 0 });
+  // The hint goes with the first stroke's press.
+  const [drawing, setDrawing] = useState(false);
 
   useLayoutEffect(() => {
     const el = canvas.current;
@@ -410,6 +463,7 @@ function Pad({
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     live.current = { id: event.pointerId, points: [point(event.nativeEvent)] };
+    setDrawing(true);
     paint();
   };
   const move = (event: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -424,23 +478,31 @@ function Pad({
     const stroke = live.current;
     if (stroke?.id !== event.pointerId) return;
     live.current = null;
+    setDrawing(false);
     onStroke(stroke.points);
   };
 
   return (
-    <canvas
-      ref={canvas}
-      className={styles.signPad}
-      width={size.w}
-      height={size.h}
-      role="img"
-      aria-label={m.sign_pad()}
-      data-sign-pad=""
-      onPointerDown={down}
-      onPointerMove={move}
-      onPointerUp={up}
-      onPointerCancel={up}
-    />
+    <>
+      {strokes.length === 0 && !drawing ? (
+        <span className={styles.signHint} aria-hidden="true">
+          {m.sign_pad_hint()}
+        </span>
+      ) : null}
+      <canvas
+        ref={canvas}
+        className={styles.signPad}
+        width={size.w}
+        height={size.h}
+        role="img"
+        aria-label={m.sign_pad()}
+        data-sign-pad=""
+        onPointerDown={down}
+        onPointerMove={move}
+        onPointerUp={up}
+        onPointerCancel={up}
+      />
+    </>
   );
 }
 

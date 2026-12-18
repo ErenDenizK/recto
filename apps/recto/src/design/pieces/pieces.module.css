@@ -118,19 +118,29 @@
   font: inherit;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  /* A control giving up the selection lets its ink go as the fill slides away... */
+  transition:
+    color var(--dur-quick) var(--ease),
+    background-color var(--dur-quick) var(--ease);
 }
 .control[aria-pressed='true'],
 .control[aria-expanded='true'] {
   color: var(--puck-ink);
+  /* ...and the one taking it lights as the fill arrives, so the selection never shows a lit
+     control without its fill nor a fill under an unlit one (DSN-123). */
+  transition:
+    color var(--dur-quick) var(--ease) var(--dur-quick),
+    background-color var(--dur-quick) var(--ease);
 }
 /* Disabled: its own ink, 3:1 against the glass's floor and the solid surface (GLS-31). */
 .control[data-disabled] {
   color: var(--ink-off);
   cursor: default;
 }
+/* Hover is a wash, pressed a deeper one (a menu's rows are lit by Base UI's highlight, which
+   follows the pointer and the keys alike, so one row is lit at a time). */
 @media (hover: hover) and (pointer: fine) {
   .control:hover:not([aria-pressed='true'], [aria-expanded='true'], [data-disabled]),
-  .row:hover,
   .cap:is(button):hover {
     background: var(--hover);
   }
@@ -138,10 +148,15 @@
 .control[data-preview='hover'] {
   background: var(--hover);
 }
+.control:active:not([data-disabled]),
+.control[data-preview='pressed'],
+.cap:is(button):active {
+  background: var(--press);
+  transition-duration: 0ms;
+}
 .control:focus-visible,
 .control[data-preview='focus'],
 .cap:focus-visible,
-.row:focus-visible,
 .button:focus-visible,
 .button[data-preview='focus'] {
   outline: 2px solid var(--accent-mid);
@@ -200,15 +215,28 @@
   white-space: nowrap;
   box-shadow: var(--shadow-piece);
   cursor: pointer;
-  transition: transform var(--dur-quick) var(--ease);
+  transition:
+    transform var(--dur-quick) var(--ease),
+    filter var(--dur-quick) var(--ease);
   -webkit-tap-highlight-color: transparent;
+}
+/* Hover brightens the fill, a press darkens it and gives a little. */
+@media (hover: hover) and (pointer: fine) {
+  .button:hover:not(:disabled, [data-quiet]) {
+    filter: brightness(1.1);
+  }
 }
 .button:active:not(:disabled),
 .button[data-preview='pressed'] {
   transform: scale(0.97);
+  filter: brightness(0.88);
 }
+/* Disabled gives up the fill and keeps its words legible (--ink-2 holds 4.5:1 on the surface by
+   day and night), so it reads as not yet ready rather than as faded (DSN-123). */
 .button:disabled {
-  opacity: 0.36;
+  background: var(--hover);
+  color: var(--ink-2);
+  box-shadow: inset 0 0 0 1px var(--hair);
   cursor: default;
 }
 /* Quiet while a card in front holds the screen's primary: the same place and size, no fill. */
@@ -236,6 +264,12 @@
   border-radius: calc(var(--T) / 2);
   color: var(--ink);
   outline: none;
+  /* The glass grows the body: the content only fades (DSN-123). */
+  --pop-from: 1;
+  animation: var(--pop-enter);
+}
+.menu[data-ending-style] {
+  animation: var(--pop-exit);
 }
 .menu > .divider {
   width: auto;
@@ -258,6 +292,14 @@
 }
 .row[data-highlighted] {
   background: var(--hover);
+}
+.row:active {
+  background: var(--press);
+}
+/* The keys' ring stays inside the row, so it never reaches the menu's edge. */
+.row:focus-visible {
+  outline: 2px solid var(--accent-mid);
+  outline-offset: -2px;
 }
 .name {
   overflow: hidden;
@@ -288,11 +330,11 @@
   color: var(--tip-ink);
   font: 500 15px / var(--tip-h) var(--font-ui);
   white-space: nowrap;
-  transition: opacity var(--dur-quick) var(--ease);
+  transform-origin: var(--transform-origin);
+  animation: var(--pop-enter);
 }
-.tip[data-starting-style],
 .tip[data-ending-style] {
-  opacity: 0;
+  animation: var(--pop-exit);
 }
 
 @media (forced-colors: active) {

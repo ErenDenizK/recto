@@ -6,7 +6,8 @@
  * device only); this module only says when they are read, kept and chosen.
  *
  * - **On.** The tool reads the saved signatures; with none, the card opens to make one. Closing
- *   the card with still none saved turns the tool off (to edit text, the mode's first tool).
+ *   the card with still none saved turns the tool off (to edit text, the mode's first tool) once
+ *   the card has left the screen.
  * - **Placing.** A tap on a page places the default signature (`defaultSignature`) at its natural
  *   size, centred on the tap and kept inside the page, and selects it. A drawn signature is an
  *   Ink annotation (sharp at every zoom), a typed or uploaded one a picture (signature core).
@@ -215,12 +216,25 @@ let closingPress: Event | null = null;
 /** Whether `event` is the press that closed the card. */
 export const closedByPress = (event: Event): boolean => event === closingPress;
 
-/** Closes the card; with no signature saved, the tool goes off too. `press` closed it. */
+/**
+ * Closes the card; `press` closed it. With no signature saved the tool goes off too, once the
+ * card has left the screen (`cardGone`), so its way out is seen (DSN-123).
+ */
 export function closeCard(press?: Event): void {
   closingPress = press ?? null;
   if (state.card === null) return;
   set({ card: null });
-  if (saved().store.getState().signatures.length === 0) void chooseTool('text');
+}
+
+/** The closed card has left the screen: with still no signature saved, the tool goes off. */
+export function cardGone(): void {
+  if (
+    state.card === null &&
+    editStore.getState().tool === 'sign' &&
+    saved().store.getState().signatures.length === 0
+  ) {
+    void chooseTool('text');
+  }
 }
 
 /** Keeps a new signature, makes it the default and closes the card; false when not kept. */
