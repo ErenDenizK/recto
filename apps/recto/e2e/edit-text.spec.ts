@@ -2,7 +2,9 @@
  * Edit text (DSN-109), against the built app: the mode pill's middle button opens the edit mode
  * with its rail (every tool shown, only edit text working), a paragraph opens under a press and
  * from the keyboard, typed Turkish letters the font lacks are said in one line, Escape commits,
- * undo and redo step through the edit one action at a time, and reading again keeps it.
+ * undo and redo step through the edit one action at a time, and reading again keeps it. The rail
+ * and a pressed paragraph answer in the next frame, the edit mode's code and the engine behind
+ * them; refused text says why only when it is pressed (DSN-124).
  *
  * Edit text is the engine's work (its paragraphs, its dry run, its writes), so this spec runs it.
  */
@@ -47,6 +49,83 @@ async function openFixture(page: Page): Promise<void> {
   );
 }
 
+/** What a frame record reads: the rail's left edge, or the pressed block and the editor. */
+type Probe = 'rail' | 'press';
+
+/**
+ * From the next `event` (a press, or a click) on, the page records what `probe` reads in each of
+ * `frames` frames; `recorded` reads them once they are all in.
+ */
+async function recordFrames(
+  page: Page,
+  probe: Probe,
+  frames: number,
+  event: 'pointerdown' | 'click' = 'pointerdown',
+): Promise<void> {
+  await page.evaluate(
+    ({ probe, frames, event }) => {
+      const w = window as unknown as { __frames?: unknown[] };
+      const read = () => {
+        if (probe === 'rail') {
+          return document.querySelector('[data-piece="rail"]')?.getBoundingClientRect().x ?? null;
+        }
+        const pressed = document.querySelector('[data-edit-target][data-pressed]');
+        return {
+          pressed: pressed !== null,
+          outlined: pressed !== null && getComputedStyle(pressed).boxShadow !== 'none',
+          editor: document.querySelector('[data-edit-editor]') !== null,
+        };
+      };
+      w.__frames = [];
+      window.addEventListener(
+        event,
+        () => {
+          const step = () => {
+            w.__frames?.push(read());
+            if ((w.__frames?.length ?? 0) < frames) requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        },
+        { capture: true, once: true },
+      );
+    },
+    { probe, frames, event },
+  );
+}
+
+async function recorded<T>(page: Page, frames: number): Promise<T[]> {
+  await page.waitForFunction(
+    (count) => ((window as unknown as { __frames?: unknown[] }).__frames?.length ?? 0) >= count,
+    frames,
+  );
+  return page.evaluate(() => (window as unknown as { __frames: T[] }).__frames);
+}
+
+/**
+ * Holds every message to the engine's workers from `hold()` until `release()`: the engine then
+ * answers nothing, as on a slow machine, for as long as the test needs.
+ */
+async function holdableEngine(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const post = Object.getOwnPropertyDescriptor(Worker.prototype, 'postMessage')?.value as (
+      this: Worker,
+      ...args: Parameters<Worker['postMessage']>
+    ) => void;
+    const held: [Worker, Parameters<Worker['postMessage']>][] = [];
+    const w = window as unknown as { __hold: boolean; __release: () => void };
+    w.__hold = false;
+    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+      const call = args as Parameters<Worker['postMessage']>;
+      if (w.__hold) held.push([this, call]);
+      else post.apply(this, call);
+    } as Worker['postMessage'];
+    w.__release = () => {
+      w.__hold = false;
+      for (const [worker, call] of held.splice(0)) post.apply(worker, call);
+    };
+  });
+}
+
 /** The committed editor is gone once the page shows the change. */
 async function committed(page: Page): Promise<void> {
   await expect(editor(page)).toHaveCount(0, { timeout: 20_000 });
@@ -71,6 +150,66 @@ test('the edit mode shows every tool, and every one is enabled', async ({ page }
   await page.getByRole('button', { name: 'Read', exact: true }).click();
   await expect(rail(page)).toHaveCount(0);
   await expect(targets(page)).toHaveCount(0);
+});
+
+test('the rail slides in from the next frame while the edit code loads; a tool pressed then comes on', async ({
+  page,
+}) => {
+  await openFixture(page);
+  // Code loaded from here on (the edit mode's) is held back until the test lets it load.
+  let holding = true;
+  const held: (() => void)[] = [];
+  await page.route(/\/assets\/[^/]+\.js$/, (route) => {
+    if (holding) held.push(() => void route.continue());
+    else void route.continue();
+  });
+  await recordFrames(page, 'rail', 6, 'click');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const xs = await recorded<number | null>(page, 6);
+  // In the DOM by the second frame after the click, and moving from there.
+  expect(xs[1]).not.toBeNull();
+  expect(xs.at(-1) ?? -Infinity).toBeGreaterThan(xs[1] ?? Infinity);
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+
+  // A tool pressed before the code has loaded is the one that comes on once it has.
+  const image = rail(page).locator('[data-tool="image"]');
+  await image.click();
+  await expect(rail(page).locator('[data-tool="text"]')).toHaveAttribute('aria-pressed', 'true');
+  holding = false;
+  for (const go of held.splice(0)) go();
+  await expect(image).toHaveAttribute('aria-pressed', 'true');
+  await expect(rail(page).locator('[data-tool="text"]')).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('a pressed paragraph is outlined in the next frame, and what is typed before it opens is kept', async ({
+  page,
+}) => {
+  await holdableEngine(page);
+  await openFixture(page);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const body = page.getByRole('button', { name: /^Edit text: Test fixtures are small/ });
+  await expect(body).toBeVisible({ timeout: 30_000 });
+  const box = await body.boundingBox();
+  if (!box) throw new Error('The paragraph has no box');
+
+  // The engine answers nothing from here: the editor cannot open yet.
+  await page.evaluate(() => {
+    (window as unknown as { __hold: boolean }).__hold = true;
+  });
+  await recordFrames(page, 'press', 3);
+  await page.mouse.click(box.x + box.width - 3, box.y + box.height - 4);
+  const frames = await recorded<{ outlined: boolean; pressed: boolean; editor: boolean }>(page, 3);
+  expect(frames[0]).toEqual({ outlined: true, pressed: true, editor: false });
+  await page.keyboard.type('XY');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('Z');
+  await expect(editor(page)).toHaveCount(0);
+
+  await page.evaluate(() => (window as unknown as { __release: () => void }).__release());
+  const field = page.locator('[data-edit-field]');
+  await expect(field).toBeFocused({ timeout: 20_000 });
+  await expect(field).toHaveValue(/^Test fixtures are small[^]*XZ$/);
+  await expect(page.locator('[data-edit-target][data-pressed]')).toHaveCount(0);
 });
 
 test('a heading takes Turkish letters, commits, undoes, redoes and stays', async ({ page }) => {
@@ -224,7 +363,7 @@ test('what was typed shows while the question of running over stands', async ({ 
   await expect(editor(page)).toHaveCount(1);
 });
 
-test('a page whose text cannot be changed says so once and offers nothing (PF-29)', async ({
+test('a page whose text cannot be changed says why only when its text is pressed (PF-29)', async ({
   page,
 }) => {
   // The sample's cover paints its title through a text clip, so none of its text is editable.
@@ -236,13 +375,38 @@ test('a page whose text cannot be changed says so once and offers nothing (PF-29
     { timeout: 30_000 },
   );
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await expect(page.locator('[data-edit-note]')).toHaveText(
-    "This page's design cannot be kept if its text changes, so it is left as it is.",
-    { timeout: 30_000 },
-  );
-  await expect(page.locator('[data-edit-layer="0"] [data-edit-target]')).toHaveCount(0);
+  const refused = page.locator('[data-edit-layer="0"] [data-edit-target][data-refused]');
+  await expect(refused.first()).toBeAttached({ timeout: 30_000 });
+  // In view, it says nothing.
+  await expect(page.locator('[data-edit-note]')).toHaveCount(0);
 
-  // The next page alone in view: its text offers itself and the line goes.
+  // Pointed at, it says nothing: the pointer itself says no.
+  const line = refused.first();
+  const box = await line.boundingBox();
+  if (!box) throw new Error('The cover line has no box');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(line).toHaveCSS('cursor', 'not-allowed');
+  await expect(page.locator('[data-edit-note]')).toHaveCount(0);
+
+  // Pressed: one short line says why; the pointer moving on takes it away.
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.locator('[data-edit-note]')).toHaveText(
+    'This page cannot be edited; its design would break.',
+  );
+  await page.mouse.move(8, 450);
+  await expect(page.locator('[data-edit-note]')).toHaveCount(0);
+
+  // Enter says it too; the focus moving on takes it away.
+  await line.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-edit-note]')).toHaveText(
+    'This page cannot be edited; its design would break.',
+  );
+  await page.keyboard.press('Tab');
+  await expect(page.locator('[data-edit-note]')).toHaveCount(0);
+
+  // The next page in view: its text offers itself, and nothing is said.
   await page.locator('[data-reader-viewport]').evaluate((el) => {
     const next = el.querySelector('[data-page-index="1"]')?.getBoundingClientRect();
     el.scrollTop += (next?.top ?? 0) - el.getBoundingClientRect().top;
@@ -251,4 +415,31 @@ test('a page whose text cannot be changed says so once and offers nothing (PF-29
     timeout: 30_000,
   });
   await expect(page.locator('[data-edit-note]')).toHaveCount(0);
+});
+
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true });
+
+  test('a tap on refused text says why until the next tap elsewhere (PF-29)', async ({ page }) => {
+    await page.goto('./');
+    await page.getByRole('button', { name: 'Open the sample' }).click();
+    await expect(page.locator('[data-page-index="0"] canvas[data-layer="page"]')).toHaveAttribute(
+      'data-state',
+      'rendered',
+      { timeout: 30_000 },
+    );
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    const refused = page.locator('[data-edit-layer="0"] [data-edit-target][data-refused]');
+    await expect(refused.first()).toBeAttached({ timeout: 30_000 });
+    await expect(page.locator('[data-edit-note]')).toHaveCount(0);
+    const box = await refused.first().boundingBox();
+    if (!box) throw new Error('The cover line has no box');
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    // The finger lifting is not the pointer moving on.
+    await expect(page.locator('[data-edit-note]')).toHaveText(
+      'This page cannot be edited; its design would break.',
+    );
+    await page.touchscreen.tap(8, 450);
+    await expect(page.locator('[data-edit-note]')).toHaveCount(0);
+  });
 });

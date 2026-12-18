@@ -35,6 +35,31 @@ function draw(canvas: HTMLCanvasElement, entry: CachedBitmap, state: DrawState):
   return true;
 }
 
+/**
+ * Redraws the canvas's pixels turned `degrees` clockwise (a multiple of 90), as a preview of the
+ * page in its new rotation; false when there is nothing to turn.
+ */
+function turnPixels(canvas: HTMLCanvasElement, degrees: number): boolean {
+  const turn = (((degrees % 360) + 360) % 360) / 90;
+  const copy = document.createElement('canvas');
+  copy.width = canvas.width;
+  copy.height = canvas.height;
+  const from = copy.getContext('2d');
+  if (!from) return false;
+  from.drawImage(canvas, 0, 0);
+  const side = turn % 2 === 1;
+  canvas.width = side ? copy.height : copy.width;
+  canvas.height = side ? copy.width : copy.height;
+  const context = canvas.getContext('2d');
+  if (!context) return false;
+  context.translate(canvas.width / 2, canvas.height / 2);
+  context.rotate((turn * Math.PI) / 2);
+  context.drawImage(copy, -copy.width / 2, -copy.height / 2);
+  canvas.dataset.state = 'preview';
+  notePainted(canvas);
+  return true;
+}
+
 interface ThumbProps {
   readonly sourceId: SourceId;
   readonly index: number;
@@ -66,10 +91,18 @@ export function Thumb({ sourceId, index, rotation, bucket, priority }: ThumbProp
     const service = getEngineService();
     const page = `${sourceId}:${index}:${rotation}`;
     if (shown.current !== page) {
-      // A turned page: never show its pixels in the new shape.
-      canvas.width = 0;
-      canvas.height = 0;
-      canvas.dataset.state = 'placeholder';
+      // A turned page keeps its pixels, turned with it, until the render in its new shape
+      // comes: the grid turns the sheet from where it stood (DSN-125), never through a blank.
+      const was = shown.current.split(':');
+      const turned =
+        was[0] === sourceId && Number(was[1]) === index && canvas.width > 0
+          ? turnPixels(canvas, rotation - Number(was[2]))
+          : false;
+      if (!turned) {
+        canvas.width = 0;
+        canvas.height = 0;
+        canvas.dataset.state = 'placeholder';
+      }
       shown.current = page;
     }
     const hit = service.peek(sourceId, index, rotation, bucket);
