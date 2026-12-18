@@ -1,12 +1,10 @@
 /**
  * The edit mode (DSN-109): the mode pill's middle button, in which the document is changed.
- * It brings the approved frame's tool rail (DSN-101, DSN-102: glass, docked left or bottom,
- * dragged to move, its dock remembered), the edit text layer over the pages, and the one
- * piece beside an open editor. Reading goes on underneath: the pages scroll and zoom, the page
- * and zoom pill stays.
+ * Its tool rail (`EditRail`) comes with the mode in the next frame; this, loaded behind it
+ * (DSN-124), brings the tool's layer over the pages and the one piece beside an open editor.
+ * Reading goes on underneath: the pages scroll and zoom, the page and zoom pill stays.
  *
- * - **Rail.** Every tool the roadmap gives this mode, in its groups (`tools.ts`), then undo and
- *   redo. Edit text (on at first), images (DSN-112: `ImageLayer`, `ImagePiece`), signing
+ * - **Tools.** Edit text (on at first), images (DSN-112: `ImageLayer`, `ImagePiece`), signing
  *   (DSN-114: `SignLayer`, `SignPiece`, `SignCard`), the pen, the highlighter and the eraser
  *   (DSN-115: `mark/`), the text box and select (DSN-116: `textbox/`, `select/`) and shapes
  *   (DSN-117: `shapes/`) work.
@@ -18,32 +16,13 @@
  *   can do is offered: it has no control of size, colour, weight or alignment (the engine
  *   writes the paragraph's own styles only), so the piece shows when there is something to say
  *   or choose, and not otherwise.
- * - **Motion** (DSN-119). The rail slides in from beyond its dock's edge and back out when the
- *   mode is left. A tool's pill rises from beyond the stage's edge nearest it, turns into the next
- *   tool's pill when one replaces it, and sinks back when none does.
+ * - **Motion** (DSN-119). A tool's pill rises from beyond the stage's edge nearest it, turns into
+ *   the next tool's pill when one replaces it, and sinks back when none does.
  */
 import { type ImageLabel, setImageWording } from '@pdf-editor/app-core/images';
-import { workspaceStore } from '@pdf-editor/app-core/workspace';
-import { Fragment, type ReactNode, useEffect } from 'react';
+import { useEffect } from 'react';
 
-import {
-  type Arrival,
-  ArrivalContext,
-  Divider,
-  IconButton,
-  IconEraser,
-  IconHighlighter,
-  IconPen,
-  IconRedo,
-  IconSelect,
-  IconShapes,
-  IconText,
-  IconUndo,
-  offStage,
-  Rail,
-  type Rect,
-  useStage,
-} from '../design';
+import { type Arrival, ArrivalContext, offStage, type Rect, useStage } from '../design';
 import { m } from '../i18n';
 import { isMarkTool, MarkLayer, MarkPiece } from '../mark';
 import { setPageOverlay } from '../reader/overlay';
@@ -58,7 +37,6 @@ import { TextBoxLayer } from '../textbox/TextBoxLayer';
 import { TextBoxPiece } from '../textbox/TextBoxPiece';
 import { BandPiece } from './BandPiece';
 import { StylePiece } from './StylePiece';
-import { IconEditText, IconImage, IconSign } from './icons';
 import { ImageLayer } from './ImageLayer';
 import { ImagePiece } from './ImagePiece';
 import { clearImageRefusal, deselectImage, imageStore, resetImages } from './images';
@@ -66,39 +44,9 @@ import { SignCard } from './SignCard';
 import { deselectSignature, resetSigning, signStore, startSigning } from './signing';
 import { SignLayer } from './SignLayer';
 import { SignPiece } from './SignPiece';
-import {
-  cancelEditing,
-  chooseTool,
-  clearRefusal,
-  commit,
-  editStore,
-  finishEditing,
-  noteNow,
-  resetEditing,
-} from './state';
+import { clearRefusal, commit, editStore, noteNow, resetEditing, step } from './state';
 import { TextLayer } from './TextLayer';
-import {
-  BUILT,
-  canRedoEdit,
-  canUndoEdit,
-  RAIL_ITEMS,
-  TOOL_GROUPS,
-  type ToolId,
-  toolItem,
-} from './tools';
 import { noteWords } from './words';
-
-const TOOL: Record<ToolId, { readonly label: () => string; readonly icon: ReactNode }> = {
-  pen: { label: () => m.tool_pen(), icon: <IconPen /> },
-  highlighter: { label: () => m.tool_highlighter(), icon: <IconHighlighter /> },
-  textbox: { label: () => m.tool_text(), icon: <IconText /> },
-  shapes: { label: () => m.tool_shapes(), icon: <IconShapes /> },
-  eraser: { label: () => m.tool_eraser(), icon: <IconEraser /> },
-  select: { label: () => m.tool_select(), icon: <IconSelect /> },
-  text: { label: () => m.edit_tool_text(), icon: <IconEditText /> },
-  image: { label: () => m.edit_tool_image(), icon: <IconImage /> },
-  sign: { label: () => m.edit_tool_sign(), icon: <IconSign /> },
-};
 
 /** How image history entries are worded. */
 const IMAGE_LABEL: Record<ImageLabel['action'], () => string> = {
@@ -108,22 +56,6 @@ const IMAGE_LABEL: Record<ImageLabel['action'], () => string> = {
   delete: () => m.edit_history_image_delete(),
 };
 
-/**
- * Undo or redo one content edit, after the open editor is left. A draft that cannot be written
- * (refused, or waiting on a choice) is what undo would take back, so undo drops it.
- */
-async function step(direction: 'undo' | 'redo'): Promise<void> {
-  if (!(await finishEditing())) {
-    if (direction === 'undo') cancelEditing();
-    return;
-  }
-  const store = workspaceStore.getState();
-  if (direction === 'undo' ? canUndoEdit(store.history) : canRedoEdit(store.history)) {
-    if (direction === 'undo') store.undo();
-    else store.redo();
-  }
-}
-
 /** The page pill's place: the editor's piece stands on its line. */
 export function EditMode({ pill }: { readonly pill: Rect }) {
   const { sys } = useStage();
@@ -132,10 +64,7 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
     passage: 'band',
     away: offStage(sys, rest, rest.y + rest.h / 2 > sys.H / 2 ? 'bottom' : 'top'),
   });
-  const history = useStore(workspaceStore, (s) => s.history);
-  const edit = useStore(editStore, (s) => s);
-  const tool = edit.tool;
-  const open = edit.editor !== null && !edit.editor.settling;
+  const tool = useStore(editStore, (s) => s.tool);
 
   // Leaving the mode forgets the editor and the selection.
   useEffect(() => {
@@ -242,40 +171,6 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
 
   return (
     <>
-      <Rail label={m.tools_label()} items={RAIL_ITEMS} selected={toolItem(tool)}>
-        {TOOL_GROUPS.map((group, g) => (
-          <Fragment key={group.join()}>
-            {g > 0 ? <Divider /> : null}
-            {group.map((id) => (
-              <IconButton
-                key={id}
-                label={TOOL[id].label()}
-                selected={id === tool}
-                disabled={!BUILT.has(id)}
-                data-tool={id}
-                onClick={BUILT.has(id) ? () => void chooseTool(id) : undefined}
-              >
-                {TOOL[id].icon}
-              </IconButton>
-            ))}
-          </Fragment>
-        ))}
-        <Divider />
-        <IconButton
-          label={m.undo()}
-          disabled={!(open || canUndoEdit(history))}
-          onClick={() => void step('undo')}
-        >
-          <IconUndo />
-        </IconButton>
-        <IconButton
-          label={m.redo()}
-          disabled={!canRedoEdit(history)}
-          onClick={() => void step('redo')}
-        >
-          <IconRedo />
-        </IconButton>
-      </Rail>
       <ArrivalContext value={arrival}>
         {isMarkTool(tool) ? (
           <MarkPiece pill={pill} tool={tool} />
@@ -316,8 +211,7 @@ function NotePiece({ pill }: { readonly pill: Rect }) {
         label: choice.label,
         run: () => void commit(choice.id),
       }))}
-      // A page's own refusal speaks for no block: it shows while the page is in view.
-      anchored={edit.editor !== null || edit.refused !== null}
+      anchored
     />
   );
 }

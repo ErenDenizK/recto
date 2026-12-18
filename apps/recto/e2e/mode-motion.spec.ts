@@ -247,6 +247,10 @@ test('the rail slides in from its edge and back out, the glass on it in every fr
   // The edit mode's code is loaded once, so the frames show the motion, not the load.
   await button(page, 'Edit').click();
   await expect(page.locator('[data-piece="rail"]')).toBeVisible();
+  // The pen has a bottom-band pill, which comes back with the mode (DSN-124: edit text has none
+  // until refused text is pressed).
+  await page.locator('[data-piece="rail"] [data-tool="pen"]').click();
+  await expect(page.locator('[data-piece="mark"]')).toBeVisible();
   await button(page, 'Read').click();
   await still(page);
 
