@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { SPRINGS } from './look';
-import { Fade, fromOmega, Spring } from './springs';
+import { ease, Fade, fromOmega, Pop, Spring } from './springs';
 
 const STEP = 1 / 60;
 
@@ -90,5 +90,50 @@ describe('Fade', () => {
     f.target = 0;
     f.step(0.04);
     expect(f.x).toBeCloseTo(0.75);
+  });
+});
+
+describe('Pop', () => {
+  test('the --ease curve runs from 0 to 1, fast out of the start (cubic-bezier(0.2, 0.7, 0.2, 1))', () => {
+    expect(ease(0)).toBeCloseTo(0, 5);
+    expect(ease(1)).toBeCloseTo(1, 5);
+    // The curve's x and y at its parameter one half: 0.275 and 0.7625.
+    expect(ease(0.275)).toBeCloseTo(0.7625, 4);
+    for (let t = 0.1; t < 1; t += 0.1) expect(ease(t)).toBeGreaterThan(ease(t - 0.1));
+  });
+
+  test('comes in over --pop-in and goes over --pop-out, eased (DSN-123)', () => {
+    const p = new Pop();
+    p.to(1);
+    p.step(0.08);
+    expect(p.x).toBeCloseTo(ease(0.5), 5);
+    p.step(0.08);
+    expect(p.x).toBe(1);
+    expect(p.step(0.1)).toBe(false);
+    p.to(0);
+    p.step(0.06);
+    expect(p.x).toBeCloseTo(1 - ease(0.5), 5);
+    p.step(0.06);
+    expect(p.x).toBe(0);
+  });
+
+  test('turned on the way, it goes on from where it is', () => {
+    const p = new Pop();
+    p.to(1);
+    p.step(0.04);
+    const at = p.x;
+    p.to(0);
+    p.step(0.001);
+    expect(Math.abs(p.x - at)).toBeLessThan(0.05);
+    p.step(0.12);
+    expect(p.x).toBe(0);
+  });
+
+  test('under reduced motion it comes in over the shorter fade', () => {
+    document.documentElement.dataset.motion = 'reduced';
+    const p = new Pop();
+    p.to(1);
+    p.step(0.12);
+    expect(p.x).toBe(1);
   });
 });

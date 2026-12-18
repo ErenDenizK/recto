@@ -52,7 +52,10 @@ const float HOVER_LEAN = ${f(HOVER.lean)};
 const float HOVER_GLINT = ${f(HOVER.glint)};
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
+// The stage's size in device px, and the stage's device px at the drawing buffer's bottom-left
+// corner (y down): the buffer holds one group's quad at a time.
 uniform vec2 u_canvas;
+uniform vec2 u_at;
 uniform float u_dpr;
 uniform vec3 u_ground;
 // The ground as a texture over the stage, when the app gives one (x: on, y: log2 of its texture
@@ -214,7 +217,7 @@ float luma(vec3 c) {
 }
 
 void main() {
-  vec2 p = vec2(gl_FragCoord.x, u_canvas.y - gl_FragCoord.y) / u_dpr;
+  vec2 p = vec2(u_at.x + gl_FragCoord.x, u_at.y - gl_FragCoord.y) / u_dpr;
   float d = field(p);
   if (d > SHADOW_REACH + 2.0) {
     o = vec4(0.0);

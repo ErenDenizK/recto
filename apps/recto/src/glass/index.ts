@@ -2,9 +2,11 @@
  * Recto's glass (GLS-28, GLS-29, GLS-30): the engine the floating pieces are drawn with.
  *
  * The interface, all of it:
- * - `new GlassLayer(canvas, onChange)` takes a canvas laid over the stage. It draws with WebGL2,
- *   or it is solid from the start: when WebGL2 or the shader is missing, or the user asks for
- *   reduced transparency or forced colours (`solidReason()`).
+ * - `new GlassLayer(canvas, onChange)` takes a canvas filling an element laid over the stage and
+ *   draws there with WebGL2. Where WebGL runs in software it hides that canvas and shows each
+ *   group on a canvas of its own in the element, so a frame presents only the groups that
+ *   changed (PF-35). Or it is solid from the start: when WebGL2 or the shader is missing, or the
+ *   user asks for reduced transparency or forced colours (`solidReason()`).
  * - Each frame the app calls `draw(groups, pages, tone, dpr)`: the shapes of every piece (a group
  *   is one body; its shapes melt together), the page canvases behind them with their boxes and
  *   revisions, and the tone from the stage's custom properties (`readTone`). It draws refraction,
@@ -26,9 +28,10 @@ import type { GlassGroup, Tone } from './shapes';
 export type { GroundSource, PageSource } from './renderer';
 export type { GlassGroup, GlassShape, Shape, Tone } from './shapes';
 export { budNeck, flyoutShape, meltGroup, menuShape, shapeOf, smooth, swellScale } from './shapes';
-export { BUD, FROST, HOVER, LIGHT, MENU, OPTICS, SPRINGS } from './look';
+export { BUD, FROST, HOVER, LIGHT, MENU, OPTICS, POP, SPRINGS } from './look';
 export { PointerLight } from './pointer';
-export { Fade, fromOmega, Spring, type SpringSpec } from './springs';
+export { SHADOW_REACH } from './shader';
+export { Fade, fromOmega, Pop, Spring, type SpringSpec } from './springs';
 
 export type GlassMode = 'glass' | 'solid';
 
