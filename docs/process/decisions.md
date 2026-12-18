@@ -230,7 +230,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-111](decisions/design.md) | Find grows out of the search control: field, previous, next, close in one row; quiet marks, the current ringed | In force | 2026-12-11 |
 | [DSN-112](decisions/design.md) | Image tool: outlined images, a box with eight handles, one bottom-band pill (Add image; Replace, Delete) | In force | 2026-12-11 |
 | [DSN-113](decisions/design.md) | Links in read mode only, invisible, Tab and Enter; Print one more-menu row and Mod+P; browser's dialog only | In force | 2026-12-11 |
-| [DSN-114](decisions/design.md) | Sign tool: a card to make a signature once, a tap to place the default, a corner-only box, one pill (Signatures; Delete) | In force | 2026-12-11 |
+| [DSN-114](decisions/design.md) | Sign tool: a card to make a signature once, a tap to place the default, a corner-only box, one pill (Signatures; Delete) | In force; its row of ways changed by DSN-123 | 2026-12-11 |
 | [DSN-115](decisions/design.md) | Pen, highlighter, eraser: four inks and three widths or four tints in one pill; stylus draws, finger until one | In force | 2026-12-12 |
 | [DSN-116](decisions/design.md) | Select and text box: one marks layer, shared box, one pill each; boxes typed as the engine draws them; signatures marked | In force | 2026-12-12 |
 | [DSN-117](decisions/design.md) | Shapes: drag draws rectangle, ellipse, line, arrow in the pen's ink, live as the engine draws; select moves them | In force | 2026-12-12 |
@@ -238,6 +238,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-119](decisions/design.md) | Modes move: rail slides in and out from its edge, pills hand over, pages fly to their cells; no scroll bars | In force | 2026-12-12 |
 | [DSN-120](decisions/design.md) | Everything moves alone, old place shows the page without it; a picture first at 150 dpi, ≤ ½ wide, ⅓ high | In force | 2026-12-12 |
 | [DSN-121](decisions/design.md) | The more menu's last line: short commit and build time, quiet text, not an action | In force | 2026-12-12 |
+| [DSN-123](decisions/design.md) | Popups come and go one way (--pop-in, --pop-out); hover, pressed, focus, selected are four looks; sign card ways | In force | 2026-12-18 |
 
 ## Motion
 
