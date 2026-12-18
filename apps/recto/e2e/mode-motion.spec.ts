@@ -454,34 +454,39 @@ test('leaving, the rail and the bottom pill are on the screen in every frame the
   page,
 }) => {
   await openSample(page);
-  await button(page, 'Edit').click();
-  await expect(page.locator('[data-piece="rail"]')).toBeVisible();
-  await page.mouse.move(720, 450);
-  await still(page);
   const leaving = ['rail', 'edit'];
-  const frames = await screenFrames(page, leaving, async () => {
-    await button(page, 'Read').click();
-    await expect(page.locator('[data-piece="rail"]')).toHaveCount(0);
+  const compared: Record<string, number> = { rail: 0, edit: 0 };
+  // A slow machine's screencast may hold no frame in which a copy was still in view: the mode is
+  // left again until each copy was caught at least once, a few times at most.
+  for (let round = 0; round < 6 && leaving.some((name) => compared[name] === 0); round += 1) {
+    await button(page, 'Edit').click();
+    await expect(page.locator('[data-piece="rail"]')).toBeVisible();
+    await page.mouse.move(720, 450);
     await still(page);
-  });
-  const last = frames.at(-1);
-  if (!last) throw new Error('no frames');
-  // A frame is compared where a copy stood in view both in the animation frame before it was
-  // shown and in the one after: whichever moment it shows, the copy covers that part of the
-  // screen, so the frame must differ there from the screen once everything has gone.
-  for (const name of leaving) {
-    let compared = 0;
-    for (const f of frames.slice(0, -1)) {
-      const box = f.boxes[name];
-      if (!box || box.w < 16 || box.h < 16) continue;
-      expect(await difference(page, f.png, last.png, box), `${name} at ${f.t} ms`).toBeGreaterThan(
-        12,
-      );
-      compared += 1;
+    const frames = await screenFrames(page, leaving, async () => {
+      await button(page, 'Read').click();
+      await expect(page.locator('[data-piece="rail"]')).toHaveCount(0);
+      await still(page);
+    });
+    const last = frames.at(-1);
+    if (!last) throw new Error('no frames');
+    // A frame is compared where a copy stood in view both in the animation frame before it was
+    // shown and in the one after: whichever moment it shows, the copy covers that part of the
+    // screen, so the frame must differ there from the screen once everything has gone.
+    for (const name of leaving) {
+      for (const f of frames.slice(0, -1)) {
+        const box = f.boxes[name];
+        if (!box || box.w < 16 || box.h < 16) continue;
+        expect(
+          await difference(page, f.png, last.png, box),
+          `${name} at ${f.t} ms`,
+        ).toBeGreaterThan(12);
+        compared[name] = (compared[name] ?? 0) + 1;
+      }
     }
-    // Some frame showed it in view (how it moves is the rail's test above).
-    expect(compared, name).toBeGreaterThanOrEqual(1);
   }
+  // Some frame showed each in view (how it moves is the rail's test above).
+  for (const name of leaving) expect(compared[name], name).toBeGreaterThanOrEqual(1);
 });
 
 test('reading to pages carries the page in view to its cell, and back', async ({ page }) => {
