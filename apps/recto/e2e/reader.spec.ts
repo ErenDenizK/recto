@@ -184,6 +184,64 @@ test('the same page and zoom come back when the file is opened again', async ({ 
   expect(await zoomOf(page)).toBeCloseTo(zoom, 6);
 });
 
+/**
+ * How far the end of page `index` stands above the highest piece resting in the bottom half of
+ * the stage (where it rests, not where its motion has it), CSS px.
+ */
+const clearance = (page: Page, index: number) =>
+  page.evaluate((index) => {
+    const stage = document.querySelector<HTMLElement>('[data-stage]');
+    const sheet = stage?.querySelector(`[data-page-index="${index}"]`);
+    if (!stage || !sheet) return Number.NaN;
+    const end = sheet.getBoundingClientRect().bottom - stage.getBoundingClientRect().top;
+    let floor = Number.POSITIVE_INFINITY;
+    for (const piece of stage.querySelectorAll<HTMLElement>(
+      '[data-piece]:not([data-leaving]):not([data-vertical])',
+    )) {
+      const at = Number.parseFloat(piece.style.top);
+      if (at > stage.offsetHeight / 2) floor = Math.min(floor, at);
+    }
+    return floor - end;
+  }, index);
+
+test.describe('with the rail docked at the bottom', () => {
+  test.use({ viewport: { width: 1180, height: 820 } });
+
+  /** Opens `name` in the edit mode with the pen, whose pill stands over the rail. */
+  async function penOver(page: Page, name: string) {
+    await page.evaluate(() => localStorage.setItem('recto2:rail-dock', 'bottom'));
+    await page.reload();
+    await page.getByRole('button', { name: 'Open the sample' }).waitFor();
+    await drop(page, name, fixture(name));
+    await expect(pageCanvas(page, 0)).toHaveAttribute('data-state', 'rendered');
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.locator('[data-piece="rail"] [data-tool="pen"]').click();
+    // The pen's pill stands over the rail, a row above the page pill's line.
+    await expect(page.locator('[data-piece="mark"]')).toBeVisible();
+  }
+
+  test('scrolled to its end, the last page clears the pills at the bottom', async ({ page }) => {
+    await penOver(page, 'many-pages.pdf');
+    await expect
+      .poll(async () => {
+        await viewport(page).evaluate((el) => el.scrollTo(0, el.scrollHeight));
+        return clearance(page, 399);
+      })
+      .toBeGreaterThanOrEqual(16);
+  });
+
+  test('at fit page, the whole page lies above the pills at the bottom', async ({ page }) => {
+    await penOver(page, 'simple-text.pdf');
+    await page.mouse.move(590, 400);
+    await page.keyboard.down('Control');
+    for (let i = 0; i < 30; i++) await page.mouse.wheel(0, 100);
+    await page.keyboard.up('Control');
+    await expect(viewport(page)).toHaveAttribute('data-fit', 'page');
+    await viewport(page).evaluate((el) => el.scrollTo(0, 0));
+    await expect.poll(() => clearance(page, 0)).toBeGreaterThanOrEqual(16);
+  });
+});
+
 test('a damaged file and a file that is not a PDF say so', async ({ page }) => {
   await drop(page, 'broken.pdf', Buffer.from('%PDF-1.7\n1 0 obj << /Type /Catalog'));
   await expect(page.getByRole('alert')).toHaveText(
