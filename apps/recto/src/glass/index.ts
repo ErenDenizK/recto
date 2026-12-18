@@ -2,9 +2,11 @@
  * Recto's glass (GLS-28, GLS-29, GLS-30): the engine the floating pieces are drawn with.
  *
  * The interface, all of it:
- * - `new GlassLayer(canvas, onChange)` takes a canvas laid over the stage. It draws with WebGL2,
- *   or it is solid from the start: when WebGL2 or the shader is missing, or the user asks for
- *   reduced transparency or forced colours (`solidReason()`).
+ * - `new GlassLayer(canvas, onChange)` takes a hidden canvas in an element laid over the stage.
+ *   It draws there with WebGL2 and shows each group on a canvas of its own in that element, so a
+ *   frame presents only the groups that changed (PF-35). Or it is solid from the start: when
+ *   WebGL2 or the shader is missing, or the user asks for reduced transparency or forced colours
+ *   (`solidReason()`).
  * - Each frame the app calls `draw(groups, pages, tone, dpr)`: the shapes of every piece (a group
  *   is one body; its shapes melt together), the page canvases behind them with their boxes and
  *   revisions, and the tone from the stage's custom properties (`readTone`). It draws refraction,

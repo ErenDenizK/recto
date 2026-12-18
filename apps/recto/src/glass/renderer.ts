@@ -1,8 +1,12 @@
 /**
- * The WebGL2 renderer: one canvas over the stage, the page canvases as textures keyed by their
- * revision (uploaded with mips only when redrawn, so glass over a page never lags it), and one
- * scissored triangle per group. A group whose shapes, look and backdrop did not change since the
- * last frame is not redrawn: the drawing buffer is preserved between frames.
+ * The WebGL2 renderer: one context on a canvas that is never shown, the page canvases as textures
+ * keyed by their revision (uploaded with mips only when redrawn, so glass over a page never lags
+ * it), and one canvas of its own per group, laid at the group's quad beside the hidden one. A
+ * group whose shapes, look and backdrop changed is drawn alone at the hidden canvas's corner and
+ * copied to its own canvas; the others are left as they are (PF-35). So a frame in which a pill
+ * turns presents only that pill's few pixels: where the browser composites in software, every
+ * shown WebGL canvas that changes is read back whole, and one canvas over the stage cost 40 to
+ * 66 ms a frame at twice the pixels.
  */
 import { OPTICAL_GLASS_INSET } from '../design/system';
 import { CONTRAST, CONTRAST_OFF, MAX_DPR, OPTICS } from './look';
@@ -38,11 +42,22 @@ interface PageTexture {
 type Rgb = [number, number, number];
 /** Device px: left, top, right, bottom (top-left origin). */
 type Quad = [number, number, number, number];
-const hit = (a: Quad, b: Quad): boolean => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 /** How far past a group's box the backdrop is read: the pull plus the frost's reach. */
 const REACH = OPTICS.maxPull + 30;
 /** A group's quad reaches this far past its shapes for the shadow. */
 const SHADOW_PAD = SHADOW_REACH + 4;
+/** The hidden canvas is sized in steps of this many px, so a turning pill rarely resizes it. */
+const STEP = 128;
+const stepped = (n: number): number => Math.max(STEP, Math.ceil(n / STEP) * STEP);
+
+/** A group's own canvas, as laid. */
+interface Shown {
+  readonly canvas: HTMLCanvasElement;
+  readonly ctx: CanvasRenderingContext2D;
+  sig: string;
+  /** Its size and the transform it is laid with. */
+  at: string;
+}
 
 /** '#rrggbb' to 0–1. */
 export function hexRgb(hex: string): Rgb {
@@ -84,7 +99,7 @@ export class GlassRenderer {
   private readonly textures = new Map<HTMLCanvasElement, PageTexture>();
   private readonly blank: WebGLTexture;
   private readonly maxTexture: number;
-  private readonly prev = new Map<string, { sig: string; quad: Quad | null }>();
+  private readonly shown = new Map<string, Shown>();
   private frameKey = '';
   private frame = 0;
   private ground: GroundSource | null = null;
@@ -97,8 +112,8 @@ export class GlassRenderer {
     const gl = canvas.getContext('webgl2', {
       alpha: true,
       premultipliedAlpha: true,
-      // Kept between frames, so a group whose look and backdrop did not change is not redrawn.
-      preserveDrawingBuffer: true,
+      // Never shown: each group is copied to its own canvas in the frame it is drawn.
+      preserveDrawingBuffer: false,
       antialias: false,
       depth: false,
       stencil: false,
@@ -127,6 +142,8 @@ export class GlassRenderer {
       for (const t of this.textures.values()) this.gl.deleteTexture(t.tex);
     }
     this.textures.clear();
+    for (const s of this.shown.values()) s.canvas.remove();
+    this.shown.clear();
   }
 
   private compile(): WebGLProgram {
@@ -198,80 +215,75 @@ export class GlassRenderer {
   }
 
   /**
-   * Draws the groups over the pages. The canvas's drawing size follows its CSS size times `dpr`
-   * (capped at MAX_DPR); groups whose shapes, look or backdrop did not change are kept as drawn.
+   * Draws the groups over the pages, each on its own canvas in the hidden canvas's parent, in
+   * order (a later group lies over an earlier one). The stage's drawing size is the parent's CSS
+   * size times `dpr` (capped at MAX_DPR); groups whose shapes, look or backdrop did not change are
+   * kept as drawn.
    */
   draw(groups: readonly GlassGroup[], pages: readonly PageSource[], tone: Tone, dpr: number): void {
     const gl = this.gl;
-    if (gl.isContextLost()) return;
+    const parent = this.canvas.parentElement;
+    if (gl.isContextLost() || !parent) return;
     this.frame++;
     const scale = Math.min(Math.max(dpr, 1), MAX_DPR);
-    const cssW = this.canvas.clientWidth || 1;
-    const cssH = this.canvas.clientHeight || 1;
+    const cssW = parent.clientWidth || 1;
+    const cssH = parent.clientHeight || 1;
     const width = Math.max(1, Math.round(cssW * scale));
     const height = Math.max(1, Math.round(cssH * scale));
-    if (this.canvas.width !== width || this.canvas.height !== height) {
-      this.canvas.width = width;
-      this.canvas.height = height;
-    }
     const k = width / cssW;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, width, height);
     const ground = this.ground;
     const frameKey = `${width}x${height}:${JSON.stringify(tone)}:${ground ? ground.revision : '-'}`;
     const full = frameKey !== this.frameKey;
     this.frameKey = frameKey;
-    const items = groups.map((g) => {
+    const todo: { g: GlassGroup; quad: Quad; shown: Shown }[] = [];
+    const seen = new Set<string>();
+    // Each group's canvas, in draw order after the hidden one.
+    let after: Element = this.canvas;
+    for (const g of groups) {
       const quad = quadOf(g, k, width, height);
-      const under = quad ? pages.filter((p) => overlaps(p, quad, k)) : [];
+      if (!quad) continue;
+      seen.add(g.key);
+      const under = pages.filter((p) => overlaps(p, quad, k));
       const sig = JSON.stringify([
         g,
         under.map((p) => [p.box.x, p.box.y, p.box.w, p.box.h, p.revision]),
       ]);
-      return { g, quad, sig, dirty: full };
-    });
-    const clears: Quad[] = [];
-    const seen = new Set<string>();
-    for (const it of items) {
-      seen.add(it.g.key);
-      const before = this.prev.get(it.g.key);
-      if (before?.sig !== it.sig) it.dirty = true;
-      if (it.dirty) {
-        if (before?.quad) clears.push(before.quad);
-        if (it.quad) clears.push(it.quad);
+      let shown = this.shown.get(g.key);
+      if (!shown) {
+        const canvas = document.createElement('canvas');
+        canvas.dataset.glassGroup = g.key;
+        canvas.style.position = 'absolute';
+        canvas.style.left = '0';
+        canvas.style.top = '0';
+        canvas.style.transformOrigin = '0 0';
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('no 2d context');
+        shown = { canvas, ctx, sig: '', at: '' };
+        this.shown.set(g.key, shown);
+      }
+      if (after.nextElementSibling !== shown.canvas) after.after(shown.canvas);
+      after = shown.canvas;
+      if (full || shown.sig !== sig) {
+        shown.sig = sig;
+        todo.push({ g, quad, shown });
       }
     }
-    for (const [key, before] of this.prev)
-      if (!seen.has(key) && before.quad) clears.push(before.quad);
-    // A clean group that a cleared region touches is redrawn too.
-    let grew = true;
-    while (grew) {
-      grew = false;
-      for (const it of items) {
-        if (it.dirty || !it.quad) continue;
-        const quad = it.quad;
-        if (clears.some((c) => hit(c, quad))) {
-          it.dirty = true;
-          clears.push(quad);
-          grew = true;
-        }
-      }
+    for (const [key, s] of this.shown) {
+      if (seen.has(key)) continue;
+      s.canvas.remove();
+      this.shown.delete(key);
     }
-    this.prev.clear();
-    for (const it of items) this.prev.set(it.g.key, { sig: it.sig, quad: it.quad });
-    gl.clearColor(0, 0, 0, 0);
-    if (full) {
-      gl.disable(gl.SCISSOR_TEST);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-    } else {
-      gl.enable(gl.SCISSOR_TEST);
-      for (const c of clears) {
-        gl.scissor(c[0], height - c[3], c[2] - c[0], c[3] - c[1]);
-        gl.clear(gl.COLOR_BUFFER_BIT);
-      }
-    }
-    const todo = items.filter((it) => it.dirty && it.quad);
     if (todo.length === 0) return;
+    // The hidden canvas holds the largest group drawn this frame, at its top-left corner.
+    const w = stepped(Math.max(...todo.map((t) => t.quad[2] - t.quad[0])));
+    const h = stepped(Math.max(...todo.map((t) => t.quad[3] - t.quad[1])));
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w;
+      this.canvas.height = h;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(0, 0, 0, 0);
     gl.enable(gl.SCISSOR_TEST);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -293,7 +305,31 @@ export class GlassRenderer {
     gl.uniform1f(this.u('u_shadow'), tone.shadow);
     gl.uniform3fv(this.u('u_shadowCol'), hexRgb(tone.shadowColour));
     gl.uniform1f(this.u('u_rim'), tone.rim);
-    for (const it of todo) this.drawGroup(it.g, it.quad as Quad, pages, groundTex, height, k);
+    for (const { g, quad, shown } of todo) {
+      const qw = quad[2] - quad[0];
+      const qh = quad[3] - quad[1];
+      gl.scissor(0, h - qh, qw, qh);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      // The stage's device px at the hidden canvas's bottom-left corner, y down.
+      gl.uniform2f(this.u('u_at'), quad[0], quad[1] + h);
+      this.drawGroup(g, quad, pages, groundTex, k);
+      const { canvas, ctx } = shown;
+      if (canvas.width !== qw || canvas.height !== qh) {
+        canvas.width = qw;
+        canvas.height = qh;
+      }
+      ctx.globalCompositeOperation = 'copy';
+      ctx.drawImage(this.canvas, 0, 0, qw, qh, 0, 0, qw, qh);
+      const at = `${qw}x${qh} translate(${quad[0] / k}px, ${quad[1] / k}px) scale(${1 / k})`;
+      if (shown.at !== at) {
+        // Laid by a transform, as one canvas over the stage was: a box at a fraction of a pixel
+        // would be snapped to whole pixels inside a scaled stage, and the glass would shift.
+        canvas.style.width = `${qw}px`;
+        canvas.style.height = `${qh}px`;
+        canvas.style.transform = at.slice(at.indexOf(' ') + 1);
+        shown.at = at;
+      }
+    }
     // Textures of canvases gone, or not under glass for a while, go.
     for (const [canvas, t] of this.textures) {
       if (!canvas.isConnected || this.frame - t.used > 240) {
@@ -308,12 +344,10 @@ export class GlassRenderer {
     quad: Quad,
     pages: readonly PageSource[],
     groundTex: PageTexture | null,
-    height: number,
     k: number,
   ): void {
     const gl = this.gl;
     const shapes = group.shapes.slice(0, MAX_SHAPES);
-    gl.scissor(quad[0], height - quad[3], quad[2] - quad[0], quad[3] - quad[1]);
 
     // The pages under the quad (with room for the pull and the frost's reach).
     const under = pages.filter((p) => overlaps(p, quad, k)).slice(0, MAX_PAGES);

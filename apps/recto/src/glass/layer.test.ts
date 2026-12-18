@@ -77,3 +77,56 @@ test('reduced transparency asks for solid pieces from the start', () => {
   expect(layer.mode).toBe('solid');
   expect(layer.reason).toBe('(prefers-reduced-transparency: reduce)');
 });
+
+test('each group shows on its own canvas at its quad, in order, drawn only when it changed', () => {
+  const over = document.createElement('div');
+  over.style.cssText = 'position:fixed;left:0;top:0;width:400px;height:300px';
+  const c = document.createElement('canvas');
+  c.hidden = true;
+  over.append(c);
+  document.body.append(over);
+  const layer = new GlassLayer(c, () => undefined);
+  const pill = (key: string, x: number) => ({
+    key,
+    shapes: [
+      {
+        ...shapeOf({ x, y: 40, w: 120, h: 48 }),
+        k: 0,
+        neckX: 0,
+        neckY: 0,
+        neckW: 0,
+        sigma: 4,
+        tintAlpha: 0.36,
+      },
+    ],
+    ink: 1,
+    light: [0, 0, 0, 0] as [number, number, number, number],
+    alpha: 1,
+  });
+  const copies = vi.spyOn(CanvasRenderingContext2D.prototype, 'drawImage');
+  const shown = () =>
+    [...over.querySelectorAll<HTMLCanvasElement>('canvas[data-glass-group]')].map(
+      (el) => el.dataset.glassGroup,
+    );
+
+  layer.draw([pill('a', 20), pill('b', 200)], [], TONE, 1);
+  expect(shown()).toEqual(['a', 'b']);
+  expect(copies).toHaveBeenCalledTimes(2);
+  // The canvas covers the body and its shadow, and no more than the stage.
+  const a = over.querySelector('[data-glass-group="a"]')?.getBoundingClientRect();
+  expect(a?.left).toBeLessThan(20);
+  expect(a?.right).toBeGreaterThan(140);
+
+  // Only the pill that moved is drawn again; the order follows the groups.
+  layer.draw([pill('b', 210), pill('a', 20)], [], TONE, 1);
+  expect(copies).toHaveBeenCalledTimes(3);
+  expect(shown()).toEqual(['b', 'a']);
+
+  // A group gone takes its canvas with it.
+  layer.draw([pill('a', 20)], [], TONE, 1);
+  expect(shown()).toEqual(['a']);
+  expect(copies).toHaveBeenCalledTimes(3);
+  layer.destroy();
+  expect(shown()).toEqual([]);
+  copies.mockRestore();
+});

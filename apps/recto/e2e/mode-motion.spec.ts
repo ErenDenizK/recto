@@ -184,8 +184,9 @@ async function stopSampling(page: Page): Promise<Sample[]> {
  * The track of one value over the samples where it is defined: it must move by many frames and
  * never by more than a spring of `omega` starting `distance` away can carry it between two
  * samples. Its speed is at most ω·distance; a sample may be read before or after the frame
- * loop's step in its frame, so the time is one frame longer. A jump from nothing to the whole
- * distance is several times this.
+ * loop's step in its frame, so the time is one frame longer: the frame before, as long as it
+ * really was (a slow runner's frames are longer than 1/60 s, and the step taken in a long frame
+ * may be read in a short one). A jump from nothing to the whole distance is several times this.
  */
 function expectContinuous(
   track: readonly { t: number; v: number }[],
@@ -199,7 +200,8 @@ function expectContinuous(
     const a = track[i - 1];
     const b = track[i];
     if (!a || !b) continue;
-    const dt = (b.t - a.t) / 1000 + 1 / 60;
+    const before = track[i - 2];
+    const dt = (b.t - a.t + Math.max(before ? a.t - before.t : 0, 1000 / 60)) / 1000;
     const at = `step at ${Math.round(b.t - (track[0]?.t ?? 0))} ms`;
     expect(Math.abs(b.v - a.v), at).toBeLessThanOrEqual(omega * distance * dt + 1);
   }

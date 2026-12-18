@@ -366,12 +366,11 @@ export function Stage({
             />
           ) : null}
           <div className={styles.backdrop}>{backdrop}</div>
-          <canvas
-            ref={canvasRef}
-            className={styles.glass}
-            data-glass-canvas=""
-            aria-hidden="true"
-          />
+          {/* The glass draws on the hidden canvas and shows each group on a canvas of its own
+              beside it (PF-35). */}
+          <div className={styles.glass} aria-hidden="true">
+            <canvas ref={canvasRef} data-glass-canvas="" hidden />
+          </div>
           <div ref={chromeRef} className={styles.chrome}>
             {children}
           </div>
