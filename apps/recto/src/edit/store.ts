@@ -1,6 +1,6 @@
 /**
  * The edit mode's state as data (DSN-109): the tool that is on, the open editor, and the text
- * last pointed at that cannot be edited. It stands apart from what changes it (`state.ts`, the
+ * last pressed that cannot be edited. It stands apart from what changes it (`state.ts`, the
  * only writer) so the rail reads it without the edit mode's code: the rail comes in the frame
  * after the mode is chosen while that code loads behind it (DSN-124).
  */
@@ -53,8 +53,8 @@ export interface EditState {
   readonly tool: EditTool;
   readonly editor: Editor | null;
   /**
-   * Text that cannot be edited, pressed or pointed at (DSN-124): where, which run, and why. It
-   * goes when the pointer leaves it, the focus moves on, or something else is pressed.
+   * Text that cannot be edited, pressed (DSN-124): where, which run, and why. It goes when the
+   * mouse leaves it, the focus moves on, or something else is pressed.
    */
   readonly refused: (Place & { readonly run: LocatedRun; readonly reason: TextRefusal }) | null;
 }

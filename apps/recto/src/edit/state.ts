@@ -75,7 +75,7 @@ export async function pageTargets(source: SourceId, index: number): Promise<Targ
 
 /**
  * The one line the editor shows now, and its choices: the open editor's, else that of the text
- * pressed or pointed at that cannot be edited (DSN-124).
+ * pressed that cannot be edited (DSN-124).
  */
 export function noteNow(s: EditState = state): Note | null {
   const editor = s.editor;
@@ -406,7 +406,7 @@ export function openRun(place: Place, run: LocatedRun): Promise<void> {
   });
 }
 
-/** Says why the text pressed or pointed at cannot be edited (DSN-124). */
+/** Says why the text pressed cannot be edited (DSN-124). */
 export function refuse(place: Place, run: LocatedRun, reason: TextRefusal): void {
   set({ refused: { ...place, run, reason } });
 }

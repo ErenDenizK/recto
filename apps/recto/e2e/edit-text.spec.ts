@@ -4,7 +4,7 @@
  * from the keyboard, typed Turkish letters the font lacks are said in one line, Escape commits,
  * undo and redo step through the edit one action at a time, and reading again keeps it. The rail
  * and a pressed paragraph answer in the next frame, the edit mode's code and the engine behind
- * them; refused text says why only when it is pressed or pointed at (DSN-124).
+ * them; refused text says why only when it is pressed (DSN-124).
  *
  * Edit text is the engine's work (its paragraphs, its dry run, its writes), so this spec runs it.
  */
@@ -363,7 +363,7 @@ test('what was typed shows while the question of running over stands', async ({ 
   await expect(editor(page)).toHaveCount(1);
 });
 
-test('a page whose text cannot be changed says why only when its text is pointed at or pressed (PF-29)', async ({
+test('a page whose text cannot be changed says why only when its text is pressed (PF-29)', async ({
   page,
 }) => {
   // The sample's cover paints its title through a text clip, so none of its text is editable.
@@ -380,15 +380,30 @@ test('a page whose text cannot be changed says why only when its text is pointed
   // In view, it says nothing.
   await expect(page.locator('[data-edit-note]')).toHaveCount(0);
 
-  // Pointed at: one short line says why; the pointer moving on takes it away.
+  // Pointed at, it says nothing: the pointer itself says no.
   const line = refused.first();
   const box = await line.boundingBox();
   if (!box) throw new Error('The cover line has no box');
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(line).toHaveCSS('cursor', 'not-allowed');
+  await expect(page.locator('[data-edit-note]')).toHaveCount(0);
+
+  // Pressed: one short line says why; the pointer moving on takes it away.
+  await page.mouse.down();
+  await page.mouse.up();
   await expect(page.locator('[data-edit-note]')).toHaveText(
     'This page cannot be edited; its design would break.',
   );
   await page.mouse.move(8, 450);
+  await expect(page.locator('[data-edit-note]')).toHaveCount(0);
+
+  // Enter says it too; the focus moving on takes it away.
+  await line.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-edit-note]')).toHaveText(
+    'This page cannot be edited; its design would break.',
+  );
+  await page.keyboard.press('Tab');
   await expect(page.locator('[data-edit-note]')).toHaveCount(0);
 
   // The next page in view: its text offers itself, and nothing is said.

@@ -7,9 +7,9 @@
  *   the caret where it landed, Enter or Space from the keyboard at the end (a line: all of it
  *   selected). A press outlines the block at once, as the open editor does, while the engine
  *   opens it; what is typed meanwhile goes in at the caret (DSN-124).
- * - **Refused text** is not outlined. Pointing at it with a mouse, a press or Enter says why in
- *   the piece's one line (a page whose design a change would lose, PF-29, included); it goes
- *   when the pointer leaves, the focus moves on or something else is pressed (DSN-124).
+ * - **Refused text** is not outlined; the pointer over it says no. A press, a tap or Enter says
+ *   why in the piece's one line (a page whose design a change would lose, PF-29, included); it
+ *   goes when the mouse leaves, the focus moves on or something else is pressed (DSN-124).
  * - **Paragraph editor.** The core's paragraph session is relaid on every key. Its keys,
  *   IME composition, the clipboard and assistive technology go through a hidden field that
  *   holds the paragraph's text; the caret and the selection are drawn from the core's caret
@@ -234,13 +234,6 @@ function SourceTextLayer({
         const rect: Rect = target.kind === 'paragraph' ? target.block.box : target.run.lineBox;
         const b = cssBox(frame, rect, PAD);
         const refusal = target.kind === 'line' ? target.refusal : undefined;
-        // Pointed at with a mouse, refused text says why until the pointer leaves it.
-        const point = (event: PointerEvent, on: boolean) => {
-          if (target.kind !== 'line' || refusal === undefined || event.pointerType !== 'mouse')
-            return;
-          if (on) refuse(place, target.run, refusal);
-          else leaveRefused(target.run);
-        };
         return (
           <div
             key={target.key}
@@ -259,11 +252,12 @@ function SourceTextLayer({
             }}
             // A press dragged off the block, or taken by a scroll, opens nothing.
             onPointerLeave={(event) => {
-              point(event, false);
+              // A mouse moving off refused text it pressed is moving on.
+              if (target.kind === 'line' && refusal !== undefined && event.pointerType === 'mouse')
+                leaveRefused(target.run);
               if (event.buttons !== 0 && pressed === target.key) setPressed(null);
             }}
             onPointerCancel={() => setPressed(null)}
-            onPointerEnter={(event) => point(event, true)}
             onBlur={() => {
               if (target.kind === 'line' && refusal !== undefined) leaveRefused(target.run);
             }}

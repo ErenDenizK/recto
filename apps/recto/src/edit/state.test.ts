@@ -1,5 +1,5 @@
-// What the editor says with nothing open: the refused text pressed or pointed at says why, until
-// it is left (DSN-124).
+// What the editor says with nothing open: the refused text pressed says why, until it is left
+// (DSN-124).
 import type { SourceId } from '@pdf-editor/app-core/workspace';
 import type { LocatedRun } from '@pdf-editor/engine';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -25,7 +25,7 @@ const cover = { text: 'Margin' } as unknown as LocatedRun;
 const other = { text: 'Night' } as unknown as LocatedRun;
 
 describe('refused text', () => {
-  test('says nothing until pressed or pointed at, then why, until it is left', () => {
+  test('says nothing until pressed, then why, until it is left', () => {
     expect(noteNow()).toBeNull();
     refuse(place, cover, 'text-clip');
     expect(noteNow()).toEqual({ kind: 'keeps-design' });
