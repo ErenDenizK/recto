@@ -28,9 +28,10 @@ import type { GlassGroup, Tone } from './shapes';
 export type { GroundSource, PageSource } from './renderer';
 export type { GlassGroup, GlassShape, Shape, Tone } from './shapes';
 export { budNeck, flyoutShape, meltGroup, menuShape, shapeOf, smooth, swellScale } from './shapes';
-export { BUD, FROST, HOVER, LIGHT, MENU, OPTICS, SPRINGS } from './look';
+export { BUD, FROST, HOVER, LIGHT, MENU, OPTICS, POP, SPRINGS } from './look';
 export { PointerLight } from './pointer';
-export { Fade, fromOmega, Spring, type SpringSpec } from './springs';
+export { SHADOW_REACH } from './shader';
+export { Fade, fromOmega, Pop, Spring, type SpringSpec } from './springs';
 
 export type GlassMode = 'glass' | 'solid';
 

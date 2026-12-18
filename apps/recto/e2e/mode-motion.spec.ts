@@ -139,6 +139,13 @@ interface Box {
  * Starts sampling every frame on the page: the glass shapes drawn and the boxes of `selectors`
  * (name → CSS selector), until `stop()` is awaited on the returned handle.
  */
+/** What the stage tells a test (design/pieces/stage.tsx), as far as these tests read it. */
+interface StageInspect {
+  shapes(): Sample['shapes'];
+  optical: number;
+  shadow: { y: number; blur: number; spread: number };
+}
+
 async function sampleFrames(page: Page, selectors: Record<string, string>): Promise<void> {
   await page.evaluate((selectors) => {
     const stage = document.querySelector<
@@ -242,6 +249,116 @@ function expectOnSpring(flight: readonly Box[], key: 'cx' | 'w', end: number, om
   expect(timed).toBeGreaterThan(0);
 }
 
+/** A box by its corner and size, in CSS px. */
+interface Area {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+/** A frame as the screen showed it, with the boxes of the leaving copies around it. */
+interface ScreenFrame {
+  /** Milliseconds after the first frame. */
+  readonly t: number;
+  readonly png: string;
+  /** Each copy's box in view in the animation frames before and after this one, if in both. */
+  readonly boxes: Record<string, Area | undefined>;
+}
+
+/**
+ * The frames the screen shows while `act` runs (the compositor's own, not screenshots taken
+ * later), each with the boxes of the copies leaving by `names` that it must show.
+ */
+async function screenFrames(
+  page: Page,
+  names: readonly string[],
+  act: () => Promise<void>,
+): Promise<ScreenFrame[]> {
+  await page.evaluate((names) => {
+    const w = window as unknown as { __steps: { t: number; rects: Record<string, Area> }[] };
+    w.__steps = [];
+    const frame = () => {
+      const rects: Record<string, Area> = {};
+      for (const name of names) {
+        const r = document.querySelector(`[data-leaving="${name}"]`)?.getBoundingClientRect();
+        if (r) rects[name] = { x: r.x, y: r.y, w: r.width, h: r.height };
+      }
+      w.__steps.push({ t: performance.timeOrigin + performance.now(), rects });
+      if (w.__steps.length < 600) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }, names);
+  const cdp = await page.context().newCDPSession(page);
+  const shown: { t: number; png: string }[] = [];
+  cdp.on('Page.screencastFrame', (f) => {
+    shown.push({ t: (f.metadata.timestamp ?? 0) * 1000, png: f.data });
+    void cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => undefined);
+  });
+  await cdp.send('Page.startScreencast', { format: 'png' });
+  await act();
+  await page.waitForTimeout(300);
+  await cdp.send('Page.stopScreencast');
+  await cdp.detach();
+  const steps = await page.evaluate(() => {
+    const w = window as unknown as {
+      __steps: {
+        t: number;
+        rects: Record<string, Area>;
+      }[];
+    };
+    const steps = w.__steps;
+    w.__steps = [];
+    return steps;
+  });
+  const view = page.viewportSize() ?? { width: 0, height: 0 };
+  const t0 = shown[0]?.t ?? 0;
+  return shown.map(({ t, png }) => {
+    const before = steps.filter((s) => s.t <= t).at(-1);
+    const after = steps.find((s) => s.t > t);
+    const boxes: ScreenFrame['boxes'] = {};
+    for (const name of names) {
+      const a = before?.rects[name];
+      const b = after?.rects[name];
+      if (!a || !b) continue;
+      // Both boxes, and the screen.
+      const x = Math.max(a.x, b.x, 0);
+      const y = Math.max(a.y, b.y, 0);
+      const r = Math.min(a.x + a.w, b.x + b.w, view.width);
+      const bottom = Math.min(a.y + a.h, b.y + b.h, view.height);
+      if (r > x && bottom > y) boxes[name] = { x, y, w: r - x, h: bottom - y };
+    }
+    return { t: Math.round(t - t0), png, boxes };
+  });
+}
+
+/** The mean difference (0–255) of two frames over a box, read in the page. */
+async function difference(page: Page, a: string, b: string, box: Area): Promise<number> {
+  return page.evaluate(
+    async ({ a, b, box }) => {
+      const read = async (data: string) => {
+        const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+        const k = bitmap.width / window.innerWidth;
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const g = canvas.getContext('2d');
+        if (!g) throw new Error('no 2d');
+        g.drawImage(bitmap, 0, 0);
+        const w = Math.max(1, Math.floor(box.w * k));
+        const h = Math.max(1, Math.floor(box.h * k));
+        return g.getImageData(Math.ceil(box.x * k), Math.ceil(box.y * k), w, h).data;
+      };
+      const [x, y] = [await read(a), await read(b)];
+      let sum = 0;
+      for (let i = 0; i < x.length; i += 4) {
+        for (let c = 0; c < 3; c++) sum += Math.abs((x[i + c] ?? 0) - (y[i + c] ?? 0));
+      }
+      return sum / ((x.length / 4) * 3);
+    },
+    { a, b, box },
+  );
+}
+
 test('the rail slides in from its edge and back out, the glass on it in every frame', async ({
   page,
 }) => {
@@ -302,6 +419,64 @@ test('the rail slides in from its edge and back out, the glass on it in every fr
     expect(
       Math.abs((s.shapes['rail:leaving']?.cx ?? 0) - (s.boxes.leaving?.cx ?? 0)),
     ).toBeLessThanOrEqual(1);
+  }
+  // Out of sight, a copy is gone: no frame draws one whose body and shadow lie past the stage's
+  // edge, as the spring's last overshoot and return there would be for a second.
+  const view = page.viewportSize() ?? { width: 0, height: 0 };
+  const { optical, reach } = await page.evaluate(() => {
+    const el = document.querySelector<HTMLElement & { inspect?: StageInspect }>(
+      '[data-stage="app"]',
+    );
+    const shadow = el?.inspect?.shadow ?? { y: 0, blur: 0, spread: 0 };
+    // The glass's shadow reach (glass/shader.ts SHADOW_REACH).
+    return {
+      optical: el?.inspect?.optical ?? 0,
+      reach: shadow.y + shadow.spread + shadow.blur * 1.5,
+    };
+  });
+  const unseen = leaving.flatMap((s) =>
+    Object.entries(s.shapes).filter(([name, r]) => {
+      if (!name.endsWith(':leaving')) return false;
+      const [hw, hh] = [r.hw + optical + reach, r.hh + optical + reach];
+      return (
+        r.cx + hw <= 0 || r.cx - hw >= view.width || r.cy + hh <= 0 || r.cy - hh >= view.height
+      );
+    }),
+  );
+  expect(unseen.map(([name]) => name)).toEqual([]);
+});
+
+test('leaving, the rail and the bottom pill are on the screen in every frame they are in view', async ({
+  page,
+}) => {
+  await openSample(page);
+  await button(page, 'Edit').click();
+  await expect(page.locator('[data-piece="rail"]')).toBeVisible();
+  await page.mouse.move(720, 450);
+  await still(page);
+  const leaving = ['rail', 'edit'];
+  const frames = await screenFrames(page, leaving, async () => {
+    await button(page, 'Read').click();
+    await expect(page.locator('[data-piece="rail"]')).toHaveCount(0);
+    await still(page);
+  });
+  const last = frames.at(-1);
+  if (!last) throw new Error('no frames');
+  // A frame is compared where a copy stood in view both in the animation frame before it was
+  // shown and in the one after: whichever moment it shows, the copy covers that part of the
+  // screen, so the frame must differ there from the screen once everything has gone.
+  for (const name of leaving) {
+    let compared = 0;
+    for (const f of frames.slice(0, -1)) {
+      const box = f.boxes[name];
+      if (!box || box.w < 16 || box.h < 16) continue;
+      expect(await difference(page, f.png, last.png, box), `${name} at ${f.t} ms`).toBeGreaterThan(
+        12,
+      );
+      compared += 1;
+    }
+    // Some frame showed it in view (how it moves is the rail's test above).
+    expect(compared, name).toBeGreaterThanOrEqual(1);
   }
 });
 

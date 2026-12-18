@@ -127,20 +127,14 @@ export const BUD = {
 
 /**
  * The growing menu: Liquid Glass UI's MENU (engine.ts, MIT; Glass HQ's liquid-glass 0.0.2,
- * MIT): the open and close springs (period s, bounce), the round corners on the way, when the
- * content shows, and when the frost takes over. The per-edge leads are ours: the menu leaves its
- * row before it widens.
+ * MIT): the round corners on the way and when the frost takes over. Its springs are the
+ * flyout's and its content fades as every popup's (DSN-123). The per-edge leads are ours: the
+ * menu leaves its row before it widens.
  */
 export const MENU = {
-  open: 0.94,
-  openBounce: 0.18,
-  close: 0.56,
-  closeBounce: 0.1,
   round: 0.34,
   roundFrom: 0.35,
   roundUntil: 0.8,
-  contentFrom: 0.4,
-  contentTo: 0.9,
   frostFrom: 0,
   frostTo: 0.3,
   /** Ours: the near edge leads (exponent), the far edge lifts between liftFrom and liftTo, the side follows from sideFrom. */
@@ -148,6 +142,17 @@ export const MENU = {
   liftFrom: 0.25,
   liftTo: 0.6,
   sideFrom: 0.55,
+} as const;
+
+/**
+ * A popup's way in and out (DSN-123), as tokens.css has it: `--pop-in` and `--pop-out` in
+ * seconds, `--pop-in` under reduced motion, and the `--ease` curve's control points.
+ */
+export const POP = {
+  in: 0.16,
+  out: 0.12,
+  reducedIn: 0.12,
+  ease: [0.2, 0.7, 0.2, 1],
 } as const;
 
 /** Glass canvas resolution cap. */
