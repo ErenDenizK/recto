@@ -242,6 +242,50 @@ test.describe('with the rail docked at the bottom', () => {
   });
 });
 
+test.describe('on a tablet', () => {
+  test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true });
+
+  test('one finger flings the pages under the pen, as the reader’s scroll does', async ({
+    page,
+  }) => {
+    await drop(page, 'many-pages.pdf', fixture('many-pages.pdf'));
+    await expect(pageCanvas(page, 0)).toHaveAttribute('data-state', 'rendered');
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.locator('[data-piece="rail"] [data-tool="pen"]').click();
+    const cdp = await page.context().newCDPSession(page);
+    // A stylus hovers: from now on one finger scrolls and the stylus draws.
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: 900,
+      y: 400,
+      pointerType: 'pen',
+    });
+    const sheet = await page.locator('[data-page-index="0"]').first().boundingBox();
+    if (!sheet) throw new Error('No page');
+    const at = { x: sheet.x + sheet.width / 2, y: sheet.y + sheet.height * 0.8 };
+    const finger = (y: number) => [{ x: at.x, y, id: 1, radiusX: 5, radiusY: 5 }];
+    // Stamped 16 ms apart, whatever the machine's speed: 20 px a frame is 1250 px/s.
+    const t0 = Date.now() / 1000;
+    const touch = (type: string, i: number, touchPoints: ReturnType<typeof finger>) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type: type as 'touchStart',
+        touchPoints,
+        timestamp: t0 + i * 0.016,
+      });
+    await touch('touchStart', 0, finger(at.y));
+    for (let i = 1; i <= 8; i++) await touch('touchMove', i, finger(at.y - i * 20));
+    await touch('touchEnd', 9, []);
+    // The finger moved the pages 160 px; lifted, they glide on, about 600 px more.
+    const lifted = await viewport(page).evaluate((el) => el.scrollTop);
+    expect(lifted).toBeGreaterThanOrEqual(150);
+    await expect
+      .poll(() => viewport(page).evaluate((el) => el.scrollTop))
+      .toBeGreaterThan(lifted + 300);
+    // Nothing was drawn.
+    await expect(page.locator('[data-mark-layer="0"]')).not.toHaveAttribute('data-ink', /./);
+  });
+});
+
 test('a damaged file and a file that is not a PDF say so', async ({ page }) => {
   await drop(page, 'broken.pdf', Buffer.from('%PDF-1.7\n1 0 obj << /Type /Catalog'));
   await expect(page.getByRole('alert')).toHaveText(
