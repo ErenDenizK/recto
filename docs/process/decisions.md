@@ -241,6 +241,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-122](decisions/design.md) | Page end clears what rests at the bottom; shapes sized as drawn (line by ends); fling under drawing tools | In force | 2026-12-18 |
 | [DSN-123](decisions/design.md) | Popups come and go one way (--pop-in, --pop-out); hover, pressed, focus, selected are four looks; sign card ways | In force | 2026-12-18 |
 | [DSN-124](decisions/design.md) | Rail in the next frame, code behind it; press outlines at once, early keys kept; refusal only when pressed | In force | 2026-12-18 |
+| [DSN-125](decisions/design.md) | Pages move like sheets: lift, land, turn, copies take off, leavers fade; Escape returns to the page it opened on | In force | 2026-12-18 |
 
 ## Motion
 
