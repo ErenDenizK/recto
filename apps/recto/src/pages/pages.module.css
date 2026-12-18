@@ -2,7 +2,8 @@
  * The pages mode (DSN-108): the grid on the stage's ground, as the approved frame's pages screen
  * draws it. Pages are plain paper with the reader's page shadow, their numbers in the secondary
  * ink; a selected page is ringed in the app's blue and its number takes the blue. Sizes are the
- * stage's custom properties, colours the tokens. Moves ease over --dur, zero under reduced motion.
+ * stage's custom properties, colours the tokens. Moves ease over --dur, zero under reduced motion;
+ * the turns, arrivals, departures and the drag's lift and landing are motion.ts's (DSN-125).
  */
 
 .layer,
@@ -46,7 +47,9 @@
   box-sizing: border-box;
   border-radius: 16px;
   outline: none;
-  transition: transform var(--dur) var(--ease);
+  transition:
+    transform var(--dur) var(--ease),
+    opacity var(--dur) var(--ease);
   -webkit-tap-highlight-color: transparent;
 }
 .cell:focus-visible {
@@ -63,10 +66,16 @@
   position: absolute;
   background: var(--paper);
   box-shadow: var(--shadow-paper);
-  transition: transform var(--dur) var(--ease);
+  /* The ring closes in round a page as it is selected, and opens out as it is let go. */
+  outline: 2px solid transparent;
+  outline-offset: 8px;
+  transition:
+    transform var(--dur) var(--ease),
+    outline-color var(--dur) var(--ease),
+    outline-offset var(--dur) var(--ease);
 }
 .cell[aria-selected='true'] .sheet {
-  outline: 2px solid var(--pages-ring);
+  outline-color: var(--pages-ring);
   outline-offset: 4px;
 }
 /* A held finger has lifted the page. */
@@ -93,6 +102,14 @@
   font-variant-numeric: tabular-nums;
   text-align: center;
   pointer-events: none;
+  transition:
+    top var(--dur) var(--ease),
+    opacity var(--dur) var(--ease);
+}
+/* A dropped page coming down from the preview: its number shows once it is home. */
+.cell[data-landing] .number {
+  opacity: 0;
+  transition: none;
 }
 .cell[aria-selected='true'] .number {
   color: var(--puck-ink);
@@ -120,11 +137,21 @@
   pointer-events: none;
 }
 
-/* The dragged page under the pointer, over the grid and under the glass. */
+/* Pages that left the grid, fading where they stood (motion.ts), over the grid. */
+.gone {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+}
+
+/* The dragged page under the pointer, over the grid and under the glass. Placed by `translate`
+   as the pointer moves; its lift from the page's place is a `transform` from the top left. */
 .preview {
   position: absolute;
   left: 0;
   top: 0;
+  transform-origin: 0 0;
   background: var(--paper);
   box-shadow: var(--shadow-paper);
   pointer-events: none;
@@ -174,6 +201,9 @@
 }
 
 @media (forced-colors: active) {
+  .cell:not([aria-selected='true']) .sheet {
+    outline-style: none;
+  }
   .cell[aria-selected='true'] .sheet {
     outline-color: Highlight;
   }

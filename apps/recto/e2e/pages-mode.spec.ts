@@ -3,10 +3,15 @@
  * handing it back, its pieces on the proportion system at desktop and tablet size, selecting by
  * click, range, marquee, keys and a held finger, reordering by dragging (the bar, the pages
  * making way), rotate, delete (never every page), duplicate, extract and insert (from the file
- * dialog and by dropping a file on a gap), each undone and redone.
+ * dialog and by dropping a file on a gap), each undone and redone; and how the grid moves as it
+ * changes (DSN-125): a dragged page lifts from its place and comes down from the preview, a
+ * turned page turns on the spring and back, a copy takes off from its page and goes back into it,
+ * and Escape goes back to the page the grid opened on.
  *
  * The engine opens the files; nothing here waits on its pixels. Pages are told apart by their
- * cells' page ids and their shapes, not by what is drawn.
+ * cells' page ids and their shapes, not by what is drawn. A motion is read against its own
+ * clock or its own keyframes, never against how many frames were painted, so a loaded machine
+ * sees the same motion in fewer frames.
  */
 import { readFileSync } from 'node:fs';
 
@@ -210,29 +215,63 @@ for (const size of ['pointer', 'touch'] as const) {
   });
 }
 
-test('the grid opens on the page being read; Escape and Enter go back to reading there', async ({
-  page,
-}) => {
-  await start(page);
-  await page.locator('[data-reader-viewport]').evaluate(async (el) => {
-    while (el.getAttribute('data-current-page') !== '2') {
+/** Scrolls the reader until it reads page `index` (0-based). */
+async function readPage(page: Page, index: number): Promise<void> {
+  await page.locator('[data-reader-viewport]').evaluate(async (el, at) => {
+    while (el.getAttribute('data-current-page') !== String(at)) {
       el.scrollTop += 80;
       await new Promise((resolve) => requestAnimationFrame(resolve));
     }
-  });
+  }, index);
+}
+
+test('the grid opens on the page being read; Escape goes back to it, Enter to the focused page', async ({
+  page,
+}) => {
+  await start(page);
+  await readPage(page, 2);
   await toPages(page);
   await expect(cell(page, 3)).toBeFocused();
   await page.keyboard.press('ArrowRight');
-  await expect(cell(page, 4)).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(cell(page, 5)).toBeFocused();
+  // Escape is the way back: to the page the grid opened on, not the one focused (DSN-125).
   await page.keyboard.press('Escape');
-  await expect(page.locator('[data-reader-viewport]')).toHaveAttribute('data-current-page', '3');
+  await expect(page.locator('[data-reader-viewport]')).toHaveAttribute('data-current-page', '2');
   await expect(button(page, 'Read')).toHaveAttribute('aria-pressed', 'true');
 
   await toPages(page);
-  await expect(cell(page, 4)).toBeFocused();
+  await expect(cell(page, 3)).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(page.locator('[data-reader-viewport]')).toHaveAttribute('data-current-page', '7');
+});
+
+test('Escape goes back to the page the grid opened on where it now stands, or its neighbour', async ({
+  page,
+}) => {
+  await start(page);
+  await readPage(page, 2);
+  await toPages(page);
+  const ids = await order(page);
+  // Deleted: Escape goes to the page that followed it, wherever the focus went.
+  await page.keyboard.press('Delete');
+  await expect.poll(() => pageCount(page)).toBe(7);
+  await page.keyboard.press('End');
+  await expect(cell(page, 7)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-reader-viewport]')).toHaveAttribute('data-current-page', '2');
+
+  // Moved: Escape follows the page to its new place.
+  await toPages(page);
+  await expect(cell(page, 3)).toBeFocused();
+  await page.keyboard.press('Alt+ArrowLeft');
+  await page.keyboard.press('Alt+ArrowLeft');
+  await expect.poll(async () => (await order(page))[0]).toBe(ids[3]);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-reader-viewport]')).toHaveAttribute('data-current-page', '0');
 });
 
 test('click, Shift, Ctrl and the marquee select; rotate, delete, duplicate undo and redo', async ({
@@ -457,4 +496,293 @@ test('insert lands at the place shown: after the selection, or at a gap a file i
     '6',
   ]);
   await expect(page.locator('[data-title]')).toHaveText('Recto sample');
+});
+
+// ---------------------------------------------------------------------------------------------
+// How the grid moves as it changes (DSN-125)
+
+/** The turn's and the lift's spring: critically damped, 0.45 s (the page flights'). */
+const OMEGA = (2 * Math.PI) / 0.45;
+
+interface Frame {
+  readonly t: number;
+  readonly boxes: Record<string, Drawn | null>;
+}
+
+interface Drawn {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  readonly opacity: number;
+  /** The element's own `rotate`, degrees. */
+  readonly angle: number;
+  /** Seconds into its turn (a script animation of `rotate`), if one runs this frame. */
+  readonly clock: number | null;
+  /** How many still copies of pages that left stand over the grid. */
+  readonly gone: number;
+}
+
+/** Samples, every frame until `stopFrames`, the boxes of `selectors` (name → CSS selector). */
+async function sampleFrames(page: Page, selectors: Record<string, string>): Promise<void> {
+  await page.evaluate((selectors) => {
+    const w = window as unknown as { __frames: Frame[]; __sampling: boolean };
+    w.__frames = [];
+    w.__sampling = true;
+    const frame = (t: number) => {
+      const boxes: Frame['boxes'] = {};
+      for (const [name, selector] of Object.entries(selectors)) {
+        const el = document.querySelector(selector);
+        if (!el) {
+          boxes[name] = null;
+          continue;
+        }
+        const r = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        const turn = el
+          .getAnimations()
+          .find(
+            (a) =>
+              a.effect instanceof KeyframeEffect && 'rotate' in (a.effect.getKeyframes()[0] ?? {}),
+          );
+        const at = turn?.effect?.getComputedTiming().localTime;
+        boxes[name] = {
+          x: r.x,
+          y: r.y,
+          w: r.width,
+          h: r.height,
+          opacity: Number(style.opacity),
+          angle: Number.parseFloat(style.rotate) || 0,
+          clock: at === null || at === undefined ? null : Number(at) / 1000,
+          gone: document.querySelectorAll('[data-gone] > *').length,
+        };
+      }
+      w.__frames.push({ t, boxes });
+      if (w.__sampling) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }, selectors);
+}
+
+async function stopFrames(page: Page): Promise<Frame[]> {
+  return page.evaluate(() => {
+    const w = window as unknown as { __frames: Frame[]; __sampling: boolean };
+    w.__sampling = false;
+    return w.__frames;
+  });
+}
+
+/** The share of the way a critically damped spring of `omega` still has to go at `t` s. */
+const left = (t: number) => (1 + OMEGA * t) * Math.exp(-OMEGA * t);
+
+/**
+ * Records, as each starts, the transitions of the grid's cells and sheets: the page, the
+ * property, and its first and last keyframes. Read with `transitions()`.
+ */
+async function recordTransitions(page: Page): Promise<void> {
+  await grid(page).evaluate((el: HTMLElement) => {
+    const w = window as unknown as { __transitions: unknown[] };
+    w.__transitions = [];
+    el.addEventListener('transitionrun', (event: TransitionEvent) => {
+      const property = event.propertyName;
+      const target = event.target as HTMLElement;
+      const id = target.closest<HTMLElement>('[data-page-id]')?.dataset.pageId;
+      const run = target
+        .getAnimations()
+        .find((a) => (a as { transitionProperty?: string }).transitionProperty === property);
+      const keys: Record<string, unknown>[] =
+        run?.effect instanceof KeyframeEffect ? run.effect.getKeyframes() : [];
+      const value = (key: Record<string, unknown> | undefined) => {
+        const v = key?.[property];
+        return typeof v === 'string' ? v : '';
+      };
+      w.__transitions.push({
+        id,
+        sheet: target.hasAttribute('data-sheet'),
+        property,
+        from: value(keys[0]),
+        to: value(keys.at(-1)),
+      });
+    });
+  });
+}
+
+interface Transition {
+  readonly id: string | undefined;
+  readonly sheet: boolean;
+  readonly property: string;
+  readonly from: string;
+  readonly to: string;
+}
+
+const transitions = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __transitions: Transition[] }).__transitions);
+
+/** The x and y of every `translate(x, y)` in a transform, added up; `scale(k)` as k. */
+function parseTransform(value: string): { x: number; y: number; scale: number } {
+  let x = 0;
+  let y = 0;
+  for (const m of value.matchAll(/translate\(([-\d.]+)px(?:, ([-\d.]+)px)?\)/g)) {
+    x += Number(m[1]);
+    y += Number(m[2] ?? 0);
+  }
+  const scale = /scale\(([-\d.]+)/.exec(value);
+  return { x, y, scale: scale ? Number(scale[1]) : 1 };
+}
+
+test('a dragged page lifts from its place and comes down from the preview into its cell', async ({
+  page,
+}) => {
+  await start(page);
+  await toPages(page);
+  const id = await cell(page, 1).getAttribute('data-page-id');
+  const from = await sheet(page, 1).boundingBox();
+  if (!from || !id) throw new Error('not shown');
+  await recordTransitions(page);
+  await sampleFrames(page, { preview: '[data-drag-preview]' });
+  const grab = await centre(sheet(page, 1));
+  await page.mouse.move(grab.x, grab.y);
+  await page.mouse.down();
+  await page.mouse.move(grab.x + 12, grab.y + 4);
+  await expect(page.locator('[data-drag-preview]')).toBeVisible();
+  const gap = await gutterBefore(page, 4);
+  await page.mouse.move(gap.x, gap.y, { steps: 8 });
+  await expect(page.locator('[data-insertion-bar]')).toHaveAttribute('data-index', '3');
+  // The preview at rest under the pointer, before the drop.
+  await expect
+    .poll(() => page.locator('[data-drag-preview]').evaluate((el) => el.getAnimations().length))
+    .toBe(0);
+  const held = await page.locator('[data-drag-preview]').boundingBox();
+  const frames = await stopFrames(page);
+  await page.mouse.up();
+  await gridAtRest(page);
+
+  // It lifts from where the page stood: its first frame is the page's own box, and no frame
+  // shows it anywhere else first (the top left corner, before it was placed).
+  const shown = frames.flatMap((f) => (f.boxes.preview ? [f.boxes.preview] : []));
+  const first = shown[0];
+  expect(first).toBeTruthy();
+  expect(Math.abs((first?.x ?? 0) - from.x)).toBeLessThanOrEqual(2);
+  expect(Math.abs((first?.y ?? 0) - from.y)).toBeLessThanOrEqual(2);
+  expect(Math.abs((first?.w ?? 0) - from.width)).toBeLessThanOrEqual(2);
+  expect(shown.every((b) => b.x > 8 || b.y > 8)).toBe(true);
+
+  // It comes down from the preview: the page's cell starts where the preview held it, its sheet
+  // at the preview's size, and eases into its new place.
+  if (!held) throw new Error('no preview');
+  const landed = await sheet(page, 3).boundingBox();
+  expect(await cell(page, 3).getAttribute('data-page-id')).toBe(id);
+  if (!landed) throw new Error('not shown');
+  // The last ones: before the drop the page may have stepped aside for the bar.
+  const runs = (await transitions(page)).filter((r) => r.id === id).reverse();
+  const slide = runs.find((r) => !r.sheet && r.property === 'transform');
+  const grow = runs.find((r) => r.sheet && r.property === 'transform');
+  expect(slide && grow).toBeTruthy();
+  const a = parseTransform(slide?.from ?? '');
+  const b = parseTransform(slide?.to ?? '');
+  const scale = parseTransform(grow?.from ?? '').scale;
+  expect(Math.abs(scale - held.width / landed.width)).toBeLessThan(0.02);
+  const startX = landed.x + landed.width / 2 + (a.x - b.x);
+  const startY = landed.y + landed.height / 2 + (a.y - b.y);
+  expect(Math.abs(startX - (held.x + held.width / 2))).toBeLessThanOrEqual(2);
+  expect(Math.abs(startY - (held.y + held.height / 2))).toBeLessThanOrEqual(2);
+});
+
+test('a turned page turns on the spring, and undo turns it back the same way', async ({ page }) => {
+  await start(page);
+  await toPages(page);
+  const id = await cell(page, 2).getAttribute('data-page-id');
+  const target = `[data-page-id="${id}"] [data-sheet]`;
+  await cell(page, 2).click();
+  const upright = await sheet(page, 2).boundingBox();
+  if (!upright) throw new Error('not shown');
+
+  for (const [action, from] of [
+    ['Rotate', -90],
+    ['Undo', 90],
+  ] as const) {
+    const before = await sheet(page, 2).boundingBox();
+    await sampleFrames(page, { sheet: target });
+    await button(page, action).click();
+    await gridAtRest(page);
+    const frames = (await stopFrames(page)).flatMap((f) => (f.boxes.sheet ? [f.boxes.sheet] : []));
+    // The page changes shape only while it turns: no frame shows it in its new shape unturned
+    // before the turn has run.
+    const changed = frames.findIndex(
+      (b) => Math.abs(b.w - (before?.width ?? 0)) > 1 || Math.abs(b.h - (before?.height ?? 0)) > 1,
+    );
+    expect(changed).toBeGreaterThanOrEqual(0);
+    expect(frames[changed]?.clock, `frame ${changed} of ${action}`).not.toBeNull();
+    // It turns from the old way round to the new on the spring, read against its own clock.
+    const turning = frames.filter((b) => b.clock !== null);
+    expect(turning.length).toBeGreaterThan(0);
+    for (const b of turning) {
+      expect(
+        Math.abs(b.angle - from * left(b.clock ?? 0)),
+        `${action} at ${b.clock}`,
+      ).toBeLessThanOrEqual(2);
+    }
+    expect(frames.at(-1)?.angle).toBe(0);
+  }
+  // Back as it was.
+  const after = await sheet(page, 2).boundingBox();
+  expect(Math.abs((after?.width ?? 0) - upright.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs((after?.height ?? 0) - upright.height)).toBeLessThanOrEqual(1);
+});
+
+test('under reduced motion a turned page does not turn: it fades in its new shape', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await start(page);
+  await toPages(page);
+  const id = await cell(page, 2).getAttribute('data-page-id');
+  await cell(page, 2).click();
+  await sampleFrames(page, { sheet: `[data-page-id="${id}"] [data-sheet]` });
+  await button(page, 'Rotate').click();
+  await gridAtRest(page);
+  const frames = (await stopFrames(page)).flatMap((f) => (f.boxes.sheet ? [f.boxes.sheet] : []));
+  expect(frames.every((b) => b.angle === 0)).toBe(true);
+  expect(frames.some((b) => b.opacity < 1)).toBe(true);
+  expect(frames.at(-1)?.opacity).toBe(1);
+});
+
+test('a copy takes off from its page and fades in; undone, it goes back into it', async ({
+  page,
+}) => {
+  await start(page);
+  await toPages(page);
+  const ids = await order(page);
+  await cell(page, 2).click();
+  const page2 = await cell(page, 2).boundingBox();
+  await recordTransitions(page);
+  await sampleFrames(page, { copy: '[role="option"][aria-posinset="3"]' });
+  await button(page, 'Duplicate').click();
+  await expect.poll(() => pageCount(page)).toBe(9);
+  await gridAtRest(page);
+  const frames = await stopFrames(page);
+  const copy = (await order(page))[2];
+  expect(ids).not.toContain(copy);
+  // It slides from its page's place to its own...
+  const slide = (await transitions(page)).find(
+    (r) => r.id === copy && !r.sheet && r.property === 'transform',
+  );
+  expect(slide).toBeTruthy();
+  const a = parseTransform(slide?.from ?? '');
+  const b = parseTransform(slide?.to ?? '');
+  const placed = await cell(page, 3).boundingBox();
+  expect(Math.abs((placed?.x ?? 0) + (a.x - b.x) - (page2?.x ?? 0))).toBeLessThanOrEqual(1);
+  expect(Math.abs(a.y - b.y)).toBeLessThanOrEqual(1);
+  // ...and fades in: its first frame in the grid is not at full strength.
+  const first = frames.find((f) => f.boxes.copy && f.boxes.copy.opacity < 1);
+  expect(first).toBeTruthy();
+
+  // Undone, a still copy of it stands over the grid as the page goes, and then is gone.
+  await sampleFrames(page, { first: '[role="option"][aria-posinset="1"]' });
+  await button(page, 'Undo').click();
+  await expect.poll(() => pageCount(page)).toBe(8);
+  await expect(page.locator('[data-gone] > *')).toHaveCount(0);
+  const leaving = await stopFrames(page);
+  expect(leaving.some((f) => (f.boxes.first?.gone ?? 0) > 0)).toBe(true);
+  expect(await order(page)).toEqual(ids);
 });
