@@ -2,7 +2,8 @@
  * The sign tool (DSN-114), against the built app: the first use makes a signature in the card
  * (drawn) and places it with one tap; a second document goes from open to the signed copy in five
  * taps (the roadmap's exit gate for phase 5); typed and uploaded signatures, the default and its
- * removal in the card's list, and its limit; Forget everything takes the saved signatures; a
+ * removal in the card's list, and its limit; the way of signing as one choice of three, the empty
+ * pad's line and the card by night (DSN-123); Forget everything takes the saved signatures; a
  * placed signature moves, resizes from a corner (its ratio kept), nudges and deletes, each one
  * undo step; it comes back after a reload and is in the saved file; a page that keeps a text clip
  * takes one too (PF-29: an annotation never rewrites the page); on a tablet a finger draws on the
@@ -210,9 +211,11 @@ test('the first signature is drawn in the card, kept, and placed with one tap', 
   await expect(card(page)).toContainText('A visual signature, not a certified one.');
   await expect(save(page)).toBeDisabled();
   await expect(pill(page)).toHaveCount(0);
-  await expect(card(page).locator('[data-sign-way]')).toHaveText(['Type', 'Upload']);
+  await expect(card(page).locator('[data-sign-way]')).toHaveText(['Draw', 'Type', 'Upload']);
 
-  // The card's lines: the ways' text and the sentence start on one line, Clear and Save end on one.
+  // The card's lines: the ways' text and the sentence start on one line, Clear and Save end on one,
+  // read once it has grown in (DSN-123).
+  await card(page).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const lines = await card(page).evaluate((el) => {
     const left = (q: string) => el.querySelector(q)?.getBoundingClientRect().left ?? -1;
     const right = (q: string) => el.querySelector(q)?.getBoundingClientRect().right ?? -1;
@@ -267,6 +270,84 @@ test('the first signature is drawn in the card, kept, and placed with one tap', 
   await expect(selection(page)).toHaveCount(0);
   await expect(targets(page)).toHaveCount(1);
 });
+
+/** An `rgb()` or `rgba()` colour as numbers. */
+const channels = (colour: string) => (colour.match(/[\d.]+/g) ?? []).map(Number);
+/** `top` laid over the opaque `under`. */
+function over(top: string, under: string): number[] {
+  const [r = 0, g = 0, b = 0, a = 1] = channels(top);
+  const u = channels(under);
+  return [r, g, b].map((c, i) => c * a + (u[i] ?? 0) * (1 - a));
+}
+/** WCAG contrast of two opaque colours. */
+function contrast(a: number[], b: number[]): number {
+  const lum = (c: number[]) =>
+    c
+      .map((v) => v / 255)
+      .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, v, i) => sum + v * ([0.2126, 0.7152, 0.0722][i] ?? 0), 0);
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05);
+}
+
+for (const night of [false, true]) {
+  test(`the way of signing is one choice of three; the empty pad says where to sign${night ? '; by night it does not glare' : ''}`, async ({
+    page,
+  }) => {
+    if (night) await page.emulateMedia({ colorScheme: 'dark' });
+    await signTool(page);
+    const ways = card(page).locator('[data-sign-way]');
+    await expect(ways).toHaveText(['Draw', 'Type', 'Upload']);
+    await expect(card(page).getByRole('group', { name: 'How to sign' })).toBeVisible();
+    // The way in use carries the selection's fill; the others are clear.
+    await expect(ways.nth(0)).toHaveAttribute('aria-pressed', 'true');
+    const fills = await ways.evaluateAll((els) =>
+      els.map((el) => getComputedStyle(el).backgroundColor),
+    );
+    expect(fills[0]).not.toBe('rgba(0, 0, 0, 0)');
+    expect(fills.slice(1)).toEqual(['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)']);
+
+    // The empty pad's one line, legible on it; by night the pad is not white.
+    const hint = card(page).getByText('Sign here', { exact: true });
+    await expect(hint).toBeVisible();
+    const look = await card(page).evaluate((el) => {
+      const style = (q: string) => getComputedStyle(el.querySelector(q) as Element);
+      const button = el.querySelector('[data-button]') as HTMLElement;
+      return {
+        pad: style('[data-sign-area]').backgroundColor,
+        hint: getComputedStyle(
+          [...el.querySelectorAll('span')].find((s) => s.textContent === 'Sign here') as Element,
+        ).color,
+        surface: getComputedStyle(el).backgroundColor,
+        save: {
+          fill: getComputedStyle(button).backgroundColor,
+          ink: getComputedStyle(button).color,
+        },
+      };
+    });
+    expect(contrast(channels(look.hint), channels(look.pad))).toBeGreaterThanOrEqual(4.5);
+    if (night) expect(look.pad).not.toBe('rgb(255, 255, 255)');
+    // Save waits for ink and says so legibly: its words hold 4.5:1 on what is under them.
+    await expect(save(page)).toBeDisabled();
+    const under = over(look.save.fill, look.surface);
+    expect(contrast(channels(look.save.ink), under)).toBeGreaterThanOrEqual(4.5);
+
+    await draw(page);
+    await expect(hint).toHaveCount(0);
+    // Ready, it takes the primary's fill: disabled read differently.
+    await expect(save(page)).toBeEnabled();
+    expect(await save(page).evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(
+      look.save.fill,
+    );
+
+    await ways.nth(1).click();
+    await expect(ways.nth(1)).toHaveAttribute('aria-pressed', 'true');
+    await expect(ways.nth(0)).toHaveAttribute('aria-pressed', 'false');
+    await expect(
+      card(page).getByRole('textbox', { name: 'Your name as a signature' }),
+    ).toHaveAttribute('placeholder', 'Type your name');
+  });
+}
 
 test('with a signature saved, a second document is signed and saved in five taps', async ({
   page,
@@ -356,7 +437,10 @@ test('typed and uploaded signatures, the default, removal and the limit', async 
     buffer: await photo(page),
   });
   await expect(card(page).locator('[data-sign-area]')).toHaveAttribute('data-sign-area', 'upload');
-  await expect(card(page).locator('[data-sign-way]')).toHaveText(['Draw', 'Type']);
+  await expect(card(page).locator('[data-sign-way="upload"]')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   // The paper is gone: the corner of the cleaned photo is clear, its strokes are ink.
   const cleaned = await card(page)
     .getByRole('img', { name: 'Your signature from the photo' })

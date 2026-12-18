@@ -546,6 +546,8 @@ for (const sc of SCENARIOS) {
 test('the state sheet shows every state', async ({ page }) => {
   await page.setViewportSize(VIEWPORT.pointer);
   await open(page, 'pointer', 'left');
+  // The tooltip shown at rest has come in (DSN-123).
+  await page.waitForFunction(() => document.getAnimations().length === 0);
   const rows = await page.evaluate((): Row[] => {
     const stage = document.querySelector('[data-stage="states"]');
     if (!stage) throw new Error('no states stage');
@@ -562,6 +564,13 @@ test('the state sheet shows every state', async ({ page }) => {
       'not transparent',
       bg(ctl('hover')),
       !bg(ctl('hover')).includes('rgba(0, 0, 0, 0)'),
+    );
+    // A press is its own look, deeper than a hover (DSN-123).
+    add(
+      'pressed differs from hover',
+      `not ${bg(ctl('hover'))}`,
+      bg(ctl('pressed')),
+      !bg(ctl('pressed')).includes('rgba(0, 0, 0, 0)') && bg(ctl('pressed')) !== bg(ctl('hover')),
     );
     add(
       'rest is clear',

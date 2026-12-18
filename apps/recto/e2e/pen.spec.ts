@@ -271,7 +271,7 @@ test('the pen’s pill holds four inks and three widths, the choice marked', asy
 
   await useTool(page, 'eraser');
   await expect(markPill(page)).toHaveCount(0);
-  await expect(page.locator('[data-piece="edit"]')).toHaveText('Touch a stroke to erase it.');
+  await expect(page.locator('[data-piece="edit"]')).toHaveText('Choose a stroke to erase.');
 });
 
 test('a mouse stroke lands where it was drawn at 100 % and 200 %, one undo step each', async ({

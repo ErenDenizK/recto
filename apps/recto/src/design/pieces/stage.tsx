@@ -281,8 +281,15 @@ export function Stage({
     // every piece's motion at once, as it puts the light out: the stroke's first frames draw its
     // ink, not the glass of a pill still turning (DSN-119).
     const press = (e: PointerEvent) => {
-      if (e.target instanceof Element && e.target.closest('[data-mark-layer], [data-shapes-layer]'))
-        loop.finish();
+      if (
+        !(e.target instanceof Element && e.target.closest('[data-mark-layer], [data-shapes-layer]'))
+      )
+        return;
+      loop.finish();
+      // The controls' own transitions end with it (a tool's ink still taking its colour, DSN-123).
+      for (const a of el.getAnimations({ subtree: true })) {
+        if (a.effect?.getComputedTiming().endTime !== Infinity) a.finish();
+      }
     };
     el.addEventListener('pointerdown', press, { capture: true, passive: true });
     el.addEventListener('pointermove', move, { passive: true });

@@ -1,7 +1,8 @@
 /**
  * Find (DSN-111), against the built app: the search control and Mod+F open the field in the top
- * right piece, matches are marked on the pages with a count, Enter, Shift+Enter, F3 and the
- * controls step and the reader lands on each, Escape closes it with focus back where it was and
+ * right piece, matches are marked on the pages with a count, typing lands on the first and the
+ * first step goes to the second (DSN-123), Enter, Shift+Enter, F3 and the controls step and the
+ * reader lands on each, Escape closes it with focus back where it was and
  * the marks gone; Turkish case, decomposed letters and a query across a line break match; the
  * pages mode hands find back to reading; the edit mode keeps its text layer under the marks; the
  * piece stays on the top bar's line and clear of the mode pill at desktop and tablet size; a
@@ -88,8 +89,7 @@ test('the search control opens find; matches are marked and counted; Escape clos
   await expect(marks(page).first()).toBeVisible();
   await expect(current(page)).toHaveCount(1);
 
-  // The first Enter shows the current match (page 2's), the next ones step; the reader lands.
-  await page.keyboard.press('Enter');
+  // Typing lands on the first match (page 2's); the first Enter steps to the second (DSN-123).
   await expect(viewport(page)).toHaveAttribute('data-current-page', '1');
   await page.keyboard.press('Enter');
   await expect(count(page)).toHaveText('2 / 6');
@@ -110,6 +110,17 @@ test('the search control opens find; matches are marked and counted; Escape clos
   await expect(marks(page)).toHaveCount(0);
   await expect(button(page, 'Find')).toBeFocused();
   await expect(button(page, 'More')).toBeVisible();
+});
+
+test('the first Next after typing goes to the second match', async ({ page }) => {
+  await openSample(page);
+  await button(page, 'Find').click();
+  await page.keyboard.type('letter');
+  await expect(count(page)).toHaveText('1 / 6');
+  await button(page, 'Next match').click();
+  await expect(count(page)).toHaveText('2 / 6');
+  await button(page, 'Previous match').click();
+  await expect(count(page)).toHaveText('1 / 6');
 });
 
 test('Mod+F opens find from the pages and Escape gives focus back to them', async ({ page }) => {
@@ -215,7 +226,7 @@ test('an edit, its undo and its redo search again; the chosen match stays where 
   await page.keyboard.type('fixture');
   await expect(count(page)).toHaveText('1 / 6');
   // The fifth match ("What a good fixture has"), chosen: it comes after the edited heading.
-  for (const _ of [1, 2, 3, 4, 5]) await page.keyboard.press('Enter');
+  for (const _ of [1, 2, 3, 4]) await page.keyboard.press('Enter');
   await expect(count(page)).toHaveText('5 / 6');
   const chosen = await current(page).boundingBox();
 
