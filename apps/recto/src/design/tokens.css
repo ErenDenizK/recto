@@ -21,16 +21,22 @@
   --accent: #1f5fc4;
   --accent-mid: #4a8fe0;
   --on-accent: #ffffff;
-  /* The selected control's fill and ink, a pointer's hover wash, hairlines. */
+  /* The selected control's fill and ink, a pointer's hover wash and a press's deeper one,
+     hairlines. */
   --puck: #cfe1f9;
   --puck-ink: #1f5fc4;
   --hover: rgba(11, 26, 46, 0.06);
+  --press: rgba(11, 26, 46, 0.13);
   --hair: rgba(11, 26, 46, 0.12);
   --swatch-ring: rgba(11, 26, 46, 0.14);
   /* Plain surfaces, the solid fallback of a glass piece, the paper, the tooltip. */
   --surface: #ffffff;
   --solid: #f2f7fe;
   --paper: #ffffff;
+  /* The signature pad: paper by day, the paper dimmed towards the night's blue by night, so it
+     does not glare; its hint holds 4.5:1 on it in both (DSN-123). */
+  --sign-pad: #ffffff;
+  --sign-hint: #4c5b70;
   --tip-bg: #0b1a2e;
   --tip-ink: #ffffff;
   /* One shadow recipe for glass and solid pieces (the glass's OPTICS: y 4, blur 16, spread -6),
@@ -73,11 +79,14 @@
   --puck: #1e3d68;
   --puck-ink: #b6d3f7;
   --hover: rgba(230, 237, 247, 0.08);
+  --press: rgba(230, 237, 247, 0.17);
   --hair: rgba(230, 237, 247, 0.12);
   --swatch-ring: rgba(230, 237, 247, 0.45);
   --surface: #12243d;
   --solid: #142842;
   --paper: #ffffff;
+  --sign-pad: #d3dbe6;
+  --sign-hint: #4c5b70;
   --tip-bg: #e6edf7;
   --tip-ink: #0b1a2e;
   --shadow-colour: #000000;
@@ -111,11 +120,37 @@
   --dur-quick: 120ms;
   --dur: 160ms;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  /* Popups (DSN-123): every menu, card, flyout, tooltip and find comes in over --pop-in and
+     leaves over --pop-out, its content fading and, where no glass grows its body, the body
+     growing from --pop-from; it stays on screen until its way out has ended. Under reduced
+     motion only the short fade is left. */
+  --pop-in: 160ms;
+  --pop-out: 120ms;
+  --pop-from: 0.96;
+  /* The two as `animation` values, so a CSS module uses them by name without renaming them. */
+  --pop-enter: pop-in var(--pop-in) var(--ease) backwards;
+  --pop-exit: pop-out var(--pop-out) var(--ease) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
     --dur-quick: 0ms;
     --dur: 0ms;
+    --pop-in: 120ms;
+    --pop-from: 1;
+  }
+}
+
+/* The popups' one way in and one way out (DSN-123). */
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(var(--pop-from));
+  }
+}
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    transform: scale(var(--pop-from));
   }
 }

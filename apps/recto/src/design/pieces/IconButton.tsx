@@ -1,7 +1,8 @@
 /**
  * A control: a C × C circle on a piece with one icon (or a swatch), its label as its accessible
- * name and its tooltip (DSN-104). Selected (`aria-pressed`) shows in its ink; the piece draws the
- * selection fill. Disabled stays focusable in its toolbar, so it can still be found and read.
+ * name and its tooltip (DSN-104). Hover, pressed, focus and selected are four looks (DSN-123): a
+ * wash, a deeper wash, a ring, and the piece's selection fill under its ink. Disabled stays
+ * focusable in its toolbar, so it can still be found and read.
  */
 import { Toolbar } from '@base-ui/react/toolbar';
 import type { ComponentProps, ReactNode } from 'react';
@@ -18,7 +19,7 @@ export interface IconButtonProps extends Omit<ComponentProps<'button'>, 'childre
   /** An opener whose flyout or menu is open. */
   expanded?: boolean | undefined;
   /** Shows a state at rest: for the system page's state sheet only. */
-  preview?: 'hover' | 'focus' | 'tooltip' | undefined;
+  preview?: 'hover' | 'pressed' | 'focus' | 'tooltip' | undefined;
 }
 
 export function IconButton({

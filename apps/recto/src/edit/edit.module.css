@@ -294,23 +294,39 @@
     var(--shadow-piece);
   color: var(--ink);
   outline: none;
+  animation: var(--pop-enter);
+}
+/* Closed, it leaves the way every popup does, out of reach (DSN-123). */
+.signCard[data-leaving] {
+  animation: var(--pop-exit);
+  pointer-events: none;
 }
 @media (forced-colors: active) {
   .signCard {
     border: 1px solid CanvasText;
   }
 }
-/* The pad: paper in both themes, as the page is, with the field's hairline; the core's ratio. */
+/* The pad: paper, dimmed by night (--sign-pad), with the field's hairline; the core's ratio. */
 .signArea {
   position: relative;
   aspect-ratio: 440 / 160;
   overflow: hidden;
   border-radius: calc(var(--C) / 2);
-  background: var(--paper);
+  background: var(--sign-pad);
   box-shadow: inset 0 0 0 1px var(--hair);
 }
 .signArea:focus-within {
   box-shadow: inset 0 0 0 2px var(--accent-mid);
+}
+/* The empty pad's one line, in its middle, until the first stroke. */
+.signHint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--sign-hint);
+  font: var(--type-ui);
+  pointer-events: none;
 }
 .signPad {
   display: block;
@@ -332,6 +348,11 @@
   text-align: center;
   user-select: text;
   -webkit-user-select: text;
+}
+.signTyped::placeholder {
+  color: var(--sign-hint);
+  font: var(--type-ui);
+  opacity: 1;
 }
 .signPhoto {
   box-sizing: border-box;
@@ -366,17 +387,50 @@
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-.signQuiet:disabled {
+/* The way of signing: one choice of three in a hairline capsule; the one in use carries the
+   selection's fill and ink, as a selected control does (DSN-123). */
+.signWays {
+  display: flex;
+  flex: none;
+  border-radius: calc(var(--C) / 2);
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.signWay {
+  height: var(--C);
+  padding: 0 var(--button-side);
+  border: 0;
+  border-radius: calc(var(--C) / 2);
+  background: none;
+  color: var(--ink);
+  font: var(--type-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.signWay[aria-pressed='true'] {
+  background: var(--puck);
+  color: var(--puck-ink);
+  cursor: default;
+}
+.signQuiet:disabled,
+.signWay:disabled {
   color: var(--ink-off);
   cursor: default;
 }
 @media (hover: hover) and (pointer: fine) {
   .signQuiet:hover:not(:disabled),
+  .signWay:hover:not(:disabled, [aria-pressed='true']),
   .signPick:hover {
     background: var(--hover);
   }
 }
+.signQuiet:active:not(:disabled),
+.signWay:active:not(:disabled, [aria-pressed='true']),
+.signPick:active {
+  background: var(--press);
+}
 .signQuiet:focus-visible,
+.signWay:focus-visible,
 .signPick:focus-visible {
   outline: 2px solid var(--accent-mid);
   outline-offset: 2px;

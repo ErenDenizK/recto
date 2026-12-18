@@ -122,7 +122,12 @@ export function StatesStage({ size, night }: { size: Size; night: boolean }) {
                 selected={state === 'selected'}
                 disabled={state === 'disabled'}
                 preview={
-                  state === 'hover' || state === 'focus' || state === 'tooltip' ? state : undefined
+                  state === 'hover' ||
+                  state === 'pressed' ||
+                  state === 'focus' ||
+                  state === 'tooltip'
+                    ? state
+                    : undefined
                 }
               >
                 <IconPen />

@@ -84,6 +84,9 @@ export function PagesFrame() {
   const barItems: Item[] = [{ kind: 'cap', len: capLen }, CTL, DIV, CTL, CTL, CTL, CTL, DIV, CTL];
   const barW = runLength(s, barItems);
   const shown = count > 0;
+  // The count the bar says: the last one while it leaves, never "0 selected".
+  const [said, setSaid] = useState(count);
+  if (shown && count !== said) setSaid(count);
   const bar: Rect = {
     x: Math.min(snap((s.W - barW) / 2), tools.x - GAP_OUT - barW),
     // Waiting under the edge, its shadow too, until something is selected.
@@ -132,7 +135,7 @@ export function PagesFrame() {
             aria-live="polite"
             style={{ width: capLen }}
           >
-            {m.pages_selected({ count })}
+            {m.pages_selected({ count: shown ? count : said })}
           </span>
           <IconButton
             label={m.pages_select_all()}
