@@ -240,6 +240,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-121](decisions/design.md) | The more menu's last line: short commit and build time, quiet text, not an action | In force | 2026-12-12 |
 | [DSN-122](decisions/design.md) | Page end clears what rests at the bottom; shapes sized as drawn (line by ends); fling under drawing tools | In force | 2026-12-18 |
 | [DSN-123](decisions/design.md) | Popups come and go one way (--pop-in, --pop-out); hover, pressed, focus, selected are four looks; sign card ways | In force | 2026-12-18 |
+| [DSN-125](decisions/design.md) | Pages move like sheets: lift, land, turn, copies take off, leavers fade; Escape returns to the page it opened on | In force | 2026-12-18 |
 
 ## Motion
 
