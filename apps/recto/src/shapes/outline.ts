@@ -12,8 +12,8 @@
  * Each is drawn from the annotation itself (a draft or one the page lists), its geometry in
  * user space mapped to CSS px of the page through the page frame.
  */
-import { rectToCss } from '@pdf-editor/app-core/annotations';
-import { userToCss } from '@pdf-editor/app-core/ink';
+import { lineRect, rectToCss } from '@pdf-editor/app-core/annotations';
+import { cssPointToUser, userToCss } from '@pdf-editor/app-core/ink';
 import type { Box, PageFrame } from '@pdf-editor/app-core/viewer';
 import type { Annotation, NewAnnotation, ShapeAnnotation } from '@pdf-editor/engine';
 
@@ -88,4 +88,24 @@ export function outlineText(o: Outline): string {
     return `line ${o.paths.map((path) => path.map((p) => `${q(p.x)},${q(p.y)}`).join(' ')).join(' | ')}`;
   }
   return `${o.kind} ${[o.box.left, o.box.top, o.box.width, o.box.height].map(q).join(' ')}`;
+}
+
+/** A line's two ends on the shown page, CSS px; undefined for any other mark. */
+export function lineEnds(frame: PageFrame, a: Annotation): readonly [Point, Point] | undefined {
+  const [start, end] = a.kind === 'line' ? (a.vertices ?? []) : [];
+  return start && end ? [userToCss(frame, start), userToCss(frame, end)] : undefined;
+}
+
+/**
+ * `a`, a line, with its ends at `ends` (CSS px of the shown page) and its /Rect following them
+ * as a drawn line's does (DSN-122); any other mark as it is.
+ */
+export function withEnds(
+  frame: PageFrame,
+  a: Annotation,
+  ends: readonly [Point, Point],
+): Annotation {
+  if (a.kind !== 'line') return a;
+  const vertices = ends.map((p) => cssPointToUser(frame, p));
+  return { ...a, vertices, rect: lineRect(vertices, a.strokeWidth) };
 }

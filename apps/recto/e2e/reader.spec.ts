@@ -184,6 +184,108 @@ test('the same page and zoom come back when the file is opened again', async ({ 
   expect(await zoomOf(page)).toBeCloseTo(zoom, 6);
 });
 
+/**
+ * How far the end of page `index` stands above the highest piece resting in the bottom half of
+ * the stage (where it rests, not where its motion has it), CSS px.
+ */
+const clearance = (page: Page, index: number) =>
+  page.evaluate((index) => {
+    const stage = document.querySelector<HTMLElement>('[data-stage]');
+    const sheet = stage?.querySelector(`[data-page-index="${index}"]`);
+    if (!stage || !sheet) return Number.NaN;
+    const end = sheet.getBoundingClientRect().bottom - stage.getBoundingClientRect().top;
+    let floor = Number.POSITIVE_INFINITY;
+    for (const piece of stage.querySelectorAll<HTMLElement>(
+      '[data-piece]:not([data-leaving]):not([data-vertical])',
+    )) {
+      const at = Number.parseFloat(piece.style.top);
+      if (at > stage.offsetHeight / 2) floor = Math.min(floor, at);
+    }
+    return floor - end;
+  }, index);
+
+test.describe('with the rail docked at the bottom', () => {
+  test.use({ viewport: { width: 1180, height: 820 } });
+
+  /** Opens `name` in the edit mode with the pen, whose pill stands over the rail. */
+  async function penOver(page: Page, name: string) {
+    await page.evaluate(() => localStorage.setItem('recto2:rail-dock', 'bottom'));
+    await page.reload();
+    await page.getByRole('button', { name: 'Open the sample' }).waitFor();
+    await drop(page, name, fixture(name));
+    await expect(pageCanvas(page, 0)).toHaveAttribute('data-state', 'rendered');
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.locator('[data-piece="rail"] [data-tool="pen"]').click();
+    // The pen's pill stands over the rail, a row above the page pill's line.
+    await expect(page.locator('[data-piece="mark"]')).toBeVisible();
+  }
+
+  test('scrolled to its end, the last page clears the pills at the bottom', async ({ page }) => {
+    await penOver(page, 'many-pages.pdf');
+    await expect
+      .poll(async () => {
+        await viewport(page).evaluate((el) => el.scrollTo(0, el.scrollHeight));
+        return clearance(page, 399);
+      })
+      .toBeGreaterThanOrEqual(16);
+  });
+
+  test('at fit page, the whole page lies above the pills at the bottom', async ({ page }) => {
+    await penOver(page, 'simple-text.pdf');
+    await page.mouse.move(590, 400);
+    await page.keyboard.down('Control');
+    for (let i = 0; i < 30; i++) await page.mouse.wheel(0, 100);
+    await page.keyboard.up('Control');
+    await expect(viewport(page)).toHaveAttribute('data-fit', 'page');
+    await viewport(page).evaluate((el) => el.scrollTo(0, 0));
+    await expect.poll(() => clearance(page, 0)).toBeGreaterThanOrEqual(16);
+  });
+});
+
+test.describe('on a tablet', () => {
+  test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true });
+
+  test('one finger flings the pages under the pen, as the reader’s scroll does', async ({
+    page,
+  }) => {
+    await drop(page, 'many-pages.pdf', fixture('many-pages.pdf'));
+    await expect(pageCanvas(page, 0)).toHaveAttribute('data-state', 'rendered');
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.locator('[data-piece="rail"] [data-tool="pen"]').click();
+    const cdp = await page.context().newCDPSession(page);
+    // A stylus hovers: from now on one finger scrolls and the stylus draws.
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: 900,
+      y: 400,
+      pointerType: 'pen',
+    });
+    const sheet = await page.locator('[data-page-index="0"]').first().boundingBox();
+    if (!sheet) throw new Error('No page');
+    const at = { x: sheet.x + sheet.width / 2, y: sheet.y + sheet.height * 0.8 };
+    const finger = (y: number) => [{ x: at.x, y, id: 1, radiusX: 5, radiusY: 5 }];
+    // Stamped 16 ms apart, whatever the machine's speed: 20 px a frame is 1250 px/s.
+    const t0 = Date.now() / 1000;
+    const touch = (type: string, i: number, touchPoints: ReturnType<typeof finger>) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type: type as 'touchStart',
+        touchPoints,
+        timestamp: t0 + i * 0.016,
+      });
+    await touch('touchStart', 0, finger(at.y));
+    for (let i = 1; i <= 8; i++) await touch('touchMove', i, finger(at.y - i * 20));
+    await touch('touchEnd', 9, []);
+    // The finger moved the pages 160 px; lifted, they glide on, about 600 px more.
+    const lifted = await viewport(page).evaluate((el) => el.scrollTop);
+    expect(lifted).toBeGreaterThanOrEqual(150);
+    await expect
+      .poll(() => viewport(page).evaluate((el) => el.scrollTop))
+      .toBeGreaterThan(lifted + 300);
+    // Nothing was drawn.
+    await expect(page.locator('[data-mark-layer="0"]')).not.toHaveAttribute('data-ink', /./);
+  });
+});
+
 test('a damaged file and a file that is not a PDF say so', async ({ page }) => {
   await drop(page, 'broken.pdf', Buffer.from('%PDF-1.7\n1 0 obj << /Type /Catalog'));
   await expect(page.getByRole('alert')).toHaveText(

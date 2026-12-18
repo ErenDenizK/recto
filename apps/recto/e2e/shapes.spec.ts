@@ -3,6 +3,7 @@
  * ellipse, line, arrow) is drawn by a drag in the pen's ink and width, the committed shape lies
  * within a pixel of the live one, Shift makes a square, a circle or a line at 0/45/90 degrees, a
  * press without a drag makes nothing; each shape is one undo step, is selected, moved, resized
+ * (a rectangle or an ellipse from its corners and sides, a line or an arrow by its ends, DSN-122)
  * and deleted by the select tool, is not touched by the eraser, comes back after a reload and is
  * a /Square, /Circle or /Line (an arrow: /LE OpenArrow) of its colour, width and place in the
  * saved file.
@@ -280,7 +281,8 @@ test('the select tool moves, resizes and deletes a shape, each one step', async 
   const inside = await onPage(page, 0.25, 0.22);
   await page.mouse.click(inside.x, inside.y);
   await expect(selection(page)).toHaveAttribute('data-mark-kind', 'shape');
-  await expect(selection(page).locator('[data-handle]:visible')).toHaveCount(4);
+  // Its corners and its four sides.
+  await expect(selection(page).locator('[data-handle]:visible')).toHaveCount(8);
   const rect = async () =>
     ((await selection(page).getAttribute('data-mark-rect')) ?? '').split(' ').map(Number);
   const start = await rect();
@@ -336,6 +338,101 @@ test('the select tool moves, resizes and deletes a shape, each one step', async 
   await expect
     .poll(async () => (await rectangle())?.numbers.map(Math.round), { timeout: 20_000 })
     .toEqual(original?.numbers.map(Math.round));
+});
+
+/** A press on `from`, a move by (dx, dy) in steps, and a release. */
+async function drag(page: Page, from: Point, dx: number, dy: number): Promise<void> {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + dx / 2, from.y + dy / 2, { steps: 4 });
+  await page.mouse.move(from.x + dx, from.y + dy, { steps: 4 });
+  await page.mouse.up();
+}
+
+async function centreOf(page: Page, handle: string): Promise<Point> {
+  const box = await selection(page).locator(`[data-handle="${handle}"]`).boundingBox();
+  if (!box) throw new Error(`No handle ${handle}`);
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+test('a line and an arrow are sized by their ends, a rectangle from its sides', async ({
+  page,
+}) => {
+  await open(page);
+  await useTool(page, 'shapes');
+  await drawAll(page);
+  const [rectangle, , line, arrow] = await shapes(page);
+  await useTool(page, 'select');
+  const sheet = await pageBox(page).boundingBox();
+  if (!sheet) throw new Error('No page');
+  const listed = async (i: number) => (await shapes(page))[i]?.numbers.map(Math.round);
+
+  // A line: a handle on each end and none on its box; a drag of its end moves that end alone.
+  const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = line?.numbers ?? [];
+  await page.mouse.click(sheet.x + (x1 + x2) / 2, sheet.y + (y1 + y2) / 2);
+  await expect(selection(page)).toHaveAttribute('data-sizing', 'ends');
+  await expect(selection(page).locator('[data-handle]:visible')).toHaveCount(2);
+  const end = await centreOf(page, 'end');
+  expect(Math.abs(end.x - (sheet.x + x2))).toBeLessThanOrEqual(1);
+  expect(Math.abs(end.y - (sheet.y + y2))).toBeLessThanOrEqual(1);
+  await drag(page, end, 40, -60);
+  await useTool(page, 'shapes');
+  await expect
+    .poll(() => listed(2), { timeout: 20_000 })
+    .toEqual([x1, y1, x2 + 40, y2 - 60].map(Math.round));
+  await useTool(page, 'select');
+
+  // An arrow: its start moved, its head stays where it points.
+  const [a1 = 0, b1 = 0, a2 = 0, b2 = 0] = arrow?.numbers ?? [];
+  await page.mouse.click(sheet.x + (a1 + a2) / 2, sheet.y + (b1 + b2) / 2);
+  await expect(selection(page)).toHaveAttribute('data-sizing', 'ends');
+  await drag(page, await centreOf(page, 'start'), -30, 30);
+  await useTool(page, 'shapes');
+  await expect
+    .poll(async () => (await listed(3))?.slice(0, 4), { timeout: 20_000 })
+    .toEqual([a1 - 30, b1 + 30, a2, b2].map(Math.round));
+  // The head's tip is still the end.
+  const [, , , , , , tipX = 0, tipY = 0] = (await shapes(page))[3]?.numbers ?? [];
+  expect(Math.abs(tipX - a2)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(tipY - b2)).toBeLessThanOrEqual(0.5);
+  await useTool(page, 'select');
+
+  // A rectangle: its right side stretches it wider alone, its left side and height kept.
+  const [left = 0, top = 0, width = 0, height = 0] = rectangle?.numbers ?? [];
+  await page.mouse.click(sheet.x + left + width / 2, sheet.y + top + height / 2);
+  await expect(selection(page)).toHaveAttribute('data-sizing', 'sides');
+  await drag(page, await centreOf(page, 'e'), 50, 0);
+  await useTool(page, 'shapes');
+  await expect
+    .poll(() => listed(0), { timeout: 20_000 })
+    .toEqual([left, top, width + 50, height].map(Math.round));
+
+  // Each was one step.
+  await undo(page).click();
+  await expect
+    .poll(() => listed(0), { timeout: 20_000 })
+    .toEqual(rectangle?.numbers.map(Math.round));
+});
+
+test.describe('on a tablet', () => {
+  test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true });
+
+  test('a line’s end handles take a finger', async ({ page }) => {
+    await open(page);
+    await useTool(page, 'shapes');
+    await kind(page, 'line');
+    const from = await onPage(page, 0.2, 0.3);
+    await draw(page, from, { x: from.x + 160, y: from.y + 40 });
+    await expectShapes(page, 1);
+    await useTool(page, 'select');
+    await page.touchscreen.tap(from.x + 80, from.y + 20);
+    await expect(selection(page)).toHaveAttribute('data-sizing', 'ends', { timeout: 20_000 });
+    for (const end of ['start', 'end']) {
+      const handle = await selection(page).locator(`[data-handle="${end}"]`).boundingBox();
+      expect(handle?.width).toBe(44);
+      expect(handle?.height).toBe(44);
+    }
+  });
 });
 
 test('shapes come back after a reload and are standard annotations in the saved file', async ({
