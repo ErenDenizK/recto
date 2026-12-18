@@ -84,6 +84,14 @@ export function dragged(start: Point, end: Point): boolean {
 }
 
 /**
+ * A line's /Rect: the box of its two ends (user space), grown by half its width and 6 pt more,
+ * so its caps lie inside. The drag that draws a line and the drag of one of its ends agree.
+ */
+export function lineRect(vertices: readonly Point[], strokeWidth: number): Rect {
+  return roundRect(boundsOf([vertices], strokeWidth / 2 + 6));
+}
+
+/**
  * The shape dragged from `start` to `end` (CSS px of the displayed page): a rectangle is a
  * /Square and an ellipse a /Circle in the dragged box; a line is a /Line and an arrow a /Line
  * with an open arrow at its end. Shift makes a square or circle, and snaps a line to 45°.
@@ -115,7 +123,7 @@ export function dragShapeDraft(
   return {
     ...base,
     kind: 'line',
-    rect: roundRect(boundsOf([vertices], style.strokeWidth / 2 + 6)),
+    rect: lineRect(vertices, style.strokeWidth),
     vertices,
     ...(shape === 'arrow' ? { lineEndings: { start: 'none', end: 'open-arrow' } } : {}),
   };

@@ -82,7 +82,21 @@ export function useAnchor(watching: boolean): Rect | null {
     // A selected image or signature moved or written.
     const stopImage = imageStore.subscribe(soon);
     const stopSign = signStore.subscribe(soon);
+    // A selected thing moved, sized or nudged by the pointer or the keys: its box's style changes
+    // with no scroll and no store (`SelectionBox`).
+    const moved = new MutationObserver((records) => {
+      if (
+        records.some(
+          (r) => r.target instanceof Element && r.target.hasAttribute('data-edit-anchor'),
+        )
+      )
+        soon();
+    });
+    if (stage.current) {
+      moved.observe(stage.current, { subtree: true, attributes: true, attributeFilter: ['style'] });
+    }
     return () => {
+      moved.disconnect();
       cancelAnimationFrame(raf);
       window.removeEventListener('scroll', soon, capture);
       window.removeEventListener('resize', soon);

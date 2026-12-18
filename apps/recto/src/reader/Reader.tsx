@@ -18,7 +18,8 @@
  *   navigation) and come back when the file is opened again.
  * - **Inset.** The frame floats pieces over the top and bottom edges; `insetY` keeps that much
  *   room above the first page and below the last (DSN-105), so at either end no page sits under
- *   them. Fit page fits between the insets.
+ *   them. Below the last page the room grows with what floats at the bottom (`floor.ts`): a
+ *   second row of pieces in the edit mode. Fit page fits between the two.
  * - **Links.** While `links` is on (the read mode) the document's links lie over the pages
  *   (`LinkLayer`, DSN-113); in the other modes they are inert.
  * - **Laid.** Once the first pages are mounted where the document opens, `onLaid` hears of it,
@@ -79,6 +80,7 @@ import {
   scrollToShow,
   startFit,
 } from './layout';
+import { useFloorRoom } from './floor';
 import { LinkLayer } from './LinkLayer';
 import { PageOverlayHost, setPageOverlay, usePageOverlay } from './overlay';
 import { PageSheet } from './PageSheet';
@@ -99,14 +101,17 @@ interface ReaderProps {
   readonly onLaid?: (viewport: HTMLElement) => void;
 }
 
-/** The column laid out by `layout.ts`, moved down so its ends keep `insetY` of room. */
-function insetColumn(layout: ColumnLayout, insetY: number): ColumnLayout {
+/**
+ * The column laid out by `layout.ts`, moved down so it keeps `insetY` of room above its first
+ * page and `floor` below its last.
+ */
+function insetColumn(layout: ColumnLayout, insetY: number, floor: number): ColumnLayout {
   const extra = insetY - PAD_Y;
-  if (extra === 0) return layout;
+  if (extra === 0 && floor === PAD_Y) return layout;
   return {
     boxes: layout.boxes.map((box) => ({ ...box, top: box.top + extra })),
     width: layout.width,
-    height: layout.height + 2 * extra,
+    height: layout.height + extra + floor - PAD_Y,
   };
 }
 
@@ -176,22 +181,23 @@ function DocumentColumn({
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [dpr, setDpr] = useState(() => window.devicePixelRatio || 1);
   const [ranges, setRanges] = useState<Ranges>(NO_RANGES);
+  const floor = useFloorRoom(viewportRef, insetY);
 
   const geometry = useMemo(() => doc.pages.map((page) => pageGeometry(ws, page)), [ws, doc]);
   const sizes = useMemo(() => geometry.map((page) => page.size), [geometry]);
-  const fits = fitZooms(sizes, size.width, size.height - 2 * (insetY - PAD_Y));
+  const fits = fitZooms(sizes, size.width, size.height - (insetY - PAD_Y) - (floor - PAD_Y));
   const shownZoom = fitMode === 'width' ? fits.width : fitMode === 'page' ? fits.page : zoom;
   const layout = useMemo(
-    () => insetColumn(layoutColumn(sizes, shownZoom, dpr, size.width), insetY),
-    [sizes, shownZoom, dpr, size.width, insetY],
+    () => insetColumn(layoutColumn(sizes, shownZoom, dpr, size.width), insetY, floor),
+    [sizes, shownZoom, dpr, size.width, insetY, floor],
   );
   const fingerprint = documentFingerprint(ws, doc);
   const overlaid = usePageOverlay();
 
   // What the event handlers and the zoom controller read: this render's values.
-  const live = useRef({ layout, sizes, size, dpr, shownZoom, fits, insetY, geometry, doc });
+  const live = useRef({ layout, sizes, size, dpr, shownZoom, fits, insetY, floor, geometry, doc });
   useLayoutEffect(() => {
-    live.current = { layout, sizes, size, dpr, shownZoom, fits, insetY, geometry, doc };
+    live.current = { layout, sizes, size, dpr, shownZoom, fits, insetY, floor, geometry, doc };
   });
 
   /** The point a zoom change keeps in place; else the viewport's centre (`centre`). */
@@ -416,8 +422,15 @@ function DocumentColumn({
         );
       },
       landing: (to, p, at) => {
-        const { layout: now, sizes: pages, dpr: ratio, size: box } = live.current;
-        const next = insetColumn(layoutColumn(pages, to, ratio, box.width), live.current.insetY);
+        const {
+          layout: now,
+          sizes: pages,
+          dpr: ratio,
+          size: box,
+          insetY: top,
+          floor: bottom,
+        } = live.current;
+        const next = insetColumn(layoutColumn(pages, to, ratio, box.width), top, bottom);
         const point = pointOf(next, anchorAt(now, p));
         const target = scrollToShow(next, point, toViewport(at), box);
         return { x: point.x - target.left + el.scrollLeft, y: point.y - target.top + el.scrollTop };
@@ -518,7 +531,13 @@ function DocumentColumn({
     const el = viewportRef.current;
     if (!el) return;
     const land = (request: ScrollRequest) => {
-      const { layout: now, insetY: inset, geometry: pages, doc: shown } = live.current;
+      const {
+        layout: now,
+        insetY: inset,
+        floor: below,
+        geometry: pages,
+        doc: shown,
+      } = live.current;
       const i = shown.pages.findIndex((page) => page.id === request.pageId);
       const box = now.boxes[i];
       if (box === undefined) return;
@@ -535,7 +554,7 @@ function DocumentColumn({
             insetTop: inset,
             insetLeft: 0,
             visibleWidth: el.clientWidth,
-            visibleHeight: el.clientHeight - 2 * inset,
+            visibleHeight: el.clientHeight - inset - below,
           },
         );
       }
