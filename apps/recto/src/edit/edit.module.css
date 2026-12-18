@@ -30,6 +30,10 @@
 .target:focus-visible {
   box-shadow: 0 0 0 2px var(--accent-mid);
 }
+/* Pressed: the open editor's outline at once, while the engine opens the block (DSN-124). */
+.target[data-pressed] {
+  box-shadow: 0 0 0 1px var(--accent-mid);
+}
 /* Text that cannot be edited: no outline offers it; the pointer says so before the press. */
 .target[data-refused] {
   cursor: not-allowed;

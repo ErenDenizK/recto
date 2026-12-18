@@ -5,9 +5,11 @@
  * - **Targets.** The page's paragraphs and stray lines (`targets.ts`), read per page revision,
  *   each a quiet outline on hover and keyboard focus; a click or a tap opens the editor with
  *   the caret where it landed, Enter or Space from the keyboard at the end (a line: all of it
- *   selected). Text that cannot be edited is not outlined; a press says why in the piece's one
- *   line. A page whose text is all refused for one reason (PF-29's text clip) has no targets:
- *   the piece says why once while the page is in view.
+ *   selected). A press outlines the block at once, as the open editor does, while the engine
+ *   opens it; what is typed meanwhile goes in at the caret (DSN-124).
+ * - **Refused text** is not outlined. Pointing at it with a mouse, a press or Enter says why in
+ *   the piece's one line (a page whose design a change would lose, PF-29, included); it goes
+ *   when the pointer leaves, the focus moves on or something else is pressed (DSN-124).
  * - **Paragraph editor.** The core's paragraph session is relaid on every key. Its keys,
  *   IME composition, the clipboard and assistive technology go through a hidden field that
  *   holds the paragraph's text; the caret and the selection are drawn from the core's caret
@@ -74,8 +76,8 @@ import {
   commit,
   type Editor,
   editStore,
+  leaveRefused,
   noteCheck,
-  notePageRefused,
   openAt,
   openParagraph,
   openRun,
@@ -83,9 +85,11 @@ import {
   type Place,
   refuse,
   settled,
+  takeTyped,
   textPages,
+  typeWhileOpening,
 } from './state';
-import { pageRefusal, type Target, targetText } from './targets';
+import { type Target, targetText } from './targets';
 
 type Rect = ParagraphBlock['box'];
 
@@ -119,6 +123,16 @@ function leaveOnBlur(event: FocusEvent, ready?: () => Promise<void>): void {
   else void commit();
 }
 
+/**
+ * A key typed on a pressed block while its editor opens, kept for the editor (DSN-124); the
+ * window's shortcuts, Tab and Escape pass. True when it was taken.
+ */
+function typedEarly(event: KeyboardEvent): boolean {
+  if (event.nativeEvent.isComposing || event.key === 'Tab' || event.key === 'Escape') return false;
+  if ((event.ctrlKey || event.metaKey) && !event.altKey) return false;
+  return typeWhileOpening(event.key);
+}
+
 function SourceTextLayer({
   sourceId,
   index,
@@ -150,20 +164,8 @@ function SourceTextLayer({
     };
   }, [sourceId, index, revision]);
 
-  // A page that offers nothing says why while it is in view.
-  const wholly = pageRefusal(targets);
-  useEffect(() => {
-    const el = layer.current;
-    if (wholly === undefined || !el) return;
-    const seen = new IntersectionObserver(([entry]) =>
-      notePageRefused(pageIndex, entry?.isIntersecting ? wholly : null),
-    );
-    seen.observe(el);
-    return () => {
-      seen.disconnect();
-      notePageRefused(pageIndex, null);
-    };
-  }, [wholly, pageIndex]);
+  // The target pressed, outlined until its editor opens or the press goes elsewhere.
+  const [pressed, setPressed] = useState<string | null>(null);
 
   // A committed editor goes once the page shows the change.
   const settling = open?.settling === true;
@@ -201,10 +203,17 @@ function SourceTextLayer({
       refuse(place, target.run, target.refusal);
       return;
     }
+    setPressed(target.key);
     const at = toUser(clientX, clientY);
-    void openAt(place, at, target.kind === 'paragraph' ? target.block.ref.index : undefined);
+    void openAt(place, at, target.kind === 'paragraph' ? target.block.ref.index : undefined).then(
+      () => setPressed((now) => (now === target.key ? null : now)),
+    );
   };
   const key = (target: Target, event: KeyboardEvent) => {
+    if (typedEarly(event)) {
+      event.preventDefault();
+      return;
+    }
     if (event.key !== 'Enter' && event.key !== ' ') return;
     event.preventDefault();
     if (target.kind === 'paragraph') void openParagraph(place, target.block);
@@ -221,9 +230,17 @@ function SourceTextLayer({
       // After an editor closes, the keyboard continues from the page it was on.
       tabIndex={-1}
     >
-      {(wholly === undefined ? targets : []).map((target) => {
+      {targets.map((target) => {
         const rect: Rect = target.kind === 'paragraph' ? target.block.box : target.run.lineBox;
         const b = cssBox(frame, rect, PAD);
+        const refusal = target.kind === 'line' ? target.refusal : undefined;
+        // Pointed at with a mouse, refused text says why until the pointer leaves it.
+        const point = (event: PointerEvent, on: boolean) => {
+          if (target.kind !== 'line' || refusal === undefined || event.pointerType !== 'mouse')
+            return;
+          if (on) refuse(place, target.run, refusal);
+          else leaveRefused(target.run);
+        };
         return (
           <div
             key={target.key}
@@ -232,8 +249,24 @@ function SourceTextLayer({
             aria-label={m.edit_block({ text: targetText(target) })}
             className={styles.target}
             data-edit-target={target.kind}
-            data-refused={target.kind === 'line' && target.refusal !== undefined ? '' : undefined}
+            data-refused={refusal !== undefined ? '' : undefined}
+            data-pressed={pressed === target.key || undefined}
             style={{ left: b.left, top: b.top, width: b.width, height: b.height }}
+            onPointerDown={(event) => {
+              if (refusal !== undefined || (event.pointerType === 'mouse' && event.button !== 0))
+                return;
+              setPressed(target.key);
+            }}
+            // A press dragged off the block, or taken by a scroll, opens nothing.
+            onPointerLeave={(event) => {
+              point(event, false);
+              if (event.buttons !== 0 && pressed === target.key) setPressed(null);
+            }}
+            onPointerCancel={() => setPressed(null)}
+            onPointerEnter={(event) => point(event, true)}
+            onBlur={() => {
+              if (target.kind === 'line' && refusal !== undefined) leaveRefused(target.run);
+            }}
             onClick={(event) => press(target, event.clientX, event.clientY)}
             onKeyDown={(event) => key(target, event)}
           />
@@ -330,12 +363,19 @@ function ParagraphEditor({
     el.setSelectionRange(start, end, next.state.focus < next.state.anchor ? 'backward' : 'forward');
   };
 
-  // Opened: the field holds the text, the selection and the focus.
+  // Opened: the field holds the text, with what was typed while it opened, the selection and the
+  // focus.
   useLayoutEffect(() => {
     const el = field.current;
     if (!el) return;
-    el.value = session.state.text;
-    const { start, end } = selectionOf(session.state);
+    const typed = takeTyped();
+    const opened =
+      typed === ''
+        ? session
+        : updateParagraph(session, replaceRange(session.state, selectionOf(session.state), typed));
+    if (opened !== session) changeParagraph(opened);
+    el.value = opened.state.text;
+    const { start, end } = selectionOf(opened.state);
     el.setSelectionRange(start, end);
     el.focus({ preventScroll: true });
     // Once per editor: it is keyed by its paragraph.
@@ -661,11 +701,20 @@ function LineEditor({
   const { run } = session;
   const field = useRef<HTMLInputElement>(null);
 
+  // Opened: the field holds the line, with what was typed while it opened, and the focus.
   useLayoutEffect(() => {
     const el = field.current;
     if (!el) return;
-    el.value = session.text;
-    el.setSelectionRange(session.selection.start, session.selection.end);
+    const typed = takeTyped();
+    const { start, end } = session.selection;
+    const text = session.text.slice(0, start) + typed + session.text.slice(end);
+    const opened =
+      typed === ''
+        ? session
+        : setRunText(session, text, { start: start + typed.length, end: start + typed.length });
+    if (opened !== session) changeLine(opened);
+    el.value = opened.text;
+    el.setSelectionRange(opened.selection.start, opened.selection.end);
     el.focus({ preventScroll: true });
     // Once per editor: it is keyed by its run.
     // eslint-disable-next-line react-hooks/exhaustive-deps
