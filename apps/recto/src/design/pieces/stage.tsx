@@ -373,12 +373,11 @@ export function Stage({
             />
           ) : null}
           <div className={styles.backdrop}>{backdrop}</div>
-          <canvas
-            ref={canvasRef}
-            className={styles.glass}
-            data-glass-canvas=""
-            aria-hidden="true"
-          />
+          {/* The glass draws on its canvas; where WebGL is software, the renderer hides it and
+              shows each group on a canvas of its own beside it (PF-35). */}
+          <div className={styles.glass} aria-hidden="true">
+            <canvas ref={canvasRef} className={styles.glass} data-glass-canvas="" />
+          </div>
           <div ref={chromeRef} className={styles.chrome}>
             {children}
           </div>

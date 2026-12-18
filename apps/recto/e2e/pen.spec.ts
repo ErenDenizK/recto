@@ -455,7 +455,9 @@ interface Watch {
   pressAt: number;
   animations: string;
   frames: LongFrame[];
-  gl: { name: string; at: number; ms: number }[];
+  /** The glass's calls, each with the number of the frame it was made in. */
+  gl: { name: string; at: number; ms: number; frame: number }[];
+  frame: number;
 }
 
 /** A long-animation-frame entry, as far as the evidence reads it. */
@@ -483,6 +485,13 @@ async function strokeLatency(page: Page, cdp: CDPSession, points: readonly Point
     w.gl = [];
     if (w.timing) return;
     w.timing = true;
+    // Frames counted from here, so a call can say which frame it was made in.
+    w.frame = 0;
+    const count = () => {
+      w.frame += 1;
+      requestAnimationFrame(count);
+    };
+    requestAnimationFrame(count);
     // Before the stage's own press handler: whether the pieces were still moving, and whether
     // the page's live canvas was laid before this press. On the frame after it: the animations
     // still running (CSS or script), each with its target and what it animates.
@@ -526,7 +535,7 @@ async function strokeLatency(page: Page, cdp: CDPSession, points: readonly Point
       gl[name] = function (this: unknown, ...args: unknown[]) {
         const at = performance.now();
         const out = call.apply(this, args);
-        w.gl.push({ name, at, ms: performance.now() - at });
+        w.gl.push({ name, at, ms: performance.now() - at, frame: w.frame });
         return out;
       };
     }
@@ -607,9 +616,22 @@ function strokeEvidence(page: Page): Promise<string> {
         });
       return `${label}: ${[...frames, gl('drawArrays', stamp, frame), gl('texSubImage2D', stamp, frame)].join(', ')}`;
     });
-    const glass = document.querySelector<HTMLCanvasElement>('[data-glass-canvas]');
+    // Each group's own canvas (PF-35).
+    const glass = [...document.querySelectorAll<HTMLCanvasElement>('canvas[data-glass-group]')]
+      .map((c) => `${c.dataset.glassGroup} ${c.width}x${c.height}`)
+      .join(', ');
     const last = w.latency.at(-1)?.frame ?? w.pressAt;
-    return `dpr ${devicePixelRatio}, glass ${glass?.width}x${glass?.height}; press ${w.press}; animations after the press ${w.animations}; press to move 5's frame: ${gl('drawArrays', w.pressAt, last)}; ${moves.join('; ')}`;
+    return `dpr ${devicePixelRatio}, glass ${glass}; press ${w.press}; animations after the press ${w.animations}; press to move 5's frame: ${gl('drawArrays', w.pressAt, last)}; ${moves.join('; ')}`;
+  });
+}
+
+/** The frames the glass was drawn in from the last stroke's press to its fifth move's frame. */
+function glassFramesAfterPress(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const w = window as unknown as Watch;
+    const last = w.latency.at(-1)?.frame ?? w.pressAt;
+    const draws = w.gl.filter((g) => g.name === 'drawArrays' && g.at >= w.pressAt && g.at < last);
+    return new Set(draws.map((g) => g.frame)).size;
   });
 }
 
@@ -642,9 +664,9 @@ test.describe('on a long file at twice the pixels', () => {
     // Measured with software GL (lane Q2): the first five moves took about 1000 ms in all against
     // 60 for the second stroke's, while the glass redrew under a fading light and the live canvas
     // made its pixels; now 100 to 170. That is what this guards, so the stroke starts once the
-    // pen's pill has turned: a press while a pill still turns pays one glass frame's readback
-    // under a software compositor (40 to 66 ms here, 110 to 350 on CI), which the next test shows
-    // and this one does not judge. What the frames held is printed on a pass too.
+    // pen's pill has turned: a press while a pill still turns pays one glass frame (the shading
+    // of the pieces that change, PF-35), which the next test shows and this one does not judge.
+    // What the frames held is printed on a pass too.
     const told = `first ${first.join(', ')}; second ${second.join(', ')}\nfirst stroke: ${firstHeld}\nsecond stroke: ${secondHeld}`;
     console.log(`[first stroke] ${told}`);
     expect(sum(first), told).toBeLessThan(2 * sum(second) + 300);
@@ -655,15 +677,20 @@ test.describe('on a long file at twice the pixels', () => {
     await useTool(page, 'pen');
     await settled(page);
     // The pill turns to the eraser's and back; the stylus lands while it still turns, where the
-    // speed of the machine allows. Its cost is printed, not judged.
+    // speed of the machine allows. The press draws the pieces' glass once, where they were going,
+    // and the stroke draws none after it. That one frame shades the turning pill and the rail
+    // (whose mouse light goes out) at full resolution: 60 to 80 ms with software GL here, which
+    // no way of presenting the glass removes (PF-35), so its time is printed, not judged.
     await rail(page).locator('[data-tool="eraser"]').click();
     await rail(page).locator('[data-tool="pen"]').click();
     const cdp = await page.context().newCDPSession(page);
     const times = await strokeLatency(page, cdp, curve(await onPage(page, 0.2, 0.3), 40));
     const held = await strokeEvidence(page);
+    const glassFrames = await glassFramesAfterPress(page);
     await expectInks(page, 1);
-    console.log(`[mid-turn stroke] ${times.join(', ')}\n${held}`);
+    console.log(`[mid-turn stroke] ${times.join(', ')}; glass frames ${glassFrames}\n${held}`);
     expect(held).toContain('animations after the press 0;');
+    expect(glassFrames, held).toBeLessThanOrEqual(1);
   });
 });
 

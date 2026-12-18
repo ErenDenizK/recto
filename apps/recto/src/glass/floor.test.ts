@@ -69,9 +69,12 @@ function draw(
   ink: number,
   lit: Partial<GlassGroup> = {},
 ): number[] {
+  const over = document.createElement('div');
+  over.style.cssText = `position:fixed;left:0;top:0;width:${W}px;height:${H}px`;
   const c = document.createElement('canvas');
-  c.style.cssText = `position:fixed;left:0;top:0;width:${W}px;height:${H}px`;
-  document.body.append(c);
+  c.hidden = true;
+  over.append(c);
+  document.body.append(over);
   const layer = new GlassLayer(c, () => undefined);
   expect(layer.mode).toBe('glass');
   const group: GlassGroup = {
@@ -85,13 +88,17 @@ function draw(
     ...lit,
   };
   layer.draw([group], pages, tone, 1);
+  // The group's own canvas, laid at its quad over the stage.
+  const shown = over.querySelector<HTMLCanvasElement>('canvas[data-glass-group="pill"]');
+  if (!shown) throw new Error('no group canvas');
+  const box = shown.getBoundingClientRect();
+  const k = shown.width / box.width;
   const read = document.createElement('canvas');
-  read.width = c.width;
-  read.height = c.height;
+  read.width = Math.round(W * k);
+  read.height = Math.round(H * k);
   const ctx = read.getContext('2d');
   if (!ctx) throw new Error('no 2d');
-  ctx.drawImage(c, 0, 0);
-  const k = c.width / W;
+  ctx.drawImage(shown, Math.round(box.x * k), Math.round(box.y * k));
   const out: number[] = [];
   const r = BODY.h / 2;
   for (let y = BODY.y + 6; y < BODY.y + BODY.h - 6; y += 2) {
