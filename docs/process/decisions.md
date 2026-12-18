@@ -113,7 +113,7 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PF-32](decisions/product.md) | Print renders each page to an image in a print-only document on every browser; no PDF frame | In force | 2026-12-11 |
 | [PF-33](decisions/product.md) | A paragraph's colour, synthetic bold and slant change as a whole on its objects; session format 2 | In force | 2026-12-12 |
 | [PF-34](decisions/product.md) | A moving thing's renders: page without it, it alone, what lies over an image; one task, bytes unchanged | In force | 2026-12-12 |
-| [PF-35](decisions/product.md) | The glass draws on a hidden canvas and shows each group on its own canvas; a frame copies only the groups changed | In force | 2026-12-18 |
+| [PF-35](decisions/product.md) | With software WebGL the glass shows each group on its own canvas, copying only those changed; on a GPU, one canvas | In force | 2026-12-18 |
 
 ## Design
 
