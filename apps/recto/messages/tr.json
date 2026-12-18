@@ -98,6 +98,8 @@
   "save_done": "Kaydedildi",
   "save_failed": "{name} kaydedilemedi. Tekrar deneyin.",
   "print_failed": "{name} yazdırılamadı. Tekrar deneyin.",
+  "print_preparing": "Yazdırmaya hazırlanıyor…",
+  "print_cancel": "Vazgeç",
   "save_copy": "Kopya kaydet",
   "save_replace_title": "{name} dosyasının üzerine yazılsın mı?",
   "save_replace_text": "Değişiklikleriniz cihazınızdaki bu dosyaya yazılır.",

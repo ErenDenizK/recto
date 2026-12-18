@@ -33,3 +33,71 @@
     break-after: auto;
   }
 }
+
+/* The line Print shows while it prepares the pages (PrintLine.tsx, DSN-127), in the notice line's
+   grammar (app/shell.module.css `.line`): the card's surface, hairline and shadow; the icon
+   column C wide, the sentence with its count, then Cancel as a quiet action. It comes in and goes
+   out as every popup does (DSN-123). */
+.line {
+  position: absolute;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: var(--C) minmax(0, 1fr) auto;
+  align-items: center;
+  padding: var(--pad);
+  border-radius: calc(var(--T) / 2);
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--hair),
+    var(--shadow-piece);
+  color: var(--ink);
+  animation: var(--pop-enter);
+}
+.line[data-leaving] {
+  animation: var(--pop-exit);
+}
+.line > svg {
+  justify-self: center;
+  color: var(--ink-2);
+}
+.text {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: calc((var(--C) - 20px) / 2) 0;
+}
+.count {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.action {
+  height: var(--C);
+  padding: 0 16px;
+  border: 0;
+  border-radius: calc(var(--C) / 2);
+  background: none;
+  color: var(--ink);
+  font: var(--type-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (hover: hover) and (pointer: fine) {
+  .action:hover {
+    background: var(--hover);
+  }
+}
+.action:active {
+  background: var(--press);
+}
+.action:focus-visible {
+  outline: 2px solid var(--accent-mid);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .line {
+    border: 1px solid CanvasText;
+  }
+}
