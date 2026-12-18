@@ -10,12 +10,14 @@
  *   selected.
  * - **Searching.** The query is searched 150 ms after typing stops (as the old app's field);
  *   Enter searches at once. The count ("3 / 17") follows the hits as they stream in, or says
- *   that nothing matched; the current hit is the first from the reader's page until one is
- *   chosen.
+ *   that nothing matched. The reader lands on the first hit from its page as soon as it is
+ *   found, which makes it the chosen one (DSN-123), so the first step goes on to the next.
  * - **Stepping.** Enter and Shift+Enter in the field, the two controls, F3 and Shift+F3, Mod+G
  *   and Shift+Mod+G. The reader lands on each hit with the core's jump (`reader/Reader.tsx`).
- * - **Closing.** Escape anywhere in the piece, or its close control: the search is cleared, the
- *   marks go and focus goes back to where it was (the search control, when that opened it).
+ * - **Closing.** Escape anywhere in the piece, or its close control: its content fades out over
+ *   `--pop-out` as every popup's does (DSN-123), then the piece shrinks back, the search is
+ *   cleared, the marks go and focus goes back to where it was (the search control, when that
+ *   opened it).
  * - **Content changes.** While find is open, an edit committed, undone or redone and a change of
  *   the document's pages search again (`useSearchAgain`), so no mark stands where the text was.
  */
@@ -24,6 +26,7 @@ import { getEngineService } from '@pdf-editor/app-core/engine';
 import {
   clearSearch,
   type DocumentHit,
+  revealHit,
   runSearch,
   searchStep,
   searchStore,
@@ -36,6 +39,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -50,6 +54,25 @@ import { IconNext, IconPrevious } from './icons';
 
 /** Pause after typing before the query is searched. */
 const TYPING_DELAY_MS = 150;
+
+/**
+ * Fades `el`'s content out over the tokens' `--pop-out` (DSN-123); its glass body is the
+ * stage's, which shrinks once find has closed. Held at its end until cancelled.
+ */
+function fadeOut(el: HTMLElement): Animation {
+  const style = getComputedStyle(el);
+  // A time token reads as written, in ms or s.
+  const time = style.getPropertyValue('--pop-out').trim();
+  const ms = Number.parseFloat(time) * (time.endsWith('ms') ? 1 : 1000);
+  return el.animate(
+    { opacity: 0 },
+    {
+      duration: Number.isFinite(ms) ? ms : 0,
+      easing: style.getPropertyValue('--ease').trim() || 'ease',
+      fill: 'forwards',
+    },
+  );
+}
 
 /** Mod (Ctrl, or Cmd on a Mac) with `key` and nothing but Shift. */
 const mod = (event: KeyboardEvent, key: string) =>
@@ -78,8 +101,16 @@ export function useFind({ inPages, toReading, onShow }: FindOptions): Find {
   /** Where focus was before find opened, and whether it goes back there as find closes. */
   const back = useRef<HTMLElement | null>(null);
   const returning = useRef(false);
+  /** The content's way out while find closes. */
+  const leaving = useRef<Animation | null>(null);
 
   const show = () => {
+    if (leaving.current) {
+      // Opened again on its way out: it stays.
+      leaving.current.cancel();
+      leaving.current = null;
+      returning.current = false;
+    }
     if (!open) {
       const active = document.activeElement;
       back.current = active instanceof HTMLElement ? active : null;
@@ -92,9 +123,29 @@ export function useFind({ inPages, toReading, onShow }: FindOptions): Find {
     }
   };
   const close = () => {
+    if (leaving.current) return;
     returning.current = true;
-    setOpen(false);
+    const piece = field.current?.closest<HTMLElement>('[data-piece]');
+    if (!piece) {
+      setOpen(false);
+      return;
+    }
+    const out = fadeOut(piece);
+    leaving.current = out;
+    out.finished.then(
+      () => {
+        if (leaving.current === out) setOpen(false);
+      },
+      () => undefined,
+    );
   };
+
+  // Closed: the piece's own content shows again as it shrinks back.
+  useLayoutEffect(() => {
+    if (open || !leaving.current) return;
+    leaving.current.cancel();
+    leaving.current = null;
+  }, [open]);
 
   // The pages mode closes find; focus stays where that mode puts it.
   if (open && inPages) setOpen(false);
@@ -246,6 +297,8 @@ export function FindControls({ field, fieldRef, onClose }: FindControlsProps) {
   const count = useStore(searchStore, (s) => s.hits.length);
   const current = useStore(searchStore, (s) => s.current);
   const timer = useRef<number | undefined>(undefined);
+  /** Waits for a typed query's first hit, to land on it. */
+  const landing = useRef<(() => void) | undefined>(undefined);
   useSearchAgain();
 
   // The marks lie over the pages while find is open; closing clears the search.
@@ -254,17 +307,34 @@ export function FindControls({ field, fieldRef, onClose }: FindControlsProps) {
     const remove = setPageOverlay((page) => <FindMarks {...page} />);
     return () => {
       window.clearTimeout(timer.current);
+      landing.current?.();
       remove();
       clearSearch();
     };
   }, [fieldRef]);
 
-  /** Searches `query` now (a newer query cancels the running search). */
+  /**
+   * Searches `query` now (a newer query cancels the running search) and lands on its first hit
+   * from the reader's page once it is found, unless a step has chosen one first: typing shows
+   * hit 1, the first step goes to hit 2 (DSN-123).
+   */
   const search = (query: string) => {
     window.clearTimeout(timer.current);
     timer.current = undefined;
+    landing.current?.();
     setSearchQuery(query);
     void runSearch();
+    const stop = searchStore.subscribe((state) => {
+      if (state.query !== query || state.currentChosen || state.status === 'idle') stop();
+      else if (state.current >= 0) {
+        stop();
+        revealHit(selectHit(state.current));
+      } else if (state.status !== 'searching') stop();
+    });
+    landing.current = () => {
+      stop();
+      landing.current = undefined;
+    };
   };
   const type = (query: string) => {
     setText(query);

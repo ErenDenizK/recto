@@ -2,24 +2,41 @@
  * A menu: rows of an icon and a label, opened from a control on a piece (DSN-104). It sits 8
  * under its piece, flush with the piece's right end, MENU_W wide; rows are C tall, 4 apart,
  * inside 4 of padding; a divider runs the width less 12 a side. Its glass grows out of the
- * control and melts with its piece (MENU, GLS-30); the content shows as it settles.
+ * control and melts with its piece (MENU, GLS-30) on the flyout's springs, and its content comes
+ * and goes as every popup's does (DSN-123): it fades in over `--pop-in` from the frame it mounts,
+ * clipped to the growing glass, and out over `--pop-out`, staying mounted until that has ended
+ * (Base UI waits for the popup's animations before it unmounts it).
  *
  * Base UI does the behaviour: `menu` and `menuitem` roles, arrow keys and typeahead, Escape and a
  * press outside close it and return focus to its control. Non-modal: the page stays usable.
  */
 import { Menu as Base } from '@base-ui/react/menu';
-import { reducedMotion, spring } from '@pdf-editor/app-core/motion';
+import { reducedMotion } from '@pdf-editor/app-core/motion';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 
-import { Fade, FROST, MENU, menuShape, shapeOf, smooth, Spring, type Tone } from '../../glass';
+import {
+  Fade,
+  FROST,
+  fromOmega,
+  MENU,
+  menuShape,
+  shapeOf,
+  smooth,
+  Spring,
+  SPRINGS,
+  type Tone,
+} from '../../glass';
 import { CTL, DIV, GAP_OUT, menu, MENU_W, type Rect, run } from '../system';
 import { Divider, InMenu } from './Divider';
 import { IconButton } from './IconButton';
 import styles from './pieces.module.css';
 import { type GlassPart, useGlassEntry, useStage } from './stage';
 
-const OPEN = spring(MENU.open, MENU.openBounce);
-const CLOSE = spring(MENU.close, MENU.closeBounce);
+/** The flyout's springs: every popup with a glass body grows and shrinks on these (DSN-123). */
+const OPEN = fromOmega(SPRINGS.budOut);
+const CLOSE = fromOmega(SPRINGS.budIn);
+/** The glass's label floor follows the content's fade: tokens.css `--pop-in`, in seconds. */
+const POP_IN = 0.16;
 
 /** A row, a divider, or a note: a line of quiet text that is not an action (the build, DSN-121). */
 export type MenuRow =
@@ -153,7 +170,7 @@ interface MenuGeometry {
 /** The menu's growth and what it draws from it; no React. */
 class MenuMotion {
   private readonly grow = new Spring(0, OPEN);
-  private readonly fade = new Fade();
+  private readonly fade = new Fade(POP_IN);
   private open = false;
 
   setOpen(open: boolean): void {
@@ -175,13 +192,8 @@ class MenuMotion {
     const rest = { ...shapeOf(g.rect), r: g.T / 2 };
     const button = shapeOf(g.opener);
     const now = reduced ? rest : menuShape(this.grow.x, button, rest);
-    const content = reduced
-      ? this.fade.x
-      : this.open
-        ? smooth(MENU.contentFrom, MENU.contentTo, this.grow.x)
-        : smooth(0.7, 1, this.grow.x);
+    // The content's opacity is its CSS animation's; here only its clip to the glass.
     if (popup) {
-      popup.style.opacity = content.toFixed(3);
       const settled = Math.abs(now.hh - rest.hh) < 0.01 && Math.abs(now.hw - rest.hw) < 0.01;
       popup.style.clipPath = settled
         ? ''
@@ -198,7 +210,7 @@ class MenuMotion {
         sigma: FROST.sigma + (FROST.sigmaMenu - FROST.sigma) * frost,
         tintAlpha: tone.tintAlpha + (tone.menuAlpha - tone.tintAlpha) * frost,
       },
-      ink: content,
+      ink: this.fade.x,
       light: [0, 0, 0, 0],
       alpha: reduced ? this.fade.x : undefined,
     };
