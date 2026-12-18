@@ -2,8 +2,8 @@
  * What the select tool can take (DSN-116): every mark the app makes or can move, one entry per
  * kind. Each says which annotations are of it and how its box is sized: a corner keeps the
  * ratio; a text box is made wider or narrower from its sides and its lines flow again. A shape
- * (DSN-117: a rectangle, an ellipse, a line or an arrow) is sized by its box's corners too: a
- * line's two ends move with the box, so it keeps its slant.
+ * (DSN-117) is sized as it was drawn (DSN-122): a rectangle or an ellipse from its corners and
+ * from its four sides, which stretch it; a line or an arrow by its two ends, each moved alone.
  *
  * A placed signature is known by its mark (`isPlacedSignature`), before its ink or its picture
  * could be taken for a pen stroke or a picture. Hidden and locked marks are left out: nothing
@@ -15,8 +15,11 @@ import type { Annotation } from '@pdf-editor/engine';
 
 export type MarkKind = 'signature' | 'highlighter' | 'pen' | 'textbox' | 'picture' | 'shape';
 
-/** How a kind's box is sized: from its corners, keeping the ratio, or wider from its sides. */
-export type Sizing = 'ratio' | 'width';
+/**
+ * How a mark is sized: from its corners, keeping the ratio; wider from its sides; from its
+ * corners and its sides (`sides`); or by its two ends (`ends`).
+ */
+export type Sizing = 'ratio' | 'width' | 'sides' | 'ends';
 
 interface Kind {
   readonly kind: MarkKind;
@@ -48,9 +51,11 @@ export function markKind(a: Annotation): MarkKind | null {
   return KINDS.find((k) => k.is(a))?.kind ?? null;
 }
 
-/** How a kind's box is sized. */
-export function sizingOf(kind: MarkKind): Sizing {
-  return KINDS.find((k) => k.kind === kind)?.sizing ?? 'ratio';
+/** How a mark the select tool takes is sized: a shape as it was drawn, the others by kind. */
+export function sizingOf(a: Annotation): Sizing {
+  if (a.kind === 'line') return 'ends';
+  if (a.kind === 'square' || a.kind === 'circle') return 'sides';
+  return KINDS.find((k) => k.is(a))?.sizing ?? 'ratio';
 }
 
 /** The marks of `annotations` the select tool can take, in the page's order. */

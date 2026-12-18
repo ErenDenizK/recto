@@ -5,7 +5,9 @@
  * the pointer is taken away), and the owner draws what moves inside it (`children`) and
  * commits. The body moves the box, a corner resizes it keeping its ratio, a side stretches it
  * (`selection.ts`). Images take all eight handles; a signature only its corners, so it is never
- * stretched (DSN-114).
+ * stretched (DSN-114). A line takes a handle on each of its two ends instead (`ends`): a drag of
+ * one moves that end alone, kept on the page, and the owner gives the box the line then takes
+ * (DSN-122).
  *
  * - **Pointer.** The box follows the pointer on the window, so a drag may leave the page; a
  *   press that travels less than `MOVE_AFTER` is no drag. A press on the thing before it was
@@ -34,6 +36,19 @@ const MOVE_AFTER = 4;
 /** Sides first, so that on a small box a corner's hit area lies over a side's. */
 const LAID = [...HANDLES.filter((h) => !isCorner(h)), ...HANDLES.filter(isCorner)];
 const CORNERS = HANDLES.filter(isCorner);
+/** A line's two ends, in the order of its vertices. */
+const ENDS = ['start', 'end'] as const;
+
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** A line's two ends, in px of the layer the box is laid in. */
+export type Ends = readonly [Point, Point];
+
+/** What a press took: the body, one of the box's handles, or one of a line's ends. */
+type Taken = Grip | (typeof ENDS)[number];
 
 /** A press made before the box existed, to carry on as a move of the body. */
 export interface Grab {
@@ -53,6 +68,12 @@ interface SelectionBoxProps
   readonly grab?: Grab | null;
   /** Only the four corners: what it selects keeps its ratio. */
   readonly corners?: boolean;
+  /**
+   * A line's ends: a handle on each and none on the box. A drag of one gives the ends to
+   * `onEnds`, which answers with the box the line takes.
+   */
+  readonly ends?: Ends | undefined;
+  readonly onEnds?: (ends: Ends) => Box;
   readonly onDrag: (box: Box) => void;
   readonly onDrop: (box: Box) => void;
   readonly onCancel: () => void;
@@ -64,6 +85,8 @@ export function SelectionBox({
   limit,
   grab = null,
   corners = false,
+  ends,
+  onEnds,
   onDrag,
   onDrop,
   onCancel,
@@ -72,13 +95,13 @@ export function SelectionBox({
 }: SelectionBoxProps) {
   const root = useRef<HTMLDivElement | null>(null);
   // The latest props, for a drag that outlives the render it started in.
-  const live = useRef({ box, limit, onDrag, onDrop, onCancel });
+  const live = useRef({ box, limit, ends, onEnds, onDrag, onDrop, onCancel });
   useLayoutEffect(() => {
-    live.current = { box, limit, onDrag, onDrop, onCancel };
+    live.current = { box, limit, ends, onEnds, onDrag, onDrop, onCancel };
   });
 
   /** Follows one pointer from `start` until it is released or taken away. */
-  const follow = (grip: Grip, pointer: Grab) => {
+  const follow = (grip: Taken, pointer: Grab) => {
     const el = root.current;
     const layer = el?.offsetParent;
     const shown = layer?.getBoundingClientRect();
@@ -88,6 +111,7 @@ export function SelectionBox({
         ? layer.offsetWidth / shown.width
         : 1;
     const from = live.current.box;
+    const fromEnds = live.current.ends;
     let dragging = grip !== 'body';
     let last = from;
     const move = (event: PointerEvent) => {
@@ -96,7 +120,14 @@ export function SelectionBox({
       const dy = (event.clientY - pointer.clientY) * k;
       if (!dragging && Math.hypot(dx, dy) < MOVE_AFTER) return;
       dragging = true;
-      last = dragBox(from, grip, dx, dy, live.current.limit);
+      const { limit: page, onEnds: take } = live.current;
+      if (grip === 'start' || grip === 'end') {
+        if (!fromEnds || !take) return;
+        const [a, b] = fromEnds;
+        const at = grip === 'start' ? a : b;
+        const p = keepIn({ x: at.x + dx, y: at.y + dy }, page);
+        last = take(grip === 'start' ? [p, b] : [a, p]);
+      } else last = dragBox(from, grip, dx, dy, page);
       live.current.onDrag(last);
     };
     const stop = () => {
@@ -126,7 +157,7 @@ export function SelectionBox({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const press = (grip: Grip, event: ReactPointerEvent<HTMLElement>) => {
+  const press = (grip: Taken, event: ReactPointerEvent<HTMLElement>) => {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     // The page's own selection and scrolling never start here.
     event.preventDefault();
@@ -147,19 +178,42 @@ export function SelectionBox({
       {children}
       {/* A thin box is taken across MIN_GRIP (DSN-120); its handles lie over this. */}
       <span aria-hidden="true" style={{ position: 'absolute', ...gripArea(box) }} />
-      {(corners ? CORNERS : LAID).map((handle) => {
-        const p = handlePoint({ left: 0, top: 0, width: box.width, height: box.height }, handle);
-        return (
-          <span
-            key={handle}
-            className={styles.handle}
-            data-handle={handle}
-            aria-hidden="true"
-            style={{ left: p.x, top: p.y }}
-            onPointerDown={(event) => press(handle, event)}
-          />
-        );
-      })}
+      {ends
+        ? ENDS.map((end, i) => (
+            <span
+              key={end}
+              className={styles.handle}
+              data-handle={end}
+              aria-hidden="true"
+              style={{ left: (ends[i]?.x ?? 0) - box.left, top: (ends[i]?.y ?? 0) - box.top }}
+              onPointerDown={(event) => press(end, event)}
+            />
+          ))
+        : (corners ? CORNERS : LAID).map((handle) => {
+            const p = handlePoint(
+              { left: 0, top: 0, width: box.width, height: box.height },
+              handle,
+            );
+            return (
+              <span
+                key={handle}
+                className={styles.handle}
+                data-handle={handle}
+                aria-hidden="true"
+                style={{ left: p.x, top: p.y }}
+                onPointerDown={(event) => press(handle, event)}
+              />
+            );
+          })}
     </div>
   );
+}
+
+/** `p` moved onto `limit` (unchanged without one, or when it already lies there). */
+function keepIn(p: Point, limit: Box | undefined): Point {
+  if (!limit) return p;
+  return {
+    x: Math.min(Math.max(p.x, limit.left), limit.left + limit.width),
+    y: Math.min(Math.max(p.y, limit.top), limit.top + limit.height),
+  };
 }
