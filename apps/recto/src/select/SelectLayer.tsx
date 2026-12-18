@@ -25,7 +25,7 @@ import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from '
 
 import styles from '../edit/edit.module.css';
 import { cssBox, cssToUser } from '../edit/geometry';
-import type { Grab } from '../edit/SelectionBox';
+import type { Ends, Grab } from '../edit/SelectionBox';
 import { m } from '../i18n';
 import type { PageOverlayProps } from '../reader/overlay';
 import { useStore } from '../reader/use-store';
@@ -160,7 +160,8 @@ export function PageMarks({
     setHover(hit(toPage(event.clientX, event.clientY), event.pointerType)?.id ?? null);
   };
 
-  const transform: MarkBoxProps['transform'] = (to) => transformSelected(to);
+  const transform: MarkBoxProps['transform'] = (to, _sized, change) =>
+    transformSelected(to, change);
   // A text box is made wider from its sides, its lines flowing again, whichever tool has it; a
   // shape moves as its outline, its line keeping its width as its box grows.
   const selectedMark = mine?.mark;
@@ -170,7 +171,9 @@ export function PageMarks({
       : selectedMark && markKind(selectedMark) === 'shape'
         ? {
             transform,
-            ghost: (b: Box) => <ShapeGhost mark={selectedMark} frame={frame} page={page} box={b} />,
+            ghost: (b: Box, ends?: Ends) => (
+              <ShapeGhost mark={selectedMark} frame={frame} page={page} box={b} ends={ends} />
+            ),
           }
         : { transform };
 

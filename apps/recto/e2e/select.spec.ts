@@ -313,6 +313,37 @@ test('a mark moves, resizes from a corner, nudges and is deleted, each one undo 
   await expect(marksLayer(page)).toHaveAttribute('data-marks', '5', { timeout: 20_000 });
 });
 
+test('the Delete pill follows a mark moved or nudged into the bottom band', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Open the sample' }).waitFor();
+  await drop(page, 'simple-text.pdf', fixture('simple-text.pdf'));
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await useTool(page, 'pen');
+  const pen = await onPage(page, 0.3, 0.3);
+  await stroke(page, [pen, { x: pen.x + 120, y: pen.y }]);
+  await useTool(page, 'select');
+  await expect(marksLayer(page)).toHaveAttribute('data-marks', '1', { timeout: 20_000 });
+  await tapSelects(page, pen, 'pen');
+  // Where the pill rests: on the page pill's line, or under the top bar (16 + 48 + 8).
+  const top = () => editPill(page).evaluate((el) => Number.parseFloat(el.style.top));
+  await expect.poll(top).toBe(900 - 16 - 48);
+
+  // Dragged down into the band, the mark sends the pill under the top bar while it moves.
+  const from = await centreOf(page);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x, 600, { steps: 4 });
+  await page.mouse.move(from.x, 858, { steps: 4 });
+  await expect.poll(top).toBe(16 + 48 + 8);
+  await page.mouse.up();
+  await expect.poll(top).toBe(16 + 48 + 8);
+
+  // Nudged back up out of it, the pill goes back to its line.
+  await selection(page).focus();
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowUp');
+  await expect.poll(top).toBe(900 - 16 - 48);
+});
+
 test('a text box is made wider from its side and its lines flow again', async ({ page }) => {
   await everyKind(page);
   const text = await onPage(page, ...AT.textbox);

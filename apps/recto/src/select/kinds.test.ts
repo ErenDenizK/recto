@@ -42,10 +42,15 @@ describe('markKind', () => {
     expect(selectable([ink(), { id: 'n', kind: 'text', pageIndex: 0, rect }])).toEqual([ink()]);
   });
 
-  test('sizes a text box by its width, every other kind by its corners', () => {
-    expect(sizingOf('textbox')).toBe('width');
-    for (const kind of ['pen', 'highlighter', 'signature', 'picture', 'shape'] as const) {
-      expect(sizingOf(kind)).toBe('ratio');
+  test('sizes a text box by its width, a shape as it was drawn, the others by their corners', () => {
+    expect(sizingOf(box)).toBe('width');
+    for (const mark of [ink(), ink({ blendMode: 'multiply' }), ink(signed), stamp()]) {
+      expect(sizingOf(mark)).toBe('ratio');
     }
+    const shape = (kind: 'square' | 'circle' | 'line') =>
+      ({ id: kind, kind, pageIndex: 0, rect, strokeWidth: 2 }) as Annotation;
+    expect(sizingOf(shape('square'))).toBe('sides');
+    expect(sizingOf(shape('circle'))).toBe('sides');
+    expect(sizingOf(shape('line'))).toBe('ends');
   });
 });

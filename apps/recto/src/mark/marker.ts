@@ -17,7 +17,8 @@
  * - **The eraser** erases as it goes: each move's sweep that reaches an ink stroke is committed
  *   at once, every sweep of one drag under one history key (one undo step).
  * - **A finger that scrolls** moves the pages itself: the layer takes every pointer
- *   (`touch-action: none`), so the browser does not scroll under a stylus. It has no fling.
+ *   (`touch-action: none`), so the browser does not scroll under a stylus. Lifted, it hands its
+ *   velocity on to a glide, as the reader's own scroll does (`fling.ts`).
  */
 import { commitErase, createAnnotations, type PageTarget } from '@pdf-editor/app-core/annotations';
 import {
@@ -34,12 +35,14 @@ import {
   sweepFromCss,
   userToCss,
 } from '@pdf-editor/app-core/ink';
+import { type VelocityTracker, velocityTracker } from '@pdf-editor/app-core/motion';
 import type { PageFrame } from '@pdf-editor/app-core/viewer';
 import type { Annotation } from '@pdf-editor/engine';
 
 import { highlightStyle, penStyle } from './choice';
 import { lineBox, livePlace, type Point, strokeLine, whenPainted } from './draw';
 import { eraseKey, eraserDiameter } from './erase';
+import { fling } from './fling';
 import { InputRules, type MarkTool } from './input';
 import { HighlightLine } from './straighten';
 
@@ -114,6 +117,8 @@ type Gesture =
       readonly kind: 'pan';
       readonly pointerId: number;
       readonly viewport: Element | null;
+      /** The finger's velocity, handed on when it lifts. */
+      readonly track: VelocityTracker;
       x: number;
       y: number;
     };
@@ -247,10 +252,13 @@ export class PageMarker {
     this.measure();
     const { pointerId } = event;
     if (answer.role === 'pan') {
+      const track = velocityTracker();
+      track.add(event.timeStamp, event.clientX, event.clientY);
       this.gesture = {
         kind: 'pan',
         pointerId,
         viewport: this.el.closest('[data-reader-viewport]'),
+        track,
         x: event.clientX,
         y: event.clientY,
       };
@@ -313,14 +321,15 @@ export class PageMarker {
     const g = this.gesture;
     if (g?.pointerId !== event.pointerId) return;
     const page = this.page();
+    const coalesced = event.getCoalescedEvents?.() ?? [];
+    const events = coalesced.length > 0 ? coalesced : [event];
     if (g.kind === 'pan') {
+      for (const e of events) g.track.add(e.timeStamp, e.clientX, e.clientY);
       g.viewport?.scrollBy(g.x - event.clientX, g.y - event.clientY);
       g.x = event.clientX;
       g.y = event.clientY;
       return;
     }
-    const coalesced = event.getCoalescedEvents?.() ?? [];
-    const events = coalesced.length > 0 ? coalesced : [event];
     if (g.kind === 'erase') {
       const points = events.map((e) => this.at(e));
       this.erase([g.last, ...points]);
@@ -342,6 +351,7 @@ export class PageMarker {
     markInput.release(event.pointerId, performance.now());
     if (g.kind === 'pen') this.finishPen(g, event);
     else if (g.kind === 'highlight') this.finishHighlight(g, event);
+    else if (g.kind === 'pan' && g.viewport) fling(g.viewport, g.track.velocity(event.timeStamp));
   };
 
   private readonly cancelEvent = (event: PointerEvent): void => {
