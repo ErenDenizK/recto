@@ -20,19 +20,23 @@
   cursor: text;
   outline: none;
   -webkit-tap-highlight-color: transparent;
-  transition: box-shadow var(--dur-quick) var(--ease);
+  transition:
+    box-shadow var(--dur-quick) var(--ease),
+    background-color var(--dur-quick) var(--ease);
 }
 @media (hover: hover) and (pointer: fine) {
-  .target:not([data-refused]):hover {
+  .target:not([data-refused], [data-pressed]):hover {
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-mid) 70%, transparent);
   }
 }
 .target:focus-visible {
   box-shadow: 0 0 0 2px var(--accent-mid);
 }
-/* Pressed: the open editor's outline at once, while the engine opens the block (DSN-124). */
+/* Pressed: the open editor's outline and the press's deeper wash at once, while the engine opens
+   the block (DSN-124), so a mouse's press answers apart from its hover (DSN-128). */
 .target[data-pressed] {
   box-shadow: 0 0 0 1px var(--accent-mid);
+  background-color: var(--press);
 }
 /* Text that cannot be edited: no outline offers it; the pointer says so before the press. */
 .target[data-refused] {

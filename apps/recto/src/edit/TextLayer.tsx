@@ -241,6 +241,8 @@ function SourceTextLayer({
             tabIndex={0}
             aria-label={m.edit_block({ text: targetText(target) })}
             className={styles.target}
+            // It lies on the paper, which is white by night too: its washes are the day's.
+            data-theme="day"
             data-edit-target={target.kind}
             data-refused={refusal !== undefined ? '' : undefined}
             data-pressed={pressed === target.key || undefined}
