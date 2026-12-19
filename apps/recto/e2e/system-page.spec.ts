@@ -765,7 +765,10 @@ test('Escape closes the pen flyout and returns focus to its opener', async ({ pa
   await page.setViewportSize(VIEWPORT.pointer);
   await open(page, 'pointer', 'left');
   const flyout = page.locator('[data-stage="frame"] [data-piece="flyout"]');
+  // A tooltip opens for focus that a key moved (DSN-129): step to the next control by key.
   await flyout.locator('[data-control]').first().focus();
+  await page.keyboard.press('Tab');
+  await expect(flyout.locator(':focus')).toHaveCount(1);
   // Escape closes the top layer first: the focused control's tooltip, then the flyout.
   const tip = page.locator('[data-stage="frame"] [data-tip]');
   await expect(tip).toBeVisible();
