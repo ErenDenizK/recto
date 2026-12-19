@@ -11,7 +11,10 @@
  * - **Zoom.** Pinch, the trackpad pinch and Mod+wheel go through app-core's zoom controller: the
  *   column is scaled by `transform` while the gesture runs (nothing lays out), and the zoom is
  *   committed once at rest with the point under the fingers or the cursor kept where it showed.
- *   Mod with `+`, `-` and `0` steps the zoom about the viewport's centre (`0`: fit width). A
+ *   Mod with `+`, `-` and `0` steps the zoom about the viewport's centre (`0`: fit width). The
+ *   page pill's step (`stepZoom`) glides there about the point in view: the column is laid out at
+ *   the new zoom and scaled back from the old one on the notch's spring. While the column moves,
+ *   the zoom it shows is written each frame (`zoom.ts`), so the readout follows it (DSN-126). A
  *   document starts at 100 %, or fit width where its pages are wider than the viewport
  *   (`startFit`, DSN-105); the limits are the core's (`MIN_ZOOM`, `MAX_ZOOM`).
  * - **Remembered.** The page and the zoom are kept per document fingerprint (app-core's
@@ -30,7 +33,7 @@
  *   press takes the scroll back from a running jump.
  */
 import { RENDER_PRIORITY } from '@pdf-editor/app-core/engine';
-import { attachPinch, attachWheelZoom } from '@pdf-editor/app-core/motion';
+import { animate, attachPinch, attachWheelZoom, type Motion } from '@pdf-editor/app-core/motion';
 import { revealScroll } from '@pdf-editor/app-core/search';
 import {
   cancelJump,
@@ -38,17 +41,21 @@ import {
   documentFingerprint,
   jumpScroll,
   jumpTarget,
+  type LayerTransform,
   MAX_ZOOM,
   MIN_ZOOM,
   type PageFrame,
   pageFrame,
   type Point,
+  pointUnder,
   recallPosition,
   rememberPosition,
   type ScrollRequest,
   setDocumentReader,
+  transformAbout,
   userRectToCss,
   viewStore,
+  ZOOM_SPRINGS,
   type ZoomRest,
 } from '@pdf-editor/app-core/viewer';
 import {
@@ -86,11 +93,17 @@ import { PageOverlayHost, setPageOverlay, usePageOverlay } from './overlay';
 import { PageSheet } from './PageSheet';
 import styles from './Reader.module.css';
 import { useStore } from './use-store';
+import { setShownZoom, setZoomStepper } from './zoom';
 
 /** The page and zoom are written this long after they last changed (and on leaving the page). */
 const REMEMBER_DELAY_MS = 600;
 
 const clampZoom = (zoom: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+
+const IDENTITY: LayerTransform = { x: 0, y: 0, scale: 1 };
+
+/** The layer's transform as CSS. */
+const transformCss = (t: LayerTransform) => `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
 
 interface ReaderProps {
   /** Room above the first page and below the last, CSS px: `layout.ts`'s `PAD_Y` by default. */
@@ -211,6 +224,12 @@ function DocumentColumn({
   const cover = useRef(1);
   /** Writes the page and zoom now (debounced, flushed when the page goes away). */
   const remember = useRef<{ timer: number; flush: () => void } | null>(null);
+  /** A pill step asked for, from the zoom shown to the zoom laid out next. */
+  const stepping = useRef<{ from: number; to: number } | null>(null);
+  /** The step's glide: its motion and the transform it shows now. */
+  const glide = useRef<{ motion: Motion<readonly number[]> | null; t: LayerTransform } | null>(
+    null,
+  );
 
   /** Reads the scroll position: mounted and visible pages, the current page, the centre anchor. */
   const sync = useCallback(() => {
@@ -252,13 +271,57 @@ function DocumentColumn({
     el.scrollTop = target.top;
   }, []);
 
-  /** Drops a zoom gesture's transform and extra pages. */
+  /** Drops a zoom gesture's or a glide's transform and extra pages. */
   const settleLayer = useCallback(() => {
+    glide.current?.motion?.stop();
+    glide.current = null;
     const layer = layerRef.current;
     layer?.style.removeProperty('transform');
     layer?.style.removeProperty('will-change');
     cover.current = 1;
+    setShownZoom(null);
   }, []);
+
+  /**
+   * The pill's step, laid out at `zoom` with `point` kept: the column starts scaled back to how it
+   * showed at `from` (the point where it was) and glides to rest on the notch's spring, the zoom
+   * shown written each frame. Under reduced motion it is at rest at once.
+   */
+  const glideTo = useCallback(
+    (next: ColumnLayout, point: KeptPoint, zoom: number, from: number) => {
+      const el = viewportRef.current;
+      const layer = layerRef.current;
+      if (!el || !layer) return;
+      const scale = from / zoom;
+      const p = pointOf(next, point.anchor);
+      const at = { x: point.at.x + el.scrollLeft, y: point.at.y + el.scrollTop };
+      const run: { motion: Motion<readonly number[]> | null; t: LayerTransform } = {
+        motion: null,
+        t: IDENTITY,
+      };
+      const write = ([s = 1, x = 0, y = 0]: readonly number[]) => {
+        run.t = transformAbout(p, { x, y }, s);
+        layer.style.transform = transformCss(run.t);
+        setShownZoom(clampZoom(zoom * s));
+      };
+      // Zooming in from further out shows more of the column at first: those pages mount too.
+      cover.current = Math.min(1, scale);
+      layer.style.setProperty('will-change', 'transform');
+      write([scale, at.x, at.y]);
+      glide.current = run;
+      run.motion = animate([scale, at.x, at.y], [1, p.x, p.y], {
+        spring: ZOOM_SPRINGS.quick,
+        onUpdate: write,
+        onComplete: () => {
+          if (glide.current !== run) return;
+          glide.current = null;
+          settleLayer();
+          sync();
+        },
+      });
+    },
+    [settleLayer, sync],
+  );
 
   // The viewport's size and the screen's pixel ratio, measured before the first paint.
   useLayoutEffect(() => {
@@ -324,10 +387,15 @@ function DocumentColumn({
     }
     if (applied.current === layout) return;
     const point = applied.current === null ? null : (kept.current ?? centre.current);
+    const step = stepping.current;
     kept.current = null;
+    stepping.current = null;
     applied.current = layout;
     if (point !== null) show(layout, point);
     settleLayer();
+    if (step !== null && point !== null && Math.abs(step.to - shownZoom) < 1e-9) {
+      glideTo(layout, point, shownZoom, step.from);
+    }
     sync();
   });
 
@@ -406,6 +474,8 @@ function DocumentColumn({
         };
       },
       prepare: (minScale) => {
+        // A gesture takes the column at rest: a pill step still gliding ends where it goes.
+        if (glide.current !== null) settleLayer();
         layerRef.current?.style.setProperty('will-change', 'transform');
         cover.current = minScale;
         sync();
@@ -416,10 +486,9 @@ function DocumentColumn({
           sync();
           return;
         }
-        layerRef.current?.style.setProperty(
-          'transform',
-          `translate(${t.x}px, ${t.y}px) scale(${t.scale})`,
-        );
+        layerRef.current?.style.setProperty('transform', transformCss(t));
+        // The zoom it shows, for the readout in this frame: the committed zoom is the base.
+        setShownZoom(clampZoom(live.current.shownZoom * t.scale));
       },
       landing: (to, p, at) => {
         const {
@@ -488,10 +557,26 @@ function DocumentColumn({
       if (change === undefined) return;
       event.preventDefault();
       controller.stop();
+      if (glide.current !== null) settleLayer();
       sync();
       kept.current = centre.current;
       change();
     };
+    // The pill's step: from the zoom shown now, about the point shown at the viewport's centre
+    // (under a glide still running, where the glide shows it).
+    const step = (zoom: number) => {
+      controller.stop();
+      const to = clampZoom(zoom);
+      const { shownZoom: now, layout: laid } = live.current;
+      const t = glide.current?.t ?? IDENTITY;
+      if (Math.abs(to - now) < 1e-9) return;
+      const at = { x: el.clientWidth / 2, y: el.clientHeight / 2 };
+      const under = pointUnder({ x: at.x + el.scrollLeft, y: at.y + el.scrollTop }, t);
+      kept.current = { anchor: anchorAt(laid, under), at };
+      stepping.current = { from: now * t.scale, to };
+      viewStore.getState().setZoom(to);
+    };
+    const unstep = setZoomStepper(step);
 
     const detachPinch = attachPinch(el, {
       onStart: (origin) => controller.start(origin, touches.size >= 2),
@@ -522,7 +607,9 @@ function DocumentColumn({
       window.removeEventListener('pointercancel', onLift, capture);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKey);
+      unstep();
       controller.stop(false);
+      settleLayer();
     };
   }, [sync, show, settleLayer]);
 

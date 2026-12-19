@@ -212,6 +212,43 @@ test('a pressed paragraph is outlined in the next frame, and what is typed befor
   await expect(page.locator('[data-edit-target][data-pressed]')).toHaveCount(0);
 });
 
+for (const scheme of ['light', 'dark'] as const) {
+  test(`with a mouse, a pressed paragraph looks unlike a pointed one (${scheme})`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await holdableEngine(page);
+    await openFixture(page);
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    const body = page.getByRole('button', { name: /^Edit text: Test fixtures are small/ });
+    await expect(body).toBeVisible({ timeout: 30_000 });
+    const box = await body.boundingBox();
+    if (!box) throw new Error('The paragraph has no box');
+    const look = () =>
+      body.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return `${style.backgroundColor} | ${style.boxShadow}`;
+      });
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await page.mouse.move(at.x, at.y);
+    // Pointed at: the quiet outline, over the paper as it is.
+    await expect.poll(look).toMatch(/^rgba\(0, 0, 0, 0\) \| .*1px/);
+    const pointed = await look();
+    // The engine answers nothing from here: the caret cannot come yet, the press answers alone.
+    await page.evaluate(() => {
+      (window as unknown as { __hold: boolean }).__hold = true;
+    });
+    await page.mouse.down();
+    await expect(body).toHaveAttribute('data-pressed');
+    // Pressed: the deeper wash under the open editor's outline, on the paper by day and by night.
+    await expect.poll(look).toMatch(/^rgba\(11, 26, 46, 0\.13\) \| /);
+    expect(await look()).not.toBe(pointed);
+    await page.mouse.up();
+    await page.evaluate(() => (window as unknown as { __release: () => void }).__release());
+    await expect(page.locator('[data-edit-field]')).toBeFocused({ timeout: 20_000 });
+  });
+}
+
 test('a heading takes Turkish letters, commits, undoes, redoes and stays', async ({ page }) => {
   await openFixture(page);
   await page.getByRole('button', { name: 'Edit', exact: true }).click();

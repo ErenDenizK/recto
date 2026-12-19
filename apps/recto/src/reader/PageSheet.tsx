@@ -10,6 +10,10 @@
  *   drawn stretched (`preview`); else, once anything has rendered in this session, a quarter-scale
  *   render comes first (a sixteenth of the pixels), and the sharp render replaces it. The very
  *   first bitmap of a session is the first page's own, so the first sharp page is not delayed.
+ * - **Arrival.** Until its first bitmap a sheet is quiet paper (the frame dresses it so); the
+ *   first bitmap fades the page in over the tokens' `--pop-in` instead of popping it onto a white
+ *   sheet (DSN-126). A sheet hidden under a page flying in from the pages mode (DSN-119) shows at
+ *   once: the flight's copy is what is seen until then.
  * - **Zoom.** During a gesture the reader scales the column by `transform`, so the canvas shows
  *   what it has. Once the zoom is committed the sheet takes its new size (the bitmap stretches)
  *   and the sharp render is asked for after `ZOOM_RENDER_DELAY_MS`, so a run of key presses
@@ -52,10 +56,40 @@ const TILE_MARGIN_PX = 256;
 
 type DrawState = 'placeholder' | 'preview' | 'rendered' | 'error';
 
+/**
+ * A page's first bitmap: the sheet, quiet until now, and the bitmap fade in over `--pop-in` on
+ * `--ease` (DSN-126). Read while the canvas is still a placeholder, so the sheet's quiet look is
+ * where the fade starts; returns its start, or nothing for a sheet not shown (a flight's copy over
+ * it shows instead) or no time to fade in.
+ */
+function arrival(canvas: HTMLCanvasElement): (() => void) | undefined {
+  const sheet = canvas.parentElement;
+  if (
+    !sheet ||
+    ('checkVisibility' in sheet && !sheet.checkVisibility({ visibilityProperty: true }))
+  )
+    return undefined;
+  const style = getComputedStyle(sheet);
+  // A time token reads as written, in ms or s.
+  const time = style.getPropertyValue('--pop-in').trim();
+  const ms = Number.parseFloat(time) * (time.endsWith('ms') ? 1 : 1000);
+  if (!(ms > 0)) return undefined;
+  const timing = { duration: ms, easing: style.getPropertyValue('--ease').trim() || 'ease' };
+  const quiet = style.opacity;
+  return () => {
+    sheet.animate({ opacity: [quiet, '1'] }, timing);
+    canvas.animate({ opacity: [0, 1] }, timing);
+  };
+}
+
 function draw(canvas: HTMLCanvasElement, entry: CachedBitmap, state: DrawState): boolean {
   const { bitmap } = entry;
   // Closed by an eviction race: ask again.
   if (bitmap.width === 0) return false;
+  const arrive =
+    canvas.dataset.layer === 'page' && canvas.dataset.state === 'placeholder'
+      ? arrival(canvas)
+      : undefined;
   try {
     if (canvas.width !== bitmap.width) canvas.width = bitmap.width;
     if (canvas.height !== bitmap.height) canvas.height = bitmap.height;
@@ -68,6 +102,7 @@ function draw(canvas: HTMLCanvasElement, entry: CachedBitmap, state: DrawState):
   canvas.dataset.state = state;
   canvas.dataset.bucket = String(entry.bucket);
   notePainted(canvas);
+  arrive?.();
   return true;
 }
 

@@ -38,13 +38,56 @@ export function keepCentreIn(box: Box, limit: Box): Box {
   return x === cx && y === cy ? box : moveBox(box, x - cx, y - cy);
 }
 
-/** The box `start` after `grip` was dragged by (dx, dy). */
-export function dragBox(start: Box, grip: Grip, dx: number, dy: number, limit?: Box): Box {
+/** `box` moved so that the whole of it lies in `limit` (its left and top first if it is larger). */
+export function keepWholeIn(box: Box, limit: Box): Box {
+  const left = Math.max(limit.left, Math.min(box.left, limit.left + limit.width - box.width));
+  const top = Math.max(limit.top, Math.min(box.top, limit.top + limit.height - box.height));
+  return left === box.left && top === box.top ? box : { ...box, left, top };
+}
+
+/**
+ * `resizeBox` kept in `limit`: the edges `handle` moves stop at its edges, a corner's box
+ * shrinking about the corner it holds, so it keeps its ratio. An edge it does not move is left.
+ */
+function resizeWithin(start: Box, handle: Handle, dx: number, dy: number, limit: Box): Box {
+  const keepAspect = isCorner(handle);
+  const box = resizeBox(start, handle, dx, dy, { keepAspect });
+  const { sx, sy } = handleSides(handle);
+  const room = (s: -1 | 0 | 1, from: number, size: number, low: number, high: number) =>
+    s === 1 ? high - from : s === -1 ? from + size - low : Infinity;
+  const maxW = room(sx, start.left, start.width, limit.left, limit.left + limit.width);
+  const maxH = room(sy, start.top, start.height, limit.top, limit.top + limit.height);
+  if (box.width <= maxW && box.height <= maxH) return box;
+  const k = keepAspect ? Math.min(maxW / box.width, maxH / box.height) : 1;
+  const width = keepAspect ? box.width * k : Math.min(box.width, maxW);
+  const height = keepAspect ? box.height * k : Math.min(box.height, maxH);
+  return {
+    left: sx === -1 ? start.left + start.width - width : box.left,
+    top: sy === -1 ? start.top + start.height - height : box.top,
+    width,
+    height,
+  };
+}
+
+/**
+ * The box `start` after `grip` was dragged by (dx, dy): its centre kept in `limit`, or the whole
+ * of it kept in `within` (a shape, which the page would clip, DSN-128).
+ */
+export function dragBox(
+  start: Box,
+  grip: Grip,
+  dx: number,
+  dy: number,
+  limit?: Box,
+  within?: Box,
+): Box {
   if (grip === 'body') {
     const moved = moveBox(start, dx, dy);
-    return limit ? keepCentreIn(moved, limit) : moved;
+    return within ? keepWholeIn(moved, within) : limit ? keepCentreIn(moved, limit) : moved;
   }
-  return resizeBox(start, grip, dx, dy, { keepAspect: isCorner(grip) });
+  return within
+    ? resizeWithin(start, grip, dx, dy, within)
+    : resizeBox(start, grip, dx, dy, { keepAspect: isCorner(grip) });
 }
 
 /** The least a thing on the page is wide and high to a press, CSS px (DSN-120). */

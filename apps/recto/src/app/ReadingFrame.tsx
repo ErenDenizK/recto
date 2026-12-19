@@ -11,14 +11,17 @@
  * the mode's code loads behind it (DSN-124). Pages opens the pages mode, whose pieces
  * stand where the page pill does (DSN-108). The search control opens find (DSN-111): the piece
  * it stands on turns into find's row, growing to the left from its right end, until find closes.
- * The page pill's zoom steps as the prototype's does (`nextPillZoom`); it and the pages mode's
+ * The page pill's zoom steps as the prototype's does (`nextPillZoom`), the pages gliding there
+ * about the point in view, and its readout follows the zoom the pages show in every frame of a
+ * pinch, a wheel or a step, as the name block's body does (DSN-126); it and the pages mode's
  * tools, in the same corner, turn into each other as the mode changes (DSN-119).
  *
  * Save (DSN-110) is the one solid button: "Save" while the document holds changes its file does
  * not, which is the one place the unsaved state shows. When everything is in the file it gives
  * up its fill and reads as a state: "Saved" on a glass piece of the same place and size, like
  * the page pill's readout, its button disabled; a disabled solid button read as a broken one.
- * It is as wide as the longer word, so nothing beside it moves between the two.
+ * It is as wide as the longer word, so nothing beside it moves between the two. Pressed, it keeps
+ * its pressed look until the save has ended (DSN-126).
  * The more menu beside it holds Save a copy, the other language, the other appearances, Forget
  * everything and Close document (`menu/rows.tsx`).
  */
@@ -61,6 +64,7 @@ import { FindControls, findPlace, useFind } from '../find';
 import { getLocale, m } from '../i18n';
 import { PagesFrame } from '../pages';
 import { useStore } from '../reader/use-store';
+import { stepZoom, subscribeShownZoom, useShownZoom } from '../reader/zoom';
 import styles from './shell.module.css';
 import { brandRoom, nextPillZoom } from './words';
 
@@ -88,9 +92,11 @@ function wordmarkWidth(text: string): number {
 
 /**
  * Whether a page of the reader lies under `rect` (stage px): checked once a frame at most, as
- * the reader scrolls, zooms, mounts pages or the window changes size. A sheet hidden while its
- * page flies in from the pages mode does not count: the name turns into a piece once the page
- * has landed under it and its copy has gone (DSN-119).
+ * the reader scrolls, zooms, mounts pages or the window changes size, and at once in each frame
+ * the pages move under a pinch, a wheel or a step, so the name has its body in the frame a page
+ * comes under it (DSN-126). A sheet hidden while its page flies in from the pages mode does not
+ * count: the name turns into a piece once the page has landed under it and its copy has gone
+ * (DSN-119).
  */
 function usePageBeneath(rect: Rect): boolean {
   const { stage, toStage } = useStage();
@@ -119,16 +125,22 @@ function usePageBeneath(rect: Rect): boolean {
     const soon = () => {
       if (raf === 0) raf = requestAnimationFrame(check);
     };
+    const now = () => {
+      cancelAnimationFrame(raf);
+      check();
+    };
     soon();
     const pages = new MutationObserver(soon);
     pages.observe(root, { childList: true, subtree: true });
     const unsubscribe = viewStore.subscribe(soon);
+    const unzoom = subscribeShownZoom(now);
     window.addEventListener('scroll', soon, { capture: true, passive: true });
     window.addEventListener('resize', soon);
     return () => {
       cancelAnimationFrame(raf);
       pages.disconnect();
       unsubscribe();
+      unzoom();
       window.removeEventListener('scroll', soon, { capture: true });
       window.removeEventListener('resize', soon);
     };
@@ -138,6 +150,38 @@ function usePageBeneath(rect: Rect): boolean {
 
 const percent = (zoom: number) =>
   new Intl.NumberFormat(getLocale(), { style: 'percent', maximumFractionDigits: 0 }).format(zoom);
+
+/**
+ * The page pill with the zoom the pages show now: its own component, so a frame of a pinch
+ * renders the pill alone. Its step goes from the committed zoom (DSN-126).
+ */
+function ZoomedPagePill({
+  rect,
+  items,
+  page,
+  count,
+}: {
+  readonly rect: Rect;
+  readonly items: readonly Item[];
+  readonly page: number;
+  readonly count: number;
+}) {
+  const shown = useShownZoom();
+  const zoom = useStore(viewStore, (v) => v.zoom);
+  return (
+    <PagePill
+      label={m.page_label()}
+      rect={rect}
+      items={items}
+      page={page}
+      count={count}
+      zoom={percent(shown)}
+      zoomLabel={m.zoom()}
+      onZoom={() => stepZoom(nextPillZoom(zoom))}
+      arrival={CORNER}
+    />
+  );
+}
 
 /** The mode pill's modes. */
 export type FrameMode = 'read' | 'mark' | 'pages';
@@ -169,7 +213,6 @@ export function ReadingFrame({
 }: ReadingFrameProps) {
   const { sys: s } = useStage();
   const page = useStore(viewStore, (v) => v.currentPage);
-  const zoom = useStore(viewStore, (v) => v.zoom);
   // The open menu's opener carries a fill, as the prototype's does.
   const [menuOpen, setMenuOpen] = useState(false);
   // Another mode comes once the open editor is left (it stays when it still asks something).
@@ -286,8 +329,9 @@ export function ReadingFrame({
         <Button
           className={styles.placed}
           style={{ left: f.button.x, top: f.button.y, width: f.button.w }}
-          // While it saves it keeps its look; a second press does nothing.
+          // While it saves it keeps its pressed look; a second press does nothing.
           aria-disabled={save === 'saving' || undefined}
+          aria-busy={save === 'saving' || undefined}
           onClick={save === 'changed' ? onSave : undefined}
         >
           {m.save()}
@@ -297,17 +341,7 @@ export function ReadingFrame({
       {mode === 'pages' ? (
         <PagesFrame />
       ) : (
-        <PagePill
-          label={m.page_label()}
-          rect={f.pagePill}
-          items={pillItems}
-          page={page + 1}
-          count={pageCount}
-          zoom={percent(zoom)}
-          zoomLabel={m.zoom()}
-          onZoom={() => viewStore.getState().setZoom(nextPillZoom(zoom))}
-          arrival={CORNER}
-        />
+        <ZoomedPagePill rect={f.pagePill} items={pillItems} page={page + 1} count={pageCount} />
       )}
 
       {mode === 'mark' ? (

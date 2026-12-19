@@ -41,6 +41,22 @@ describe('dragBox', () => {
     expect(dragBox(box, 'n', 40, -25)).toEqual({ ...box, top: 75, height: 125 });
   });
 
+  test('keeps the whole box on the page when told to (a shape), moved or sized', () => {
+    expect(dragBox(box, 'body', 1000, -1000, page, page)).toEqual({ ...box, left: 400, top: 0 });
+    // A side stops at the page's edge; a corner too, keeping its ratio about the corner it holds.
+    expect(dragBox(box, 'e', 900, 0, page, page)).toEqual({ ...box, width: 500 });
+    expect(dragBox(box, 'n', 0, -300, page, page)).toEqual({ ...box, top: 0, height: 200 });
+    const se = dragBox(box, 'se', 900, 900, page, page);
+    expect(se).toEqual({ left: 100, top: 100, width: 500, height: 250 });
+    const nw = dragBox(box, 'nw', -900, -50, page, page);
+    expect(nw.left).toBeCloseTo(0, 6);
+    expect(nw.top).toBeCloseTo(50, 6);
+    expect(nw.left + nw.width).toBeCloseTo(300, 6);
+    expect(nw.top + nw.height).toBeCloseTo(200, 6);
+    // Within the page, nothing changes.
+    expect(dragBox(box, 'se', 20, 0, page, page)).toEqual(dragBox(box, 'se', 20, 0, page));
+  });
+
   test('never turns a box inside out', () => {
     const r = dragBox(box, 'w', 500, 0);
     expect(r.width).toBeGreaterThan(0);

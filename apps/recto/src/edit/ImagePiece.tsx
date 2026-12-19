@@ -1,8 +1,8 @@
 /**
- * The image tool's pill in the bottom band (DSN-112): with nothing selected, a short line and
- * Add image; with an image selected, Replace and Delete; a refused change says why in it. Both
- * Add image and Replace open the file picker for the formats the image core takes
- * (`IMAGE_ACCEPT`). Nothing floats beside the image.
+ * The image tool's pill (DSN-112): with nothing selected, a short line and Add image in the
+ * bottom band; with an image selected, Replace and Delete beside the image (DSN-128); a refused
+ * change says why in it. Both Add image and Replace open the file picker for the formats the
+ * image core takes (`IMAGE_ACCEPT`).
  */
 import { IMAGE_ACCEPT } from '@pdf-editor/app-core/images';
 import { viewStore } from '@pdf-editor/app-core/viewer';
@@ -75,7 +75,8 @@ export function ImagePiece({ pill }: { readonly pill: Rect }) {
         label={m.edit_image_piece()}
         message={message}
         actions={offered}
-        anchored={state.selected !== null}
+        anchored={false}
+        beside={state.selected !== null}
       />
       <input
         ref={file}
