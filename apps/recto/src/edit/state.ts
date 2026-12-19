@@ -381,14 +381,24 @@ function openLine(place: Place, run: LocatedRun, revision: number, caret: number
   set({ editor: { ...place, ...fresh, kind: 'line', session, check: null } });
 }
 
-/** Opens a paragraph from the keyboard, the caret at its end. */
+/**
+ * Opens a paragraph from the keyboard, the caret at its end. As a press does (`openAt`), it
+ * waits for the edit runner to be idle and then opens the paragraph as the page now holds it:
+ * `block` was read before an undo or redo's replay, and opening it would show the text the
+ * replay replaced (DSN-127).
+ */
 export function openParagraph(place: Place, block: ParagraphBlock): Promise<void> {
   return opening(async () => {
     if (!(await commitNow())) return false;
     set({ refused: null });
+    await whenIdle();
     const revision = textPages().revision(place.source, place.index);
-    const opened = await openParagraphSession(textPages(), block, revision, {
-      caret: block.text.length,
+    const blocks = await textPages().pageParagraphs(place.source, place.index);
+    if (textPages().revision(place.source, place.index) !== revision) return false;
+    const now = blocks.find((b) => b.ref.index === block.ref.index);
+    if (now === undefined || now.refusal) return false;
+    const opened = await openParagraphSession(textPages(), now, revision, {
+      caret: now.text.length,
     });
     if (opened.ok) openedParagraph(place, opened.session);
     return opened.ok;

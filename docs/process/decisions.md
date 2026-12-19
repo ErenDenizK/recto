@@ -230,7 +230,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-110](decisions/design.md) | Save is the one button (Save/Saved); more menu: copy, language, appearance, forget, close; restore is silent | In force | 2026-12-11 |
 | [DSN-111](decisions/design.md) | Find grows out of the search control: field, previous, next, close in one row; quiet marks, the current ringed | In force | 2026-12-11 |
 | [DSN-112](decisions/design.md) | Image tool: outlined images, a box with eight handles, one bottom-band pill (Add image; Replace, Delete) | In force | 2026-12-11 |
-| [DSN-113](decisions/design.md) | Links in read mode only, invisible, Tab and Enter; Print one more-menu row and Mod+P; browser's dialog only | In force | 2026-12-11 |
+| [DSN-113](decisions/design.md) | Links in read mode only, invisible, Tab and Enter; Print one more-menu row and Mod+P; browser's dialog only | In force; Print's line while preparing by DSN-127 | 2026-12-11 |
 | [DSN-114](decisions/design.md) | Sign tool: a card to make a signature once, a tap to place the default, a corner-only box, one pill (Signatures; Delete) | In force; its row of ways changed by DSN-123 | 2026-12-11 |
 | [DSN-115](decisions/design.md) | Pen, highlighter, eraser: four inks and three widths or four tints in one pill; stylus draws, finger until one | In force | 2026-12-12 |
 | [DSN-116](decisions/design.md) | Select and text box: one marks layer, shared box, one pill each; boxes typed as the engine draws them; signatures marked | In force | 2026-12-12 |
@@ -243,6 +243,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-123](decisions/design.md) | Popups come and go one way (--pop-in, --pop-out); hover, pressed, focus, selected are four looks; sign card ways | In force | 2026-12-18 |
 | [DSN-124](decisions/design.md) | Rail in the next frame, code behind it; press outlines at once, early keys kept; refusal only when pressed | In force | 2026-12-18 |
 | [DSN-125](decisions/design.md) | Pages move like sheets: lift, land, turn, copies take off, leavers fade; Escape returns to the page it opened on | In force | 2026-12-18 |
+| [DSN-127](decisions/design.md) | Print shows a counted, cancellable line; Enter waits for a replay; find hits keep to their line; sign hint neutral | In force | 2026-12-18 |
 
 ## Motion
 

@@ -64,6 +64,7 @@ import { useAppearance } from '../menu/preferences';
 import { moreRows } from '../menu/rows';
 import { PagesLayer } from '../pages';
 import { board, type Arrival as Landing, land } from '../pages/flight';
+import { PrintLine } from '../print/PrintLine';
 import { Reader, readerCanvases } from '../reader';
 import { type OpenFailure, openFiles, openTheSample } from '../reader/open';
 import { useStore } from '../reader/use-store';
@@ -428,7 +429,7 @@ export function Shell() {
             again={launching}
           />
         ) : (
-          (asking ?? line)
+          (asking ?? line ?? <PrintLine />)
         )}
         <div className={styles.drop} data-dropping={dragging || undefined} aria-hidden="true">
           <span>{m.drop_release()}</span>
