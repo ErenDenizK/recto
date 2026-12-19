@@ -32,6 +32,57 @@
 .reader :global([data-page-index]) {
   box-shadow: var(--shadow-paper);
 }
+/* Until its first bitmap a page is quiet paper, half there, so no white sheet glares before the
+   page fades in over it (reader/PageSheet.tsx, DSN-126). */
+.reader :global([data-page-index]:has(> canvas[data-layer='page'][data-state='placeholder'])) {
+  opacity: 0.5;
+}
+/* By night half of a white sheet is a grey block on the sky; it waits fainter. */
+:global([data-theme='night'])
+  .reader
+  :global([data-page-index]:has(> canvas[data-layer='page'][data-state='placeholder'])) {
+  opacity: 0.12;
+}
+
+/* A screen as it comes and goes (DSN-126): the opening screen or the reading frame in the
+   chrome (`.screen`), the pages in the backdrop (`.scene`). They fade over the popups' times
+   (DSN-123) and never grow: a fade of opacity alone leaves the pieces' own motion to them. */
+.screen,
+.scene {
+  position: absolute;
+  inset: 0;
+}
+@keyframes leave {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}
+.screen {
+  pointer-events: none;
+}
+.screen > * {
+  pointer-events: auto;
+}
+/* The glass is one canvas, or a canvas for each group where WebGL runs in software (PF-35).
+   Its pieces and their glass leave together, and come in together; the wordmark stands still,
+   at the same place on both screens (DSN-107). */
+.screen[data-phase='leaving'] > :not([data-brand], [data-piece='brand']),
+.screen[data-phase='leaving'] > [data-piece='brand'] > :not([data-wordmark]),
+.scene[data-phase='leaving'] > *,
+.app[data-phase='leaving'] :global(:is([data-glass-canvas], [data-glass-group])) {
+  animation: leave var(--pop-out) var(--ease) forwards;
+}
+.screen[data-phase='arriving'] > :not([data-brand], [data-piece='brand']),
+.screen[data-phase='arriving'] > [data-piece='brand'] > :not([data-wordmark]),
+.scene[data-phase='arriving'] > *,
+.app[data-phase='arriving'] :global(:is([data-glass-canvas], [data-glass-group])) {
+  animation: arrive var(--pop-in) var(--ease) backwards;
+}
 
 /* The pages in flight between reading and the pages mode (pages/flight.ts, DSN-119): over both
    modes' pages, under the glass, never in the way of a pointer. */
@@ -111,6 +162,13 @@
 }
 .placed {
   position: absolute;
+}
+/* Working after a press (a file opening, a save): it keeps the solid button's pressed look
+   (pieces.module.css) until the work has ended (DSN-126). */
+.app .placed[aria-busy='true'][data-button] {
+  transform: scale(0.97);
+  filter: brightness(0.88);
+  cursor: progress;
 }
 /* "Saved" in Save's place: a state on glass, in the secondary ink the page pill's "/ 8" has. */
 .saved:is(button) {
@@ -194,6 +252,11 @@
 .meta > span:last-child {
   min-width: 88px;
   text-align: end;
+}
+/* The row whose file is opening keeps the pressed wash until it is open (DSN-126). */
+.row[aria-busy='true'] {
+  background: var(--press);
+  cursor: progress;
 }
 @media (hover: hover) and (pointer: fine) {
   button.row:hover,

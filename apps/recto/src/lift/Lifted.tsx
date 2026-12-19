@@ -13,10 +13,14 @@
  * - **What lay over it**, for an image object: the page's later content, on the page's own
  *   pixels, shown only within the box, so text over an image stays over it as it moves.
  * - The owner keeps it shown from the first move until the drop has painted (`whenPainted`).
+ * - **The page as it was** (`still`), under all of it, while an undo or a redo carries the thing
+ *   from its old place to its new one (DSN-128): the page's next paint draws it at the new
+ *   place, which must not show before the thing arrives there.
  */
 import type { Box } from '@pdf-editor/app-core/viewer';
 import { type ReactNode, useLayoutEffect, useRef } from 'react';
 
+import type { Shot } from './lift';
 import styles from './lift.module.css';
 import type { Lift } from './useLift';
 
@@ -31,31 +35,68 @@ export interface LiftedProps {
   readonly multiply?: boolean;
   /** The thing as its owner draws it, instead of its render. */
   readonly drawn?: ReactNode;
+  /** The page as it was, held under it all (an undo or a redo carrying the thing). */
+  readonly still?: readonly Shot[] | undefined;
+  /** How much the thing shows (it fades in at its new place under reduced motion). */
+  readonly shows?: number | undefined;
 }
 
-export function Lifted({ lift, from, at, dpr, multiply = false, drawn }: LiftedProps) {
+export function Lifted({
+  lift,
+  from,
+  at,
+  dpr,
+  multiply = false,
+  drawn,
+  still,
+  shows = 1,
+}: LiftedProps) {
   const under = lift?.under ?? null;
+  const thing =
+    drawn ??
+    (lift?.alone ? <Thing source={lift.alone} box={at} dpr={dpr} multiply={multiply} /> : null);
   return (
     <>
+      {still ? (
+        <div className={styles.under} data-lift-hold="" style={{ inset: 0 }}>
+          {still.map((shot) => (
+            <Under
+              key={`${shot.box.left} ${shot.box.top}`}
+              canvas={shot.canvas}
+              box={shot.box}
+              still
+            />
+          ))}
+        </div>
+      ) : null}
       {under === 'veil' ? (
         <div className={styles.veil} data-lift-veil="" style={from} />
       ) : under !== null ? (
         <Under canvas={under.canvas} box={under.box} />
       ) : null}
-      {drawn ??
-        (lift?.alone ? <Thing source={lift.alone} box={at} dpr={dpr} multiply={multiply} /> : null)}
+      {shows === 1 ? thing : <div style={{ opacity: shows }}>{thing}</div>}
       {lift?.over ? <Over canvas={lift.over.canvas} box={lift.over.box} at={at} /> : null}
     </>
   );
 }
 
-/** The page without the thing, its prepared canvas laid at its box. */
-function Under({ canvas, box }: { readonly canvas: HTMLCanvasElement; readonly box: Box }) {
+/** The page without the thing (or a copy of the page, `still`), its canvas laid at its box. */
+function Under({
+  canvas,
+  box,
+  still = false,
+}: {
+  readonly canvas: HTMLCanvasElement;
+  readonly box: Box;
+  readonly still?: boolean;
+}) {
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     host.current?.replaceChildren(canvas);
   }, [canvas]);
-  return <div ref={host} className={styles.under} data-lift-under="" style={box} />;
+  return (
+    <div ref={host} className={styles.under} data-lift-under={still ? undefined : ''} style={box} />
+  );
 }
 
 /** What the page paints over the thing, shown only within `at`. */

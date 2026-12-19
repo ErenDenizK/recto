@@ -142,6 +142,8 @@ export const MENU = {
   liftFrom: 0.25,
   liftTo: 0.6,
   sideFrom: 0.55,
+  /** Ours: opening, the menu's scale leads its spring by this exponent (DSN-129). */
+  openLead: 4,
 } as const;
 
 /**

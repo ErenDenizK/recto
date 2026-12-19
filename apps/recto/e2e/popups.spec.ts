@@ -185,6 +185,129 @@ test('the more menu comes in and goes on the popups’ way, shown until it has g
   expect(seen?.removed ?? 0).toBeGreaterThanOrEqual(seen?.exit?.done ?? Infinity);
 });
 
+test('the more menu opens as one object: readable by its fade’s end, no label cut by the glass', async ({
+  page,
+}) => {
+  await openSample(page);
+  await still(page);
+  // Each frame from the click: the menu's glass as drawn, the piece it opens from, the content's
+  // opacity and the clock of its fade, and each row label's box.
+  await page.evaluate(() => {
+    interface Frame {
+      clock: number | null;
+      opacity: number;
+      glass: { l: number; t: number; r: number; b: number } | null;
+      piece: number;
+      labels: { l: number; t: number; r: number; b: number }[];
+      scale: number;
+    }
+    const w = window as unknown as { __menu: Frame[]; __on: boolean };
+    w.__menu = [];
+    w.__on = true;
+    const stage = document.querySelector<
+      HTMLElement & {
+        inspect?: { shapes(): Record<string, { cx: number; cy: number; hw: number; hh: number }> };
+      }
+    >('[data-stage="app"]');
+    const frame = () => {
+      const popup = document.querySelector<HTMLElement>('[data-piece="menu"]');
+      const s = stage?.inspect?.shapes().menu;
+      if (popup) {
+        const timing = popup.getAnimations()[0]?.effect?.getComputedTiming();
+        const r = popup.getBoundingClientRect();
+        w.__menu.push({
+          clock:
+            timing?.localTime === null || timing?.localTime === undefined
+              ? null
+              : Number(timing.localTime),
+          opacity: Number(getComputedStyle(popup).opacity),
+          glass: s ? { l: s.cx - s.hw, t: s.cy - s.hh, r: s.cx + s.hw, b: s.cy + s.hh } : null,
+          piece:
+            document.querySelector('[data-piece="cluster"]')?.getBoundingClientRect().bottom ?? 0,
+          labels: [...popup.querySelectorAll('[data-row] > span')].map((el) => {
+            const b = el.getBoundingClientRect();
+            return { l: b.left, t: b.top, r: b.right, b: b.bottom };
+          }),
+          scale: r.width / popup.offsetWidth,
+        });
+      }
+      if (w.__on) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  await button(page, 'More').click();
+  await expect(menu(page)).toHaveCSS('opacity', '1');
+  await still(page);
+  const frames = await page.evaluate(() => {
+    const w = window as unknown as {
+      __menu: {
+        clock: number | null;
+        opacity: number;
+        glass: { l: number; t: number; r: number; b: number } | null;
+        piece: number;
+        labels: { l: number; t: number; r: number; b: number }[];
+        scale: number;
+      }[];
+      __on: boolean;
+    };
+    w.__on = false;
+    return w.__menu;
+  });
+  expect(frames.filter((f) => f.glass).length).toBeGreaterThan(2);
+  for (const f of frames) {
+    const at = `frame at ${f.clock === null ? 'no clock' : `${Math.round(f.clock)} ms`}`;
+    if (!f.glass) continue;
+    // Glass out of its piece carries content.
+    if (f.glass.b > f.piece + 1) expect(f.opacity, `${at}: content`).toBeGreaterThan(0);
+    // Each label lies within the glass: the glass never cuts one.
+    for (const l of f.labels) {
+      expect(l.l, `${at}: label left`).toBeGreaterThanOrEqual(f.glass.l - 1);
+      expect(l.r, `${at}: label right`).toBeLessThanOrEqual(f.glass.r + 1);
+      expect(l.b, `${at}: label bottom`).toBeLessThanOrEqual(f.glass.b + 1);
+    }
+    // Once its fade has run (`--pop-in`), it is readable: opaque and near its size.
+    if (f.clock === null || f.clock >= POP.in) {
+      expect(f.opacity, `${at}: opacity`).toBe(1);
+      expect(f.scale, `${at}: scale`).toBeGreaterThan(0.9);
+    }
+  }
+});
+
+test('focus a closing menu gives back to its control shows no tooltip; a key that moves focus does', async ({
+  page,
+}) => {
+  await openSample(page);
+  // Every tooltip that comes, from here on.
+  await page.evaluate(() => {
+    const w = window as unknown as { __tips: string[] };
+    w.__tips = [];
+    new MutationObserver((records) => {
+      for (const r of records)
+        for (const n of r.addedNodes)
+          if (n instanceof Element && n.querySelector('[data-tip]'))
+            w.__tips.push(n.textContent ?? '');
+    }).observe(document.body, { subtree: true, childList: true });
+  });
+  const tips = () => page.evaluate(() => (window as unknown as { __tips: string[] }).__tips);
+  await button(page, 'More').click();
+  await expect(menu(page)).toHaveCSS('opacity', '1');
+  // The pointer goes away, so only focus could bring a tooltip.
+  await page.mouse.move(700, 600);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Escape');
+  await expect(menu(page)).toHaveCount(0);
+  await expect(button(page, 'More')).toBeFocused();
+  // Focus is back and two frames have run: a tooltip on focus opens in the focus's own task.
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+  expect(await tips()).toEqual([]);
+  // An arrow moves focus along the piece: that focus shows its label.
+  await page.keyboard.press('ArrowLeft');
+  await expect(button(page, 'Find')).toBeFocused();
+  await expect(page.locator('[data-tip]')).toHaveText('Find');
+});
+
 test('the sign card grows in and out, on screen until it has gone', async ({ page }) => {
   await watchPopups(page, { card: '[data-sign-card]' });
   await openSample(page);

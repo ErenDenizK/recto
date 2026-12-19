@@ -264,7 +264,11 @@ export function Stage({
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
+    // The pointers drawing a stroke: the light holds still under them until they lift, so the
+    // stroke's frames draw its ink and no glass (DSN-129).
+    const strokes = new Set<number>();
     const move = (e: PointerEvent) => {
+      if (strokes.has(e.pointerId)) return;
       if (e.pointerType !== 'mouse') {
         loop.pointer.leave(e.type === 'pointerdown');
       } else {
@@ -273,33 +277,53 @@ export function Stage({
       }
       loop.wake();
     };
-    const leave = () => {
+    const leave = (e: PointerEvent) => {
+      if (strokes.has(e.pointerId)) return;
       loop.pointer.leave();
       loop.wake();
     };
     // A press that starts a stroke on a page (pen, highlighter, eraser, a shape's drag) ends
-    // every piece's motion at once, as it puts the light out: the stroke's first frames draw its
-    // ink, not the glass of a pill still turning (DSN-119).
+    // every piece's motion at once: the stroke's first frames draw its ink, not the glass of a
+    // pill still turning (DSN-119). The light stays as it is until the stroke ends, then follows
+    // the mouse or goes out, so a stage at rest draws no glass in the stroke at all (DSN-129).
     const press = (e: PointerEvent) => {
       if (
         !(e.target instanceof Element && e.target.closest('[data-mark-layer], [data-shapes-layer]'))
-      )
+      ) {
+        // A lift that never came (outside the window) does not hold the light any longer.
+        strokes.delete(e.pointerId);
         return;
+      }
+      strokes.add(e.pointerId);
       loop.finish();
       // The controls' own transitions end with it (a tool's ink still taking its colour, DSN-123).
       for (const a of el.getAnimations({ subtree: true })) {
         if (a.effect?.getComputedTiming().endTime !== Infinity) a.finish();
       }
     };
+    // The stroke ended: the mouse's light comes to where it is, another pointer's goes at once.
+    const lift = (e: PointerEvent) => {
+      if (!strokes.delete(e.pointerId)) return;
+      if (e.pointerType === 'mouse') move(e);
+      else {
+        loop.pointer.leave(true);
+        loop.wake();
+      }
+    };
     el.addEventListener('pointerdown', press, { capture: true, passive: true });
     el.addEventListener('pointermove', move, { passive: true });
     el.addEventListener('pointerdown', move, { passive: true });
     el.addEventListener('pointerleave', leave);
+    // On the window: a stroke can end outside the stage.
+    window.addEventListener('pointerup', lift, { passive: true });
+    window.addEventListener('pointercancel', lift, { passive: true });
     return () => {
       el.removeEventListener('pointerdown', press, { capture: true });
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerdown', move);
       el.removeEventListener('pointerleave', leave);
+      window.removeEventListener('pointerup', lift);
+      window.removeEventListener('pointercancel', lift);
     };
   }, [loop]);
 

@@ -132,6 +132,99 @@ test('an edit comes back after a reload, and the saved file holds it', async ({ 
   await expect(heading(page)).toHaveAccessibleName('Edit text: Working with PDF Fixtures ok');
 });
 
+test('Save shows from the frame after the press that it works, until the save has ended', async ({
+  page,
+}) => {
+  // A save picker whose file takes as long as the test says: the write ends on `__finishSave()`.
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>;
+    let bytes = new Uint8Array();
+    const handle = {
+      kind: 'file',
+      name: 'saved.pdf',
+      getFile: () => Promise.resolve(new File([bytes], 'saved.pdf', { type: 'application/pdf' })),
+      createWritable: () => {
+        const parts: Uint8Array[] = [];
+        return Promise.resolve({
+          write: (data: Uint8Array) => {
+            parts.push(new Uint8Array(data));
+            return Promise.resolve();
+          },
+          close: () =>
+            new Promise<void>((resolve) => {
+              w.__finishSave = () => {
+                const all = new Uint8Array(parts.reduce((n, p) => n + p.byteLength, 0));
+                let at = 0;
+                for (const p of parts) {
+                  all.set(p, at);
+                  at += p.byteLength;
+                }
+                bytes = all;
+                resolve();
+              };
+            }),
+          abort: () => Promise.resolve(),
+        });
+      },
+    };
+    w.showSaveFilePicker = () => Promise.resolve(handle);
+  });
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Open the sample' }).waitFor();
+  await drop(page, 'markdown-source.pdf', readFileSync(FIXTURE));
+  // A change to save: the first page turned in the pages mode.
+  await page.getByRole('button', { name: 'Pages', exact: true }).click();
+  await page.locator('[role="option"][aria-posinset="1"]').click();
+  await page.getByRole('button', { name: 'Rotate', exact: true }).click();
+  await expect(saveButton(page)).toHaveText('Save');
+
+  // Each frame from the press: whether it has been pressed, and the button's state and look.
+  await page.evaluate(() => {
+    const w = window as unknown as { __frames: unknown[]; __sampling: boolean; __pressed: boolean };
+    w.__frames = [];
+    w.__sampling = true;
+    w.__pressed = false;
+    window.addEventListener('click', () => (w.__pressed = true), { capture: true, once: true });
+    const frame = () => {
+      const button = document.querySelector<HTMLElement>('[data-button]');
+      w.__frames.push({
+        pressed: w.__pressed,
+        text: button?.textContent ?? null,
+        busy: button?.getAttribute('aria-busy') === 'true',
+      });
+      if (w.__sampling) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  await saveButton(page).click();
+  await page.waitForFunction(
+    () => typeof (window as { __finishSave?: unknown }).__finishSave === 'function',
+  );
+  // It keeps its pressed look while the file is written: the transform and darkening of a press.
+  await expect(saveButton(page)).toHaveAttribute('aria-busy', 'true');
+  const look = await saveButton(page).evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { cursor: style.cursor, filter: style.filter };
+  });
+  expect(look.cursor).toBe('progress');
+  await expect
+    .poll(() => saveButton(page).evaluate((el) => getComputedStyle(el).filter))
+    .toBe('brightness(0.88)');
+  await page.evaluate(() => (window as unknown as { __finishSave: () => void }).__finishSave());
+  await expect(saveButton(page)).toHaveText('Saved');
+  const frames = await page.evaluate(() => {
+    const w = window as unknown as {
+      __frames: { pressed: boolean; text: string | null; busy: boolean }[];
+      __sampling: boolean;
+    };
+    w.__sampling = false;
+    return w.__frames.filter((f) => f.pressed);
+  });
+  // From the first frame after the press it is busy, and stays so until it reads Saved.
+  expect(frames[0]?.busy).toBe(true);
+  for (const f of frames.filter((f) => f.text === 'Save')) expect(f.busy).toBe(true);
+});
+
 /** The page grid's page ids in order. */
 async function pageOrder(page: Page): Promise<string[]> {
   await page.getByRole('button', { name: 'Pages', exact: true }).click();
@@ -223,7 +316,7 @@ test('forget everything leaves the first launch and nothing of ours', async ({ p
   await openMenu(page);
   await page.getByRole('menuitem', { name: 'Forget everything' }).click();
   const card = page.getByRole('form', { name: 'Forget everything on this device?' });
-  await expect(card).toContainText('Open documents close.');
+  await expect(card).toContainText('cannot be undone');
   // The careful answer has the focus; Escape keeps everything.
   await expect(card.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await page.keyboard.press('Escape');

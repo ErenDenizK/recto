@@ -118,7 +118,7 @@
   "menu_system": "Cihazla aynı",
   "menu_forget": "Her şeyi unut",
   "menu_forget_title": "Bu cihazdaki her şey unutulsun mu?",
-  "menu_forget_text": "Kaydedilmemiş değişiklikleriniz, son dosyalarınız, kayıtlı imzalarınız, okuma konumlarınız ve ayarlarınız silinir. Açık belgeler kapanır. Dosyalarınız olduğu gibi kalır.",
+  "menu_forget_text": "Kaydedilmemiş değişiklikler, son dosyalar, imzalar ve ayarlar silinir; bu geri alınamaz.",
   "menu_forget_confirm": "Unut",
   "menu_forget_cancel": "Vazgeç",
   "pages_selection": "Seçili sayfalar",

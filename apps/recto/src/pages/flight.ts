@@ -317,7 +317,12 @@ function fly(
   notePainted(seat.pixels);
   flying.set(index, copy);
   target.style.visibility = 'hidden';
-  if (at.number) at.number.style.opacity = '0';
+  // Hidden at once: the number's own opacity transition would fade it out where it stands, a
+  // lone number beside the page still on its way (DSN-129).
+  if (at.number) {
+    at.number.style.transition = 'none';
+    at.number.style.opacity = '0';
+  }
 
   const options = { spring: FLY, delay, keep: true } as const;
   const move = animateStyle(copy, 'translate', [from.left, from.top], [to.left, to.top], options);
@@ -351,7 +356,10 @@ function fly(
     observer.disconnect();
     window.clearTimeout(timer);
     target.style.removeProperty('visibility');
-    if (at.number) at.number.style.removeProperty('opacity');
+    if (at.number) {
+      at.number.style.removeProperty('opacity');
+      at.number.style.removeProperty('transition');
+    }
     unregister();
     copy.remove();
     if (flying.get(index) === copy) flying.delete(index);
@@ -362,6 +370,7 @@ function fly(
     target.style.removeProperty('visibility');
     if (at.number) {
       at.number.style.removeProperty('opacity');
+      at.number.style.removeProperty('transition');
       started(animateStyle(at.number, 'opacity', 0, 1, { spring: FADE }));
     }
     // The copy stays over the sheet until the sheet holds pixels of its own.

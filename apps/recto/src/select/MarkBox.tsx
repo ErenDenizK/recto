@@ -14,10 +14,19 @@
  *   stays where it was dropped until the page has painted the change, so nothing jumps back.
  * - **A tap** on the box (a press that did not drag) is `onTap`'s: the text box tool opens the
  *   box's text again.
+ * - **A shape** is kept whole on its page while it is moved or sized (its ends, for a line), as
+ *   a line's end already was: the page would clip what lies past it (DSN-128).
+ * - **Undo and redo** (DSN-128). When the page changes under the selected mark and nothing here
+ *   moved it, the page is held as it was (`stillOf`) with the mark lifted off it, and once the
+ *   page lists the mark again, the mark and its box travel from where they were to its new place
+ *   on the pages' spring; the held page goes once the mark has arrived and the page has painted
+ *   it there, so no frame shows it in both places. Under reduced motion it fades in at its new
+ *   place instead. A press or a key that moves it ends the travel where it is going.
  */
 import { cssBoxToUser } from '@pdf-editor/app-core/annotations';
 import { getEngineService } from '@pdf-editor/app-core/engine';
-import { moveBox, nudgeOffset } from '@pdf-editor/app-core/images';
+import { boxChanged, moveBox, nudgeOffset } from '@pdf-editor/app-core/images';
+import { animate, type Motion, reducedMotion, spring } from '@pdf-editor/app-core/motion';
 import type { Box, PageFrame } from '@pdf-editor/app-core/viewer';
 import type { SourceId } from '@pdf-editor/app-core/workspace';
 import type { Annotation } from '@pdf-editor/engine';
@@ -25,20 +34,31 @@ import {
   type KeyboardEvent,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
+import { flushSync } from 'react-dom';
 
 import { cssBox } from '../edit/geometry';
 import { type Ends, type Grab, SelectionBox } from '../edit/SelectionBox';
-import { keepCentreIn, userOffset } from '../edit/selection';
+import { keepCentreIn, keepWholeIn, userOffset } from '../edit/selection';
 import { m } from '../i18n';
+import { type Shot, stillOf } from '../lift/lift';
 import { Lifted } from '../lift/Lifted';
+import type { Lift } from '../lift/useLift';
 import { useMove } from '../lift/useMove';
+import { whenPainted } from '../mark/draw';
 import { lineEnds, withEnds } from '../shapes/outline';
 import { type MarkKind, sizingOf } from './kinds';
 import { deleteSelected, deselectMark, nudgeSelected, type Rect } from './state';
+
+/** The pages' spring (`pages/motion.ts`): a mark carried by an undo travels on it. */
+const TRAVEL = spring(0.45);
+/** A hold the page's listing never answers lets go after this long (ms). */
+const HOLD_MAX_MS = 2000;
+
 const ARROWS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
 const KEYS =
   'ArrowLeft ArrowRight ArrowUp ArrowDown Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown Delete Backspace Escape';
@@ -80,6 +100,40 @@ export interface MarkBoxProps {
   readonly onTap?: () => void;
 }
 
+/** The page held while an undo or a redo carries the selected mark (DSN-128). */
+interface Hold {
+  /** Where the mark was shown when the page changed, and its renders then. */
+  readonly from: Box;
+  readonly lift: Lift;
+  /** The page as it was. */
+  readonly still: readonly Shot[];
+  /** The mark as it was: the page's listing gives a new one. */
+  readonly mark: Annotation;
+  /** The page has painted the change; the mark has arrived at its new place. */
+  readonly painted: boolean;
+  readonly landed: boolean;
+}
+
+/**
+ * What a shape's box may cover for the whole shape to stay on `page` (DSN-128): the page itself,
+ * or for a line, whose box reaches past its ends, the page grown by that reach.
+ */
+function shapeLimit(page: Box, box: Box, ends: Ends | undefined): Box {
+  if (!ends) return page;
+  const [a, b] = ends;
+  const before = { x: Math.min(a.x, b.x) - box.left, y: Math.min(a.y, b.y) - box.top };
+  const after = {
+    x: box.left + box.width - Math.max(a.x, b.x),
+    y: box.top + box.height - Math.max(a.y, b.y),
+  };
+  return {
+    left: page.left - before.x,
+    top: page.top - before.y,
+    width: page.width + before.x + after.x,
+    height: page.height + before.y + after.y,
+  };
+}
+
 export function MarkBox({
   source,
   index,
@@ -111,6 +165,10 @@ export function MarkBox({
   );
   /** The ends the drag under way gives the line (none: it moves or sizes as a box). */
   const pulling = useRef<Ends | null>(null);
+  const sheetOf = () =>
+    anchor.current?.parentElement?.parentElement?.querySelector(
+      `[data-page-index="${pageIndex}"]`,
+    ) ?? null;
   const move = useMove({
     id: mark.id,
     spec: {
@@ -125,10 +183,7 @@ export function MarkBox({
     frame,
     page,
     dpr,
-    sheet: () =>
-      anchor.current?.parentElement?.parentElement?.querySelector(
-        `[data-page-index="${pageIndex}"]`,
-      ) ?? null,
+    sheet: sheetOf,
     shape: (to) => (reflow && to.width !== base.width ? reflow(to) : to),
     commit: (box, from) => {
       if (from) return nudgeSelected(userOffset(frame, from, box));
@@ -144,6 +199,114 @@ export function MarkBox({
     },
   });
   const { live, cancel, drop } = move;
+  // A shape is kept whole on its page; anything else keeps its centre there.
+  const within =
+    kind === 'shape'
+      ? shapeLimit(page, base, sizing === 'ends' ? lineEnds(frame, mark) : undefined)
+      : undefined;
+
+  // Undo and redo: the page held, the mark carried to its new place (DSN-128).
+  const [hold, setHold] = useState<Hold | null>(null);
+  const [travel, setTravel] = useState<{ readonly box: Box; readonly shows: number } | null>(null);
+  const carrying = useRef<Motion | Motion<readonly number[]> | null>(null);
+  const letGo = () => {
+    carrying.current?.stop();
+    carrying.current = null;
+    setHold(null);
+  };
+  /** The page has painted the change, or the mark has arrived: both, and the hold goes. */
+  const arrive = (part: 'painted' | 'landed') =>
+    setHold((h) => {
+      if (h === null) return h;
+      const next = { ...h, [part]: true };
+      return next.painted && next.landed ? null : next;
+    });
+  // The page lists the mark again where it was: nothing travels.
+  if (hold?.mark !== undefined && hold.mark !== mark && travel === null) {
+    if (!boxChanged(hold.from, base)) setHold(null);
+  }
+  // What the page's change finds when it comes (it is told outside React).
+  const now = useRef({ moving: false, lift: null as Lift | null, shown: base, mark, page, hold });
+  useLayoutEffect(() => {
+    now.current = {
+      moving: move.moving,
+      lift: move.lift,
+      shown: move.shown ?? base,
+      mark,
+      page,
+      hold,
+    };
+  });
+  const drawsItself = drawn !== undefined;
+  useEffect(() => {
+    let last = service.pageRevision(source, index);
+    return service.subscribeRevisions(() => {
+      const revision = service.pageRevision(source, index);
+      if (revision === last) return;
+      last = revision;
+      // A change made here (a drop, a nudge) lands as it does; so does one with no renders.
+      const at = now.current;
+      const lift = at.lift;
+      if (at.moving || at.hold !== null || lift?.under == null || lift.under === 'veil') return;
+      if (!drawsItself && lift.alone === null) return;
+      // Before the page paints again: what it shows now is held under the mark.
+      const still = stillOf(sheetOf(), at.page);
+      flushSync(() => {
+        setTravel(null);
+        setHold({ from: at.shown, lift, still, mark: at.mark, painted: false, landed: false });
+      });
+    });
+    // `sheetOf` reads the layer's element when the change comes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [service, source, index, drawsItself]);
+  // Held until the page has painted the change and the mark has arrived, at most HOLD_MAX_MS.
+  const held = hold?.still;
+  useEffect(() => {
+    if (held === undefined) return;
+    const stop = whenPainted(sheetOf(), () => arrive('painted'));
+    const timer = window.setTimeout(letGo, HOLD_MAX_MS);
+    return () => {
+      stop();
+      window.clearTimeout(timer);
+    };
+    // Once for each hold.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [held]);
+  useEffect(
+    () => () => {
+      carrying.current?.stop();
+    },
+    [],
+  );
+  // The page lists the mark again elsewhere: it travels from where it was to where it is now.
+  useLayoutEffect(() => {
+    if (hold === null || hold.mark === mark || hold.landed || carrying.current !== null) return;
+    const to = base;
+    const landed = () => {
+      carrying.current = null;
+      arrive('landed');
+    };
+    if (reducedMotion()) {
+      carrying.current = animate(0, 1, {
+        spring: TRAVEL,
+        fade: true,
+        onUpdate: (shows) => setTravel({ box: to, shows }),
+        onComplete: landed,
+      });
+      return;
+    }
+    const f = hold.from;
+    carrying.current = animate(
+      [f.left, f.top, f.width, f.height],
+      [to.left, to.top, to.width, to.height],
+      {
+        spring: TRAVEL,
+        onUpdate: ([left = 0, top = 0, width = 0, height = 0]) =>
+          setTravel({ box: { left, top, width, height }, shows: 1 }),
+        onComplete: landed,
+      },
+    );
+  });
 
   // A new selection takes the keyboard (arrows, Delete, Escape).
   useEffect(() => {
@@ -154,6 +317,8 @@ export function MarkBox({
 
   const follow = (to: Box, keys = false) => {
     dragged.current = true;
+    // A move ends an undo's travel: it goes on from where the mark is going.
+    if (hold !== null) letGo();
     move.follow(to, keys);
   };
 
@@ -176,7 +341,8 @@ export function MarkBox({
     if (live !== null && !live.keys) return;
     pulling.current = null;
     const from = move.shown ?? base;
-    follow(keepCentreIn(moveBox(from, offset.dx, offset.dy), page), true);
+    const to = moveBox(from, offset.dx, offset.dy);
+    follow(within ? keepWholeIn(to, within) : keepCentreIn(to, page), true);
   };
   // A nudge is one change for each press, however long the key is held.
   const onKeyUp = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -186,7 +352,10 @@ export function MarkBox({
     if (live?.keys) drop(live.box);
   };
 
-  const shown = move.shown ?? base;
+  const shown = hold !== null ? (travel?.box ?? hold.from) : (move.shown ?? base);
+  const lift = move.lift;
+  const lifted =
+    lift !== null && lift.under !== null && lift.under !== 'veil' && (drawsItself || !!lift.alone);
   // A line's ends: as the drag of one left them, else where the mark has them, with the box.
   const pulledEnds = move.moving && pulled?.of === mark ? pulled.ends : undefined;
   const ends =
@@ -200,7 +369,18 @@ export function MarkBox({
   return (
     <>
       <span ref={anchor} hidden />
-      {move.moving && move.from ? (
+      {hold !== null ? (
+        <Lifted
+          lift={hold.lift}
+          from={hold.from}
+          at={shown}
+          dpr={dpr}
+          multiply={kind === 'highlighter'}
+          drawn={drawn?.(shown)}
+          still={hold.still}
+          shows={travel?.shows ?? 1}
+        />
+      ) : move.moving && move.from ? (
         <Lifted
           lift={move.lift}
           from={move.from}
@@ -213,6 +393,7 @@ export function MarkBox({
       <SelectionBox
         box={shown}
         limit={page}
+        within={within}
         grab={grab}
         corners={sizing === 'ratio'}
         ends={ends}
@@ -222,6 +403,7 @@ export function MarkBox({
         aria-label={m.select_selected()}
         aria-keyshortcuts={KEYS}
         data-edit-anchor=""
+        data-lifted={lifted ? '' : undefined}
         data-mark-kind={kind}
         data-sizing={sizing}
         data-mark-rect={[mark.rect.x, mark.rect.y, mark.rect.width, mark.rect.height]
