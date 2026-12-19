@@ -43,8 +43,8 @@ export class PointerLight {
 
   /**
    * The pointer left the stage, or another pointer came: the light goes. `now` when a pen or a
-   * finger pressed: the light goes at once, so the glass is drawn once and not on each of the
-   * stroke's first frames.
+   * finger pressed, or lifted from a stroke: the light goes at once, so the glass is drawn once
+   * and not on each frame of a fade (a stroke's own frames draw none, DSN-129).
    */
   leave(now = false): void {
     this.present.target = 0;

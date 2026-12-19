@@ -27,7 +27,16 @@ import type { GlassGroup, Tone } from './shapes';
 
 export type { GroundSource, PageSource } from './renderer';
 export type { GlassGroup, GlassShape, Shape, Tone } from './shapes';
-export { budNeck, flyoutShape, meltGroup, menuShape, shapeOf, smooth, swellScale } from './shapes';
+export {
+  budNeck,
+  flyoutShape,
+  meltGroup,
+  menuOpening,
+  menuShape,
+  shapeOf,
+  smooth,
+  swellScale,
+} from './shapes';
 export { BUD, FROST, HOVER, LIGHT, MENU, OPTICS, POP, SPRINGS } from './look';
 export { PointerLight } from './pointer';
 export { SHADOW_REACH } from './shader';

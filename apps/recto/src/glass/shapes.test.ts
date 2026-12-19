@@ -10,6 +10,7 @@ import {
   gap,
   type GlassShape,
   meltGroup,
+  menuOpening,
   menuShape,
   type Shape,
   shapeOf,
@@ -172,5 +173,37 @@ describe('menuShape', () => {
       expect(m.cx + m.hw).toBeLessThanOrEqual(menu.cx + menu.hw + 1e-9);
       expect(m.r).toBeLessThanOrEqual(Math.min(m.hw, m.hh) + 1e-9);
     }
+  });
+});
+
+describe('menuOpening', () => {
+  const button = shapeOf({ x: 1300, y: 20, w: 40, h: 40 });
+  const menu = { ...shapeOf({ x: 1104, y: 72, w: 240, h: 189 }), r: 24 };
+
+  test('starts within its button and ends as its menu', () => {
+    const start = menuOpening(0, button, menu).shape;
+    expect(start.cy + start.hh).toBeLessThanOrEqual(button.cy + button.hh + 1e-9);
+    expect(start.hw).toBeLessThanOrEqual(button.hw);
+    close(menuOpening(1, button, menu).shape, menu);
+    expect(menuOpening(1, button, menu).s).toBe(1);
+  });
+
+  test('is the menu scaled by s about the button, so content scaled the same fits it', () => {
+    let last = 0;
+    for (let p = 0; p <= 1.0001; p += 0.05) {
+      const { shape, s } = menuOpening(p, button, menu);
+      expect(s).toBeGreaterThan(last);
+      last = s;
+      const left = button.cx + (menu.cx - menu.hw - button.cx) * s;
+      const top = button.cy + (menu.cy - menu.hh - button.cy) * s;
+      expect(shape.cx - shape.hw).toBeCloseTo(left, 9);
+      expect(shape.cy - shape.hh).toBeCloseTo(top, 9);
+      expect(shape.hw * 2).toBeCloseTo(menu.hw * 2 * s, 9);
+      expect(shape.r).toBeLessThanOrEqual(Math.min(shape.hw, shape.hh) + 1e-9);
+    }
+  });
+
+  test('leads its spring: past nine tenths of its size at six tenths of the way', () => {
+    expect(menuOpening(0.6, button, menu).s).toBeGreaterThan(0.9);
   });
 });

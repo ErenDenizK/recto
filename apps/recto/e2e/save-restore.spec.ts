@@ -316,7 +316,7 @@ test('forget everything leaves the first launch and nothing of ours', async ({ p
   await openMenu(page);
   await page.getByRole('menuitem', { name: 'Forget everything' }).click();
   const card = page.getByRole('form', { name: 'Forget everything on this device?' });
-  await expect(card).toContainText('Open documents close.');
+  await expect(card).toContainText('cannot be undone');
   // The careful answer has the focus; Escape keeps everything.
   await expect(card.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await page.keyboard.press('Escape');

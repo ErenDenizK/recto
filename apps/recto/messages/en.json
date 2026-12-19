@@ -118,7 +118,7 @@
   "menu_system": "Same as this device",
   "menu_forget": "Forget everything",
   "menu_forget_title": "Forget everything on this device?",
-  "menu_forget_text": "Your unsaved changes, recent files, saved signatures, reading positions and settings are removed. Open documents close. Your files stay as they are.",
+  "menu_forget_text": "Unsaved changes, recent files, signatures and settings are deleted, and this cannot be undone.",
   "menu_forget_confirm": "Forget",
   "menu_forget_cancel": "Cancel",
   "pages_selection": "Selected pages",
