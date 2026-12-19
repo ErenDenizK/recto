@@ -244,6 +244,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-124](decisions/design.md) | Rail in the next frame, code behind it; press outlines at once, early keys kept; refusal only when pressed | In force | 2026-12-18 |
 | [DSN-125](decisions/design.md) | Pages move like sheets: lift, land, turn, copies take off, leavers fade; Escape returns to the page it opened on | In force | 2026-12-18 |
 | [DSN-127](decisions/design.md) | Print shows a counted, cancellable line; Enter waits for a replay; find hits keep to their line; sign hint neutral | In force | 2026-12-18 |
+| [DSN-126](decisions/design.md) | Open, close, zoom as one motion: press held, screens fade over, pages fade in drawn, readout per frame | In force | 2026-12-18 |
 | [DSN-128](decisions/design.md) | Selection pill stands beside the selection; undo carries a mark; pressed paragraph looks pressed; shapes kept on page | In force | 2026-12-19 |
 
 ## Motion
