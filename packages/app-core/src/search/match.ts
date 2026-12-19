@@ -11,7 +11,9 @@
  *   did; a word hyphenated across lines is not found under its whole spelling (nor was it).
  * - **Rectangles.** A match takes the boxes of the glyphs it covers, joined per visual row
  *   (`assignRows`): one rectangle per row it touches, in unrotated user space as the engine
- *   reports glyphs, as the engine's hits were.
+ *   reports glyphs, as the engine's hits were. PDFium's glyph boxes run from the font's ascent
+ *   to its descent, rounded out to whole points, so on tightly set lines they reach into the
+ *   line beside; a row of a hit gives way to them (`keepToLine`, DSN-127).
  */
 import type { Rect } from '@pdf-editor/document-model';
 
@@ -110,6 +112,8 @@ export function pageMatches(
       else pieces.push({ r, from: offset, to: offset });
     }
     const rects: Rect[] = [];
+    /** Whether each rectangle is a row of horizontal text. */
+    const across: boolean[] = [];
     let lastRow = -1;
     for (const { r, from, to } of pieces) {
       const run = runs[r];
@@ -126,10 +130,54 @@ export function pageMatches(
       const row = rows[r] ?? r;
       const previous = rects[rects.length - 1];
       if (previous && row === lastRow) rects[rects.length - 1] = unionRect(previous, box);
-      else rects.push(box);
+      else {
+        rects.push(box);
+        across.push(horizontal(run));
+      }
       lastRow = row;
     }
-    if (rects.length > 0) out.push(rects);
+    if (rects.length > 0)
+      out.push(rects.map((rect, i) => (across[i] ? keepToLine(rect, runs) : rect)));
   }
   return out;
+}
+
+/** Whether a run reads across the page (its glyphs move further in x than in y). */
+function horizontal(run: PageRun): boolean {
+  const first = run.glyphs[0]?.rect;
+  const last = run.glyphs[run.glyphs.length - 1]?.rect;
+  if (!first || !last || first === last) return true;
+  return Math.abs(last.x - first.x) >= Math.abs(last.y - first.y);
+}
+
+/** How much of the smaller of two bands they share, 0 to 1. */
+function shared(a0: number, a1: number, b0: number, b1: number): number {
+  const smaller = Math.min(a1 - a0, b1 - b0);
+  return smaller <= 0 ? 0 : Math.max(0, Math.min(a1, b1) - Math.max(a0, b0)) / smaller;
+}
+
+/**
+ * A row of a hit, kept off the lines above and below it (DSN-127): a glyph it overlaps across
+ * but shares less than half its height with is on another line (as `assignRows` tells rows
+ * apart), and the row ends where that glyph's box begins. Glyphs of its own line, and those it
+ * does not reach, change nothing.
+ */
+function keepToLine(rect: Rect, runs: readonly PageRun[]): Rect {
+  const top = rect.y + rect.height;
+  const middle = rect.y + rect.height / 2;
+  const right = rect.x + rect.width;
+  let lo = rect.y;
+  let hi = top;
+  const reaches = (box: Rect) =>
+    box.x < right && box.x + box.width > rect.x && box.y < top && box.y + box.height > rect.y;
+  for (const run of runs) {
+    if (!reaches(run.rect)) continue;
+    for (const { rect: box } of run.glyphs) {
+      if (box.width <= 0 || box.height <= 0 || !reaches(box)) continue;
+      if (shared(rect.y, top, box.y, box.y + box.height) >= 0.5) continue;
+      if (box.y + box.height / 2 > middle) hi = Math.min(hi, box.y);
+      else lo = Math.max(lo, box.y + box.height);
+    }
+  }
+  return hi > lo ? { x: rect.x, y: lo, width: rect.width, height: hi - lo } : rect;
 }
