@@ -37,6 +37,12 @@
 .reader :global([data-page-index]:has(> canvas[data-layer='page'][data-state='placeholder'])) {
   opacity: 0.5;
 }
+/* By night half of a white sheet is a grey block on the sky; it waits fainter. */
+:global([data-theme='night'])
+  .reader
+  :global([data-page-index]:has(> canvas[data-layer='page'][data-state='placeholder'])) {
+  opacity: 0.12;
+}
 
 /* A screen as it comes and goes (DSN-126): the opening screen or the reading frame in the
    chrome (`.screen`), the pages in the backdrop (`.scene`). They fade over the popups' times
