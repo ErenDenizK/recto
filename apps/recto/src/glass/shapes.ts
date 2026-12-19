@@ -211,6 +211,31 @@ export function flyoutShape(
 }
 
 /**
+ * The menu opening at progress `p` (springs may overshoot; DSN-129): its own body scaled `s` about
+ * its button's centre, from a size that lies within the button to its own. The scale leads the
+ * spring (an ease-out of `MENU.openLead`), so the menu is near its size by the time its content
+ * has faded in, and its content is scaled by the same `s` about the same point: the glass never
+ * cuts a label. Closing keeps `menuShape`.
+ */
+export function menuOpening(p: number, button: Shape, menu: Shape): { shape: Shape; s: number } {
+  const s0 = Math.min(1, button.hh / Math.max(menu.cy + menu.hh - button.cy, 1));
+  const lead = p >= 1 ? p : 1 - (1 - Math.max(p, 0)) ** MENU.openLead;
+  const s = s0 + (1 - s0) * lead;
+  const hw = menu.hw * s;
+  const hh = menu.hh * s;
+  return {
+    shape: {
+      cx: button.cx + (menu.cx - button.cx) * s,
+      cy: button.cy + (menu.cy - button.cy) * s,
+      hw,
+      hh,
+      r: Math.min(lerp(button.r, menu.r, Math.min(lead, 1)), hw, hh),
+    },
+    s,
+  };
+}
+
+/**
  * A button growing into the menu below it at progress `p` (springs may overshoot), after MENU:
  * one shape whose edges each run their own ease. The near edge leads, so a column leaves the
  * button; its far edge follows; the side the menu reaches out to follows once the body is clear

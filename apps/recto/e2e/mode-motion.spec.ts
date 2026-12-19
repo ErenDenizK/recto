@@ -387,10 +387,10 @@ test('the rail slides in from its edge and back out, the glass on it in every fr
     expect(Math.abs((s.shapes.rail?.cx ?? 0) - (s.boxes.rail?.cx ?? 0))).toBeLessThanOrEqual(1);
     expect(Math.abs((s.shapes.rail?.cy ?? 0) - (s.boxes.rail?.cy ?? 0))).toBeLessThanOrEqual(1);
   }
-  // It comes from beyond the left edge: first drawn wholly off the stage, never at full size in
-  // place from nothing.
+  // It comes from beyond the left edge: first drawn crossing it (its glass shows once its icons
+  // do, DSN-129), never at full size in place from nothing.
   const first = drawn[0]?.shapes.rail;
-  expect((first?.cx ?? 0) + (first?.hw ?? 0)).toBeLessThanOrEqual(0);
+  expect((first?.cx ?? 0) - (first?.hw ?? 0)).toBeLessThan(0);
   const track = drawn.map((s) => ({ t: s.t, v: s.shapes.rail?.cx ?? 0 }));
   expectContinuous(track, OMEGA.dock, rest.cx - (first?.cx ?? 0));
 
@@ -449,6 +449,129 @@ test('the rail slides in from its edge and back out, the glass on it in every fr
   );
   expect(unseen.map(([name]) => name)).toEqual([]);
 });
+
+/** A frame of `sampleEdges`: per piece, whether its glass and whether one of its icons is in view. */
+interface EdgeFrame {
+  readonly t: number;
+  readonly glass: Record<string, boolean>;
+  readonly icons: Record<string, boolean>;
+  /** The glass's box and the icons' box in view, as read, for a failure's message. */
+  readonly seen: Record<string, string>;
+}
+
+/**
+ * Samples every frame until `act` has run and all is still: for each named piece (glass name →
+ * the element its icons are in), whether its drawn glass reaches into the stage by more than half
+ * a pixel and whether any of its icons (a control's icon or swatch) is in view at all.
+ */
+async function sampleEdges(
+  page: Page,
+  pieces: Record<string, string>,
+  act: () => Promise<void>,
+): Promise<EdgeFrame[]> {
+  await page.evaluate((pieces) => {
+    const stage = document.querySelector<
+      HTMLElement & { inspect?: { shapes(): Sample['shapes'] } }
+    >('[data-stage="app"]');
+    const w = window as unknown as { __edges: EdgeFrame[]; __sampling: boolean };
+    w.__edges = [];
+    w.__sampling = true;
+    const [W, H] = [innerWidth, innerHeight];
+    const frame = (t: number) => {
+      const shapes = stage?.inspect?.shapes() ?? {};
+      const glass: Record<string, boolean> = {};
+      const icons: Record<string, boolean> = {};
+      const seen: Record<string, string> = {};
+      for (const [name, selector] of Object.entries(pieces)) {
+        const s = shapes[name];
+        glass[name] =
+          s !== undefined &&
+          s.cx + s.hw > 0.5 &&
+          s.cx - s.hw < W - 0.5 &&
+          s.cy + s.hh > 0.5 &&
+          s.cy - s.hh < H - 0.5;
+        const boxes = [...document.querySelectorAll(`${selector} button > *`)].map((el) =>
+          el.getBoundingClientRect(),
+        );
+        icons[name] = boxes.some((r) => r.right > 0 && r.left < W && r.bottom > 0 && r.top < H);
+        const x = (v: number) => Math.round(v * 10) / 10;
+        seen[name] =
+          `glass ${s ? `${x(s.cx - s.hw)}..${x(s.cx + s.hw)}, ${x(s.cy - s.hh)}..${x(s.cy + s.hh)}` : 'none'}; icons ${boxes.length ? `${x(Math.min(...boxes.map((r) => r.left)))}..${x(Math.max(...boxes.map((r) => r.right)))}, ${x(Math.min(...boxes.map((r) => r.top)))}..${x(Math.max(...boxes.map((r) => r.bottom)))}` : 'none'}`;
+      }
+      w.__edges.push({ t, glass, icons, seen });
+      if (w.__sampling) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }, pieces);
+  await act();
+  await still(page);
+  return page.evaluate(() => {
+    const w = window as unknown as { __edges: EdgeFrame[]; __sampling: boolean };
+    w.__sampling = false;
+    return w.__edges;
+  });
+}
+
+for (const path of ['own canvases', 'direct canvas'] as const) {
+  test(`the rail and the bottom pill bring their glass and their icons in and out as one (${path})`, async ({
+    page,
+  }) => {
+    if (path === 'direct canvas') {
+      // A GPU's name for the renderer: the glass is shown on its one canvas (PF-35).
+      await page.addInitScript(() => {
+        const proto = WebGL2RenderingContext.prototype;
+        const get = Object.getOwnPropertyDescriptor(proto, 'getParameter')?.value as (
+          this: WebGL2RenderingContext,
+          name: GLenum,
+        ) => unknown;
+        proto.getParameter = function (this: WebGL2RenderingContext, name: GLenum): unknown {
+          return name === 0x9246 ? 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060)' : get.call(this, name);
+        } as typeof proto.getParameter;
+      });
+    }
+    await openSample(page);
+    // Software GL shows each group on a canvas of its own; a GPU's shows the one canvas.
+    if (path === 'own canvases') {
+      await expect(page.locator('canvas[data-glass-group]').first()).toBeAttached();
+    } else {
+      await expect(page.locator('canvas[data-glass-canvas]')).toBeVisible();
+      await expect(page.locator('canvas[data-glass-group]')).toHaveCount(0);
+    }
+    // The pen has a bottom-band pill, which comes back with the mode.
+    await button(page, 'Edit').click();
+    await page.locator('[data-piece="rail"] [data-tool="pen"]').click();
+    await expect(page.locator('[data-piece="mark"]')).toBeVisible();
+    await page.mouse.move(720, 450);
+    await button(page, 'Read').click();
+    await still(page);
+
+    const entering = await sampleEdges(
+      page,
+      { rail: '[data-piece="rail"]', mark: '[data-piece="mark"]' },
+      () => button(page, 'Edit').click(),
+    );
+    const leaving = await sampleEdges(
+      page,
+      { 'rail:leaving': '[data-leaving="rail"]', 'mark:leaving': '[data-leaving="mark"]' },
+      () => button(page, 'Read').click(),
+    );
+    for (const frames of [entering, leaving]) {
+      const t0 = frames[0]?.t ?? 0;
+      for (const name of Object.keys(frames[0]?.glass ?? {})) {
+        // Its glass was seen crossing the edge, and in no frame was it in view without an icon.
+        expect(
+          frames.some((f) => f.glass[name]),
+          `${name} drawn`,
+        ).toBe(true);
+        const bare = frames.filter((f) => f.glass[name] && !f.icons[name]);
+        expect(
+          bare.map((f) => `${Math.round(f.t - t0)} ms: ${f.seen[name]}`),
+          `${name}: frames with glass in view and no icon`,
+        ).toEqual([]);
+      }
+    }
+  });
+}
 
 test('leaving, the rail and the bottom pill are on the screen in every frame they are in view', async ({
   page,
@@ -524,6 +647,52 @@ test('reading to pages carries the page in view to its cell, and back', async ({
   // The page in the reader shows once its copy has gone, with pixels of its own.
   await expect(viewport(page).locator('[data-page-index="0"]')).toBeVisible();
   await expect(page.locator('[data-flight] > *')).toHaveCount(0);
+});
+
+test('editing to pages, a flying page’s number waits hidden until the page lands', async ({
+  page,
+}) => {
+  await openSample(page);
+  await button(page, 'Edit').click();
+  await expect(page.locator('[data-piece="rail"]')).toBeVisible();
+  await still(page);
+  // Each frame: whether the first cell's sheet waits hidden for its page in flight, and its
+  // number's opacity.
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      __cell: { waiting: boolean; number: number }[];
+      __on: boolean;
+    };
+    w.__cell = [];
+    w.__on = true;
+    const frame = () => {
+      const cell = document.querySelector('[data-pages-grid] [aria-posinset="1"]');
+      const sheet = cell?.querySelector<HTMLElement>('[data-sheet]');
+      const number = cell?.querySelector(':scope > span');
+      if (sheet && number)
+        w.__cell.push({
+          waiting: getComputedStyle(sheet).visibility === 'hidden',
+          number: Number(getComputedStyle(number).opacity),
+        });
+      if (w.__on) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  await button(page, 'Pages').click();
+  await grid(page).waitFor();
+  await still(page);
+  const frames = await page.evaluate(() => {
+    const w = window as unknown as {
+      __cell: { waiting: boolean; number: number }[];
+      __on: boolean;
+    };
+    w.__on = false;
+    return w.__cell;
+  });
+  const waiting = frames.filter((f) => f.waiting);
+  expect(waiting.length).toBeGreaterThan(0);
+  expect(waiting.map((f) => f.number).filter((o) => o > 0)).toEqual([]);
+  expect(frames.at(-1)?.number).toBe(1);
 });
 
 test("a stroke's press puts a turning pill at rest on the next frame", async ({ page }) => {

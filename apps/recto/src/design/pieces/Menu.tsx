@@ -3,9 +3,12 @@
  * under its piece, flush with the piece's right end, MENU_W wide; rows are C tall, 4 apart,
  * inside 4 of padding; a divider runs the width less 12 a side. Its glass grows out of the
  * control and melts with its piece (MENU, GLS-30) on the flyout's springs, and its content comes
- * and goes as every popup's does (DSN-123): it fades in over `--pop-in` from the frame it mounts,
- * clipped to the growing glass, and out over `--pop-out`, staying mounted until that has ended
- * (Base UI waits for the popup's animations before it unmounts it).
+ * and goes as every popup's does (DSN-123): it fades in over `--pop-in` from the frame it mounts
+ * and out over `--pop-out`, staying mounted until that has ended (Base UI waits for the popup's
+ * animations before it unmounts it). Opening, glass and content are one object (DSN-129): the
+ * body grows by scale out of the control and the content is scaled with it, so it is readable as
+ * it fades in and never cut by the glass. Closing, the body shrinks back into its row
+ * (`menuShape`) with the content clipped to it as it fades.
  *
  * Base UI does the behaviour: `menu` and `menuitem` roles, arrow keys and typeahead, Escape and a
  * press outside close it and return focus to its control. Non-modal: the page stays usable.
@@ -19,6 +22,7 @@ import {
   FROST,
   fromOmega,
   MENU,
+  menuOpening,
   menuShape,
   shapeOf,
   smooth,
@@ -172,17 +176,30 @@ class MenuMotion {
   private readonly grow = new Spring(0, OPEN);
   private readonly fade = new Fade(POP_IN);
   private open = false;
+  /** Which way the body takes: scaled out of its control, or back into its row (DSN-129). */
+  private way: 'in' | 'out' = 'in';
+  /** Opened, not yet drawn: its first frame is drawn where it starts, as its content's is. */
+  private fresh = false;
 
   setOpen(open: boolean): void {
     if (open === this.open) return;
     this.open = open;
+    // A turn mid-way keeps the way it is on, so the body never jumps from one to the other.
+    if (open && this.grow.x <= 0.001) {
+      this.way = 'in';
+      this.fresh = true;
+    }
+    if (!open && this.grow.x >= 0.999) this.way = 'out';
     this.grow.to(open ? 1 : 0, open ? OPEN : CLOSE);
     this.fade.target = open ? 1 : 0;
   }
 
   step(dt: number): boolean {
-    const a = this.grow.step(dt);
-    const b = this.fade.step(dt);
+    // The content's CSS animation shows its first frame at its start; so does the glass.
+    const t = this.fresh ? 0 : dt;
+    this.fresh = false;
+    const a = this.grow.step(t);
+    const b = this.fade.step(t);
     return a || b;
   }
 
@@ -191,13 +208,20 @@ class MenuMotion {
     const reduced = reducedMotion();
     const rest = { ...shapeOf(g.rect), r: g.T / 2 };
     const button = shapeOf(g.opener);
-    const now = reduced ? rest : menuShape(this.grow.x, button, rest);
-    // The content's opacity is its CSS animation's; here only its clip to the glass.
+    const opening = this.way === 'in' && !reduced ? menuOpening(this.grow.x, button, rest) : null;
+    const now = reduced ? rest : (opening?.shape ?? menuShape(this.grow.x, button, rest));
+    // The content's opacity is its CSS animation's; here its scale with the glass opening, and
+    // its clip to the glass closing.
     if (popup) {
       const settled = Math.abs(now.hh - rest.hh) < 0.01 && Math.abs(now.hw - rest.hw) < 0.01;
-      popup.style.clipPath = settled
-        ? ''
-        : `inset(${Math.max(0, now.cy - now.hh - g.rect.y).toFixed(2)}px ${Math.max(0, g.rect.x + g.rect.w - (now.cx + now.hw)).toFixed(2)}px ${Math.max(0, g.rect.y + g.rect.h - (now.cy + now.hh)).toFixed(2)}px ${Math.max(0, now.cx - now.hw - g.rect.x).toFixed(2)}px round ${now.r.toFixed(2)}px)`;
+      const s = opening && !settled ? opening.s : 1;
+      popup.style.scale = s === 1 ? '' : s.toFixed(4);
+      popup.style.transformOrigin =
+        s === 1 ? '' : `${button.cx - g.rect.x}px ${button.cy - g.rect.y}px`;
+      popup.style.clipPath =
+        settled || opening
+          ? ''
+          : `inset(${Math.max(0, now.cy - now.hh - g.rect.y).toFixed(2)}px ${Math.max(0, g.rect.x + g.rect.w - (now.cx + now.hw)).toFixed(2)}px ${Math.max(0, g.rect.y + g.rect.h - (now.cy + now.hh)).toFixed(2)}px ${Math.max(0, now.cx - now.hw - g.rect.x).toFixed(2)}px round ${now.r.toFixed(2)}px)`;
     }
     const frost = smooth(MENU.frostFrom, MENU.frostTo, this.grow.x);
     return {

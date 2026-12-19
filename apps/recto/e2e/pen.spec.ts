@@ -701,8 +701,11 @@ test.describe('on a long file at twice the pixels', () => {
     // A GPU's name for the renderer: the glass is shown on its one canvas (PF-35).
     await page.addInitScript(() => {
       const proto = WebGL2RenderingContext.prototype;
-      const get = proto.getParameter;
-      proto.getParameter = function (this: WebGL2RenderingContext, name: GLenum) {
+      const get = Object.getOwnPropertyDescriptor(proto, 'getParameter')?.value as (
+        this: WebGL2RenderingContext,
+        name: GLenum,
+      ) => unknown;
+      proto.getParameter = function (this: WebGL2RenderingContext, name: GLenum): unknown {
         return name === 0x9246 ? 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060)' : get.call(this, name);
       } as typeof proto.getParameter;
     });

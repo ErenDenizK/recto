@@ -45,7 +45,7 @@ import {
   type Tone,
 } from '../../glass';
 import { reducedMotion, spring } from '@pdf-editor/app-core/motion';
-import { type Dock, type Item, PAD, type Rect, run, type Side } from '../system';
+import { type Dock, ICON, type Item, PAD, type Rect, run, type Side, type Sys } from '../system';
 import styles from './pieces.module.css';
 import { type GlassEntry, type GlassPart, type Passages, useGlassEntry, useStage } from './stage';
 
@@ -150,7 +150,7 @@ export function Piece(props: PieceProps) {
 
   // The frame loop reads the piece as it is now: its element, fills and props.
   useLayoutEffect(() => {
-    motion.sync(elRef.current, puckRefs.current, props, arrival);
+    motion.sync(elRef.current, puckRefs.current, props, arrival, sys);
   });
 
   // A new rect (or a new size of the system) is sprung to; the first is jumped to, unless the
@@ -295,6 +295,21 @@ function shownAt(hw: number, hh: number, w: number, h: number): number {
   return d < 0.5 ? 1 : Math.max(0, 1 - d / 16);
 }
 
+/**
+ * How much of a piece's glass shows while its body `s` crosses the edge of a stage `sys.W` ×
+ * `sys.H` (DSN-129): none while its content (an icon, ICON across, in the middle of its thickness)
+ * is still past the edge, all of it once half its content is in, so no bare rim of glass comes in
+ * before the icons or stays after them.
+ */
+export function inView(s: Shape, sys: Pick<Sys, 'T' | 'W' | 'H'>): number {
+  const margin = (sys.T - ICON) / 2;
+  const axis = (c: number, h: number, size: number) => {
+    const shown = Math.min(c + h, size) - Math.max(c - h, 0);
+    return Math.min(1, Math.max(0, (shown - margin) / Math.max(h - margin, 1)));
+  };
+  return Math.min(axis(s.cx, s.hw, sys.W), axis(s.cy, s.hh, sys.H));
+}
+
 /** A piece's springs and what it draws from them; no React. */
 class PieceMotion {
   rest: Rect = { x: 0, y: 0, w: 0, h: 0 };
@@ -321,6 +336,8 @@ class PieceMotion {
   arrival: Arrival | undefined;
   /** How much of the content shows while the body changes size; it only rises until the next. */
   private reveal = 1;
+  /** The stage's numbers, for a body crossing its edge. */
+  private sys: Sys | null = null;
 
   private live: {
     el: HTMLElement | null;
@@ -333,9 +350,11 @@ class PieceMotion {
     el: HTMLElement | null,
     pucks: (HTMLSpanElement | null)[],
     props: PieceProps,
-    arrival?: Arrival,
+    arrival: Arrival | undefined,
+    sys: Sys,
   ): void {
     this.live = { el, pucks, props };
+    this.sys = sys;
     if (arrival !== undefined) this.arrival = arrival;
   }
 
@@ -606,6 +625,8 @@ class PieceMotion {
       }
     }
     if (!now || (this.hasPresence && this.presence.x === 0)) return null;
+    const edge = this.arrival?.away && this.sys && !reduced ? inView(now, this.sys) : 1;
+    if (edge === 0) return null;
     let light: [number, number, number, number] = [0, 0, 0, 0];
     if (this.light.x > 0.001) {
       const radius = Math.min(
@@ -619,6 +640,14 @@ class PieceMotion {
         tone.press * this.light.x,
       ];
     }
+    const alpha =
+      props.bud && reduced
+        ? this.budContent.x
+        : this.hasPresence
+          ? this.presence.x
+          : this.hasPassing
+            ? this.passing.x
+            : undefined;
     return {
       shape: {
         ...now,
@@ -632,14 +661,7 @@ class PieceMotion {
       ink: content,
       light,
       bud: props.bud !== undefined,
-      alpha:
-        props.bud && reduced
-          ? this.budContent.x
-          : this.hasPresence
-            ? this.presence.x
-            : this.hasPassing
-              ? this.passing.x
-              : undefined,
+      alpha: edge < 1 ? edge * (alpha ?? 1) : alpha,
     };
   }
 }
