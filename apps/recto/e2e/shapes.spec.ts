@@ -602,6 +602,50 @@ test('undo and redo of a move carry the shape between its places, never shown in
   }
 });
 
+test.describe('by night', () => {
+  test.use({ colorScheme: 'dark' });
+
+  test('each ink in the pill keeps an edge that reads on its ground', async ({ page }) => {
+    await open(page);
+    await useTool(page, 'shapes');
+    await settled(page);
+    // The chosen ink, black, sits on the selection's fill: the edge between them holds 3:1.
+    const black = pill(page).locator('[data-colour="#1A1A1A"] span').first();
+    const at = await black.boundingBox();
+    if (!at) throw new Error('No swatch');
+    const shot = await page.screenshot({
+      clip: { x: Math.floor(at.x) - 8, y: Math.floor(at.y + at.height / 2), width: 16, height: 1 },
+    });
+    const row = await page.evaluate(async (data) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const c = document.createElement('canvas');
+      c.width = image.width;
+      c.height = 1;
+      const g = c.getContext('2d');
+      g?.drawImage(image, 0, 0);
+      return [...(g?.getImageData(0, 0, image.width, 1).data ?? [])];
+    }, shot.toString('base64'));
+    const lum = (i: number) => {
+      const lin = (v: number) => {
+        const c = v / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      };
+      return (
+        0.2126 * lin(row[i * 4] ?? 0) +
+        0.7152 * lin(row[i * 4 + 1] ?? 0) +
+        0.0722 * lin(row[i * 4 + 2] ?? 0)
+      );
+    };
+    const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    // The fill 6 px out from the swatch; the edge within 2 px either side of its boundary.
+    const ground = lum(2);
+    const edge = Math.max(...[6, 7, 8, 9, 10].map((i) => contrast(lum(i), ground)));
+    expect(edge).toBeGreaterThanOrEqual(3);
+  });
+});
+
 test.describe('on a tablet', () => {
   test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true });
 
