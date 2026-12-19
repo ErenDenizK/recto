@@ -3,25 +3,43 @@
 Read this first. It holds the state of the December 2026 restart; the decisions log holds the
 full rows.
 
-## Parked
+## The night of 2026-12-18
 
-The project was parked on 2026-12-12 at the owner's word, to be picked up when he has time.
-`develop` is live at `/recto/next/`; the more menu's last line names the build (DSN-121). Its
-checks pass on a quick runner; two timing tests of the motion can fail on a slow one (see Motion under
-"Known and open"). Nothing is running and no lane is open. On return, in this order:
+The owner asked for a night of work on feel: motion, transitions and how the controls answer.
+Two audits of the live build (frame by frame, over a screencast) set the order; the lanes #257
+to #265 came of them. The owner has seen none of it. What changed:
 
-1. The owner's look at the live build: the day's work (#251 motion, #253 moving, #255 the
-   signature face) has not been seen by him.
+- Marks and pieces (#257, DSN-122): the page's end clears a piece resting low; a line resizes by
+  its ends and a shape from its sides; one-finger scrolling under a drawing tool flings; the
+  Delete pill follows a moved mark.
+- Popups and states (#258, DSN-123): one enter and one exit for every popup; a finished sign
+  card; pressed is not hover.
+- Edit mode (#259, DSN-124): the first entry takes 38 ms, not 330; a paragraph answers a press
+  at once and keeps what is typed while it opens; the refusal speaks on a press only.
+- Pages mode (#260, DSN-125): lift, land, turn, copies and fades move; Escape has one target.
+- Glass cost (#261, PF-35): where WebGL runs in software each group has its own canvas, so a
+  frame no longer reads the whole glass back. A real GPU keeps the one canvas; that path was
+  proven only with a forced renderer name.
+- Loose ends (#262, DSN-127): print shows a line with Cancel while pages are prepared; Enter
+  after redo opens the paragraph; a find hit keeps to its line.
+- Arriving and zooming (#263, DSN-126): open and close fade as one; the zoom readout follows
+  the pages in the same frame; Save shows busy. Opening settles about 280 ms later for it.
+- The selection's answer (#264, DSN-128): the selection's pill stands beside the thing; undo
+  and redo carry a mark; a shape stays on its page; swatches read at night.
+
+- Frame pieces (#265, DSN-129): a stroke draws no glass from press to lift; the more menu
+  opens as one object; the rail's glass comes and goes with its icons; no tooltip after a
+  popup closes; the forget-everything text is one sentence.
+
+On return, in this order:
+
+1. The owner's look at the live build; the more menu's last line names it (DSN-121).
 2. His choice among the three scroll ways, on the prototype.
-3. The waiting taste questions, each shown as two real screens side by side, never described:
-   Saved as glass or solid Save; "⋯" hidden while find is open; mode names (Okuma, Düzenleme,
-   Sayfalar or Oku, Düzenle, Sayfalar); extract copies or moves; the glass pointer's response
-   by day; the wordmark sliding 12 px on open.
+3. The taste questions under "Waiting on the owner", each shown as two real screens.
 4. A real tablet, stylus and GPU, then Safari and Firefox: nothing has run on them.
-5. A flaws lane over "Known and open" below: the first stroke's cost on a software compositor
-   first, then the bottom pill over a page's last line.
-6. Form filling (PRD-45), then the rest of "Not built yet". Initials are cut (the owner left
-   it to the lead: a narrow need and a second flow in the sign tool).
+5. The tab order of the frame (it needs the stage's layers, the frame and the edit mode
+   together, so it waits for a quiet tree), then the rest of "Known and open".
+6. Form filling (PRD-45), then the rest of "Not built yet". Initials are cut.
 
 ## Where we are
 
@@ -67,21 +85,27 @@ checks pass on a quick runner; two timing tests of the motion can fail on a slow
   replacement sample document (the present one stays for now, by the owner's word; its cover
   and last page cannot be edited under PF-29).
 - Known and open:
-  - Edit text: Enter on a paragraph during a replay (right after undo or redo) can still open
-    nothing; a press now waits for the replay (#250).
+  - Edit text: the caret still waits 250 to 350 ms for the engine after a press; Enter on a
+    line (`openRun`) does not wait for a replay; the buffer of keys typed while a paragraph
+    opens is global. The refusal pill covers the page's bottom lines.
   - Session: a page moved just before a reload was lost once in a full e2e run at four workers
     and never again in 40 repeats; cause not established. A crash can still lose the last
     0.1 to 1.8 s (PF-31).
-  - Print is raster (PF-32): 150 dpi, down to 72 dpi on a 500-page file; nothing shows while
-    pages are prepared.
+  - Print is raster (PF-32): 150 dpi, down to 72 dpi on a 500-page file. No real
+    printer or print dialog has been tried.
   - Signing: the typed signature draws in Hurricane (#255, PRC-47), loaded with the sign card;
     a real offline first open is not checked. Signatures placed before the marker of #245
     count as pictures.
-  - Marks: the Delete pill does not follow a moved mark until the page scrolls; a line resizes
-    by its box, not its ends; shapes resize only from the corners; on a page with `/Rotate` a
-    text box being typed stays upright.
-  - Pen: the highlighter's ends are round (the engine writes round caps); one-finger scrolling
-    under a drawing tool has no fling.
+  - Marks: a selected line still shows its box with the end handles inside; on a page with
+    `/Rotate` a text box being typed stays upright; the selection bar changes width when its
+    count gains a digit. The selection's pill can lie over text beside the thing. The undo
+    travel (#264) holds a copy of the page's canvases for up to 2 s and depends on taking it
+    before the repaint; a change elsewhere on the page can be hidden for that moment.
+  - Pen: the highlighter's ends are round (the engine writes round caps).
+  - Find: the field's gap at 1180 px is 8 where its neighbours have 16; the current hit's ring
+    touches the text beside it by about 1 px.
+  - Opening (#263): the fade out and the fade in run one after the other, so a file settles
+    about 280 ms later; a file dropped while reading has no pressed control to show.
   - Paragraph style: "ours" is recognised by its shape, not remembered; the bold is a stroke
     and the italic a slant.
   - Moving (#253, DSN-120, PF-34): a moved annotation is not kept over by a later annotation
@@ -107,6 +131,19 @@ checks pass on a quick runner; two timing tests of the motion can fail on a slow
     the page pill as a scrubber, a thin track, or the pages mode alone, on the working
     prototype [scroll-ways](scroll-ways/index.html).
   - Redaction and removing an OCR layer are not guarded by PF-29 (neither is in the new app).
+  - Frame (#265): about one run in four the entering rail's and bottom pill's glass is at its
+    resting place for one frame before the icons are there; cause not found, and
+    `e2e/mode-motion.spec.ts` "as one" lets one such frame through and prints it. The edge fade
+    assumes an icon centred in the piece's thickness; solid-glass mode is not handled there.
+  - Tests on a slow runner: `e2e/mode-motion.spec.ts` "leaving, the rail and the bottom pill
+    are on the screen" judges only frames that caught a copy and caught none on CI, so it
+    proves nothing there. `e2e/pen.spec.ts` first stroke failed three of three on #262 and on
+    #263. #265 took the glass draw out of a stroke, and on CI it then failed once more and
+    passed on retry with 0 draws and three frames of 113 to 142 ms after the press: the glass
+    was not the whole cause, and what fills those frames is not known.
+    `edit-image.spec.ts` "replace" and `textbox.spec.ts:491` each failed once and passed on
+    retry. The Tab test's Mod+O file picker fails about one run in seven,
+    on the old build too.
   - Nothing has run on a real tablet, a real stylus, a real GPU, a real printer, Safari or
     Firefox. CI's Chromium hints text and the local one does not: a text measure proven only
     locally is not proven (#245).
@@ -202,6 +239,16 @@ builds on it does not have to rediscover it:
 - Open taste questions, kept as the prototype has them until he answers: the rail moves by
   dragging only (no keyboard way); Escape closes a tooltip first and the flyout on a second
   press.
+- From 2026-12-12: Saved as glass or solid Save; "⋯" hidden while find is open; mode names
+  (Okuma, Düzenleme, Sayfalar or Oku, Düzenle, Sayfalar); extract copies or moves; the glass
+  pointer's response by day; the wordmark sliding 12 px on open.
+- From the night of 2026-12-18, each built one way and to be shown beside the other: the
+  selection's pill beside the thing or in the bottom band; the pending look of an opening file
+  (a held press, or a label); the two fades of opening one after the other, or pages built
+  unseen during the fade out (quicker, and other specs must then wait for the frame); the sign
+  card's words and its grey disabled Save; a tap opening a page in the pages mode; the find
+  field's gap; the more menu's content growing with its glass; the opening screen's "⋯" ring
+  (measured the same as the frame's; kept).
 
 Assumed: Funnel Display, Funnel Sans and the "Öğle" blue, from
 [brand lab 2](brand-lab-2/index.html). The owner liked the direction and gave no further
