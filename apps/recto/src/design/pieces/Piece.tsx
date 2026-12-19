@@ -34,9 +34,10 @@ import {
   flyoutShape,
   fromOmega,
   LIGHT,
+  Pop,
+  SHADOW_REACH,
   type Shape,
   shapeOf,
-  smooth,
   Spring,
   SPRINGS,
   type SpringSpec,
@@ -308,7 +309,8 @@ class PieceMotion {
   private lightAt: [number, number] = [0, 0];
   private pucks: { at: Spring; shown: boolean }[] = [];
   private readonly bud = new Spring(0, fromOmega(SPRINGS.budOut));
-  private readonly budFade = new Fade();
+  /** The bud's content: in and out as every popup's (DSN-123), while its body grows. */
+  private readonly budContent = new Pop();
   private hasBud = false;
   private readonly presence = new Fade();
   private hasPresence = false;
@@ -432,7 +434,8 @@ class PieceMotion {
       s.jump(s.target);
     }
     for (const p of this.pucks) p.at.jump(p.at.target);
-    for (const f of [this.budFade, this.presence, this.passing]) f.x = f.target;
+    for (const f of [this.presence, this.passing]) f.x = f.target;
+    this.budContent.jump(this.budContent.target);
     this.reveal = 1;
   }
 
@@ -442,6 +445,14 @@ class PieceMotion {
       this.presence.x = on ? 1 : 0;
     }
     this.presence.target = on ? 1 : 0;
+  }
+
+  /** Whether its body and its shadow lie wholly past the edge of a stage `w` × `h`. */
+  beyond(w: number, h: number): boolean {
+    const hw = this.hw.x + SHADOW_REACH;
+    const hh = this.hh.x + SHADOW_REACH;
+    const [x, y] = [this.cx.x, this.cy.x];
+    return x + hw <= 0 || x - hw >= w || y + hh <= 0 || y - hh >= h;
   }
 
   /** Its body is gone (or going): a press does not swell it. */
@@ -500,11 +511,11 @@ class PieceMotion {
     if (!this.hasBud) {
       this.hasBud = true;
       this.bud.jump(open ? 1 : 0);
-      this.budFade.x = open ? 1 : 0;
+      this.budContent.jump(open ? 1 : 0);
     } else {
       this.bud.to(open ? 1 : 0, fromOmega(open ? SPRINGS.budOut : SPRINGS.budIn));
+      this.budContent.to(open ? 1 : 0);
     }
-    this.budFade.target = open ? 1 : 0;
   }
 
   /** The swell's per-axis scale now. */
@@ -523,7 +534,7 @@ class PieceMotion {
       if (s.step(dt)) moving = true;
     }
     for (const p of this.pucks) if (p.at.step(dt)) moving = true;
-    if (this.budFade.step(dt)) moving = true;
+    if (this.budContent.step(dt)) moving = true;
     if (this.presence.step(dt)) moving = true;
     if (this.passing.step(dt)) moving = true;
     if (!el) return moving;
@@ -566,7 +577,7 @@ class PieceMotion {
   private shapeNow(props: PieceProps): Shape | null {
     const rest = shapeOf(this.rest);
     if (props.bud) {
-      const shown = this.bud.x > 0.001 || this.bud.moving || this.budFade.x > 0;
+      const shown = this.bud.x > 0.001 || this.bud.moving || this.budContent.x > 0;
       if (!shown) return null;
       if (reducedMotion()) return rest;
       const opener: [number, number] = [
@@ -584,17 +595,17 @@ class PieceMotion {
   part(tone: Tone, props: PieceProps, el: HTMLElement | null): GlassPart | null {
     const now = this.shapeNow(props);
     const reduced = reducedMotion();
+    // The bud's content fades in and out as a popup's (DSN-123), clipped to its growing shape;
+    // hidden when gone.
+    const content = props.bud ? this.budContent.x : 1;
     if (props.bud && el) {
-      // The bud's content shows as it settles, clipped to its shape; hidden when gone.
       el.style.visibility = now ? 'visible' : 'hidden';
       if (now) {
-        const content = reduced ? this.budFade.x : smooth(0.75, 1, this.bud.x);
         el.style.opacity = content.toFixed(3);
         el.style.clipPath = settledShape(now, this.rest) ? '' : clipTo(this.rest, now);
       }
     }
     if (!now || (this.hasPresence && this.presence.x === 0)) return null;
-    const content = props.bud ? (reduced ? this.budFade.x : smooth(0.75, 1, this.bud.x)) : 1;
     let light: [number, number, number, number] = [0, 0, 0, 0];
     if (this.light.x > 0.001) {
       const radius = Math.min(
@@ -623,7 +634,7 @@ class PieceMotion {
       bud: props.bud !== undefined,
       alpha:
         props.bud && reduced
-          ? this.budFade.x
+          ? this.budContent.x
           : this.hasPresence
             ? this.presence.x
             : this.hasPassing
@@ -646,7 +657,8 @@ const LOOKS = new Set([
 /**
  * A copy of the unmounting piece `el` leaves the stage (DSN-119): out of reach and out of the
  * accessibility tree, with no id and no data attribute a test or a script looks for, laid in the
- * stage's chrome and moved by the piece's own springs until it is gone or taken over.
+ * stage's chrome and moved by the piece's own springs until it is out of sight, at rest or taken
+ * over.
  */
 function leave(
   motion: PieceMotion,
@@ -666,6 +678,8 @@ function leave(
       if (name.startsWith('data-') && !LOOKS.has(name)) node.removeAttribute(name);
     }
   }
+  // The stage's size, read once: a leave lasts a second, and a read each frame would lay it out.
+  const [w, h] = [chrome.clientWidth, chrome.clientHeight];
   copy.setAttribute('data-leaving', entry.name);
   copy.setAttribute('aria-hidden', 'true');
   copy.inert = true;
@@ -684,7 +698,8 @@ function leave(
     group: `leaving:${entry.name}`,
     layer: entry.layer,
     step: (dt) => {
-      const moving = motion.stepLive(dt);
+      // Out of sight it is gone, not drawn through the spring's last overshoot and return.
+      const moving = motion.stepLive(dt) && !motion.beyond(w, h);
       if (!moving) end();
       return moving;
     },

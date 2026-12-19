@@ -89,3 +89,22 @@ export function scrollToShow(
   if (bottom > clearBottom) return bottom - height + inset;
   return scrollTop;
 }
+
+/**
+ * The page Escape takes the reader back to (DSN-125): the page it came from (`from`), wherever
+ * it now stands; if it was deleted, its nearest neighbour that is still here (`now`) in the order
+ * the pages had when the grid opened (`was`), the one after it first; none when none is left.
+ */
+export function returnPage<Id>(from: Id, was: readonly Id[], now: readonly Id[]): Id | undefined {
+  const here = new Set(now);
+  if (here.has(from)) return from;
+  const at = was.indexOf(from);
+  if (at < 0) return undefined;
+  for (let d = 1; d < was.length; d++) {
+    const after = was[at + d];
+    if (after !== undefined && here.has(after)) return after;
+    const before = was[at - d];
+    if (before !== undefined && here.has(before)) return before;
+  }
+  return undefined;
+}

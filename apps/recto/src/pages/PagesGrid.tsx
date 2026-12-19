@@ -23,8 +23,13 @@
  *   control shows its place with the same bar (`pagesUi.insertAt`).
  * - **Motion.** Cells sit at a `transform` that eases over `--dur` when they move (a move, a
  *   delete, an undo, making way), so a change is seen, not jumped; reduced motion makes it zero.
+ *   Each commit is compared with the last one shown: a turned sheet turns, a page that came
+ *   fades in (a copy from the page it copies), a page that went fades where it stood, and a
+ *   dragged page lifts from its place and comes down into its cell (`motion.ts`, DSN-125).
  *   Opened from reading, the pages that were on screen land in their cells and the others in
  *   view appear round them (`flight.ts`, DSN-119).
+ * - **Escape** with nothing to let go of goes back to reading on the page the grid opened on,
+ *   wherever it now stands, or its nearest neighbour if it was deleted (`returnPage`, DSN-125).
  */
 import { RENDER_PRIORITY } from '@pdf-editor/app-core/engine';
 import { dragHasFiles, filesFromDataTransfer } from '@pdf-editor/app-core/files';
@@ -92,9 +97,11 @@ import {
   LONG_PRESS_MS,
   MAKE_WAY,
   MOUSE_SLOP,
+  returnPage,
   scrollToShow,
   TOUCH_SLOP,
 } from './input';
+import * as motion from './motion';
 import styles from './pages.module.css';
 import { Thumb } from './Thumb';
 import { type Place, pagesUi, usePagesUi } from './ui';
@@ -145,12 +152,67 @@ interface Press {
   base?: ReturnType<typeof selectionSnapshot>;
 }
 
-/** Pages being dragged, and the preview's size. */
+/** Pages being dragged, the preview's size, and where the grabbed page's sheet stood (grid px). */
 interface Drag {
   readonly pages: readonly PageId[];
   readonly grabbed: PageId;
   readonly w: number;
   readonly h: number;
+  readonly from: motion.Box | null;
+}
+
+/** A cell as a commit showed it: its place (table px), its sheet in it, what it shows. */
+interface Shown {
+  readonly x: number;
+  readonly y: number;
+  readonly sheet: motion.Box;
+  readonly rotation: number;
+  /** The page it shows (source and index): a copy shows the same as its page. */
+  readonly source: string;
+  readonly index: number;
+}
+
+/** A commit of the grid, for the next one to compare with. */
+interface Commit {
+  readonly order: ReadonlySet<PageId>;
+  readonly cells: ReadonlyMap<PageId, Shown>;
+  readonly scroll: number;
+}
+
+/** A mounted cell as its commit laid it out (its inline place and its sheet's box). */
+function shownOf(el: HTMLElement): Shown | undefined {
+  const place = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(el.style.transform);
+  const sheet = el.querySelector<HTMLElement>('[data-sheet]');
+  if (place === null || sheet === null) return undefined;
+  const n = (v: string) => Number.parseFloat(v) || 0;
+  return {
+    x: n(place[1] ?? ''),
+    y: n(place[2] ?? ''),
+    sheet: {
+      left: n(sheet.style.left),
+      top: n(sheet.style.top),
+      width: n(sheet.style.width),
+      height: n(sheet.style.height),
+    },
+    rotation: n(el.dataset.rotation ?? ''),
+    source: el.dataset.shows ?? '',
+    index: n(el.getAttribute('aria-posinset') ?? '') - 1,
+  };
+}
+
+/** Of the cells showing `source`, the one nearest `index` other than `self`. */
+function nearestShowing(
+  cells: ReadonlyMap<PageId, Shown>,
+  source: string,
+  index: number,
+  self: PageId,
+): Shown | undefined {
+  let best: Shown | undefined;
+  for (const [id, cell] of cells) {
+    if (id === self || cell.source !== source) continue;
+    if (!best || Math.abs(cell.index - index) < Math.abs(best.index - index)) best = cell;
+  }
+  return best;
 }
 
 /**
@@ -178,6 +240,8 @@ function DocumentGrid({
   const { sys: s, stage, wake } = useStage();
   const scrollerRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
+  /** Where pages that left fade, over the grid. */
+  const goneRef = useRef<HTMLDivElement>(null);
   const marqueeRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [dpr, setDpr] = useState(() => window.devicePixelRatio || 1);
@@ -212,9 +276,41 @@ function DocumentGrid({
     live.current = { ws, doc, grid, order, size, insetY, onRead, drag, target };
   });
   const press = useRef<Press | null>(null);
+  /** The page the grid opened on, and the order then: where Escape goes back to. */
+  const cameFrom = useRef<{ id: PageId; order: readonly PageId[] } | null>(null);
+  /** The mounted cells, and those just unmounted (their pixels still drawn) for this commit. */
+  const cellEls = useRef(new Map<PageId, HTMLElement>());
+  const goneEls = useRef(new Map<PageId, HTMLElement>());
+  const cellRef = useCallback((el: HTMLElement | null) => {
+    const id = el?.dataset.pageId as PageId | undefined;
+    if (!el || id === undefined) return;
+    cellEls.current.set(id, el);
+    goneEls.current.delete(id);
+    return () => {
+      if (cellEls.current.get(id) === el) cellEls.current.delete(id);
+      goneEls.current.set(id, el);
+    };
+  }, []);
+  /** The last commit, and the dragged page coming down at the next one (from the preview's box). */
+  const lastCommit = useRef<Commit | null>(null);
+  const landing = useRef<{ id: PageId; box: motion.Box } | null>(null);
+  const started = useMemo(() => motion.awake(wake), [wake]);
   /** The page whose cell takes the keyboard's focus once it is rendered. */
   const pendingFocus = useRef<PageId | null>(null);
   const loop = useRef(0);
+
+  /** A client box in the grid's own px (the preview's and the leaving pages' layer). */
+  const localBox = (r: DOMRect): motion.Box => {
+    const el = scrollerRef.current;
+    const g = el?.getBoundingClientRect();
+    const k = el && g && el.offsetWidth > 0 ? g.width / el.offsetWidth : 1;
+    return {
+      left: (r.left - (g?.left ?? 0)) / k,
+      top: (r.top - (g?.top ?? 0)) / k,
+      width: r.width / k,
+      height: r.height / k,
+    };
+  };
 
   /** Table px (x from the grid's left, y from its top, scroll included) of a client point. */
   const tableAt = (clientX: number, clientY: number) => {
@@ -288,6 +384,7 @@ function DocumentGrid({
     if (page !== undefined) {
       pageSelectionStore.getState().apply({ selected: new Set(), anchor: null, focused: page.id });
       pendingFocus.current = page.id;
+      cameFrom.current = { id: page.id, order: doc.pages.map((p) => p.id) };
     }
     sync();
   });
@@ -374,8 +471,13 @@ function DocumentGrid({
   // ---------------------------------------------------------------------------------------
   // Keys
 
-  /** Lets go of a press, a drag or a marquee: nothing moves. */
+  /** Lets go of a press, a drag or a marquee: nothing moves; a dragged page comes down. */
   const cancelGesture = () => {
+    const d = live.current.drag;
+    const preview = previewRef.current;
+    if (d !== null && preview !== null) {
+      landing.current = { id: d.grabbed, box: localBox(preview.getBoundingClientRect()) };
+    }
     const p = press.current;
     if (p !== null) window.clearTimeout(p.timer);
     press.current = null;
@@ -406,6 +508,9 @@ function DocumentGrid({
         } else if (gridSelecting(pageSelectionStore.getState())) {
           store.endSelecting();
         } else {
+          const from = cameFrom.current;
+          const back = from === null ? undefined : returnPage(from.id, from.order, pages);
+          if (back !== undefined) store.setFocused(back);
           live.current.onRead();
         }
         return true;
@@ -521,9 +626,16 @@ function DocumentGrid({
       const at = y - el.scrollTop;
       // Below the pointer when above it would be under the top pieces.
       const above = at - PREVIEW_OFF - d.h;
-      const top = (above < inset ? at + PREVIEW_OFF : above).toFixed(1);
-      const left = (x + PREVIEW_OFF).toFixed(1);
-      preview.style.transform = `translate(${left}px, ${top}px)`;
+      const below = above < inset;
+      const top = below ? at + PREVIEW_OFF : above;
+      const left = x + PREVIEW_OFF;
+      // Going over to the other side of the pointer, it swings there instead of jumping.
+      const side = below ? 'below' : 'above';
+      if (preview.dataset.side !== undefined && preview.dataset.side !== side) {
+        motion.swing(preview, top - (below ? above : at + PREVIEW_OFF), started);
+      }
+      preview.dataset.side = side;
+      preview.style.translate = `${left.toFixed(1)}px ${top.toFixed(1)}px`;
     }
   };
 
@@ -571,20 +683,18 @@ function DocumentGrid({
     const sheet = scrollerRef.current?.querySelector<HTMLElement>(
       `[data-page-id="${p.page}"] [data-sheet]`,
     );
-    const r = sheet?.getBoundingClientRect();
-    const el = scrollerRef.current;
-    const k = el && el.offsetWidth > 0 ? el.getBoundingClientRect().width / el.offsetWidth : 1;
+    const from = sheet ? localBox(sheet.getBoundingClientRect()) : null;
     p.phase = 'drag';
     const d: Drag = {
       pages: pagesForDrag(now, selectionSnapshot(), p.page),
       grabbed: p.page,
-      w: r ? (r.width / k) * PREVIEW_SCALE : 0,
-      h: r ? (r.height / k) * PREVIEW_SCALE : 0,
+      w: (from?.width ?? 0) * PREVIEW_SCALE,
+      h: (from?.height ?? 0) * PREVIEW_SCALE,
+      from,
     };
     live.current.drag = d;
     setDrag(d);
     setLifted(null);
-    followDrag(p);
     if (loop.current === 0) loop.current = requestAnimationFrame(scrollLoop);
   };
 
@@ -736,10 +846,19 @@ function DocumentGrid({
     [],
   );
 
-  // The preview shows the grabbed page's pixels, for the glass too.
+  // The preview lifts from the grabbed page's place to the pointer, before it is first painted,
+  // and shows the page's pixels, for the glass too.
+  const follow = useRef(followDrag);
+  useLayoutEffect(() => {
+    follow.current = followDrag;
+  });
   useLayoutEffect(() => {
     const preview = previewRef.current;
     if (!drag || !preview) return;
+    const p = press.current;
+    if (p !== null) follow.current(p);
+    const [x = 0, y = 0] = preview.style.translate.split(' ').map((v) => Number.parseFloat(v));
+    if (drag.from !== null) motion.lift(preview, drag.from, { x, y }, started);
     const canvas = preview.querySelector('canvas');
     const from = scrollerRef.current?.querySelector<HTMLCanvasElement>(
       `[data-page-id="${drag.grabbed}"] canvas`,
@@ -757,7 +876,7 @@ function DocumentGrid({
       canvas.width = 0;
       canvas.height = 0;
     };
-  }, [drag]);
+  }, [drag, started]);
 
   // ---------------------------------------------------------------------------------------
   // Files dropped on the grid insert at the gap under them
@@ -803,6 +922,88 @@ function DocumentGrid({
       if (place !== undefined) void files.then((list) => act.insertFiles(list, place));
     },
   };
+
+  // ---------------------------------------------------------------------------------------
+  // Motion: this commit against the last one shown (DSN-125)
+
+  useLayoutEffect(() => {
+    const was = lastCommit.current;
+    const gone = [...goneEls.current];
+    goneEls.current.clear();
+    const scroll = scrollerRef.current?.scrollTop ?? 0;
+    const cells = new Map<PageId, Shown>();
+    for (const [id, el] of cellEls.current) {
+      const shown = shownOf(el);
+      if (shown !== undefined) cells.set(id, shown);
+    }
+    const now: Commit = { order: new Set(order), cells, scroll };
+    lastCommit.current = now;
+    if (was === null) return;
+    const layer = goneRef.current;
+    // Pages that went: a still copy fades where each stood, or goes into the page it copied.
+    for (const [id, el] of gone) {
+      const box = was.cells.get(id);
+      if (now.order.has(id) || box === undefined || layer === null) continue;
+      const into = nearestShowing(now.cells, box.source, box.index, id);
+      motion.leave(
+        el,
+        { x: box.x, y: box.y - was.scroll },
+        into === undefined ? null : { x: into.x, y: into.y - scroll },
+        layer,
+        started,
+      );
+    }
+    for (const [id, box] of now.cells) {
+      const el = cellEls.current.get(id);
+      const sheet = el?.querySelector<HTMLElement>('[data-sheet]') ?? null;
+      if (!el || !sheet) continue;
+      const old = was.cells.get(id);
+      if (!was.order.has(id)) {
+        // A page that came: a copy from the page it copies, if that was shown, else in place.
+        const from = nearestShowing(was.cells, box.source, box.index, id);
+        motion.appear(
+          el,
+          sheet,
+          from === undefined
+            ? null
+            : { dx: from.x - box.x, dy: from.y - was.scroll + scroll - box.y },
+          started,
+        );
+      } else if (
+        old !== undefined &&
+        (old.rotation !== box.rotation ||
+          old.sheet.width !== box.sheet.width ||
+          old.sheet.height !== box.sheet.height ||
+          old.sheet.top !== box.sheet.top ||
+          old.sheet.left !== box.sheet.left)
+      ) {
+        // A sheet turned, or its box changed: from where it stood to its new shape.
+        motion.turn(
+          sheet,
+          old.sheet,
+          box.sheet,
+          motion.shortestTurn(box.rotation - old.rotation),
+          started,
+        );
+      }
+    }
+    // The dragged page comes down from the preview into its cell.
+    const l = landing.current;
+    if (l !== null && drag === null) {
+      landing.current = null;
+      const el = cellEls.current.get(l.id);
+      const sheet = el?.querySelector<HTMLElement>('[data-sheet]');
+      const box = now.cells.get(l.id);
+      if (el && sheet && box) {
+        const own = {
+          ...box.sheet,
+          left: box.x + box.sheet.left,
+          top: box.y + box.sheet.top - scroll,
+        };
+        motion.land(el, sheet, l.box, own);
+      }
+    }
+  });
 
   // ---------------------------------------------------------------------------------------
   // Render
@@ -856,14 +1057,23 @@ function DocumentGrid({
     );
     const isSelected = selected.has(page.id);
     const shift = (way.get(page.id) ?? 0) * MAKE_WAY;
+    const x = box.cell.left - CELL_PAD + shift;
+    const y = box.cell.top - CELL_PAD;
+    const sheetBox = {
+      left: box.sheet.left - box.cell.left + CELL_PAD,
+      top: box.sheet.top - box.cell.top + CELL_PAD,
+      width,
+      height,
+    };
     const style: CSSProperties = {
       width: metrics.cellWidth + 2 * CELL_PAD,
       height: metrics.rowHeight - metrics.gapY + 2 * CELL_PAD,
-      transform: `translate(${box.cell.left - CELL_PAD + shift}px, ${box.cell.top - CELL_PAD}px)`,
+      transform: `translate(${x}px, ${y}px)`,
     };
     return (
       <div
         key={page.id}
+        ref={cellRef}
         role="option"
         className={styles.cell}
         aria-selected={isSelected}
@@ -872,6 +1082,12 @@ function DocumentGrid({
         aria-setsize={count}
         tabIndex={page.id === tabStop ? 0 : -1}
         data-page-id={page.id}
+        data-shows={
+          page.ref.kind === 'source'
+            ? `${page.ref.source}:${page.ref.index}`
+            : JSON.stringify(page.ref)
+        }
+        data-rotation={page.rotation}
         data-dragging={dragging.has(page.id) || undefined}
         data-lifted={lifted === page.id || undefined}
         style={style}
@@ -882,17 +1098,7 @@ function DocumentGrid({
           }
         }}
       >
-        <div
-          className={styles.sheet}
-          data-sheet=""
-          data-page-index={box.index}
-          style={{
-            left: box.sheet.left - box.cell.left + CELL_PAD,
-            top: box.sheet.top - box.cell.top + CELL_PAD,
-            width,
-            height,
-          }}
-        >
+        <div className={styles.sheet} data-sheet="" data-page-index={box.index} style={sheetBox}>
           {page.ref.kind === 'source' && request !== undefined ? (
             <Thumb
               sourceId={page.ref.source}
@@ -945,6 +1151,7 @@ function DocumentGrid({
           {marquee ? <div ref={marqueeRef} className={styles.marquee} data-marquee="" /> : null}
         </div>
       </div>
+      <div ref={goneRef} className={styles.gone} data-gone="" aria-hidden="true" />
       {drag !== null ? (
         <div
           ref={previewRef}

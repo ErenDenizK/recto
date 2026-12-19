@@ -1,9 +1,10 @@
-// The pages grid's key map and scroll rule (DSN-108), and the undo guard its controls share.
+// The pages grid's key map and scroll rule (DSN-108), the page Escape goes back to (DSN-125),
+// and the undo guard its controls share.
 import { workspaceStore } from '@pdf-editor/app-core/workspace';
 import { expect, test } from 'vitest';
 
 import { canUndo } from './actions';
-import { gridAction, scrollToShow } from './input';
+import { gridAction, returnPage, scrollToShow } from './input';
 
 const key = (k: string, mods: { shift?: boolean; mod?: boolean; alt?: boolean } = {}) =>
   gridAction({ key: k, shift: false, mod: false, alt: false, ...mods });
@@ -53,4 +54,16 @@ test('undo stops before the step that opened the last document', () => {
   expect(canUndo({ ...history, past: [] })).toBe(false);
   expect(canUndo({ ...history, past: [empty] })).toBe(false);
   expect(canUndo({ ...history, past: [empty, open] as typeof history.past })).toBe(true);
+});
+
+test('Escape goes back to the page it came from, wherever it now stands', () => {
+  expect(returnPage('c', ['a', 'b', 'c', 'd'], ['d', 'c', 'a', 'b'])).toBe('c');
+});
+
+test('a deleted page sends Escape to its nearest neighbour still here, the next one first', () => {
+  const was = ['a', 'b', 'c', 'd', 'e'];
+  expect(returnPage('c', was, ['a', 'b', 'd', 'e'])).toBe('d');
+  expect(returnPage('c', was, ['a', 'b', 'e'])).toBe('b');
+  expect(returnPage('e', was, ['a', 'b'])).toBe('b');
+  expect(returnPage('c', was, ['x'])).toBeUndefined();
 });

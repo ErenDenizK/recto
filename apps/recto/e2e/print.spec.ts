@@ -122,6 +122,71 @@ test('on paper each page has its own size and orientation, with the edit, and no
   expect(text).not.toMatch(/\/Font\b/);
 });
 
+/**
+ * Holds the print's JPEG step from page `at` (0-based) until `window.go()`: the line can be seen
+ * and pressed at a known count, whatever the machine's speed.
+ */
+async function holdAt(page: Page, at: number): Promise<void> {
+  await page.evaluate((from) => {
+    const { toBlob } = HTMLCanvasElement.prototype as { toBlob: (...args: unknown[]) => void };
+    let calls = 0;
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    (window as unknown as { go: () => void }).go = () => open();
+    HTMLCanvasElement.prototype.toBlob = function (this: HTMLCanvasElement, ...args) {
+      const call = () => toBlob.apply(this, args as unknown[]);
+      if (calls++ >= from) void gate.then(call);
+      else call();
+    };
+  }, at);
+}
+
+test('while the pages are prepared a line counts them, and it has gone before the dialog', async ({
+  page,
+}) => {
+  await openFixture(page);
+  // What the print sees of the line: gone, or on its way out at no opacity.
+  await page.evaluate(() => {
+    const recorded = window.print.bind(window);
+    window.print = () => {
+      const line = document.querySelector('[data-print-line]');
+      (window as unknown as { lineAtPrint: string }).lineAtPrint =
+        line === null ? 'gone' : getComputedStyle(line).opacity;
+      recorded();
+    };
+  });
+  await holdAt(page, 3);
+  await page.keyboard.press('Control+P');
+  const line = page.locator('[data-print-line]');
+  await expect(line).toHaveText('Preparing to print…3 / 5Cancel');
+  await expect(line.getByRole('status')).toHaveText('Preparing to print…');
+  await page.evaluate(() => (window as unknown as { go: () => void }).go());
+  await expect.poll(() => printed(page), { timeout: 30_000 }).toEqual([5]);
+  expect(
+    await page.evaluate(() => (window as unknown as { lineAtPrint: string }).lineAtPrint),
+  ).toMatch(/^(gone|0)$/);
+  await expect(line).toHaveCount(0);
+});
+
+test('Cancel while the pages are prepared prints nothing and leaves nothing behind', async ({
+  page,
+}) => {
+  await openFixture(page);
+  await holdAt(page, 1);
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Print', exact: true }).click();
+  const line = page.locator('[data-print-line]');
+  await expect(line).toHaveText('Preparing to print…1 / 5Cancel');
+  await line.getByRole('button', { name: 'Cancel' }).click();
+  // The line leaves at once, while the page in hand is still being finished behind it.
+  await expect(line).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as { go: () => void }).go());
+  await expect(page.locator('[data-print-sheet]')).toHaveCount(0);
+  expect(await printed(page)).toEqual([]);
+  // No failure is said for a print the person cancelled.
+  await expect(page.locator('[data-notice]')).toHaveCount(0);
+});
+
 test('Mod+P with no document open prints nothing', async ({ page }) => {
   await page.goto('./');
   await page.getByRole('button', { name: 'Open the sample' }).waitFor();

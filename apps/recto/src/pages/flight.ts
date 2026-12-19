@@ -81,7 +81,7 @@ const meets = (a: Box, b: Box) =>
   a.top + a.height > b.top;
 
 /** A copy of a canvas's pixels; none for an empty one. */
-function copyPixels(from: HTMLCanvasElement | null | undefined): HTMLCanvasElement | null {
+export function copyPixels(from: HTMLCanvasElement | null | undefined): HTMLCanvasElement | null {
   if (!from || from.width === 0 || from.height === 0) return null;
   const canvas = document.createElement('canvas');
   canvas.width = from.width;
@@ -91,7 +91,7 @@ function copyPixels(from: HTMLCanvasElement | null | undefined): HTMLCanvasEleme
 }
 
 /** Strips what a test, a script or assistive technology would find in a copy. */
-function quiet(copy: HTMLElement): void {
+export function quiet(copy: HTMLElement): void {
   for (const node of [copy, ...copy.querySelectorAll('*')]) {
     for (const { name } of [...node.attributes]) {
       if (

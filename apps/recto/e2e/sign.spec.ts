@@ -242,7 +242,7 @@ test('the first signature is drawn in the card, kept, and placed with one tap', 
   await expect(save(page)).toBeEnabled();
   await save(page).click();
   await expect(card(page)).toHaveCount(0);
-  await expect(note(page)).toHaveText('Tap where to sign.');
+  await expect(note(page)).toHaveText('Choose where to sign.');
   await expect(choices(page)).toHaveText(['Signatures']);
 
   // One tap places it centred there, selected, corners only; the pill holds Delete alone.
@@ -266,7 +266,7 @@ test('the first signature is drawn in the card, kept, and placed with one tap', 
   await expect(card(page)).toHaveAttribute('data-sign-card', 'list');
   await surface(page).click({ position: { x: 60, y: 60 } });
   await expect(card(page)).toHaveCount(0);
-  await expect(note(page)).toHaveText('Tap where to sign.');
+  await expect(note(page)).toHaveText('Choose where to sign.');
   await expect(selection(page)).toHaveCount(0);
   await expect(targets(page)).toHaveCount(1);
 });
@@ -620,7 +620,7 @@ test('a placed signature comes back after a reload, and the saved file holds it'
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await chooseSign(page);
   // Kept on the device: no card asks for a signature.
-  await expect(note(page)).toHaveText('Tap where to sign.');
+  await expect(note(page)).toHaveText('Choose where to sign.');
   await expect(targets(page)).toHaveCount(1, { timeout: 30_000 });
   await targets(page).click();
   await expectRect(page, moved);
@@ -651,7 +651,7 @@ test('a page that keeps a text clip takes a signature (PF-29)', async ({ page })
   await expect(choices(page)).toHaveText(['Delete']);
   await page.keyboard.press('Escape');
   await expect(targets(page)).toHaveCount(1, { timeout: 20_000 });
-  await expect(note(page)).toHaveText('Tap where to sign.');
+  await expect(note(page)).toHaveText('Choose where to sign.');
 });
 
 test.describe('on a tablet', () => {

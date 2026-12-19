@@ -191,7 +191,7 @@ async function everyKind(page: Page): Promise<Point> {
   ]);
   await page.locator('[data-sign-card]').getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('[data-sign-card]')).toHaveCount(0);
-  await expect(note(page)).toHaveText('Tap where to sign.');
+  await expect(note(page)).toHaveText('Choose where to sign.');
   const sign = await onPage(page, ...AT.signature);
   await page.mouse.click(sign.x, sign.y);
   await expect(selection(page)).toHaveAttribute('data-sign-kind', 'ink', { timeout: 20_000 });
