@@ -63,6 +63,16 @@ lane's result is known and reads the table every Saturday (`working.md`, rule 7)
 | 2026-12-12 | Scroll ways prototype (#254) | builder | 82K | 32 | Prototype only; the owner chooses. |
 | 2026-12-12 | Signature face (#255) | builder | 256K | 85 | Merged. A cut last stroke found and fixed in the core. |
 | 2026-12-12 | First stroke on CI (#256) | builder | 229K | 120 | Cause found by evidence printed on CI after five local conditions failed to reproduce it; the lead's first reading was wrong. |
+| 2026-12-18 | Two audits of the live build, frame by frame | builder | not recorded | n/r | 24 items, then 14 fixed, 2 partly, 6 not; one item was the audit's own error (a late screenshot). |
+| 2026-12-18 | Marks and pieces feel (#257) | builder | not recorded | n/r | Merged. First CI run died at checkout; rerun green. |
+| 2026-12-18 | Popups and states (#258) | builder | not recorded | n/r | Merged after one fix by the lead: new colour transitions still ran at a stroke's press. |
+| 2026-12-18 | Edit mode answers (#259) | builder | not recorded | n/r | Merged after a second round; a hover refusal was dropped. |
+| 2026-12-18 | Pages mode feel (#260) | builder | not recorded | n/r | Merged first time. |
+| 2026-12-18 | Glass cost in software (#261) | builder | not recorded | n/r | Merged on the third CI run; held once by the lead until the new path was kept off real GPUs. Its new test proves nothing on CI. |
+| 2026-12-18 | Loose ends (#262) | builder | not recorded | n/r | Merged on a rerun: the old first-stroke test failed three of three. |
+| 2026-12-19 | Arriving and zooming (#263) | builder | 247K | 181 | CI red once: the glass's per-group canvases of #261 did not fade, seen only after merging develop. Landed through #264; its own second run fell on the first-stroke test. |
+| 2026-12-19 | The selection's answer (#264) | builder | 202K | 124 | Ten repeats of its own test found a one-frame flash; fixed in the lane. |
+| 2026-12-19 | Frame pieces (#265) | builder | 139K | 145 | Stopped at a time check with repeats not run; the lead's smoke found two older specs behind the new rules and one flaky new test, loosened and recorded. |
 
 Lanes run earlier on 2026-12-10 (scaffold #201, brand lab, feature table, glass study and spike,
 port plan, decisions docs) were not recorded per lane.
