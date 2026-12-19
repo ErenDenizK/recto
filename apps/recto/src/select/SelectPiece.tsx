@@ -1,6 +1,7 @@
 /**
- * The select tool's pill in the bottom band (DSN-116): with nothing selected, one short line;
- * with a mark selected, its one action, Delete. Nothing else: no colour, no second selection.
+ * The select tool's pill (DSN-116): with nothing selected, one short line in the bottom band;
+ * with a mark selected, its one action, Delete, beside the mark (DSN-128). Nothing else: no
+ * colour, no second selection.
  */
 import type { Rect } from '../design';
 import { BandPiece } from '../edit/BandPiece';
@@ -20,7 +21,8 @@ export function SelectPiece({ pill }: { readonly pill: Rect }) {
           ? []
           : [{ id: 'delete', label: m.select_delete(), run: () => void deleteSelected() }]
       }
-      anchored={selected !== null}
+      anchored={false}
+      beside={selected !== null}
     />
   );
 }
