@@ -28,6 +28,16 @@
  *   brings the documents back at launch; the stage stays bare until then, so neither the opening
  *   screen nor a restored page before its edits are replayed flashes by. A full device is said
  *   in one line when a write fails.
+ * - **Arriving and leaving** (DSN-126). The control that opens a file (the sample's row, a recent
+ *   file's row, "Open a PDF" for a file chosen or dropped) keeps its pressed look from the frame
+ *   after the press until the file is open or has failed. Then the opening screen fades out with
+ *   its glass over `--pop-out`, and then the pages and the reading frame fade in together over
+ *   `--pop-in`, a page fading on as its first bitmap is drawn (`reader/PageSheet.tsx`). The
+ *   reader is laid out with the frame, so no page is seen, scrolled or reached by a key before
+ *   the frame and its keys are there. The wordmark stands still: it is at
+ *   the same place on both screens (DSN-107). Closing runs the other way: the document, its pages,
+ *   pieces and glass fade out together, it is closed, and the opening screen fades in; nothing of
+ *   the document stays behind. Under reduced motion the fades stay, short.
  */
 import { getEngineService } from '@pdf-editor/app-core/engine';
 import {
@@ -46,8 +56,13 @@ import {
   savedStore,
   watchSavedMarks,
 } from '@pdf-editor/app-core/save';
-import { passwordStore, requestPassword, workspaceStore } from '@pdf-editor/app-core/workspace';
-import { use, useEffect, useRef, useState } from 'react';
+import {
+  type DocumentId,
+  passwordStore,
+  requestPassword,
+  workspaceStore,
+} from '@pdf-editor/app-core/workspace';
+import { type ReactNode, use, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import {
   EDGE,
@@ -64,11 +79,12 @@ import { useAppearance } from '../menu/preferences';
 import { moreRows } from '../menu/rows';
 import { PagesLayer } from '../pages';
 import { board, type Arrival as Landing, land } from '../pages/flight';
+import { PrintLine } from '../print/PrintLine';
 import { Reader, readerCanvases } from '../reader';
 import { type OpenFailure, openFiles, openTheSample } from '../reader/open';
 import { useStore } from '../reader/use-store';
 import { type Notice, NoticeLine, PasswordCard, QuestionCard } from './Notices';
-import { Opening, openingCard, underCard } from './Opening';
+import { Opening, openingCard, type Pending, underCard } from './Opening';
 import { type FrameMode, ReadingFrame } from './ReadingFrame';
 import { useSize, useTheme, useWindowSize } from './screen';
 import { appSession, launch } from './session';
@@ -82,6 +98,18 @@ const fonts = fontsReady();
 type Question =
   | { readonly kind: 'replace'; readonly name: string; readonly answer: (yes: boolean) => void }
   | { readonly kind: 'forget' };
+
+/** What the stage shows: the opening screen or the reading frame. */
+type ScreenKind = 'opening' | 'frame';
+/** A screen on its way out, or on its way in (DSN-126). */
+type Phase = 'leaving' | 'arriving';
+
+/**
+ * The passages a piece of the reading frame leaves by (DSN-119): the page pill's corner, the edit
+ * mode's rail and its bottom band. A screen that comes in takes them over, so no copy of the
+ * frame's pieces outlives the frame's fade (DSN-126).
+ */
+const FRAME_PASSAGES = ['corner', 'rail', 'band'] as const;
 
 /** Modifier + `key` alone (Ctrl on Windows and Linux, Cmd on a Mac). */
 const mod = (event: KeyboardEvent, key: string) =>
@@ -105,6 +133,16 @@ export function Shell() {
   const [launching, setLaunching] = useState(true);
   const [question, setQuestion] = useState<Question | undefined>(undefined);
   const [saving, setSaving] = useState(false);
+  // The control whose file is being opened, and the recent files as they were listed when it was
+  // pressed: the list holds still under the pressed row until the screen has gone (DSN-126).
+  const [pending, setPending] = useState<Pending | undefined>(undefined);
+  const [listed, setListed] = useState(recents);
+  const press = (control: Pending) => {
+    setPending(control);
+    setListed(recents);
+  };
+  // The document closing: it stays until it has faded out (DSN-126).
+  const [closing, setClosing] = useState<DocumentId | undefined>(undefined);
   // Whether the opening screen came back from a close (its main action then takes focus).
   const [returned, setReturned] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -120,34 +158,89 @@ export function Shell() {
   const doc =
     launching || ws.activeDocument === undefined ? undefined : ws.documents[ws.activeDocument];
 
+  // The screen the stage should show, and the one it shows: they differ while one leaves and
+  // the other has not come in yet (DSN-126). At launch the first comes without a fade.
+  const target: ScreenKind | null = launching
+    ? null
+    : doc === undefined || closing !== undefined
+      ? 'opening'
+      : 'frame';
+  const [shown, setShown] = useState<ScreenKind | null>(target);
+  const [phase, setPhase] = useState<Phase | undefined>(undefined);
+  if (target !== shown && phase !== 'leaving') {
+    if (shown === null) setShown(target);
+    else setPhase('leaving');
+  }
+  // The screen that left is gone: the document closing is closed, the next screen comes in.
+  const left = () => {
+    if (closing !== undefined) {
+      setMode('read');
+      workspaceStore.getState().closeDocument(closing);
+      setClosing(undefined);
+    }
+    setPending(undefined);
+    setShown(null);
+    setPhase('arriving');
+  };
+
+  // The pages: not laid out while the opening screen leaves, so nothing of the reader is there
+  // (to see, to scroll, to reach by a key) before the frame is; coming in with the frame, going
+  // out with the document as it closes.
+  const scene: Phase | 'waiting' | undefined =
+    closing !== undefined
+      ? phase === 'leaving'
+        ? 'leaving'
+        : undefined
+      : doc !== undefined && shown !== 'frame'
+        ? 'waiting'
+        : shown === 'frame' && phase === 'arriving'
+          ? 'arriving'
+          : undefined;
   const report = (failure: OpenFailure | undefined) => setNotice(failure);
+  // An open the pressed control waits for: it ends when the opening screen has left (`left`), or
+  // now when no document is open (a failure, a skipped password).
+  const opened = (failure: OpenFailure | undefined) => {
+    report(failure);
+    if (workspaceStore.getState().workspace.activeDocument === undefined) setPending(undefined);
+  };
   const pick = () => {
     setNotice(undefined);
-    void pickPdfFiles(m.reader_file_type()).then(openFiles).then(report);
+    void pickPdfFiles(m.reader_file_type()).then((files) => {
+      if (files.length === 0) return;
+      press('open');
+      void openFiles(files).then(opened);
+    });
   };
   const sample = () => {
+    if (pending !== undefined) return;
     setNotice(undefined);
-    void openTheSample().then(report);
+    press('sample');
+    void openTheSample().then(opened);
   };
   // Straight from the press: the browser's permission prompt needs its activation.
   const reopen = (entry: RecentEntry) => {
+    if (pending !== undefined) return;
     setNotice(undefined);
+    press({ recent: entry.id });
     void reopenRecent(entry).then(async (result) => {
-      if (result.ok) report(await openFiles([result.file]));
-      else if (result.reason === 'missing') {
-        setNotice({ kind: 'missing', name: documentName(entry.name) });
-      } else if (result.reason === 'no-handle') {
+      if (result.ok) opened(await openFiles([result.file]));
+      else if (result.reason === 'no-handle') {
         // No handle in this browser (or a dropped file): the file dialog finds it again.
-        report(await openFiles(await pickPdfFiles(m.reader_file_type())));
+        opened(await openFiles(await pickPdfFiles(m.reader_file_type())));
+      } else {
+        setPending(undefined);
+        if (result.reason === 'missing') {
+          setNotice({ kind: 'missing', name: documentName(entry.name) });
+        }
+        // Denied: the person said no to the browser; there is nothing to tell them.
       }
-      // Denied: the person said no to the browser; there is nothing to tell them.
     });
   };
+  // The document fades out first; it is closed once it has gone (`left`).
   const close = () => {
-    if (ws.activeDocument === undefined) return;
+    if (ws.activeDocument === undefined || closing !== undefined) return;
     setReturned(true);
-    setMode('read');
-    workspaceStore.getState().closeDocument(ws.activeDocument);
+    setClosing(ws.activeDocument);
   };
   // Tries the same open again, without the person choosing it again: the file the engine failed
   // on, or the sample.
@@ -253,9 +346,18 @@ export function Shell() {
 
   // A drop anywhere on the window opens what was dropped; Mod+O opens the picker, Mod+P prints;
   // Escape dismisses a state line.
-  const live = useRef({ pick, save, print, notice });
+  // A drop has no control of its own: "Open a PDF" waits for it.
+  const dropped = (files: Promise<File[]>) => {
+    setNotice(undefined);
+    void files.then((list) => {
+      if (list.length === 0) return;
+      press('open');
+      void openFiles(list).then(opened);
+    });
+  };
+  const live = useRef({ pick, save, print, notice, drop: dropped });
   useEffect(() => {
-    live.current = { pick, save, print, notice };
+    live.current = { pick, save, print, notice, drop: dropped };
   });
   useEffect(() => {
     let depth = 0;
@@ -280,8 +382,7 @@ export function Shell() {
       event.preventDefault();
       // Read now: the browser empties the transfer once this handler returns.
       const files = filesFromDataTransfer(event.dataTransfer, () => true);
-      setNotice(undefined);
-      void files.then(openFiles).then(setNotice);
+      live.current.drop(files);
     };
     const key = (event: KeyboardEvent) => {
       if (mod(event, 'o') && !event.shiftKey) {
@@ -370,8 +471,34 @@ export function Shell() {
       />
     ) : null;
 
+  const screen =
+    shown === 'opening' ? (
+      <Opening
+        recents={pending === undefined ? recents : listed}
+        covered={request !== undefined || question !== undefined}
+        noticed={notice !== undefined}
+        returned={returned}
+        pending={pending}
+        menuRows={menuRows}
+        onOpen={pick}
+        onSample={sample}
+        onRecent={reopen}
+      />
+    ) : shown === 'frame' && doc !== undefined ? (
+      <ReadingFrame
+        key={doc.id}
+        title={doc.title}
+        pageCount={doc.pages.length}
+        mode={mode}
+        onMode={changeMode}
+        save={saving ? 'saving' : isInFile(ws, doc.id, marks) ? 'saved' : 'changed'}
+        onSave={save}
+        menuRows={menuRows}
+      />
+    ) : null;
+
   return (
-    <div className={styles.app}>
+    <div className={styles.app} data-phase={phase}>
       <Stage
         // A new size is a new frame: its pieces start at their new rects, not sprung there.
         key={size}
@@ -384,41 +511,21 @@ export function Shell() {
         ground="sky"
         backdrop={
           launching ? null : (
-            <>
-              {doc !== undefined && mode === 'pages' ? (
+            <div className={styles.scene} data-phase={scene}>
+              {scene === 'waiting' ? null : doc !== undefined && mode === 'pages' ? (
                 <PagesLayer insetY={insetY} onRead={() => changeMode('read')} />
               ) : (
                 <ReaderLayer insetY={insetY} links={mode === 'read'} />
               )}
               <div className={styles.flight} data-flight="" aria-hidden="true" />
-            </>
+            </div>
           )
         }
       >
-        {doc === undefined ? (
-          launching ? null : (
-            <Opening
-              recents={recents}
-              covered={request !== undefined || question !== undefined}
-              noticed={notice !== undefined}
-              returned={returned}
-              menuRows={menuRows}
-              onOpen={pick}
-              onSample={sample}
-              onRecent={reopen}
-            />
-          )
-        ) : (
-          <ReadingFrame
-            key={doc.id}
-            title={doc.title}
-            pageCount={doc.pages.length}
-            mode={mode}
-            onMode={changeMode}
-            save={saving ? 'saving' : isInFile(ws, doc.id, marks) ? 'saved' : 'changed'}
-            onSave={save}
-            menuRows={menuRows}
-          />
+        {shown === null ? null : (
+          <Screen key={shown} phase={phase} onLeft={left} onArrived={() => setPhase(undefined)}>
+            {screen}
+          </Screen>
         )}
         {request !== undefined ? (
           <PasswordCard
@@ -428,7 +535,7 @@ export function Shell() {
             again={launching}
           />
         ) : (
-          (asking ?? line)
+          (asking ?? line ?? <PrintLine />)
         )}
         <div className={styles.drop} data-dropping={dragging || undefined} aria-hidden="true">
           <span>{m.drop_release()}</span>
@@ -437,6 +544,61 @@ export function Shell() {
           {opening > 0 && request === undefined ? m.reader_opening() : ''}
         </p>
       </Stage>
+    </div>
+  );
+}
+
+/**
+ * One screen on the stage as it comes and goes (DSN-126): its pieces fade out together while it
+ * leaves, inert, and in together as it arrives (the wordmark apart: it stands still); the glass
+ * fades with them (shell.module.css). Arriving, it takes over the reading frame's passages, so no
+ * copy of a piece that left with the frame stays behind (`FRAME_PASSAGES`). Each phase ends when
+ * its fades have.
+ */
+function Screen({
+  phase,
+  onLeft,
+  onArrived,
+  children,
+}: {
+  readonly phase: Phase | undefined;
+  readonly onLeft: () => void;
+  readonly onArrived: () => void;
+  readonly children: ReactNode;
+}) {
+  const { passages } = useStage();
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (phase !== 'arriving') return;
+    for (const passage of FRAME_PASSAGES) passages.claim(passage);
+  }, [phase, passages]);
+  const ended = phase === 'leaving' ? onLeft : phase === 'arriving' ? onArrived : undefined;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || ended === undefined) return;
+    let live = true;
+    const fades = el
+      .getAnimations({ subtree: true })
+      .filter(
+        (a) =>
+          a instanceof CSSAnimation &&
+          (a.animationName === styles.leave || a.animationName === styles.arrive),
+      );
+    void Promise.allSettled(fades.map((a) => a.finished)).then(() => {
+      if (live) ended();
+    });
+    return () => {
+      live = false;
+    };
+  }, [ended]);
+  return (
+    <div
+      ref={ref}
+      className={styles.screen}
+      data-phase={phase}
+      inert={phase === 'leaving' || undefined}
+    >
+      {children}
     </div>
   );
 }

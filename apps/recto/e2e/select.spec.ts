@@ -191,7 +191,7 @@ async function everyKind(page: Page): Promise<Point> {
   ]);
   await page.locator('[data-sign-card]').getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('[data-sign-card]')).toHaveCount(0);
-  await expect(note(page)).toHaveText('Tap where to sign.');
+  await expect(note(page)).toHaveText('Choose where to sign.');
   const sign = await onPage(page, ...AT.signature);
   await page.mouse.click(sign.x, sign.y);
   await expect(selection(page)).toHaveAttribute('data-sign-kind', 'ink', { timeout: 20_000 });
@@ -313,7 +313,42 @@ test('a mark moves, resizes from a corner, nudges and is deleted, each one undo 
   await expect(marksLayer(page)).toHaveAttribute('data-marks', '5', { timeout: 20_000 });
 });
 
-test('the Delete pill follows a mark moved or nudged into the bottom band', async ({ page }) => {
+/** Waits until no piece of the stage moves. */
+async function settled(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector<HTMLElement & { inspect?: { settled(): boolean } }>('[data-stage="app"]')
+        ?.inspect?.settled() === true,
+  );
+}
+
+/**
+ * Where the selection's pill stands against the selection box, client px: the gap from the
+ * box's foot to the pill's top (or from the pill's foot to the box's top, `above`), and how far
+ * their centres lie apart across.
+ */
+async function pillAgainstBox(page: Page) {
+  return page.evaluate(
+    () =>
+      new Promise<{ below: number; above: number; across: number; top: number }>((resolve) =>
+        // Read in a frame: the pill is moved in the frame its thing moves.
+        requestAnimationFrame(() => {
+          const pill = document.querySelector('[data-piece="edit"]')?.getBoundingClientRect();
+          const box = document.querySelector('[data-selection-box]')?.getBoundingClientRect();
+          if (!pill || !box) throw new Error('No pill or no box');
+          resolve({
+            below: Math.round(pill.top - box.bottom) || 0,
+            above: Math.round(box.top - pill.bottom) || 0,
+            across: Math.round(pill.left + pill.width / 2 - (box.left + box.width / 2)) || 0,
+            top: Math.round(pill.top),
+          });
+        }),
+      ),
+  );
+}
+
+test('the Delete pill stands beside the selected mark and goes with it', async ({ page }) => {
   await page.goto('./');
   await page.getByRole('button', { name: 'Open the sample' }).waitFor();
   await drop(page, 'simple-text.pdf', fixture('simple-text.pdf'));
@@ -323,25 +358,101 @@ test('the Delete pill follows a mark moved or nudged into the bottom band', asyn
   await stroke(page, [pen, { x: pen.x + 120, y: pen.y }]);
   await useTool(page, 'select');
   await expect(marksLayer(page)).toHaveAttribute('data-marks', '1', { timeout: 20_000 });
+  // The pills' ways in and out, as they start (DSN-123).
+  await page.evaluate(() => {
+    const w = window as unknown as { pops: string[] };
+    w.pops = [];
+    document.addEventListener('animationstart', (event) => {
+      const el = event.target as HTMLElement;
+      if (el.dataset.piece === 'edit') {
+        w.pops.push(`${event.animationName} ${getComputedStyle(el).animationDuration}`);
+      }
+    });
+  });
+  const pops = () => page.evaluate(() => (window as unknown as { pops: string[] }).pops);
   await tapSelects(page, pen, 'pen');
-  // Where the pill rests: on the page pill's line, or under the top bar (16 + 48 + 8).
-  const top = () => editPill(page).evaluate((el) => Number.parseFloat(el.style.top));
-  await expect.poll(top).toBe(900 - 16 - 48);
+  await expect(choices(page)).toHaveText(['Delete']);
+  await expect.poll(pops).toContain('pop-in 0.16s');
+  await settled(page);
+  // 8 below the box's handles (a pointer's reach 8), centred on it.
+  expect(await pillAgainstBox(page)).toMatchObject({ below: 16, across: 0 });
 
-  // Dragged down into the band, the mark sends the pill under the top bar while it moves.
+  // A drag moves it with the mark, in the frame the mark moves.
   const from = await centreOf(page);
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
-  await page.mouse.move(from.x, 600, { steps: 4 });
-  await page.mouse.move(from.x, 858, { steps: 4 });
-  await expect.poll(top).toBe(16 + 48 + 8);
+  for (const [dx, dy] of [
+    [20, 10],
+    [40, 30],
+    [70, 50],
+  ] as const) {
+    await page.mouse.move(from.x + dx, from.y + dy);
+    expect(await pillAgainstBox(page)).toMatchObject({ below: 16, across: 0 });
+  }
   await page.mouse.up();
-  await expect.poll(top).toBe(16 + 48 + 8);
+  await expect(page.locator('[data-lift-under]')).toHaveCount(0, { timeout: 20_000 });
+  expect(await pillAgainstBox(page)).toMatchObject({ below: 16, across: 0 });
 
-  // Nudged back up out of it, the pill goes back to its line.
+  // So does a nudge, and the page scrolling under it.
   await selection(page).focus();
-  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowUp');
-  await expect.poll(top).toBe(900 - 16 - 48);
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(async () => (await pillAgainstBox(page)).across).toBe(0);
+  const before = await pillAgainstBox(page);
+  await page.mouse.move(700, 450);
+  await page.mouse.wheel(0, 120);
+  await expect.poll(async () => (await pillAgainstBox(page)).top).toBeLessThan(before.top - 100);
+  expect(await pillAgainstBox(page)).toMatchObject({ below: 16, across: 0 });
+
+  // Near the window's foot it stands above the mark, clear of the page pill's line.
+  const low = await centreOf(page);
+  // Every frame as it is painted, against the mark: a pill a frame behind it, or shown at its new
+  // place first and then where it was, would leap. Read after the frame's callbacks and layout
+  // (a resize seen), whichever order the stage's frame and this one run in.
+  await page.evaluate(() => {
+    const w = window as unknown as { tops: number[]; recording: boolean };
+    w.tops = [];
+    w.recording = true;
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;left:-8px;top:0;height:1px;width:1px';
+    document.body.append(probe);
+    const seen = new ResizeObserver(() => {
+      const pill = document.querySelector('[data-piece="edit"]')?.getBoundingClientRect();
+      const box = document.querySelector('[data-selection-box]')?.getBoundingClientRect();
+      if (pill && box) w.tops.push(pill.top - box.top);
+    });
+    seen.observe(probe);
+    let n = 0;
+    const tick = () => {
+      probe.style.width = `${1 + (n++ % 2)}px`;
+      if (w.recording) requestAnimationFrame(tick);
+      else {
+        seen.disconnect();
+        probe.remove();
+      }
+    };
+    requestAnimationFrame(tick);
+  });
+  await drag(page, low, 0, 820 - low.y);
+  // It springs across the mark to get there, a motion the stage's settling does not count.
+  await expect.poll(async () => (await pillAgainstBox(page)).above).toBe(16);
+  expect(await pillAgainstBox(page)).toMatchObject({ above: 16, across: 0 });
+  const tops = await page.evaluate(() => {
+    const w = window as unknown as { tops: number[]; recording: boolean };
+    w.recording = false;
+    return w.tops;
+  });
+  // The jump from below to above travels: no frame leaps (one on the spring moves a few px).
+  const leaps = tops.slice(1).map((top, i) => Math.abs(top - (tops[i] ?? top)));
+  expect(Math.max(...leaps)).toBeLessThan(40);
+
+  // Deselected, it leaves the same way, and the line comes back to the bottom band.
+  await page.keyboard.press('Escape');
+  await expect(note(page)).toHaveText('Select a mark to move or remove it.');
+  await expect.poll(pops).toContain('pop-out 0.12s');
+  await expect(editPill(page)).toHaveCount(1);
+  await settled(page);
+  const band = await editPill(page).boundingBox();
+  expect(band && band.y + band.height).toBe(900 - 16);
 });
 
 test('a text box is made wider from its side and its lines flow again', async ({ page }) => {

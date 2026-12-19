@@ -3,7 +3,7 @@ import { type PageFrame, userPointToCss } from '@pdf-editor/app-core/viewer';
 import { describe, expect, test } from 'vitest';
 
 import { EDGE, GAP_OUT, rail, snap, sys } from '../design';
-import { cssToUser, piecePlace } from './geometry';
+import { besidePlace, cssToUser, piecePlace } from './geometry';
 import { RAIL_ITEMS } from './tools';
 
 const frame = (rotation: PageFrame['rotation']): PageFrame => ({
@@ -68,5 +68,54 @@ describe('piecePlace', () => {
     expect(piecePlace(s, { ...low, x: 20, w: 200 }, 300, pill, left).y).toBe(EDGE + s.T + GAP_OUT);
     // Clear of its rows, the place holds.
     expect(piecePlace(s, { ...low, y: pill.y - GAP_OUT - 41 }, 300, pill, left).y).toBe(pill.y);
+  });
+});
+
+describe('besidePlace', () => {
+  const s = sys('pointer');
+  const left = { rect: rail(s, 'left', RAIL_ITEMS), dock: 'left' as const };
+  const bottom = { rect: rail(s, 'bottom', RAIL_ITEMS), dock: 'bottom' as const };
+  const pill = { x: s.W - EDGE - 180, y: s.H - EDGE - s.T, w: 180, h: s.T };
+  const mark = { x: 600, y: 300, w: 120, h: 80 };
+
+  test('stands 8 below the selected thing, centred on it', () => {
+    expect(besidePlace(s, mark, 64, pill, left)).toEqual({
+      x: 600 + (120 - 64) / 2,
+      y: 300 + 80 + GAP_OUT,
+      w: 64,
+      h: s.T,
+    });
+  });
+
+  test('goes 8 above it where the rows below are the bottom pills', () => {
+    const low = { ...mark, y: pill.y - GAP_OUT - 80 - 20 };
+    expect(besidePlace(s, low, 64, pill, left).y).toBe(low.y - GAP_OUT - s.T);
+    // Above a bottom rail too.
+    const over = { ...mark, y: bottom.rect.y - 90 };
+    expect(besidePlace(s, over, 64, pill, bottom).y).toBe(over.y - GAP_OUT - s.T);
+  });
+
+  test('keeps clear of the top bar, the rail and the stage edges', () => {
+    // Filling the window: the lowest free row, over the thing.
+    const tall = { x: 300, y: 40, w: 600, h: 900 };
+    expect(besidePlace(s, tall, 64, pill, left).y).toBe(pill.y - GAP_OUT - s.T);
+    // Its foot under the top bar: under the top bar.
+    const high = { ...mark, y: -30 };
+    expect(besidePlace(s, high, 64, pill, left).y).toBe(EDGE + s.T + GAP_OUT);
+    // Past both ends of the free rows: the lowest of them.
+    const top = { x: 300, y: -400, w: 200, h: 1250 };
+    expect(besidePlace(s, top, 64, pill, left).y).toBe(pill.y - GAP_OUT - s.T);
+    // Beside the left rail: 8 right of it.
+    const byRail = { ...mark, x: 0, w: 40 };
+    expect(besidePlace(s, byRail, 64, pill, left).x).toBe(left.rect.x + left.rect.w + GAP_OUT);
+    // At the right edge: 16 inside it.
+    const byEdge = { ...mark, x: s.W - 30 };
+    expect(besidePlace(s, byEdge, 64, pill, left).x).toBe(s.W - EDGE - 64);
+  });
+
+  test('beside a right rail, 8 left of it', () => {
+    const right = { rect: rail(s, 'right', RAIL_ITEMS), dock: 'right' as const };
+    const byRail = { ...mark, x: s.W - 60, w: 40 };
+    expect(besidePlace(s, byRail, 64, pill, right).x).toBe(right.rect.x - GAP_OUT - 64);
   });
 });

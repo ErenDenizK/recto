@@ -5,6 +5,9 @@
  * browser's print dialog is the only dialog. On paper there is nothing of the app: while the
  * print document is in the page, printing shows it alone, on white.
  *
+ * - **Says so.** While the pages are prepared a line counts them and offers Cancel
+ *   (`progress.ts`, `PrintLine.tsx`, DSN-127); it leaves over the popups' way out (DSN-123)
+ *   before the browser's dialog opens, which holds the page still while it is open.
  * - **One at a time.** A second Print while pages are prepared does nothing.
  * - **Memory.** One page's bitmap lives at a time; the pages wait as JPEG files, which Chromium
  *   carries onto paper as they are (measured with its print to PDF: 500 Letter pages at 110 dpi,
@@ -18,6 +21,7 @@ import { printPages } from '@pdf-editor/app-core/print';
 import type { DocumentId } from '@pdf-editor/app-core/workspace';
 
 import styles from './print.module.css';
+import { beginPrint, endPrint, pagesReady } from './progress';
 import { pageRules, pageStyle } from './sheet';
 
 /** The JPEG quality of a printed page. */
@@ -61,16 +65,22 @@ function image(url: string): Promise<HTMLImageElement> {
   });
 }
 
+/** Thrown into the core's page loop when the print is cancelled: it stops there and cleans up. */
+class Cancelled extends Error {}
+
 /**
  * Prints document `documentId`: `printed` once the browser's print was called, `failed` when the
- * pages could not be prepared (the caller says so in one line), `busy` while a print prepares.
+ * pages could not be prepared (the caller says so in one line), `cancelled` by the line's Cancel,
+ * `busy` while a print prepares. `render` is the core's page loop unless a test gives its own.
  */
 export async function printDocument(
   documentId: DocumentId,
-): Promise<'printed' | 'failed' | 'busy'> {
+  render: typeof printPages = printPages,
+): Promise<'printed' | 'failed' | 'cancelled' | 'busy'> {
   if (running) return 'busy';
   running = true;
   clearLeftover();
+  const signal = beginPrint();
   const sheet = document.createElement('div');
   sheet.className = styles.sheet ?? '';
   sheet.dataset.printSheet = '';
@@ -83,26 +93,34 @@ export async function printDocument(
     rules.remove();
     for (const url of urls) URL.revokeObjectURL(url);
   };
+  let outcome: 'ready' | 'failed' | 'cancelled';
   try {
-    const result = await printPages(documentId, async (page) => {
+    const result = await render(documentId, async (page, index, total) => {
+      if (signal.aborted) {
+        page.bitmap.close();
+        throw new Cancelled();
+      }
       const url = URL.createObjectURL(await jpeg(canvas, page.bitmap));
       urls.push(url);
       const img = await image(url);
       Object.assign(img.style, pageStyle(page.size));
       sheet.append(img);
       sizes.push(page.size);
+      pagesReady(index + 1, total);
     });
-    if (!result.ok) {
-      forget();
-      return 'failed';
-    }
+    outcome = signal.aborted ? 'cancelled' : result.ok ? 'ready' : 'failed';
   } catch {
-    forget();
-    return 'failed';
+    outcome = signal.aborted ? 'cancelled' : 'failed';
   } finally {
     canvas.width = 0;
     canvas.height = 0;
-    running = false;
+  }
+  // The line leaves before anything else is said or the dialog holds the page still.
+  await endPrint();
+  running = false;
+  if (outcome !== 'ready') {
+    forget();
+    return outcome;
   }
   rules.textContent = pageRules(sizes);
   document.head.append(rules);

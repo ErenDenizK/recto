@@ -7,7 +7,8 @@
  * (`selection.ts`). Images take all eight handles; a signature only its corners, so it is never
  * stretched (DSN-114). A line takes a handle on each of its two ends instead (`ends`): a drag of
  * one moves that end alone, kept on the page, and the owner gives the box the line then takes
- * (DSN-122).
+ * (DSN-122). A shape's box is kept whole within `within` instead of its centre on the page
+ * (DSN-128).
  *
  * - **Pointer.** The box follows the pointer on the window, so a drag may leave the page; a
  *   press that travels less than `MOVE_AFTER` is no drag. A press on the thing before it was
@@ -65,6 +66,8 @@ interface SelectionBoxProps
   readonly box: Box;
   /** The box's centre stays in this one while it is moved (the page). */
   readonly limit?: Box;
+  /** Instead, the whole box stays in this one while it is moved or sized (a shape, DSN-128). */
+  readonly within?: Box | undefined;
   readonly grab?: Grab | null;
   /** Only the four corners: what it selects keeps its ratio. */
   readonly corners?: boolean;
@@ -83,6 +86,7 @@ interface SelectionBoxProps
 export function SelectionBox({
   box,
   limit,
+  within,
   grab = null,
   corners = false,
   ends,
@@ -95,9 +99,9 @@ export function SelectionBox({
 }: SelectionBoxProps) {
   const root = useRef<HTMLDivElement | null>(null);
   // The latest props, for a drag that outlives the render it started in.
-  const live = useRef({ box, limit, ends, onEnds, onDrag, onDrop, onCancel });
+  const live = useRef({ box, limit, within, ends, onEnds, onDrag, onDrop, onCancel });
   useLayoutEffect(() => {
-    live.current = { box, limit, ends, onEnds, onDrag, onDrop, onCancel };
+    live.current = { box, limit, within, ends, onEnds, onDrag, onDrop, onCancel };
   });
 
   /** Follows one pointer from `start` until it is released or taken away. */
@@ -120,14 +124,14 @@ export function SelectionBox({
       const dy = (event.clientY - pointer.clientY) * k;
       if (!dragging && Math.hypot(dx, dy) < MOVE_AFTER) return;
       dragging = true;
-      const { limit: page, onEnds: take } = live.current;
+      const { limit: page, within: whole, onEnds: take } = live.current;
       if (grip === 'start' || grip === 'end') {
         if (!fromEnds || !take) return;
         const [a, b] = fromEnds;
         const at = grip === 'start' ? a : b;
         const p = keepIn({ x: at.x + dx, y: at.y + dy }, page);
         last = take(grip === 'start' ? [p, b] : [a, p]);
-      } else last = dragBox(from, grip, dx, dy, page);
+      } else last = dragBox(from, grip, dx, dy, page, whole);
       live.current.onDrag(last);
     };
     const stop = () => {

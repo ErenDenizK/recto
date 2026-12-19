@@ -1,7 +1,8 @@
 /**
- * The sign tool's pill in the bottom band (DSN-114): with a saved signature and nothing
- * selected, one short line and Signatures (which opens the card's list); with a signature
- * selected, Delete alone. Nothing while the card is open: it holds the screen's one action.
+ * The sign tool's pill (DSN-114): with a saved signature and nothing selected, one short line
+ * and Signatures (which opens the card's list) in the bottom band; with a signature selected,
+ * Delete alone, beside the signature (DSN-128). Nothing while the card is open: it holds the
+ * screen's one action.
  */
 import type { Rect } from '../design';
 import { m } from '../i18n';
@@ -30,7 +31,8 @@ export function SignPiece({ pill }: { readonly pill: Rect }) {
       label={m.sign_piece()}
       message={hint ? m.sign_hint() : null}
       actions={offered}
-      anchored={state.selected !== null}
+      anchored={false}
+      beside={state.selected !== null}
     />
   );
 }

@@ -7,6 +7,10 @@
  * is as wide as that row. Under the card, 16 below in the CARD_W column, the hint that a drop on
  * the window opens a file (the shell's drop does), or the state line in its place; at the bottom
  * right, T tall and 16 from the edges, "stays on this device".
+ *
+ * The control whose file is opening keeps its pressed look until the file is open or has failed
+ * (`pending`, DSN-126): the sample's row, a recent file's row, or "Open a PDF" for a file chosen
+ * or dropped.
  */
 import type { RecentEntry } from '@pdf-editor/app-core/files';
 import { useEffect, useRef, useState } from 'react';
@@ -41,6 +45,9 @@ import { getLocale, m } from '../i18n';
 import styles from './shell.module.css';
 import { documentName, openedText, pagesText } from './words';
 
+/** The control a file is opening from: "Open a PDF", the sample, or a recent file by its id. */
+export type Pending = 'open' | 'sample' | { readonly recent: string };
+
 /** The prototype shows four recent files. */
 export const RECENTS_SHOWN = 4;
 
@@ -52,6 +59,8 @@ interface OpeningProps {
   readonly noticed: boolean;
   /** The screen came back from closing a document: "Open a PDF" takes focus. */
   readonly returned: boolean;
+  /** The control whose file is opening, if any. */
+  readonly pending?: Pending | undefined;
   readonly onOpen: () => void;
   readonly onSample: () => void;
   readonly onRecent: (entry: RecentEntry) => void;
@@ -92,6 +101,7 @@ export function Opening({
   covered,
   noticed,
   returned,
+  pending,
   onOpen,
   onSample,
   onRecent,
@@ -146,6 +156,7 @@ export function Opening({
         className={styles.placed}
         style={{ left: openX, top: EDGE, width: openW }}
         quiet={covered}
+        aria-busy={pending === 'open' || undefined}
         onClick={onOpen}
       >
         {m.reader_open()}
@@ -169,6 +180,9 @@ export function Opening({
                       type="button"
                       className={styles.row}
                       data-row="recent"
+                      aria-busy={
+                        (typeof pending === 'object' && pending.recent === entry.id) || undefined
+                      }
                       onClick={() => onRecent(entry)}
                     >
                       <IconFile />
@@ -184,7 +198,13 @@ export function Opening({
               <span className={styles.divider} aria-hidden="true" />
             </>
           ) : null}
-          <button type="button" className={styles.row} data-row="sample" onClick={onSample}>
+          <button
+            type="button"
+            className={styles.row}
+            data-row="sample"
+            aria-busy={pending === 'sample' || undefined}
+            onClick={onSample}
+          >
             <IconSample />
             <span className={styles.name}>{m.reader_open_sample()}</span>
           </button>

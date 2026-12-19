@@ -106,3 +106,37 @@ export function shownPart(sheet: Element | null, page: Box): Box | null {
   if (right <= left || bottom <= top) return null;
   return { left: left * k, top: top * k, width: (right - left) * k, height: (bottom - top) * k };
 }
+
+/** A copy of one of a page's canvases and where it lies, CSS px of the page. */
+export interface Shot {
+  readonly canvas: HTMLCanvasElement;
+  readonly box: Box;
+}
+
+/**
+ * The page `sheet` shows as it is now: a copy of each of its painted canvases (the page and its
+ * tiles) and where it lies, CSS px of a page `page` large. Held over the page while an undo or a
+ * redo carries a mark across it (DSN-128), so the page's next paint, which draws the mark at
+ * its new place, is not seen before the mark arrives there.
+ */
+export function stillOf(sheet: Element | null, page: Box): Shot[] {
+  if (!sheet) return [];
+  const at = sheet.getBoundingClientRect();
+  if (at.width <= 0) return [];
+  const k = page.width / at.width;
+  return [...sheet.querySelectorAll<HTMLCanvasElement>('canvas[data-layer]')].flatMap((from) => {
+    if (from.width === 0 || from.height === 0) return [];
+    const canvas = document.createElement('canvas');
+    canvas.width = from.width;
+    canvas.height = from.height;
+    canvas.getContext('2d')?.drawImage(from, 0, 0);
+    const r = from.getBoundingClientRect();
+    const box = {
+      left: (r.left - at.left) * k,
+      top: (r.top - at.top) * k,
+      width: r.width * k,
+      height: r.height * k,
+    };
+    return [{ canvas, box }];
+  });
+}
