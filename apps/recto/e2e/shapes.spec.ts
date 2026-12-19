@@ -85,6 +85,16 @@ async function useTool(page: Page, tool: 'shapes' | 'select' | 'eraser'): Promis
   await expect(button).toHaveAttribute('aria-pressed', 'true');
 }
 
+/** Waits until no piece of the stage moves. */
+async function settled(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector<HTMLElement & { inspect?: { settled(): boolean } }>('[data-stage="app"]')
+        ?.inspect?.settled() === true,
+  );
+}
+
 async function kind(page: Page, name: Kind): Promise<void> {
   const button = pill(page).locator(`[data-shape="${name}"]`);
   await button.click();
@@ -412,6 +422,184 @@ test('a line and an arrow are sized by their ends, a rectangle from its sides', 
   await expect
     .poll(() => listed(0), { timeout: 20_000 })
     .toEqual(rectangle?.numbers.map(Math.round));
+});
+
+test('a shape is kept on its page while it is moved or sized, so its frame and its line agree', async ({
+  page,
+}) => {
+  await open(page);
+  await useTool(page, 'shapes');
+  await kind(page, 'rectangle');
+  await draw(page, await onPage(page, 0.7, 0.7), await onPage(page, 0.85, 0.8));
+  await kind(page, 'line');
+  await draw(page, await onPage(page, 0.2, 0.2), await onPage(page, 0.35, 0.25));
+  await expectShapes(page, 2);
+  await useTool(page, 'select');
+  const sheet = await pageBox(page).boundingBox();
+  if (!sheet) throw new Error('No page');
+  /** The selection box against the page: how far past each edge it reaches (px, 0 within). */
+  const past = async () => {
+    const box = await selection(page).boundingBox();
+    if (!box) throw new Error('No box');
+    return [
+      sheet.x - box.x,
+      sheet.y - box.y,
+      box.x + box.width - (sheet.x + sheet.width),
+      box.y + box.height - (sheet.y + sheet.height),
+    ].map((v) => Math.max(0, Math.round(v)));
+  };
+
+  // A corner dragged far past the page's corner: the box stops at the page's edges.
+  await page.mouse.click(...(Object.values(await onPage(page, 0.77, 0.75)) as [number, number]));
+  await expect(selection(page)).toHaveAttribute('data-sizing', 'sides');
+  const se = await centreOf(page, 'se');
+  await page.mouse.move(se.x, se.y);
+  await page.mouse.down();
+  await page.mouse.move(se.x + 400, se.y + 600, { steps: 6 });
+  expect(await past()).toEqual([0, 0, 0, 0]);
+  await page.mouse.up();
+  await expect(page.locator('[data-lift-under]')).toHaveCount(0, { timeout: 20_000 });
+  expect(await past()).toEqual([0, 0, 0, 0]);
+  // The whole of it kept on the page when its body is dragged past an edge, not only its centre.
+  const box = await selection(page).boundingBox();
+  if (!box) throw new Error('No box');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 900, box.y + box.height / 2, { steps: 6 });
+  expect(await past()).toEqual([0, 0, 0, 0]);
+  await page.mouse.up();
+  await expect(page.locator('[data-lift-under]')).toHaveCount(0, { timeout: 20_000 });
+  expect(await past()).toEqual([0, 0, 0, 0]);
+  await useTool(page, 'shapes');
+  const [left = 0, top = 0, width = 0, height = 0] =
+    (await shapes(page)).find((s) => s.kind === 'rectangle')?.numbers ?? [];
+  // Its outline (the stroke's centre line, CSS px of the page) lies on the page.
+  expect(left).toBeGreaterThan(0);
+  expect(top).toBeGreaterThan(0);
+  expect(left + width).toBeLessThanOrEqual(sheet.width);
+  expect(top + height).toBeLessThanOrEqual(sheet.height);
+
+  // A line's ends stay on the page when its body is dragged past the page's left edge.
+  await useTool(page, 'select');
+  const mid = await onPage(page, 0.275, 0.225);
+  await page.mouse.click(mid.x, mid.y);
+  await expect(selection(page)).toHaveAttribute('data-sizing', 'ends');
+  await page.mouse.move(mid.x, mid.y);
+  await page.mouse.down();
+  await page.mouse.move(mid.x - 900, mid.y, { steps: 6 });
+  const start = await centreOf(page, 'start');
+  expect(Math.round(start.x)).toBeGreaterThanOrEqual(Math.round(sheet.x));
+  await page.mouse.up();
+  await useTool(page, 'shapes');
+  await expect
+    .poll(async () => (await shapes(page)).find((s) => s.kind === 'line')?.numbers[0] ?? -1, {
+      timeout: 20_000,
+    })
+    .toBeLessThan(1);
+  const [x1 = -1] = (await shapes(page)).find((s) => s.kind === 'line')?.numbers ?? [];
+  expect(x1).toBeGreaterThanOrEqual(-0.5);
+});
+
+/**
+ * Records, in every animation frame from now on, the selection box's left edge, the left of
+ * what is drawn for the mark while it moves (`data-lift-*`, a shape's outline), whether the page
+ * is held (`data-lift-hold`), and whether the page's canvas has painted since it began.
+ */
+async function recordFrames(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { frames: unknown[]; painted: boolean; recording: boolean };
+    w.frames = [];
+    w.painted = false;
+    w.recording = true;
+    const canvas = document.querySelector('[data-page-index="0"] canvas[data-layer="page"]');
+    if (canvas) {
+      new MutationObserver(() => {
+        if ((canvas as HTMLElement).dataset.state === 'rendered') w.painted = true;
+      }).observe(canvas, { attributes: true, attributeFilter: ['data-state'] });
+    }
+    const frame = () => {
+      if (!w.recording) return;
+      const box = document.querySelector('[data-selection-box]')?.getBoundingClientRect();
+      const moving = document.querySelector('[data-shape-moved], [data-lift-thing]');
+      const drawn = moving?.getBoundingClientRect();
+      w.frames.push({
+        box: box ? Math.round(box.left * 10) / 10 : null,
+        drawn: drawn ? Math.round(drawn.left * 10) / 10 : null,
+        held: document.querySelector('[data-lift-hold]') !== null,
+        painted: w.painted,
+      });
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+}
+
+interface FrameRecord {
+  readonly box: number | null;
+  readonly drawn: number | null;
+  readonly held: boolean;
+  readonly painted: boolean;
+}
+
+async function stopFrames(page: Page): Promise<FrameRecord[]> {
+  return page.evaluate(() => {
+    const w = window as unknown as { frames: FrameRecord[]; recording: boolean };
+    w.recording = false;
+    return w.frames;
+  });
+}
+
+test('undo and redo of a move carry the shape between its places, never shown in both', async ({
+  page,
+}) => {
+  await open(page);
+  await useTool(page, 'shapes');
+  await kind(page, 'rectangle');
+  await draw(page, await onPage(page, 0.2, 0.2), await onPage(page, 0.4, 0.3));
+  await expectShapes(page, 1);
+  await useTool(page, 'select');
+  const inside = await onPage(page, 0.3, 0.25);
+  await page.mouse.click(inside.x, inside.y);
+  await expect(selection(page)).toHaveAttribute('data-mark-kind', 'shape');
+  const first = await selection(page).boundingBox();
+  if (!first) throw new Error('No box');
+  await drag(page, inside, 200, 120);
+  await expect(page.locator('[data-lift-under]')).toHaveCount(0, { timeout: 20_000 });
+  const second = await selection(page).boundingBox();
+  if (!second) throw new Error('No box');
+  expect(Math.round(second.x - first.x)).toBe(200);
+
+  for (const [step, at, to] of [
+    ['Control+z', second.x, first.x],
+    ['Control+Shift+z', first.x, second.x],
+  ] as const) {
+    // The mark's page renders, prepared as it is selected, have come.
+    await expect(selection(page)).toHaveAttribute('data-lifted', '', { timeout: 20_000 });
+    await recordFrames(page);
+    await page.keyboard.press(step);
+    await expect
+      .poll(async () => Math.round((await selection(page).boundingBox())?.x ?? 0), {
+        timeout: 20_000,
+      })
+      .toBe(Math.round(to));
+    await expect(page.locator('[data-lift-hold]')).toHaveCount(0, { timeout: 20_000 });
+    const frames = await stopFrames(page);
+    const lefts = frames.map((f) => f.box ?? Number.NaN);
+    // It travels: frames between its two places, each a little nearer the new one.
+    const between = lefts.filter((x) => Math.abs(x - at) > 1 && Math.abs(x - to) > 1);
+    expect(between.length).toBeGreaterThanOrEqual(4);
+    // The frame travels with what is drawn for the mark (its outline lies a stroke inside it).
+    const apart = frames.flatMap((f) =>
+      f.drawn !== null && f.box !== null ? [f.drawn - f.box] : [],
+    );
+    expect(apart.length).toBeGreaterThanOrEqual(between.length);
+    expect(Math.max(...apart) - Math.min(...apart)).toBeLessThanOrEqual(1);
+    // No frame shows the mark in both places: once the page has painted it at its new place,
+    // the page is held under the moving mark until it arrives there.
+    for (const f of frames) {
+      if (f.painted && !f.held) expect(Math.abs((f.box ?? 0) - to)).toBeLessThanOrEqual(1);
+    }
+  }
 });
 
 test.describe('on a tablet', () => {
