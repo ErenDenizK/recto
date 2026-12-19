@@ -453,6 +453,8 @@ interface Watch {
   timing?: boolean;
   press: string;
   pressAt: number;
+  /** When the stroke's pointer lifted (0 until it does). */
+  liftAt: number;
   animations: string;
   frames: LongFrame[];
   /** The glass's calls, each with the number of the frame it was made in. */
@@ -480,6 +482,7 @@ async function strokeLatency(page: Page, cdp: CDPSession, points: readonly Point
     w.latency = [];
     w.press = 'no press seen';
     w.pressAt = 0;
+    w.liftAt = 0;
     w.animations = 'not read';
     w.frames = [];
     w.gl = [];
@@ -522,6 +525,13 @@ async function strokeLatency(page: Page, cdp: CDPSession, points: readonly Point
       });
     };
     window.addEventListener('pointerdown', press, { capture: true });
+    window.addEventListener(
+      'pointerup',
+      (e) => {
+        w.liftAt = e.timeStamp;
+      },
+      { capture: true },
+    );
     new PerformanceObserver((list) => {
       w.frames.push(...(list.getEntries() as unknown as LongFrame[]));
     }).observe({ type: 'long-animation-frame' });
@@ -635,6 +645,15 @@ function glassFramesAfterPress(page: Page): Promise<number> {
   });
 }
 
+/** The glass draws made from the last stroke's press until its pointer lifted. */
+function glassDrawsInStroke(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const w = window as unknown as Watch;
+    return w.gl.filter((g) => g.name === 'drawArrays' && g.at >= w.pressAt && g.at < w.liftAt)
+      .length;
+  });
+}
+
 /** Waits until no piece of the stage moves and its frame loop is idle. */
 async function settled(page: Page): Promise<void> {
   await page.waitForFunction(
@@ -657,6 +676,7 @@ test.describe('on a long file at twice the pixels', () => {
     const sum = (times: readonly number[]) => times.reduce((a, b) => a + b, 0);
     const first = await strokeLatency(page, cdp, curve(await onPage(page, 0.2, 0.3), 40));
     const firstHeld = await strokeEvidence(page);
+    const firstDraws = await glassDrawsInStroke(page);
     await expectInks(page, 1);
     const second = await strokeLatency(page, cdp, curve(await onPage(page, 0.2, 0.6), 40));
     const secondHeld = await strokeEvidence(page);
@@ -669,7 +689,33 @@ test.describe('on a long file at twice the pixels', () => {
     // What the frames held is printed on a pass too.
     const told = `first ${first.join(', ')}; second ${second.join(', ')}\nfirst stroke: ${firstHeld}\nsecond stroke: ${secondHeld}`;
     console.log(`[first stroke] ${told}`);
+    // The stage was at rest at the press, so nothing of the glass changes until the stroke ends:
+    // the mouse's light on the rail goes out once the pen lifts, not in the stroke's first frame.
+    expect(firstDraws, told).toBe(0);
     expect(sum(first), told).toBeLessThan(2 * sum(second) + 300);
+  });
+
+  test('on the direct glass canvas too, a stroke on a stage at rest draws no glass', async ({
+    page,
+  }) => {
+    // A GPU's name for the renderer: the glass is shown on its one canvas (PF-35).
+    await page.addInitScript(() => {
+      const proto = WebGL2RenderingContext.prototype;
+      const get = proto.getParameter;
+      proto.getParameter = function (this: WebGL2RenderingContext, name: GLenum) {
+        return name === 0x9246 ? 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060)' : get.call(this, name);
+      } as typeof proto.getParameter;
+    });
+    await open(page, 'many-pages.pdf');
+    await useTool(page, 'pen');
+    await settled(page);
+    await expect(page.locator('canvas[data-glass-canvas]')).toBeVisible();
+    await expect(page.locator('canvas[data-glass-group]')).toHaveCount(0);
+    const cdp = await page.context().newCDPSession(page);
+    await strokeLatency(page, cdp, curve(await onPage(page, 0.2, 0.3), 40));
+    const held = await strokeEvidence(page);
+    expect(await glassDrawsInStroke(page), held).toBe(0);
+    await expectInks(page, 1);
   });
 
   test('a stroke pressed while the pill turns leaves nothing running', async ({ page }) => {
