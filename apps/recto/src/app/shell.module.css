@@ -68,18 +68,19 @@
 .screen > * {
   pointer-events: auto;
 }
-/* Its pieces and their glass leave together, and come in together; the wordmark stands still,
+/* The glass is one canvas, or a canvas for each group where WebGL runs in software (PF-35).
+   Its pieces and their glass leave together, and come in together; the wordmark stands still,
    at the same place on both screens (DSN-107). */
 .screen[data-phase='leaving'] > :not([data-brand], [data-piece='brand']),
 .screen[data-phase='leaving'] > [data-piece='brand'] > :not([data-wordmark]),
 .scene[data-phase='leaving'] > *,
-.app[data-phase='leaving'] :global([data-glass-canvas]) {
+.app[data-phase='leaving'] :global(:is([data-glass-canvas], [data-glass-group])) {
   animation: leave var(--pop-out) var(--ease) forwards;
 }
 .screen[data-phase='arriving'] > :not([data-brand], [data-piece='brand']),
 .screen[data-phase='arriving'] > [data-piece='brand'] > :not([data-wordmark]),
 .scene[data-phase='arriving'] > *,
-.app[data-phase='arriving'] :global([data-glass-canvas]) {
+.app[data-phase='arriving'] :global(:is([data-glass-canvas], [data-glass-group])) {
   animation: arrive var(--pop-in) var(--ease) backwards;
 }
 

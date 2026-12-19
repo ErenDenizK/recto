@@ -1126,7 +1126,10 @@ async function sampleFrames(
       for (const el of document.querySelectorAll<HTMLElement>('[data-piece]')) {
         pieces[el.dataset.piece ?? ''] = { o: opacity(el), fading: fading(el) };
       }
-      const glass = document.querySelector('[data-glass-canvas]');
+      // The glass that shows: a group's own canvas where WebGL runs in software (PF-35).
+      const glass =
+        document.querySelector('[data-glass-group]') ??
+        document.querySelector('[data-glass-canvas]');
       const viewport = document.querySelector<HTMLElement>('[data-reader-viewport]');
       const layer = viewport?.querySelector<HTMLElement>(':scope > div > div');
       const scale = /scale\(([^)]+)\)/.exec(layer?.style.transform ?? '')?.[1];
