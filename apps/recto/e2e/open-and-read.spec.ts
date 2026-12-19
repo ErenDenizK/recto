@@ -985,6 +985,8 @@ test('Tab goes through the controls in visual order; Mod+O opens the picker', as
     buffer: fixture('many-pages.pdf'),
   });
   await sharp(page);
+  // The frame comes once the opening screen has gone (DSN-126); its pieces are reached then.
+  await page.locator('[data-piece="mode"]').waitFor();
   // The reader holds focus after an open (its pages scroll from the keyboard); then the frame
   // from left to right along the top, then the page pill at the bottom right. It draws no ring:
   // a ring round the whole window marks nothing.
@@ -1039,6 +1041,493 @@ test('without WebGL the frame is solid from the same tokens, at the same rects',
   } finally {
     await browser.close();
   }
+});
+
+/**
+ * One frame of the screen as the page sees it in a requestAnimationFrame callback (DSN-126):
+ * what is pressed and pending, the opening card, the wordmark, the frame's pieces and the
+ * leaving copies, the glass drawn, the reader's pages, the zoom readout and the name block.
+ */
+interface Frame {
+  readonly t: number;
+  /** The press (or the choice of a file) has happened by this frame. */
+  readonly pressed: boolean;
+  /** `data-row` of the busy rows, `button` for a busy solid button. */
+  readonly busy: readonly string[];
+  readonly card: { readonly o: number; readonly fading: boolean } | null;
+  readonly wordmark: { readonly x: number; readonly y: number; readonly o: number } | null;
+  /** The pieces on the stage by name (no leaving copies): their opacity and running fade. */
+  readonly pieces: Readonly<Record<string, { readonly o: number; readonly fading: boolean }>>;
+  readonly leaving: readonly string[];
+  readonly shapes: readonly string[];
+  /** The glass canvas's opacity and whether it is fading. */
+  readonly glass: { readonly o: number; readonly fading: boolean };
+  /** The reader's pages: whether each can be seen, and whether it is fading in or out. */
+  readonly sheets: readonly {
+    readonly i: number;
+    readonly seen: boolean;
+    readonly fading: boolean;
+    readonly left: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+  }[];
+  readonly readout: string | null;
+  /** The committed zoom (`data-zoom`) and the scale the column shows on top of it. */
+  readonly zoom: number | null;
+  readonly scale: number;
+  readonly brand: {
+    readonly present: string | null;
+    readonly left: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+  } | null;
+}
+
+/** Samples every frame (`Frame`) until `stopFrames`; `press` names the event that is the press. */
+async function sampleFrames(
+  page: Page,
+  press: 'click' | 'change' | 'drop' = 'click',
+): Promise<void> {
+  await page.evaluate((press) => {
+    const w = window as unknown as { __frames: unknown[]; __sampling: boolean; __pressed: boolean };
+    w.__frames = [];
+    w.__sampling = true;
+    w.__pressed = false;
+    window.addEventListener(
+      press,
+      () => {
+        w.__pressed = true;
+      },
+      { capture: true, once: true },
+    );
+    const opacity = (el: Element) => {
+      let o = 1;
+      for (let e: Element | null = el; e && !e.matches('[data-stage]'); e = e.parentElement)
+        o *= Number(getComputedStyle(e).opacity);
+      return Math.round(o * 1000) / 1000;
+    };
+    // A CSS animation on it, a parent, or a child (the name block fades its name, not its
+    // wordmark).
+    const animated = (e: Element) => e.getAnimations().some((a) => a instanceof CSSAnimation);
+    const fading = (el: Element) => {
+      for (let e: Element | null = el; e && !e.matches('[data-stage]'); e = e.parentElement)
+        if (animated(e)) return true;
+      return [...el.children].some(animated);
+    };
+    const frame = (t: number) => {
+      const stage = document.querySelector<HTMLElement & { inspect?: { shapes(): object } }>(
+        '[data-stage="app"]',
+      );
+      const card = document.querySelector('[data-card]');
+      const word = document.querySelector('[data-wordmark]');
+      const pieces: Record<string, { o: number; fading: boolean }> = {};
+      for (const el of document.querySelectorAll<HTMLElement>('[data-piece]')) {
+        pieces[el.dataset.piece ?? ''] = { o: opacity(el), fading: fading(el) };
+      }
+      const glass = document.querySelector('[data-glass-canvas]');
+      const viewport = document.querySelector<HTMLElement>('[data-reader-viewport]');
+      const layer = viewport?.querySelector<HTMLElement>(':scope > div > div');
+      const scale = /scale\(([^)]+)\)/.exec(layer?.style.transform ?? '')?.[1];
+      const brand = document.querySelector<HTMLElement>('[data-piece="brand"]');
+      const box = (el: Element) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      };
+      const wr = word?.getBoundingClientRect();
+      w.__frames.push({
+        t,
+        pressed: w.__pressed,
+        busy: [...document.querySelectorAll<HTMLElement>('[aria-busy="true"]')].map(
+          (el) => el.dataset.row ?? (el.dataset.button === undefined ? el.tagName : 'button'),
+        ),
+        card: card ? { o: opacity(card), fading: fading(card) } : null,
+        wordmark: word && wr ? { x: wr.x, y: wr.y, o: opacity(word) } : null,
+        pieces,
+        leaving: [...document.querySelectorAll<HTMLElement>('[data-leaving]')].map(
+          (el) => el.dataset.leaving ?? '',
+        ),
+        shapes: Object.keys(stage?.inspect?.shapes() ?? {}),
+        glass: glass ? { o: opacity(glass), fading: fading(glass) } : { o: 1, fading: false },
+        sheets: [...(viewport?.querySelectorAll<HTMLElement>('[data-page-index]') ?? [])].map(
+          (el) => ({
+            i: Number(el.dataset.pageIndex),
+            seen: el.checkVisibility({ visibilityProperty: true }),
+            fading: fading(el),
+            ...box(el),
+          }),
+        ),
+        readout:
+          document.querySelector('[data-piece="pill"] button[data-cap]')?.textContent ?? null,
+        zoom: viewport ? Number(viewport.dataset.zoom) : null,
+        scale: scale === undefined ? 1 : Number(scale),
+        brand: brand ? { present: brand.dataset.present ?? null, ...box(brand) } : null,
+      });
+      if (w.__sampling) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }, press);
+}
+
+async function stopFrames(page: Page): Promise<Frame[]> {
+  return page.evaluate(() => {
+    const w = window as unknown as { __frames: Frame[]; __sampling: boolean };
+    w.__sampling = false;
+    return w.__frames;
+  });
+}
+
+/** How each page of the reader arrived: quiet before its first bitmap, fading in with it. */
+interface PageArrival {
+  readonly i: number;
+  /** The sheet's opacity when it was laid without pixels. */
+  readonly quiet?: number;
+  /** At its first bitmap: whether the sheet and the bitmap began to fade in, or it was hidden. */
+  readonly fading?: boolean;
+  readonly hidden?: boolean;
+}
+
+/** Watches the reader's pages arrive (`PageArrival`), as each change happens, not by frame. */
+async function watchArrivals(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __arrivals: PageArrival[]; __watch: MutationObserver };
+    w.__arrivals = [];
+    const pageOf = (canvas: Element) => Number(canvas.parentElement?.dataset.pageIndex);
+    const laid = (sheet: HTMLElement) => {
+      const canvas = sheet.querySelector('canvas[data-layer="page"]');
+      if (canvas?.getAttribute('data-state') !== 'placeholder') return;
+      w.__arrivals.push({
+        i: Number(sheet.dataset.pageIndex),
+        quiet: Number(getComputedStyle(sheet).opacity),
+      });
+    };
+    w.__watch = new MutationObserver((records) => {
+      for (const r of records) {
+        if (r.type === 'childList') {
+          for (const node of r.addedNodes) {
+            if (node instanceof HTMLElement && node.dataset.pageIndex !== undefined) laid(node);
+          }
+          continue;
+        }
+        const canvas = r.target as HTMLElement;
+        if (canvas.dataset.layer !== 'page' || r.oldValue !== 'placeholder') continue;
+        if (canvas.dataset.state === 'placeholder') continue;
+        const sheet = canvas.parentElement;
+        w.__arrivals.push({
+          i: pageOf(canvas),
+          fading: canvas.getAnimations().length > 0 && (sheet?.getAnimations().length ?? 0) > 0,
+          hidden: sheet?.checkVisibility({ visibilityProperty: true }) === false,
+        });
+      }
+    });
+    w.__watch.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['data-state'],
+      attributeOldValue: true,
+    });
+  });
+}
+
+async function arrivals(page: Page): Promise<PageArrival[]> {
+  return page.evaluate(() => {
+    const w = window as unknown as { __arrivals: PageArrival[]; __watch: MutationObserver };
+    w.__watch.disconnect();
+    return w.__arrivals;
+  });
+}
+
+/** Waits until nothing moves on the stage: the glass at rest, no animation running. */
+async function still(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    const el = document.querySelector<HTMLElement & { inspect?: { settled(): boolean } }>(
+      '[data-stage="app"]',
+    );
+    return el?.inspect?.settled() === true && document.getAnimations().length === 0;
+  });
+}
+
+/** The frames from the press on. */
+const fromPress = (frames: readonly Frame[]) => frames.filter((f) => f.pressed);
+/** The reading frame's pieces (the opening screen has only its more menu's cluster). */
+const FRAME_PIECES = ['brand', 'mode', 'saved', 'pill'] as const;
+const hasFrame = (f: Frame) => FRAME_PIECES.some((name) => name in f.pieces);
+
+test.describe('arriving, leaving and zooming (DSN-126)', () => {
+  test('the sample answers its press in the next frame; the screens hand over by fading', async ({
+    page,
+  }) => {
+    await start(page);
+    await settled(page);
+    await sampleFrames(page);
+    await watchArrivals(page);
+    await page.getByRole('button', { name: 'Open the sample' }).click();
+    await sharp(page);
+    await still(page);
+    const frames = fromPress(await stopFrames(page));
+    const pages = await arrivals(page);
+
+    // Pressed: its row is busy from the first frame after the press until the screen has left.
+    expect(frames[0]?.busy).toContain('sample');
+    for (const f of frames.filter((f) => f.card !== null)) expect(f.busy).toContain('sample');
+
+    // The opening screen leaves by fading, its glass with it, once the document is open; no page
+    // is there yet.
+    const leaving = frames.filter((f) => f.card?.fading === true);
+    expect(leaving.length).toBeGreaterThan(0);
+    for (const f of leaving) {
+      expect(f.glass.fading || f.glass.o === 0).toBe(true);
+      expect(f.sheets).toEqual([]);
+    }
+    // Then the frame and the pages come in, all together, fading, with the glass; never both
+    // screens, and never a page without the frame.
+    expect(frames.some((f) => f.card !== null && hasFrame(f))).toBe(false);
+    for (const f of frames) if (f.sheets.some((s) => s.seen)) expect(hasFrame(f)).toBe(true);
+    const first = frames.find(hasFrame);
+    expect(first).toBeTruthy();
+    for (const name of ['brand', 'mode', 'cluster', 'saved', 'pill']) {
+      expect(first?.pieces[name], name).toBeTruthy();
+      expect(first?.pieces[name]?.fading, name).toBe(true);
+    }
+    expect(first?.glass.fading).toBe(true);
+    expect(first?.sheets.length).toBeGreaterThan(0);
+    for (const sheet of first?.sheets ?? []) expect(sheet.fading, `page ${sheet.i}`).toBe(true);
+    // The wordmark stands where it is, whole, in every frame.
+    const word = frames[0]?.wordmark;
+    for (const f of frames) {
+      expect(Math.abs((f.wordmark?.x ?? 0) - (word?.x ?? 0))).toBeLessThanOrEqual(0.5);
+      expect(Math.abs((f.wordmark?.y ?? 0) - (word?.y ?? 0))).toBeLessThanOrEqual(0.5);
+      expect(f.wordmark?.o).toBe(1);
+    }
+    // The first page waits as quiet paper and fades in with its first bitmap.
+    const laid = pages.find((a) => a.i === 0 && a.quiet !== undefined);
+    if (laid) expect(laid.quiet).toBeLessThanOrEqual(0.5);
+    const painted = pages.find((a) => a.i === 0 && a.fading !== undefined);
+    expect(painted?.fading).toBe(true);
+  });
+
+  test('pages that arrive while scrolling fast fade in as they are painted', async ({ page }) => {
+    await start(page);
+    await drop(page, 'Long report.pdf', fixture('many-pages.pdf'));
+    await sharp(page);
+    await still(page);
+    await watchArrivals(page);
+    await viewport(page).evaluate(async (el) => {
+      for (let i = 0; i < 40; i++) {
+        el.scrollTop += el.clientHeight * 1.5;
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+    });
+    await expect(
+      viewport(page).locator('canvas[data-layer="page"][data-state="placeholder"]'),
+    ).toHaveCount(0, {
+      timeout: 30_000,
+    });
+    const painted = (await arrivals(page)).filter((a) => a.fading !== undefined);
+    expect(painted.length).toBeGreaterThan(2);
+    for (const a of painted)
+      expect(a.fading === true || a.hidden === true, `page ${a.i}`).toBe(true);
+  });
+
+  test('a file chosen, dropped or reopened keeps its control pressed until it is open', async ({
+    page,
+  }) => {
+    await start(page);
+    // Dropped: "Open a PDF" waits for it.
+    await sampleFrames(page, 'drop');
+    await drop(page, 'Report.pdf', fixture('markdown-source.pdf'));
+    await sharp(page);
+    let frames = fromPress(await stopFrames(page));
+    const waited = frames.filter((f) => f.card !== null && f.busy.includes('button'));
+    expect(waited.length).toBeGreaterThan(0);
+    const from = frames.indexOf(waited[0] as Frame);
+    for (const f of frames.slice(from).filter((f) => f.card !== null))
+      expect(f.busy).toContain('button');
+
+    // Reopened from Recents: its row, from the frame after the press.
+    await page.locator('[data-piece="cluster"] [aria-haspopup="menu"]').click();
+    await page.getByRole('menuitem', { name: 'Close document' }).click();
+    await expect(page.locator('[data-row="recent"]')).toHaveCount(1);
+    await still(page);
+    await sampleFrames(page);
+    const chooser = page.waitForEvent('filechooser');
+    await page.locator('[data-row="recent"]').click();
+    await (await chooser).setFiles({
+      name: 'Report.pdf',
+      mimeType: 'application/pdf',
+      buffer: fixture('markdown-source.pdf'),
+    });
+    await sharp(page);
+    frames = fromPress(await stopFrames(page));
+    expect(frames[0]?.busy).toContain('recent');
+    for (const f of frames.filter((f) => f.card !== null)) expect(f.busy).toContain('recent');
+
+    // Chosen through "Open a PDF": the button, from the frame after the choice.
+    await page.locator('[data-piece="cluster"] [aria-haspopup="menu"]').click();
+    await page.getByRole('menuitem', { name: 'Close document' }).click();
+    await expect(page.getByRole('button', { name: 'Open a PDF' })).toBeVisible();
+    await still(page);
+    await sampleFrames(page, 'change');
+    const picker = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Open a PDF' }).click();
+    await (await picker).setFiles({
+      name: 'Other.pdf',
+      mimeType: 'application/pdf',
+      buffer: fixture('images.pdf'),
+    });
+    await sharp(page);
+    frames = fromPress(await stopFrames(page));
+    expect(frames[0]?.busy).toContain('button');
+    for (const f of frames.filter((f) => f.card !== null)) expect(f.busy).toContain('button');
+  });
+
+  test('closing fades the pages, pieces and glass out together; nothing stays behind', async ({
+    page,
+  }) => {
+    await start(page);
+    await page.getByRole('button', { name: 'Open the sample' }).click();
+    await sharp(page);
+    await still(page);
+    await page.locator('[data-piece="cluster"] [aria-haspopup="menu"]').click();
+    await page.locator('[data-piece="menu"]').waitFor();
+    await still(page);
+    await sampleFrames(page);
+    await page.getByRole('menuitem', { name: 'Close document' }).click();
+    await expect(page.locator('[data-card]')).toBeVisible();
+    await still(page);
+    const frames = fromPress(await stopFrames(page));
+
+    // The document leaves by fading: its pieces and pages in the same frames, the glass too.
+    const going = frames.filter((f) => f.card === null && hasFrame(f));
+    expect(going.length).toBeGreaterThan(0);
+    for (const f of going) {
+      for (const name of FRAME_PIECES) expect(f.pieces[name]?.fading, name).toBe(true);
+      expect(f.sheets.length).toBeGreaterThan(0);
+    }
+    expect(frames.findLastIndex(hasFrame)).toBe(frames.findLastIndex((f) => f.sheets.length > 0));
+    // Over the opening screen nothing of the document shows: no piece, copy, page or glass.
+    // The glass is drawn after this sampler in a frame, so the shapes it lists are the last
+    // frame's: in the card's first frame they may still be the document's, under a glass
+    // canvas that has not begun to show.
+    const card = frames.filter((f) => f.card !== null);
+    for (const [i, f] of card.entries()) {
+      expect(hasFrame(f)).toBe(false);
+      expect(f.leaving).toEqual([]);
+      expect(f.sheets).toEqual([]);
+      if (i === 0) expect(f.glass.o).toBeLessThan(0.05);
+      else expect(f.shapes.filter((name) => name !== 'cluster')).toEqual([]);
+    }
+  });
+
+  /** Whether the readout says the zoom the pages show, clamped to the limits, in this frame. */
+  const readsShown = (f: Frame) => {
+    const shown = Math.min(5, Math.max(0.25, (f.zoom ?? 1) * f.scale));
+    return f.readout === percent(shown);
+  };
+
+  test('the readout follows a wheel zoom and a pinch in every frame; the name is backed', async ({
+    page,
+  }) => {
+    await start(page);
+    await page.getByRole('button', { name: 'Open the sample' }).click();
+    await sharp(page);
+    await still(page);
+    const box = await viewport(page).boundingBox();
+    if (!box) throw new Error('no viewport');
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.4);
+
+    // Five notches of Mod and the wheel.
+    await sampleFrames(page);
+    await page.keyboard.down('Control');
+    for (let i = 0; i < 5; i++) await page.mouse.wheel(0, -100);
+    await page.keyboard.up('Control');
+    await expect.poll(() => zoomOf(page)).toBeGreaterThan(2);
+    await still(page);
+    let frames = await stopFrames(page);
+    expect(frames.some((f) => f.scale > 1.2)).toBe(true);
+    for (const f of frames)
+      expect(readsShown(f), `${f.readout} at ${f.zoom} × ${f.scale}`).toBe(true);
+    // Wherever a page lies under the name block, it has its body (DSN-105).
+    const under = (f: Frame) =>
+      f.brand !== null &&
+      f.sheets.some(
+        (s) =>
+          s.left < f.brand!.right - 1 &&
+          s.right > f.brand!.left + 1 &&
+          s.top < f.brand!.bottom - 1 &&
+          s.bottom > f.brand!.top + 1,
+      );
+    expect(frames.some(under)).toBe(true);
+    for (const f of frames.filter(under)) expect(f.brand?.present).toBe('true');
+
+    // A trackpad pinch out: small wheel deltas with Mod, followed as they come.
+    await sampleFrames(page);
+    await page.keyboard.down('Control');
+    for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 6.5);
+    await page.keyboard.up('Control');
+    await still(page);
+    frames = await stopFrames(page);
+    expect(frames.some((f) => f.scale < 0.95)).toBe(true);
+    for (const f of frames)
+      expect(readsShown(f), `${f.readout} at ${f.zoom} × ${f.scale}`).toBe(true);
+  });
+
+  test('the zoom capsule glides to its zoom about the point in view', async ({ page }) => {
+    await start(page);
+    await drop(page, 'Long report.pdf', fixture('many-pages.pdf'));
+    await sharp(page);
+    // 150 %, in the middle of the file.
+    await pill(page).nth(1).click();
+    await pill(page).nth(1).click();
+    await expect.poll(() => zoomOf(page)).toBeCloseTo(1.5, 6);
+    await scrollToPage(page, 20);
+    await still(page);
+    const centre = () =>
+      viewport(page).evaluate((el) => {
+        const view = el.getBoundingClientRect();
+        const x = view.left + view.width / 2;
+        const y = view.top + view.height / 2;
+        for (const sheet of el.querySelectorAll<HTMLElement>('[data-page-index]')) {
+          const r = sheet.getBoundingClientRect();
+          if (y >= r.top && y <= r.bottom)
+            return {
+              i: Number(sheet.dataset.pageIndex),
+              x: (x - r.left) / r.width,
+              y: (y - r.top) / r.height,
+            };
+        }
+        return null;
+      });
+    const before = await centre();
+    expect(before).toBeTruthy();
+
+    await sampleFrames(page);
+    await pill(page).nth(1).click();
+    await expect.poll(() => zoomOf(page)).toBeCloseTo(0.75, 6);
+    await still(page);
+    const frames = fromPress(await stopFrames(page));
+    // The zoom shown moves from 150 % to 75 % on the notch's spring, never by a jump.
+    const track = frames.map((f) => ({ t: f.t, v: Math.log((f.zoom ?? 1) * f.scale) }));
+    const distance = Math.log(1.5 / 0.75);
+    expect(Math.abs((track[0]?.v ?? 0) - Math.log(1.5))).toBeLessThan(distance * 0.25);
+    expect(new Set(track.map((p) => p.v.toFixed(3))).size).toBeGreaterThanOrEqual(4);
+    const omega = (2 * Math.PI) / 0.28;
+    for (let i = 1; i < track.length; i++) {
+      const a = track[i - 1] as { t: number; v: number };
+      const b = track[i] as { t: number; v: number };
+      const dt = (b.t - a.t) / 1000 + 1 / 60;
+      expect(Math.abs(b.v - a.v)).toBeLessThanOrEqual(omega * distance * dt + 0.01);
+    }
+    for (const f of frames)
+      expect(readsShown(f), `${f.readout} at ${f.zoom} × ${f.scale}`).toBe(true);
+    // At rest the same point of the same page is at the centre.
+    const after = await centre();
+    expect(after?.i).toBe(before?.i);
+    expect(after?.x ?? 0).toBeCloseTo(before?.x ?? 0, 2);
+    expect(after?.y ?? 0).toBeCloseTo(before?.y ?? 0, 2);
+  });
 });
 
 test.afterAll(() => {
