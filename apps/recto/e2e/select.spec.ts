@@ -405,9 +405,45 @@ test('the Delete pill stands beside the selected mark and goes with it', async (
 
   // Near the window's foot it stands above the mark, clear of the page pill's line.
   const low = await centreOf(page);
+  // Every frame as it is painted, against the mark: a pill a frame behind it, or shown at its new
+  // place first and then where it was, would leap. Read after the frame's callbacks and layout
+  // (a resize seen), whichever order the stage's frame and this one run in.
+  await page.evaluate(() => {
+    const w = window as unknown as { tops: number[]; recording: boolean };
+    w.tops = [];
+    w.recording = true;
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;left:-8px;top:0;height:1px;width:1px';
+    document.body.append(probe);
+    const seen = new ResizeObserver(() => {
+      const pill = document.querySelector('[data-piece="edit"]')?.getBoundingClientRect();
+      const box = document.querySelector('[data-selection-box]')?.getBoundingClientRect();
+      if (pill && box) w.tops.push(pill.top - box.top);
+    });
+    seen.observe(probe);
+    let n = 0;
+    const tick = () => {
+      probe.style.width = `${1 + (n++ % 2)}px`;
+      if (w.recording) requestAnimationFrame(tick);
+      else {
+        seen.disconnect();
+        probe.remove();
+      }
+    };
+    requestAnimationFrame(tick);
+  });
   await drag(page, low, 0, 820 - low.y);
-  await settled(page);
+  // It springs across the mark to get there, a motion the stage's settling does not count.
+  await expect.poll(async () => (await pillAgainstBox(page)).above).toBe(16);
   expect(await pillAgainstBox(page)).toMatchObject({ above: 16, across: 0 });
+  const tops = await page.evaluate(() => {
+    const w = window as unknown as { tops: number[]; recording: boolean };
+    w.recording = false;
+    return w.tops;
+  });
+  // The jump from below to above travels: no frame leaps (one on the spring moves a few px).
+  const leaps = tops.slice(1).map((top, i) => Math.abs(top - (tops[i] ?? top)));
+  expect(Math.max(...leaps)).toBeLessThan(40);
 
   // Deselected, it leaves the same way, and the line comes back to the bottom band.
   await page.keyboard.press('Escape');

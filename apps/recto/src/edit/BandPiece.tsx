@@ -57,6 +57,13 @@ const JUMP = 16;
 /** How long a leaving pill stays: its body's fade (`Piece`'s `present`, 0.16 s), ms. */
 const LEAVE_MS = 160;
 
+function sameRect(a: Rect | null, b: Rect | null): boolean {
+  return (
+    a === b ||
+    (a !== null && b !== null && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h)
+  );
+}
+
 /**
  * The anchor on a page (`[data-edit-anchor]`), on the stage, while it is in view: its box, grown
  * by the reach of its handles (`--hit`, a selection box's) so nothing laid beside it covers one.
@@ -90,19 +97,7 @@ export function useAnchor(watching: boolean): Rect | null {
           };
         }
       }
-      flushSync(() =>
-        setRect((was) =>
-          was === next ||
-          (was !== null &&
-            next !== null &&
-            was.x === next.x &&
-            was.y === next.y &&
-            was.w === next.w &&
-            was.h === next.h)
-            ? was
-            : next,
-        ),
-      );
+      flushSync(() => setRect((was) => (sameRect(was, next) ? was : next)));
     };
     const soon = () => {
       if (raf === 0) raf = requestAnimationFrame(read);
@@ -287,26 +282,34 @@ function Held({
   // How far it is from its place while it travels there.
   const [offset, setOffset] = useState<readonly number[]>([0, 0]);
   const travel = useRef<Motion<readonly number[]> | null>(null);
-  const last = useRef<{ rect: Rect; anchor: Rect } | null>(null);
   const { rect, anchor } = at;
-  useLayoutEffect(() => {
-    const was = last.current;
-    last.current = { rect, anchor };
-    if (was === null) return;
+  // A jump is seen as it renders, so its first frame already stands where the pill was: set
+  // from the travel's first step, the pill would show one frame at its new place first.
+  const [seen, setSeen] = useState({ rect, anchor });
+  const [jumps, setJumps] = useState(0);
+  if (!sameRect(seen.rect, rect) || !sameRect(seen.anchor, anchor)) {
+    setSeen({ rect, anchor });
     // Where the thing's move alone would have taken it, against where it is now to be.
-    const dx = was.rect.x + (anchor.x - was.anchor.x) - rect.x;
-    const dy = was.rect.y + (anchor.y - was.anchor.y) - rect.y;
-    if (Math.hypot(dx, dy) <= JUMP) return;
+    const dx = seen.rect.x + (anchor.x - seen.anchor.x) - rect.x;
+    const dy = seen.rect.y + (anchor.y - seen.anchor.y) - rect.y;
+    if (Math.hypot(dx, dy) > JUMP) {
+      setOffset([(offset[0] ?? 0) + dx, (offset[1] ?? 0) + dy]);
+      setJumps((n) => n + 1);
+    }
+  }
+  useLayoutEffect(() => {
+    if (jumps === 0) return;
     const now = travel.current;
-    const value = now?.value ?? [0, 0];
     const velocity = now?.velocity ?? [0, 0];
     now?.stop();
-    travel.current = animate([(value[0] ?? 0) + dx, (value[1] ?? 0) + dy], [0, 0], {
+    travel.current = animate(offset, [0, 0], {
       spring: SLIDE,
       velocity,
       onUpdate: (v) => setOffset(v),
     });
-  }, [rect, anchor]);
+    // Once for each jump, from where it stands as it jumps.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jumps]);
   useEffect(
     () => () => {
       travel.current?.stop();
