@@ -233,7 +233,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-113](decisions/design.md) | Links in read mode only, invisible, Tab and Enter; Print one more-menu row and Mod+P; browser's dialog only | In force | 2026-12-11 |
 | [DSN-114](decisions/design.md) | Sign tool: a card to make a signature once, a tap to place the default, a corner-only box, one pill (Signatures; Delete) | In force; its row of ways changed by DSN-123 | 2026-12-11 |
 | [DSN-115](decisions/design.md) | Pen, highlighter, eraser: four inks and three widths or four tints in one pill; stylus draws, finger until one | In force | 2026-12-12 |
-| [DSN-116](decisions/design.md) | Select and text box: one marks layer, shared box, one pill each; boxes typed as the engine draws them; signatures marked | In force | 2026-12-12 |
+| [DSN-116](decisions/design.md) | Select and text box: one marks layer, shared box, one pill each; boxes typed as the engine draws them; signatures marked | In force; its pill stands beside the selection (DSN-128) | 2026-12-12 |
 | [DSN-117](decisions/design.md) | Shapes: drag draws rectangle, ellipse, line, arrow in the pen's ink, live as the engine draws; select moves them | In force | 2026-12-12 |
 | [DSN-118](decisions/design.md) | An open paragraph's pill: the pen's four inks, B and I; a press restyles the whole paragraph, caret kept | In force | 2026-12-12 |
 | [DSN-119](decisions/design.md) | Modes move: rail slides in and out from its edge, pills hand over, pages fly to their cells; no scroll bars | In force | 2026-12-12 |
@@ -243,6 +243,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-123](decisions/design.md) | Popups come and go one way (--pop-in, --pop-out); hover, pressed, focus, selected are four looks; sign card ways | In force | 2026-12-18 |
 | [DSN-124](decisions/design.md) | Rail in the next frame, code behind it; press outlines at once, early keys kept; refusal only when pressed | In force | 2026-12-18 |
 | [DSN-125](decisions/design.md) | Pages move like sheets: lift, land, turn, copies take off, leavers fade; Escape returns to the page it opened on | In force | 2026-12-18 |
+| [DSN-128](decisions/design.md) | Selection pill stands beside the selection; undo carries a mark; pressed paragraph looks pressed; shapes kept on page | In force | 2026-12-19 |
 
 ## Motion
 
