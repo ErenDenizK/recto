@@ -453,6 +453,11 @@ interface Watch {
   timing?: boolean;
   press: string;
   pressAt: number;
+  /**
+   * When the page handled the press: a frame already running (a turn's, on a slow machine) can
+   * keep the press waiting after its time stamp, and that frame is not the press's to answer for.
+   */
+  pressSeen: number;
   /** When the stroke's pointer lifted (0 until it does). */
   liftAt: number;
   animations: string;
@@ -482,6 +487,7 @@ async function strokeLatency(page: Page, cdp: CDPSession, points: readonly Point
     w.latency = [];
     w.press = 'no press seen';
     w.pressAt = 0;
+    w.pressSeen = 0;
     w.liftAt = 0;
     w.animations = 'not read';
     w.frames = [];
@@ -509,6 +515,7 @@ async function strokeLatency(page: Page, cdp: CDPSession, points: readonly Point
               ?.querySelector<HTMLCanvasElement>('canvas:not([data-mark-settling])')
           : null;
       w.pressAt = e.timeStamp;
+      w.pressSeen = performance.now();
       w.press = `settled ${stage?.inspect?.settled()}, live canvas ${live ? `${live.width}x${live.height}` : 'none'}`;
       requestAnimationFrame(() => {
         const running = document.getAnimations().map((a) => {
@@ -635,12 +642,15 @@ function strokeEvidence(page: Page): Promise<string> {
   });
 }
 
-/** The frames the glass was drawn in from the last stroke's press to its fifth move's frame. */
+/**
+ * The frames the glass was drawn in from the page handling the last stroke's press to its fifth
+ * move's frame.
+ */
 function glassFramesAfterPress(page: Page): Promise<number> {
   return page.evaluate(() => {
     const w = window as unknown as Watch;
-    const last = w.latency.at(-1)?.frame ?? w.pressAt;
-    const draws = w.gl.filter((g) => g.name === 'drawArrays' && g.at >= w.pressAt && g.at < last);
+    const last = w.latency.at(-1)?.frame ?? w.pressSeen;
+    const draws = w.gl.filter((g) => g.name === 'drawArrays' && g.at >= w.pressSeen && g.at < last);
     return new Set(draws.map((g) => g.frame)).size;
   });
 }
