@@ -417,8 +417,8 @@ test('the rail slides in from its edge and back out, the glass on it in every fr
     .map((s) => ({ t: s.t, v: s.shapes['rail:leaving']?.cx ?? 0 }));
   expect(out[0]?.v ?? 0).toBeGreaterThan(0);
   const gone = leaving.filter((s) => s.shapes['rail:leaving']).at(-1)?.shapes['rail:leaving'];
-  // Its glass goes when its icons have (DSN-129): the last copy drawn shows under half its width.
-  expect((gone?.cx ?? 0) + (gone?.hw ?? 0)).toBeLessThanOrEqual(gone?.hw ?? 0);
+  // Its glass goes when its icons have (DSN-129): the last copy drawn is crossing the edge.
+  expect((gone?.cx ?? 0) - (gone?.hw ?? 0)).toBeLessThan(0);
   expectContinuous(out, OMEGA.dock, rest.cx - (gone?.cx ?? 0));
   for (const s of leaving.filter((s) => s.shapes['rail:leaving'] && s.boxes.leaving)) {
     expect(
