@@ -3,7 +3,7 @@ import { type PageFrame, userPointToCss } from '@pdf-editor/app-core/viewer';
 import { describe, expect, test } from 'vitest';
 
 import { EDGE, GAP_OUT, rail, snap, sys } from '../design';
-import { besidePlace, cssToUser, piecePlace } from './geometry';
+import { besidePlace, bitmapPlace, cssToUser, piecePlace } from './geometry';
 import { RAIL_ITEMS } from './tools';
 
 const frame = (rotation: PageFrame['rotation']): PageFrame => ({
@@ -23,6 +23,25 @@ describe('cssToUser', () => {
     expect(back.x).toBeCloseTo(user.x, 6);
     expect(back.y).toBeCloseTo(user.y, 6);
   });
+});
+
+describe('bitmapPlace', () => {
+  test.each([
+    // The page's own turn, the shown turn, and what is left for the view to turn.
+    [0, 0, 0, [150, 30]],
+    [0, 90, 90, [150, 30]],
+    [90, 90, 0, [30, 150]],
+    [90, 180, 90, [30, 150]],
+    [270, 90, 180, [30, 150]],
+  ] as const)(
+    'lays the preview of a page turned %i, shown at %i, by %i',
+    (intrinsicRotation, rotation, rotate, [width, height]) => {
+      const f = { ...frame(rotation), intrinsicRotation };
+      const place = bitmapPlace(f, { x: 72, y: 700, width: 100, height: 20 });
+      expect(place).toMatchObject({ width, height, rotate });
+      expect({ x: place.cx, y: place.cy }).toEqual(userPointToCss(f, { x: 122, y: 710 }));
+    },
+  );
 });
 
 describe('piecePlace', () => {

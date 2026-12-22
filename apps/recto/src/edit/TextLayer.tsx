@@ -57,6 +57,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { flushSync } from 'react-dom';
 
 import { m } from '../i18n';
 import type { PageOverlayProps } from '../reader/overlay';
@@ -455,7 +456,9 @@ function ParagraphEditor({
             el.width = preview.bitmap.width;
             el.height = preview.bitmap.height;
             el.getContext('2d')?.drawImage(preview.bitmap, 0, 0);
-            setClip(preview.clip);
+            // Laid in the same frame: left to React's own, a frame showed it stretched to the
+            // box of the text before it.
+            flushSync(() => setClip(preview.clip));
           }
           preview.bitmap.close();
         } catch {

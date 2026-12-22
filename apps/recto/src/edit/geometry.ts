@@ -22,6 +22,7 @@ import {
   type Sys,
   snap,
 } from '../design';
+import { viewRotation } from '../lift/lift';
 
 interface Point {
   readonly x: number;
@@ -134,8 +135,9 @@ export function linesBox(
 }
 
 /**
- * Where a bitmap of the unrotated user-space `clip` (the engine's preview) sits on the shown
- * page: centred on the clip's box, at its unrotated size, turned by the page's rotation.
+ * Where a bitmap of the user-space `clip` (the engine's preview) sits on the shown page: centred
+ * on the clip's box. The engine draws it turned by the page's own /Rotate, so it is laid at that
+ * size and turned by the view's rotation alone.
  */
 export function bitmapPlace(
   frame: PageFrame,
@@ -148,12 +150,15 @@ export function bitmapPlace(
   readonly rotate: number;
 } {
   const b = userRectToCss(frame, clip);
+  const rotate = viewRotation(frame);
+  // `b` is as shown: a quarter turn of the view swaps its sides.
+  const quarter = rotate === 90 || rotate === 270;
   return {
     cx: b.left + b.width / 2,
     cy: b.top + b.height / 2,
-    width: clip.width * frame.scale,
-    height: clip.height * frame.scale * (frame.stretchY ?? 1),
-    rotate: frame.rotation,
+    width: quarter ? b.height : b.width,
+    height: quarter ? b.width : b.height,
+    rotate,
   };
 }
 
