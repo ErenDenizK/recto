@@ -343,6 +343,8 @@ export class HostedTextEditor implements PdfTextEditor {
         return { bitmap, width: image.width, height: image.height, clip, result };
       },
       options,
+      // The user has pressed a key and waits for the letter: ahead of the renders that wait.
+      'critical',
     );
   }
 
@@ -537,18 +539,20 @@ export class HostedTextEditor implements PdfTextEditor {
 
   /**
    * Runs read-only work on `source`: the source's lock shared (edits wait, adapter calls do
-   * not) and one raw task behind pending renders. The work must leave the document as it was
-   * (temporary object changes are dropped with the page before it returns).
+   * not) and one raw task, behind pending renders unless `priority` says otherwise. The work
+   * must leave the document as it was (temporary object changes are dropped with the page before
+   * it returns).
    */
   private read<R>(
     source: SourceId,
     fn: (access: RawAccess) => R | Promise<R>,
     options: EngineCallOptions | undefined,
+    priority: 'normal' | 'critical' = 'normal',
   ): Promise<R> {
     const signal = withSignal(options);
     return this.host.withEngineAccess(
       source,
-      () => this.host.withRawTask(source, fn, { ...signal, priority: 'normal' }),
+      () => this.host.withRawTask(source, fn, { ...signal, priority }),
       signal,
     );
   }

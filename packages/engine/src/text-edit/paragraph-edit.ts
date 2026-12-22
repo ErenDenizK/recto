@@ -33,6 +33,11 @@
  *    private copy of the page (`FPDF_ImportPagesByIndex` into a scratch document) and closes
  *    it: the source never changes, and fonts loaded for substitutes go with the copy.
  *
+ * A preview is drawn on every key, so it is the dry run without what a key need not wait for:
+ * the preparation (1) is the one kept from the paragraph's opening while the page is the same
+ * (`KeptPreparation`), and the comparison of the whole page's pixels (5) is left to the commit,
+ * which always makes both itself. Together they were nine tenths of a preview's time.
+ *
  * Moving and resizing (TXT-24, `ParagraphEdit.frame`): the plan is laid out in the paragraph's
  * own place (a new `measure` lays the whole paragraph out again), then `translatePlan` adds
  * (dx, dy) to every planned origin and moves each object of a kept or reused line with
@@ -1282,8 +1287,63 @@ interface Outcome {
   readonly clip?: Rect;
 }
 
+/** What an open paragraph's previews share: `prepareParagraph`'s answer, and what it holds for. */
+interface KeptPreparation {
+  readonly ref: string;
+  /** `pageState` of the page it was made on; another page state makes it void. */
+  readonly state: readonly unknown[];
+  /** The characters measured. */
+  readonly chars: ReadonlySet<string>;
+  readonly prepared: PreparedParagraph;
+}
+
+const refKey = (ref: ParagraphRef): string =>
+  JSON.stringify([ref.source, ref.pageIndex, ref.index, ref.runs]);
+
+/**
+ * What a preparation depends on: the page's box, its objects' kinds and bounds, its characters
+ * (as `pageFingerprint` reads them), and how each text object is drawn, which moves no bounds.
+ * Kept as read and not digested: it is read on every key, and the digest took longest.
+ */
+function pageState(target: PageTarget): readonly unknown[] {
+  const { access, pageIndex } = target;
+  const raw = new RawText(access.module, access.memory);
+  const page = access.doc.acquirePage(pageIndex);
+  const { pagePtr } = page;
+  try {
+    const box = raw.pageBox(pagePtr);
+    const state: unknown[] = [box.x, box.y, box.width, box.height];
+    state.push(raw.m.FPDFPage_GetRotation(pagePtr));
+    const names = new Map<number, string>();
+    for (const obj of raw.pageObjects(pagePtr)) {
+      const type = raw.objectType(obj);
+      const b = raw.bounds(obj);
+      state.push(type, b?.x, b?.y, b?.width, b?.height);
+      if (type !== PAGEOBJ_TEXT) continue;
+      const { font, size, fill, renderMode, mcid } = lookOf(raw, obj);
+      // The font's address is another in every copy of the page.
+      const name = names.get(font) ?? raw.fontFacts(font).baseName;
+      names.set(font, name);
+      state.push(name, size, renderMode, mcid, ...(fill ?? []));
+    }
+    raw.withTextPage(pagePtr, (textPage) => {
+      const count = raw.charCount(textPage);
+      for (let i = 0; i < count; i++) state.push(raw.m.FPDFText_GetUnicode(textPage, i));
+    });
+    return state;
+  } finally {
+    page.release();
+  }
+}
+
+const sameState = (a: readonly unknown[], b: readonly unknown[]): boolean =>
+  a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
+
 /** `applyParagraphEdit`, its dry run and `analyzeParagraphLayout` inside raw tasks. */
 export class ParagraphWriter {
+  /** One paragraph is typed in at a time. */
+  private kept: KeptPreparation | undefined;
+
   constructor(
     private readonly faces: FaceCache,
     private readonly cache: ParagraphCache,
@@ -1296,7 +1356,7 @@ export class ParagraphWriter {
       source: ref.source,
       sourcePageIndex: ref.pageIndex,
     };
-    const prepared = await prepareParagraph(target, ref, analysisChars(''), this.faces, this.cache);
+    const prepared = await this.prepareAndKeep(target, ref, analysisChars(''));
     return {
       ref,
       text: prepared.model.block.text,
@@ -1311,6 +1371,34 @@ export class ParagraphWriter {
       ...(prepared.frameRefusal ? { frameRefusal: prepared.frameRefusal } : {}),
       ...(prepared.refusal ? { refusal: prepared.refusal } : {}),
     };
+  }
+
+  private async prepareAndKeep(
+    target: PageTarget,
+    ref: ParagraphRef,
+    chars: ReadonlySet<string>,
+  ): Promise<PreparedParagraph> {
+    // Read before measuring, which changes the page in memory.
+    const state = pageState(target);
+    const prepared = await prepareParagraph(target, ref, chars, this.faces, this.cache);
+    this.kept = { ref: refKey(ref), state, chars, prepared };
+    return prepared;
+  }
+
+  /** The preparation for a preview: the one kept, when it holds for this page and this text. */
+  private async preparedForPreview(
+    target: PageTarget,
+    edit: ParagraphEdit,
+  ): Promise<PreparedParagraph> {
+    const { kept } = this;
+    const same = kept?.ref === refKey(edit.ref) && sameState(kept.state, pageState(target));
+    const chars = new Set(same ? kept.chars : analysisChars(''));
+    // Its own characters are always measured.
+    if (same) for (const ch of kept.prepared.model.block.text) chars.add(ch);
+    const known = chars.size;
+    for (const ch of edit.text) chars.add(ch);
+    if (same && chars.size === known) return kept.prepared;
+    return this.prepareAndKeep(target, edit.ref, chars);
   }
 
   /** The edit on a private copy of the page; `previewScale` also renders the paragraph area. */
@@ -1363,7 +1451,10 @@ export class ParagraphWriter {
     }
     const { access } = target;
     const raw = new RawText(access.module, access.memory);
-    const prepared = await prepareParagraph(target, edit.ref, edit.text, this.faces, this.cache);
+    const preview = previewScale !== undefined;
+    const prepared = preview
+      ? await this.preparedForPreview(target, edit)
+      : await prepareParagraph(target, edit.ref, edit.text, this.faces, this.cache);
     if (prepared.refusal) throw paragraphRefusalError(prepared.refusal);
     const { model, metrics } = prepared;
     if (edit.restyle) return { result: this.restyle(target, prepared, edit, commit) };
@@ -1456,7 +1547,7 @@ export class ParagraphWriter {
       const looks = new Map<string, ObjectLook>();
       for (const style of model.styles) looks.set(style.id, lookOf(raw, ptr(style.object)));
 
-      const before = renderArea(raw, pagePtr, PIXEL_SCALE);
+      const before = preview ? undefined : renderArea(raw, pagePtr, PIXEL_SCALE);
       const annotations = readAnnotations(raw, pagePtr);
 
       // Reused lines move.
@@ -1623,8 +1714,10 @@ export class ParagraphWriter {
       // Nothing may change outside the paragraph's old and new extent.
       const extent = unionRect([model.block.box, ...verification.boxes]);
       const allowed = expand(extent, PIXEL_MARGIN);
-      const after = renderArea(raw, pagePtr, PIXEL_SCALE);
-      const changedPixelsOutside = changedOutside(raw, pagePtr, before, after, allowed);
+      // Not a number where it was not looked at (a preview).
+      const changedPixelsOutside = before
+        ? changedOutside(raw, pagePtr, before, renderArea(raw, pagePtr, PIXEL_SCALE), allowed)
+        : Number.NaN;
       const report: ParagraphEditVerification = {
         ...verification.report,
         changedPixelsOutside,
@@ -1644,7 +1737,7 @@ export class ParagraphWriter {
       if (misplaced) {
         throw textEditError('verification-failed', `Paragraph check failed: ${misplaced}`);
       }
-      let preview: { readonly image: RgbaImage; readonly clip: Rect } | undefined;
+      let shown: { readonly image: RgbaImage; readonly clip: Rect } | undefined;
       // An edit that changes nothing (the same text) writes nothing.
       const changes = plan.placements.length > 0 || plan.removed.length > 0 || plan.moved.size > 0;
       if (commit && changes) {
@@ -1656,7 +1749,7 @@ export class ParagraphWriter {
         // All the edit may change is shown, the same margin the check allows: old ink reaches past
         // its glyph boxes, and what the preview left out stayed on the page beside it.
         const { pixels, clip } = previewArea(raw, pagePtr, allowed, previewScale);
-        preview = { image: renderArea(raw, pagePtr, previewScale, pixels, true), clip };
+        shown = { image: renderArea(raw, pagePtr, previewScale, pixels, true), clip };
       }
 
       const substitutions = layout.substituted.map((s) => {
@@ -1690,7 +1783,7 @@ export class ParagraphWriter {
         verification: report,
         box: extent,
       };
-      return { result, ...preview };
+      return { result, ...shown };
     } finally {
       // Committed: the cached page is stale. Not committed: closing it drops every change.
       access.dropPageCache(target.pageIndex);

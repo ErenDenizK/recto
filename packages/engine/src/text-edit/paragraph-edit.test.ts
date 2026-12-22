@@ -9,7 +9,7 @@
  */
 import { PDFDocument, PDFName, PDFString } from '@cantoo/pdf-lib';
 import type { EngineEdit, Rect, SourceId } from '@pdf-editor/document-model';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
 import taggedUrl from '../../../../test/fixtures/tagged.pdf?url';
 import latexUrl from '../../../../test/fixtures/text-edit-corpus/latex-justified.pdf?url';
@@ -463,6 +463,110 @@ describe('the preview over the page it was made for', () => {
     expect(seen.left).toBeCloseTo(0, 9);
     expect(seen.wrong).toBe(0);
     for (const size of seen.size) expect(Math.abs(size)).toBeLessThan(1e-6);
+  });
+});
+
+describe('the previews of an open paragraph', () => {
+  const PAGE_HEIGHT = 200;
+  const TWO =
+    'BT /F1 11 Tf 14 TL 40 160 Td (Quay, jolly fog) Tj T* (gypsy jig) Tj ET BT /F1 18 Tf 40 80 Td (Under it) Tj ET';
+
+  /** A preview's pixels, and the same area of the page as it is now. */
+  async function drawn(id: SourceId, edit: ParagraphEdit) {
+    const { bitmap, clip, width, height } = await h.editor.renderParagraphPreview(id, 0, edit, 2);
+    const ctx = new OffscreenCanvas(width, height).getContext('2d');
+    if (!ctx) throw new Error('no 2d context');
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const top = Math.round((PAGE_HEIGHT - clip.y - clip.height) * 2);
+    return {
+      preview: ctx.getImageData(0, 0, width, height).data,
+      page: async () => {
+        const all = await pixels(id);
+        const whole = new OffscreenCanvas(all.width, all.height).getContext('2d');
+        if (!whole) throw new Error('no 2d context');
+        whole.putImageData(all, 0, 0);
+        return whole.getImageData(Math.round(clip.x * 2), top, width, height).data;
+      },
+    };
+  }
+
+  test('one key loads the page once and draws the paragraph alone', async () => {
+    const id = await h.open(await rawPdf({ content: TWO }));
+    const [block] = await blocksOf(id);
+    if (!block) throw new Error('no paragraph');
+    await h.editor.analyzeParagraphLayout(block.ref);
+    const load = vi.spyOn(h.host.module, 'FPDF_LoadPage');
+    const render = vi.spyOn(h.host.module, 'FPDF_RenderPageBitmap');
+    try {
+      // Letters the paragraph has, and one it has not.
+      for (const word of ['jig', 'jigs', 'Wig']) {
+        load.mockClear();
+        render.mockClear();
+        await drawn(id, replace(block, 'jig', word));
+        expect([load.mock.calls.length, render.mock.calls.length]).toEqual([1, 1]);
+      }
+    } finally {
+      load.mockRestore();
+      render.mockRestore();
+    }
+    await h.adapter.close(id);
+  });
+
+  test('a later key is drawn as it will be committed', async () => {
+    const id = await h.open(await rawPdf({ content: TWO }));
+    const [block] = await blocksOf(id);
+    if (!block) throw new Error('no paragraph');
+    await h.editor.analyzeParagraphLayout(block.ref);
+    await drawn(id, replace(block, 'jig', 'w'));
+    // A letter in the font, and one only a substitute has.
+    const edit = replace(block, 'jig', 'wжg');
+    const { preview, page } = await drawn(id, edit);
+    await h.editor.applyParagraphEdit(id, 0, edit, { commit: true });
+    expect(await page()).toEqual(preview);
+    await h.adapter.close(id);
+  });
+
+  test('nothing kept outlives a change of the page that moves nothing', async () => {
+    const id = await h.open(await rawPdf({ content: TWO }));
+    const [block] = await blocksOf(id);
+    if (!block) throw new Error('no paragraph');
+    await h.editor.analyzeParagraphLayout(block.ref);
+    const measured = vi.spyOn(h.host.module, 'FPDFText_SetCharcodes');
+    try {
+      await drawn(id, replace(block, 'jig', 'jigs'));
+      const warm = measured.mock.calls.length;
+      const same = { ref: block.ref, text: block.text, caretSpan: { start: 0, end: 0 } };
+      const red = { ...same, restyle: { fill: [200, 0, 0] as const } };
+      await h.editor.applyParagraphEdit(id, 0, red, { commit: true });
+      const [now] = await blocksOf(id);
+      if (!now) throw new Error('no paragraph');
+      measured.mockClear();
+      const edit = replace(now, 'jig', 'jigs');
+      const { preview, page } = await drawn(id, edit);
+      expect(measured.mock.calls.length).toBeGreaterThan(warm);
+      await h.editor.applyParagraphEdit(id, 0, edit, { commit: true });
+      expect(await page()).toEqual(preview);
+    } finally {
+      measured.mockRestore();
+    }
+    await h.adapter.close(id);
+  });
+
+  test('goes ahead of the page renders that wait', async () => {
+    const id = await h.open(await rawPdf({ content: TWO }));
+    const [block] = await blocksOf(id);
+    if (!block) throw new Error('no paragraph');
+    const order: string[] = [];
+    const renders = [1, 2, 3].map(async (scale) => {
+      (await h.adapter.renderPage(id, 0, { scale })).bitmap.close();
+      order.push('page');
+    });
+    const key = drawn(id, replace(block, 'jig', 'jigs')).then(() => order.push('key'));
+    await Promise.all([...renders, key]);
+    // Behind the one that runs, at most.
+    expect(order.indexOf('key')).toBeLessThanOrEqual(1);
+    await h.adapter.close(id);
   });
 });
 
