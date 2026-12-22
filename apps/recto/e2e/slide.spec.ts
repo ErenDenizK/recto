@@ -294,6 +294,8 @@ test('a short press that hardly moves is a tap, and the keys choose as before', 
   const opened = await page.evaluate(
     ([x, y]) => {
       const target = document.elementFromPoint(x, y)?.closest('button');
+      // A real press gives it the focus.
+      target?.focus();
       const send = (type: string, dx: number) =>
         target?.dispatchEvent(
           new PointerEvent(type, {

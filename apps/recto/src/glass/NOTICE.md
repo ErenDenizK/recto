@@ -20,7 +20,8 @@ Taken from it:
 - `shader.ts`: the golden-angle Gaussian frost (`frosted`) with a mip per tap, and the peaked
   neck falloff of the smooth minimum (`blobSoft`); the rim's two lobes aimed at the cursor.
 - `lens.ts`: the clear drop's optics and their numbers (the bevel's height, the magnified middle,
-  the bend's falloff and its split of colours, the inner shading, the rim's light, the shadow), from the shader's `main` and `glass-lens.tsx`.
+  the bend's falloff and its split of colours, the inner shading, the rim's light, the shadow),
+  from the shader's `main` and `glass-lens.tsx`.
 - `design/pieces/slide.ts`: how near its place a travelling drop closes, and how long a press is
   held before the drop opens under it, from `glass-lens.tsx`.
 

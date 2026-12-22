@@ -260,7 +260,8 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-132](decisions/design.md) | Reading ⇄ pages: every page from its place in the column to its cell, all together, and back; far ones start nearer | In force; the pages from above are for the owner to confirm | 2026-12-22 |
 | [DSN-138](decisions/design.md) | Legible first: accent selection with a white icon, type 16 and 14, icons 22 with a 2 px line, the sky steps back behind a document | In force | 2026-12-22 |
 | [DSN-139](decisions/design.md) | A paragraph is laid out no wider than its column, as its wrapped neighbours show it | In force | 2026-12-22 |
-| [DSN-140](decisions/design.md) | The selection's puck can be held and slid to another choice; it chooses on release; one mechanism in the pieces | In force; the feel is for the owner to confirm | 2026-12-22 |
+| [DSN-140](decisions/design.md) | The selection's puck can be held and slid to another choice; it chooses on release; one mechanism in the pieces | In force; its look corrected by DSN-143 | 2026-12-22 |
+| [DSN-143](decisions/design.md) | The selection's puck opens into a drop of clear glass, pressed, slid or sent; the piece keeps still | In force; the look is for the owner to confirm | 2026-12-22 |
 
 ## Motion
 

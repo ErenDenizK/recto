@@ -62,6 +62,12 @@ const NEAR = 0.06;
 /** A press on another choice is held this long before the drop opens there, ms (the reference's, MIT). */
 const HOLD = 100;
 
+/**
+ * How long a drop that has landed waits for its choice to be taken, s: leaving Edit first finishes
+ * what is being typed. Only then does it go back to what is chosen.
+ */
+const TAKEN = 0.8;
+
 /** A selection's fill as its piece moves it. */
 export interface Puck {
   /** Its place along the piece, px from the piece's start. */
@@ -189,6 +195,8 @@ export class Drop {
   private last: number;
   /** Let go or travelling, it has come near its place: it closes, whatever the spring does then. */
   private landed = false;
+  /** What is left of `TAKEN`, s. */
+  private waits = 0;
 
   constructor(
     private readonly el: HTMLElement,
@@ -276,6 +284,7 @@ export class Drop {
       Math.abs(b.at - goal) < Math.abs(a.at - goal) ? b : a,
     );
     this.fall(near.at, speed + this.away.v);
+    this.waits = TAKEN;
     return near.at === this.puck.home ? null : near.control;
   }
 
@@ -287,6 +296,7 @@ export class Drop {
   private fall(to: number, speed: number): void {
     this.held = false;
     this.landed = false;
+    this.waits = 0;
     this.puck.at.v = clamp(speed, -FALL_SPEED, FALL_SPEED);
     this.puck.at.to(to, FALL);
   }
@@ -311,7 +321,8 @@ export class Drop {
       if (at.step(dt)) moving = true;
       // The choice was not taken (a tool that would not start): the puck shows what is chosen.
       else if (at.target !== home) {
-        this.travel();
+        this.waits -= dt;
+        if (this.waits <= 0) this.travel();
         moving = true;
       }
       if (Math.abs(at.x - at.target) <= this.size * NEAR) this.landed = true;

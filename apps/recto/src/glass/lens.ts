@@ -58,8 +58,9 @@ export const LENS_FINE = 1.5;
 /**
  * The drop's body over what it lies on, by day and by night: a tint towards its `top` and its
  * `foot` (under the controls, so their ink stays as strong as it is), the light under its top edge
- * (`crown`), the shade inside its rim, the rim's line and the shadow under it. By day it is lighter than the piece and
- * has no colour of its own; by night, where light alone would leave it grey, it is faintly blue.
+ * (`crown`), the shade inside its rim, the rim's line and the shadow under it. By day it is lighter
+ * than the piece and has no colour of its own; by night, where light alone would leave it grey, it
+ * is faintly blue.
  */
 interface Look {
   readonly tint: string;
@@ -161,8 +162,7 @@ void main() {
   vec3 glass = vec3(back(at + bend * (1.0 + split), lod).r, back(at + bend, lod).g,
     back(at + bend * (1.0 - split), lod).b);
 
-  // Its body: a little lighter than what it lies on, by day and by night, and light from above
-  // gathered under its top edge. It has no colour of its own.
+  // Light from above, gathered under its top edge.
   float crown = exp(-max(-d, 0.0) / 9.0) * smoothstep(0.1, -0.9, n.y);
   glass = mix(glass, vec3(1.0), clamp(u_body.x * crown, 0.0, 1.0) * c);
 
@@ -183,7 +183,7 @@ void main() {
   // Landing, the fill pours out from the middle to the rim, and what lies on it turns to its ink
   // where it is: an icon always stands on clear glass in one ink or on the fill in the other.
   float reach = length(p) / max(u_half.x, u_half.y) * u_unit;
-  float poured = 1.0 - smoothstep(0.0, 0.25, reach - (1.0 - c) * 1.25 + 0.25);
+  float poured = 1.0 - smoothstep(0.0, 0.1, reach - (1.0 - c) * 1.1 + 0.1);
   glass = mix(glass, u_fill, poured);
   vec4 fg = texture(u_front, px / u_size) * poured;
   glass = fg.rgb + glass * (1.0 - fg.a);
