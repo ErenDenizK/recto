@@ -7,7 +7,8 @@
  *
  * - **Windowed.** Only the rows within a screen of the view are mounted (with the focused page,
  *   which holds the keyboard), so a 500-page file keeps a few dozen cells; the engine renders the
- *   rows in view first (`RENDER_PRIORITY.visible`), their neighbours after (`offscreen`).
+ *   rows in view first (`RENDER_PRIORITY.visible`), their neighbours after (`offscreen`). As the
+ *   mode opens only the rows in view are mounted, until its pages have landed (DSN-132).
  * - **Selecting.** A click selects a page, Shift a range, Ctrl or Cmd one more; a press on the
  *   ground and a sweep draws a marquee; a click on the ground clears. A finger held on a page
  *   lifts it into the selection, then taps add or remove pages (app-core `gridClick`); a tap
@@ -26,8 +27,8 @@
  *   Each commit is compared with the last one shown: a turned sheet turns, a page that came
  *   fades in (a copy from the page it copies), a page that went fades where it stood, and a
  *   dragged page lifts from its place and comes down into its cell (`motion.ts`, DSN-125).
- *   Opened from reading, the pages that were on screen land in their cells and the others in
- *   view appear round them (`flight.ts`, DSN-119).
+ *   Opened from reading, every cell in view comes from its page's place in the reading column
+ *   (`flight.ts`, DSN-132).
  * - **Escape** with nothing to let go of goes back to reading on the page the grid opened on,
  *   wherever it now stands, or its nearest neighbour if it was deleted (`returnPage`, DSN-125).
  */
@@ -45,15 +46,12 @@ import {
   gapBar,
   gridClick,
   gridNavigate,
-  gridSections,
   gridSelecting,
-  layoutPagesGrid,
   makeWayNeighbours,
   marqueeSelection,
   movePagesBy,
   movePagesTo,
   normalizeRect,
-  PAD_TOP_PLAIN,
   type PageBox,
   pageBoxes,
   pageSelectionStore,
@@ -77,6 +75,7 @@ import {
   type CSSProperties,
   type DragEvent as ReactDragEvent,
   type PointerEvent as ReactPointerEvent,
+  startTransition,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -101,20 +100,12 @@ import {
   scrollToShow,
   TOUCH_SLOP,
 } from './input';
+import { CELL_PAD, layoutGrid } from './layout';
 import * as motion from './motion';
 import styles from './pages.module.css';
 import { Thumb } from './Thumb';
 import { type Place, pagesUi, usePagesUi } from './ui';
 
-/**
- * The thumbnail's width: the approved frame's pages screen, 164 for a fine pointer and 148 for
- * a finger (DSN-108). One size, no slider (DSN-100).
- */
-export const THUMB = { pointer: 164, touch: 148 } as const;
-/** A cell's padding round its page and number: its focus ring and press area (the prototype's). */
-const CELL_PAD = 8;
-/** Between the pages: 16 between the padded cells, 32 between the pages themselves. */
-const CELL_GAP = 16 + 2 * CELL_PAD;
 /** Over this depth into the pieces' strip, a drag or a marquee scrolls the grid. */
 const SCROLL_ZONE = 48;
 
@@ -254,19 +245,10 @@ function DocumentGrid({
   const focused = useStore(pageSelectionStore, (st) => st.focused);
   const insertAt = usePagesUi((ui) => ui.insertAt);
 
-  const cellWidth = s.C === 44 ? THUMB.touch : THUMB.pointer;
+  const { C } = s;
   const grid = useMemo<Grid | null>(
-    () =>
-      size.width === 0
-        ? null
-        : layoutPagesGrid(ws, gridSections(ws, 'document'), {
-            width: size.width,
-            cellWidth,
-            gap: CELL_GAP,
-            overTop: insetY - PAD_TOP_PLAIN,
-            padBottom: insetY,
-          }),
-    [ws, size.width, cellWidth, insetY],
+    () => (size.width === 0 ? null : layoutGrid(ws, size.width, C, insetY)),
+    [ws, size.width, C, insetY],
   );
   const order = useMemo(() => doc.pages.map((p) => p.id), [doc]);
 
@@ -321,6 +303,8 @@ function DocumentGrid({
     return { x: (clientX - r.left) / k, y: (clientY - r.top) / k + el.scrollTop };
   };
 
+  /** Whether the pages that flew in from reading lie in their places. */
+  const landed = useRef(false);
   /** Reads the scroll position: the rows to mount and the rows in view. */
   const sync = useCallback(() => {
     const el = scrollerRef.current;
@@ -334,7 +318,8 @@ function DocumentGrid({
     const clamp = (r: number) => Math.min(last, Math.max(0, r));
     const inFrom = clamp(Math.floor((top - section.gridTop) / pitch));
     const inTo = clamp(Math.floor((top + height - section.gridTop) / pitch));
-    const overscan = Math.max(1, Math.ceil(height / pitch)) + 1;
+    // The rows round the view wait until the pages have landed: nothing is built in flight.
+    const overscan = landed.current ? Math.max(1, Math.ceil(height / pitch)) + 1 : 0;
     const next = {
       from: clamp(inFrom - overscan),
       to: clamp(inTo + overscan),
@@ -390,11 +375,11 @@ function DocumentGrid({
   });
 
   // The first window of cells: the pages flying in from reading land in it, before it is painted.
-  const landed = useRef(false);
+  const laid = useRef(false);
   useLayoutEffect(() => {
     const el = scrollerRef.current;
-    if (landed.current || !el || rows.to < rows.from) return;
-    landed.current = true;
+    if (laid.current || !el || rows.to < rows.from) return;
+    laid.current = true;
     const view = el.getBoundingClientRect();
     const pages = new Map<number, Arrival>();
     for (const cell of el.querySelectorAll<HTMLElement>('[data-page-id]')) {
@@ -404,7 +389,10 @@ function DocumentGrid({
       const number = cell.querySelector<HTMLElement>(`.${styles.number}`) ?? undefined;
       pages.set(Number(sheet.dataset.pageIndex), { sheet, cell, number });
     }
-    land('pages', stage.current?.querySelector('[data-flight]') ?? null, pages, wake);
+    land('pages', stage.current?.querySelector('[data-flight]') ?? null, pages, wake, () => {
+      landed.current = true;
+      startTransition(sync);
+    });
   });
 
   // A new layout (a change to the pages, a new width) keeps the scroll and remounts the window.

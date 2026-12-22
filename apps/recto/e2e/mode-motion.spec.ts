@@ -1,10 +1,11 @@
 /**
- * The modes' motion (DSN-119), against the built app, sampled frame by frame: the tool rail
+ * The modes' motion (DSN-119, DSN-132), against the built app, sampled frame by frame: the tool rail
  * slides in from beyond its edge and back out the way it came, the bottom band's pill rises with
- * it, and the glass is on each piece in every frame; reading to the pages mode carries the page
- * in view to its cell, and back, with no jump; only pages in view fly, on a 500-page file too,
- * where the frame times of the change are measured; no scroll bar takes room or shows, while the
- * wheel and the keys still scroll; under reduced motion every change is at once.
+ * it, and the glass is on each piece in every frame; reading to the pages mode carries every page
+ * from its place in the column to its cell, and back, with no jump, turned back half way too;
+ * only pages in view fly, on a 500-page file too, where the frame times of the change are
+ * measured; no scroll bar takes room or shows, while the wheel and the keys still scroll; under
+ * reduced motion nothing travels.
  *
  * Every claim on a motion is read against the time between frames, never against the count of
  * frames, so a loaded machine paints fewer frames of the same motion, not a different one; one
@@ -27,8 +28,10 @@ test.use({
   viewport: { width: 1440, height: 900 },
 });
 
-/** The pieces' and flights' springs: the dock's (ω 10.8) and a page's flight (0.45 s). */
-const OMEGA = { dock: 10.8, flight: (2 * Math.PI) / 0.45 } as const;
+/** The dock's spring (ω 10.8). */
+const OMEGA = { dock: 10.8 } as const;
+/** A page's flight: a critically damped spring of 0.45 s that ends exactly at 10/ω. */
+const FLIGHT = (2 * Math.PI) / 0.45;
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const viewport = (page: Page) => page.locator('[data-reader-viewport]');
@@ -215,36 +218,22 @@ function expectContinuous(
 }
 
 /**
- * A page's flight read against its own clock: in every frame its copy is where the flight's
- * critically damped spring of `omega` puts it at the animation's time, from where it boarded to
- * `end`, so a loaded machine that paints fewer frames still sees the same motion and no jump.
- * Before its animation starts it waits where it boarded; after, it holds `end`. The keyframes are
- * the spring sampled at 120 Hz, the last one snapped to the target once 0.1 % of the energy is
- * left (3.2 % of the distance): a frame inside that last step may be that far off.
+ * A page's flight read against its own clock: in every frame the page is where the flight's
+ * spring puts it at the animation's time, from `start` to `end`, so a loaded machine that paints
+ * fewer frames still sees the same motion and no jump. Once its animation is over it holds `end`.
  */
-function expectOnSpring(flight: readonly Box[], key: 'cx' | 'w', end: number, omega: number): void {
-  const start = flight[0]?.[key] ?? Number.NaN;
-  const distance = Math.abs(start - end);
+function expectOnSpring(flight: readonly Box[], key: 'cx' | 'w', start: number, end: number): void {
+  const left = (t: number) => (1 + FLIGHT * t) * Math.exp(-FLIGHT * t);
+  const rest = left(10 / FLIGHT);
   let timed = 0;
   for (const box of flight) {
-    const at = box.clock?.at;
-    const left =
-      at === undefined
-        ? timed === 0
-          ? 1
-          : 0
-        : at <= 0
-          ? 1
-          : at >= (box.clock?.span ?? 0)
-            ? 0
-            : (1 + omega * at) * Math.exp(-omega * at);
+    const at = box.clock === null ? undefined : Math.min(Math.max(box.clock.at, 0), 10 / FLIGHT);
     if (at !== undefined) timed += 1;
-    const snapping = box.clock !== null && box.clock.at > box.clock.span - 1 / 120;
-    const slack = 2 + (snapping ? 0.032 * distance : 0);
+    const share = at === undefined ? 0 : (left(at) - rest) / (1 - rest);
     expect(
-      Math.abs(box[key] - (end + (start - end) * left)),
+      Math.abs(box[key] - (end + (start - end) * share)),
       `${key} at ${at === undefined ? 'no clock' : `${Math.round(at * 1000)} ms`}`,
-    ).toBeLessThanOrEqual(slack);
+    ).toBeLessThanOrEqual(2);
   }
   expect(timed).toBeGreaterThan(0);
 }
@@ -625,43 +614,43 @@ test('reading to pages carries the page in view to its cell, and back', async ({
   expect(from).toBeTruthy();
   if (!from) return;
 
-  await sampleFrames(page, { copy: '[data-flying="0"]' });
+  await sampleFrames(page, { cell: '[data-pages-grid] [aria-posinset="1"]' });
   await button(page, 'Pages').click();
   await grid(page).waitFor();
   await still(page);
   const going = await stopSampling(page);
   const to = await grid(page).locator('[data-page-index="0"]').boundingBox();
-  expect(to).toBeTruthy();
-  if (!to) return;
-  const flight = going.flatMap((s) => (s.boxes.copy ? [s.boxes.copy] : []));
-  // It starts where the page stood in the reader and flies on the spring to its cell's sheet.
-  expect(Math.abs((flight[0]?.w ?? 0) - from.width)).toBeLessThan(from.width * 0.2);
-  expectOnSpring(flight, 'cx', to.x + to.width / 2, OMEGA.flight);
-  expectOnSpring(flight, 'w', to.width, OMEGA.flight);
+  const cell = await grid(page).locator('[aria-posinset="1"]').boundingBox();
+  if (!to || !cell) throw new Error('no page in the grid');
+  // The cell itself flies: its sheet starts as the page stood in the reader, and ends in place.
+  const scale = from.width / to.width;
+  const out = going.flatMap((s) => (s.boxes.cell ? [s.boxes.cell] : []));
+  expectOnSpring(out, 'w', cell.width * scale, cell.width);
+  expectOnSpring(out, 'cx', from.x + from.width / 2, cell.x + cell.width / 2);
 
   // Back: the page chosen grows to where it is read.
-  await sampleFrames(page, { copy: '[data-flying="0"]' });
+  await sampleFrames(page, { page: '[data-reader-viewport] [data-page-index="0"]' });
   await button(page, 'Read').click();
   await viewport(page).waitFor();
   await still(page);
-  const back = (await stopSampling(page)).flatMap((s) => (s.boxes.copy ? [s.boxes.copy] : []));
+  const back = (await stopSampling(page)).flatMap((s) => (s.boxes.page ? [s.boxes.page] : []));
   const landed = await viewport(page).locator('[data-page-index="0"]').boundingBox();
   if (!landed) throw new Error('no page');
-  expect(Math.abs((back[0]?.w ?? 0) - to.width)).toBeLessThan(to.width * 0.2);
-  expectOnSpring(back, 'w', landed.width, OMEGA.flight);
+  expectOnSpring(back, 'w', to.width, landed.width);
+  expectOnSpring(back, 'cx', to.x + to.width / 2, landed.x + landed.width / 2);
+  // It lies exactly where it was read before.
+  expect(Math.abs(landed.y - from.y)).toBeLessThanOrEqual(1);
   // The page in the reader shows once its copy has gone, with pixels of its own.
   await expect(viewport(page).locator('[data-page-index="0"]')).toBeVisible();
   await expect(page.locator('[data-flight] > *')).toHaveCount(0);
 });
 
-test('editing to pages, a flying page’s number waits hidden until the page lands', async ({
-  page,
-}) => {
+test('editing to pages, a flying page’s number waits hidden with its page', async ({ page }) => {
   await openSample(page);
   await button(page, 'Edit').click();
   await expect(page.locator('[data-piece="rail"]')).toBeVisible();
   await still(page);
-  // Each frame: whether the first cell's sheet waits hidden for its page in flight, and its
+  // Each frame: whether the first cell's sheet waits hidden under its picture, and its
   // number's opacity.
   await page.evaluate(() => {
     const w = window as unknown as {
@@ -676,7 +665,9 @@ test('editing to pages, a flying page’s number waits hidden until the page lan
       const number = cell?.querySelector(':scope > span');
       if (sheet && number)
         w.__cell.push({
-          waiting: getComputedStyle(sheet).visibility === 'hidden',
+          waiting:
+            Number(sheet.querySelector('[data-flying]')?.getAnimations()[0]?.currentTime ?? 1000) <
+            240,
           number: Number(getComputedStyle(number).opacity),
         });
       if (w.__on) requestAnimationFrame(frame);
@@ -801,6 +792,43 @@ test('on slow frames a pill turns in its own time, in fewer frames', async ({ pa
   expect(busy).toBeLessThanOrEqual(10);
 });
 
+test('turned back mid-flight, every page goes on from where it is', async ({ page }) => {
+  await openSample(page);
+  await button(page, 'Pages').click();
+  await grid(page).waitFor();
+  await still(page);
+  // Both flights are set to a moment of their own clocks, so the machine's speed says nothing.
+  const { half, turned, moved } = await page.evaluate(async () => {
+    const press = (name: string) =>
+      document.querySelector<HTMLElement>(`button[aria-label="${name}"]`)?.click();
+    const at = async (ms: number) => {
+      await new Promise(requestAnimationFrame);
+      for (const a of document.getAnimations()) a.currentTime = ms;
+    };
+    const boxes = (scope: string) =>
+      [...document.querySelectorAll(`${scope} [data-page-index]`)].map((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.x, y: r.y, w: r.width };
+      });
+    const rest = boxes('[data-pages-grid]');
+    press('Read');
+    await at(150);
+    const half = boxes('[data-reader-viewport]')[0];
+    press('Pages');
+    await at(0);
+    const now = boxes('[data-pages-grid]');
+    const moved = now.map((b, i) => Math.hypot(b.x - (rest[i]?.x ?? 0), b.y - (rest[i]?.y ?? 0)));
+    return { half, turned: now[0], moved };
+  });
+  if (!half || !turned) throw new Error('no page');
+  expect(Math.abs(turned.x - half.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(turned.y - half.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(turned.w - half.w)).toBeLessThanOrEqual(1);
+  // And no page stands in its place in the grid before it has come there.
+  expect(moved.length).toBeGreaterThan(1);
+  expect(Math.min(...moved)).toBeGreaterThan(20);
+});
+
 test('a mode pressed again mid-flight leaves no copy and every page shown', async ({ page }) => {
   await openSample(page);
   await button(page, 'Pages').click();
@@ -837,7 +865,7 @@ test('a mode pressed again mid-flight leaves no copy and every page shown', asyn
       ];
       const hidden = [...sheets, ...cells, ...styled];
       return {
-        copies: document.querySelectorAll('[data-flight] > *').length,
+        copies: document.querySelectorAll('[data-flying]').length,
         hidden: hidden.map((el) => el.outerHTML.slice(0, 80)),
       };
     });
@@ -906,7 +934,7 @@ test('on a 500-page file only the pages in view fly, and the frames are timed', 
         w.__frames.push(t);
         const [copies = 0, animations = 0] = w.__most;
         w.__most = [
-          Math.max(copies, document.querySelectorAll('[data-flight] > *').length),
+          Math.max(copies, document.querySelectorAll('[data-flying]').length),
           Math.max(animations, document.getAnimations().length),
         ];
         requestAnimationFrame(frame);
@@ -953,11 +981,11 @@ test('on a 500-page file only the pages in view fly, and the frames are timed', 
   // Only what is in view moves: the pages on screen, never the file.
   expect(toPages.copies).toBeGreaterThan(0);
   expect(toPages.copies).toBeLessThanOrEqual(reading);
-  // Each cell left fades as a copy, and a page that flies on to the reader is one more.
+  // The cells left fly themselves, and each page landing in the reader carries its picture.
   expect(toRead.copies).toBeLessThanOrEqual(cells + landed);
   expect(cells).toBeLessThan(100);
-  // A copy flies or fades in two to four animations, a page arriving in view in two; a few
-  // more are the frame's own transitions.
+  // A page and its number are two animations, a picture dissolving over it up to three more; a
+  // few are the frame's own transitions.
   expect(toPages.animations).toBeLessThanOrEqual(3 * (reading + cells) + 8);
   expect(toRead.animations).toBeLessThanOrEqual(3 * cells + 4 * landed + 8);
 });

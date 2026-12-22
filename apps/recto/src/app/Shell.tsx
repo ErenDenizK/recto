@@ -84,7 +84,6 @@ import { useAppearance } from '../menu/preferences';
 import { moreRows } from '../menu/rows';
 import { PagesLayer } from '../pages';
 import { board, type Arrival as Landing, land, layDown, pickUp } from '../pages/flight';
-import { WayChooser } from '../pages/WayChooser';
 import { PrintLine } from '../print/PrintLine';
 import { Reader, readerCanvases } from '../reader';
 import { type OpenFailure, openFiles, openTheSample } from '../reader/open';
@@ -591,9 +590,6 @@ export function Shell() {
         ) : (
           (asking ?? line ?? <PrintLine />)
         )}
-        {doc !== undefined && import.meta.env.BASE_URL.endsWith('/preview/') ? (
-          <WayChooser />
-        ) : null}
         <div className={styles.drop} data-dropping={dragging || undefined} aria-hidden="true">
           <span>{m.drop_release()}</span>
         </div>
