@@ -21,8 +21,8 @@ import type { Session } from '@pdf-editor/app-core/session';
 import { createSavedSignatures } from '@pdf-editor/app-core/signatures';
 import { workspaceStore } from '@pdf-editor/app-core/workspace';
 
-import { forgetDock } from '../design';
-import { forgetMarkChoice } from '../mark';
+import { forgetDock } from '../design/dock';
+import { forgetMarkChoice } from '../mark/choice';
 import { forgetPreferences } from './preferences';
 
 /** Closes every document and removes everything kept on this device; resolves to each store's outcome. */

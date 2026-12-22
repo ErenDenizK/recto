@@ -34,10 +34,12 @@ import { workspaceStore } from '../workspace/workspace-store';
 import {
   listSessions,
   readKeptManifests,
+  type RestoreOptions,
   type RestoreOutcome,
   restoreSession,
   type SessionList,
 } from './restore';
+import type { SessionManifest } from './format';
 import { buildSessionManifest, buildSessionView, type SnapshotState } from './snapshot';
 import {
   openSessionStorage,
@@ -80,9 +82,9 @@ export interface Session {
   list(): Promise<SessionList>;
   /**
    * Restores one into the empty workspace, its marks and text edits replayed in the engine; its
-   * manifest goes once this tab's holds it.
+   * manifest goes once this tab's holds it. With `join`, beside documents that are open.
    */
-  restore(tabId: string): Promise<SessionRestoreOutcome>;
+  restore(tabId: string, options?: RestoreOptions): Promise<SessionRestoreOutcome>;
   /** Deletes one kept session and the bytes only it needed. False when another tab holds it. */
   discard(tabId: string): Promise<boolean>;
   /** Deletes every kept session of every tab. False when the store could not be cleared. */
@@ -274,7 +276,7 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
     status,
     list: async () => listSessions(storage, await liveTabIds(), previous),
 
-    restore: async (id) => {
+    restore: async (id, options) => {
       const result = await withClaim(id, async (release) => {
         try {
           const kept = await readKeptManifests(storage, new Set(), previous);
@@ -292,11 +294,12 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
           // replaced there by what is left of it: the documents that may open on another try.
           // Retired from the moment they are in the workspace, so a write during the replay
           // (the debounce, the leave) takes the session over too and never lists it twice.
-          const outcome = await restoreSession(storage, manifest, (remainder) => {
+          const takeOver = (remainder: SessionManifest | undefined) => {
             active.retire(id, remainder);
             // The pages of the documents not in view are known only from here (DSN-137).
             for (const place of manifest.documents) pages.set(place.id, place.page);
-          });
+          };
+          const outcome = await restoreSession(storage, manifest, takeOver, options);
           // The restored history is a change noted like any other: written by now if the replay
           // took longer than the settle (PF-31), and then not written again.
           if (outcome.ok) await active.flush();

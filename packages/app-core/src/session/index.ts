@@ -12,6 +12,7 @@ export {
 export {
   type KeptSession,
   type RestoreFailureCode,
+  type RestoreOptions,
   type RestoreOutcome,
   type SessionList,
 } from './restore';

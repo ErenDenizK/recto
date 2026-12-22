@@ -213,6 +213,53 @@ describe('workspace store: opening documents', () => {
   });
 });
 
+describe('workspace store: an opening given up', () => {
+  it('adds nothing, asks for no password and lets the engine document go', async () => {
+    const service = getEngineService();
+    const asked = vi.fn(() => Promise.resolve('user'));
+    service.setPasswordPrompt(asked);
+    const closed: SourceId[] = [];
+    const off = service.onSourceClosed((id) => closed.push(id));
+    try {
+      const before = model().workspace;
+      const given = new AbortController();
+      const opening = model().openFiles(
+        [await fixtureFile('simple-text.pdf'), await fixtureFile('encrypted-aes-256.pdf')],
+        { signal: given.signal },
+      );
+      given.abort();
+      const report = await opening;
+      expect(report.opened).toEqual([]);
+      expect(report.skipped.map(({ error }) => error.code)).toEqual(['aborted', 'aborted']);
+      expect(asked).not.toHaveBeenCalled();
+      expect(model().workspace).toBe(before);
+      expect(model().opening).toBe(0);
+      await vi.waitFor(() => expect(closed).toHaveLength(1));
+    } finally {
+      off();
+      service.setPasswordPrompt(undefined);
+    }
+  });
+});
+
+describe('workspace store: an opening given up as its file is ready', () => {
+  it('adds nothing', async () => {
+    const before = model().workspace;
+    const given = new AbortController();
+    const report = await model().openFiles([await fixtureFile('simple-text.pdf')], {
+      signal: given.signal,
+      ready: () => {
+        given.abort();
+        return Promise.resolve();
+      },
+    });
+    expect(report.opened).toEqual([]);
+    expect(report.skipped.map(({ error }) => error.code)).toEqual(['aborted']);
+    expect(model().workspace).toBe(before);
+    expect(model().files).toEqual({});
+  });
+});
+
 describe("the viewer's document reader", () => {
   it('reads the active document, its page sizes and its CropBoxes', async () => {
     const reader = workspaceDocumentReader();

@@ -32,6 +32,11 @@ export function startupMark(name: (typeof STARTUP_MARKS)[number]): void {
   }
 }
 
+/** Whether the engine's files are here: what an opening that takes long is waiting for. */
+export function engineArrived(): boolean {
+  return marked.has('wasm-compiled');
+}
+
 /** The PDFium worker's compiled wasm (PF-4), once the renderer has asked for it. */
 let pdfiumModule: Promise<WebAssembly.Module | undefined> | undefined;
 

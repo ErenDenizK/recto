@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import {
   anchorAt,
   CSS_PX_PER_PT,
+  evenSizes,
   fitZooms,
   GAP,
   layoutColumn,
@@ -52,6 +53,29 @@ describe('layoutColumn', () => {
 
   test('an empty document is only its padding', () => {
     expect(layoutColumn([], 1, 1, 500)).toEqual({ boxes: [], width: 500, height: 2 * PAD_Y });
+  });
+});
+
+describe('a phone’s column (DSN-141)', () => {
+  const room = { padX: 0, gap: 10 };
+  const pages = evenSizes([LETTER, LANDSCAPE, { width: 2384, height: 3370 }]);
+
+  test('every page runs from edge to edge, whatever size it would print at', () => {
+    const { width } = fitZooms(pages, 390, 700, room);
+    const layout = layoutColumn(pages, width, 1, 390, room);
+    expect(layout.width).toBe(390);
+    for (const box of layout.boxes) {
+      expect(box.left).toBe(0);
+      expect(box.width).toBe(390);
+    }
+    const [a, b] = layout.boxes;
+    expect(b?.top).toBe((a?.top ?? 0) + (a?.height ?? 0) + 10);
+  });
+
+  test('a page keeps its shape, and an A4 page its size', () => {
+    const [even] = evenSizes([LANDSCAPE]);
+    expect((even?.width ?? 0) / (even?.height ?? 1)).toBeCloseTo(792 / 612);
+    expect(evenSizes([{ width: 595, height: 842 }])).toEqual([{ width: 595, height: 842 }]);
   });
 });
 

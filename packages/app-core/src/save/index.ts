@@ -21,6 +21,7 @@ export {
   type PrintMethod,
 } from './print-method';
 export {
+  downloadBlob,
   rememberDocumentHandle,
   resetSave,
   saveCopy,
@@ -32,6 +33,18 @@ export {
   type SaveRunOptions,
   type WriteFailureCode,
 } from './save';
+export {
+  canShareFiles,
+  dropReadyFile,
+  markShared,
+  type ReadyFile,
+  readyFile,
+  type ReadyResult,
+  SHARE_LIMIT_BYTES,
+  shareFile,
+  type ShareOutcome,
+  sharesWithoutPassword,
+} from './share';
 export {
   adoptFileFacts,
   type FileFacts,

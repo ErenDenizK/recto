@@ -883,6 +883,7 @@ describe('the session', { timeout: 40_000 }, () => {
       failed: ['outline'],
       withHistory: false,
       replayFailed: [],
+      lost: ['outline'],
     });
     expect(model().history.past).toHaveLength(0);
     // Its bytes are gone, so it can never come back: the old manifest goes with the write.
@@ -973,6 +974,8 @@ describe('the session', { timeout: 40_000 }, () => {
         failed: ['locked'],
         withHistory: false,
         replayFailed: [],
+        // Not lost: its password was not given (DSN-149).
+        lost: [],
       });
       const third = await reload(second);
       const listed = await third.list();
@@ -996,6 +999,95 @@ describe('the session', { timeout: 40_000 }, () => {
     } finally {
       service.setPasswordPrompt(undefined);
     }
+  });
+
+  it('two documents of one name: the lost one is not hidden by the one that waits', async () => {
+    const service = getEngineService();
+    service.setPasswordPrompt(() => Promise.resolve('user'));
+    try {
+      const first = await load();
+      const { opened } = await model().openFiles([
+        await fixtureFile('simple-text.pdf', 'Report.pdf'),
+        await fixtureFile('encrypted-aes-256.pdf', 'Report.pdf'),
+      ]);
+      const plain = opened[0]?.documentId as DocumentId;
+      const ref = model().workspace.documents[plain]?.pages[0]?.ref;
+      if (ref?.kind !== 'source') throw new Error('no source');
+      const second = await reload(first);
+      const db = await new Promise<IDBDatabase>((resolve) => {
+        const req = indexedDB.open(dbName);
+        req.onsuccess = () => resolve(req.result);
+      });
+      await new Promise((resolve) => {
+        const tx = db.transaction(SOURCES_STORE, 'readwrite');
+        tx.objectStore(SOURCES_STORE).delete(ref.source);
+        tx.oncomplete = resolve;
+      });
+      db.close();
+      service.setPasswordPrompt(() => Promise.resolve(null));
+      expect(await second.restore(first.tabId)).toEqual({
+        ok: false,
+        code: 'nothing-loaded',
+        failed: ['Report', 'Report'],
+        lost: ['Report'],
+      });
+    } finally {
+      service.setPasswordPrompt(undefined);
+    }
+  });
+
+  it('joins open documents when asked: changes and marks with it, theirs untouched', async () => {
+    const first = await load();
+    const [a] = (await openFixtures()) as [DocumentId];
+    rotate(a, 1);
+    const page = model().workspace.documents[a]?.pages[1];
+    if (page?.ref.kind !== 'source') throw new Error('no page');
+    const target = { source: page.ref.source, pageIndex: 1, pageId: page.id, position: 2 };
+    const rect = { x: 100, y: 100, width: 20, height: 20 };
+    const note = { kind: 'text', pageIndex: 1, rect, contents: 'Kept' } as const;
+    const look = { color: '#FFCC00', opacity: 1, icon: 'Comment' } as const;
+    const made = await createAnnotations(target, [{ ...note, ...look }]);
+    await whenIdle();
+    const second = await reload(first);
+    const { opened } = await model().openFiles([await fixtureFile('rotated-pages.pdf')]);
+    const own = opened[0]?.documentId as DocumentId;
+    rotate(own, 1);
+    const turned = model().workspace.documents[own];
+
+    // Given up, nothing has come and it is kept whole.
+    const given = new AbortController();
+    given.abort();
+    expect(await second.restore(first.tabId, { join: true, signal: given.signal })).toEqual({
+      ok: false,
+      code: 'aborted',
+      failed: [],
+    });
+    expect(model().workspace.documentOrder).toEqual([own]);
+
+    const outcome = await second.restore(first.tabId, { join: true });
+    expect(outcome).toMatchObject({ ok: true, failed: [], replayFailed: [] });
+    sound(model().workspace);
+    expect(model().workspace.documentOrder).toContain(own);
+    expect(model().workspace.documentOrder).toHaveLength(3);
+    expect(model().workspace.documents[own]).toBe(turned);
+    expect(model().workspace.documents[a]?.pages[0]?.rotation).toBe(90);
+    expect((await readAnnotations(target.source, 1)).map((m) => m.id)).toEqual([made?.[0]?.id]);
+    expect(isInFile(model().workspace, a)).toBe(false);
+    // Undo never makes one of them go, and the open one's step is still its own.
+    model().focusDocument(a);
+    model().undo();
+    expect(model().workspace.documentOrder).toHaveLength(3);
+    expect(model().workspace.documents[a]?.pages[0]?.rotation).toBe(90);
+    model().focusDocument(own);
+    model().undo();
+    expect(model().workspace.documents[own]).not.toBe(turned);
+    expect(model().workspace.documents[a]?.pages[0]?.rotation).toBe(90);
+    // One session now, with all of them.
+    const third = await reload(second);
+    const { sessions: listed } = await third.list();
+    expect(listed.map((s) => s.tabId)).toEqual([second.tabId]);
+    expect(listed[0]?.documents).toHaveLength(3);
+    expect(listed[0]?.documents.find((d) => d.id === a)?.changed).toBe(true);
   });
 
   it('saves the restored document as a verified PDF that carries the change', async () => {
