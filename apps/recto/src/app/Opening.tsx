@@ -77,7 +77,7 @@ interface OpeningProps {
   readonly covers: Readonly<Record<string, Cover>>;
   /** The sample's open document has a sheet: its quiet line is not needed. */
   readonly sampleOpen: boolean;
-  /** A state card stands where the sheets would: "Open a PDF" is quiet behind it. */
+  /** A question stands in front (DSN-147): "Open a PDF" is quiet behind it, and no key is heard. */
   readonly covered: boolean;
   /** A state line stands where the drop hint would. */
   readonly noticed: boolean;
@@ -95,7 +95,7 @@ interface OpeningProps {
   readonly onSample: () => void;
   readonly onFile: (file: HomeFile) => void;
   /** Closes an open document; takes a file that is not open off the list. */
-  readonly onRemove: (file: HomeFile) => void;
+  readonly onRemove: (file: HomeFile) => Promise<void>;
   /** Escape, with nothing here to let go of: back to the document shown last. */
   readonly onBack: () => void;
   /** The more menu's rows without a document. */
@@ -441,8 +441,10 @@ export function Opening({
     return () => window.removeEventListener('keydown', key, true);
   }, []);
 
-  const remove = (file: HomeFile, at: number) => {
-    onRemove(file);
+  const remove = async (file: HomeFile, at: number) => {
+    // A question may come first: the focus goes back to the sheet that asked it.
+    sheetsNow()[at]?.focus({ preventScroll: true });
+    await onRemove(file);
     // The focus stays in the grid: on the sheet that takes its place, or the one before it.
     requestAnimationFrame(() => {
       const rows = sheetsNow();
@@ -454,7 +456,7 @@ export function Opening({
     // A Mac's keyboard has no Delete: there it is what takes a file off a list everywhere.
     if (event.key === 'Delete' || (event.key === 'Backspace' && event.metaKey)) {
       event.preventDefault();
-      remove(file, at);
+      void remove(file, at);
       return;
     }
     const to = step(event.key, at, columns, left.length);
@@ -516,7 +518,7 @@ export function Opening({
       >
         {m.reader_open()}
       </Button>
-      {finding && !covered ? (
+      {finding ? (
         <Piece
           name="names"
           label={m.home_find()}
@@ -566,83 +568,81 @@ export function Opening({
           className={styles.shelfRoom}
           style={{ height: scrolls ? under(card) - top + s.T + EDGE : '100%' }}
         >
-          {covered ? null : (
-            <div
-              ref={body}
-              className={styles.sheets}
-              data-card=""
-              style={{ left: card.x, top: card.y - top, width: card.w, height: card.h }}
-            >
-              {files.length > 0 ? (
-                <>
-                  <h2 className={styles.unseen} id="recents-title">
-                    {m.recents_title()}
-                  </h2>
-                  <ul className={styles.list} aria-labelledby="recents-title">
-                    {left.map((file, i) => {
-                      const cell = cells[i];
-                      const paper = papers[i];
-                      return cell === undefined || paper === undefined ? null : (
-                        <FileSheet
-                          key={file.id}
-                          file={file}
-                          cover={covers[file.id]}
-                          cell={cell}
-                          paper={paper}
-                          name={file.name}
-                          meta={metaOf(file)}
-                          open={
-                            file.open === undefined ? undefined : file.changed ? 'changed' : 'saved'
-                          }
-                          busy={typeof pending === 'object' && pending.file === file.id}
-                          onPress={() => onFile(file)}
-                          onKeyDown={(event) => onSheetKey(event, file, i)}
-                          onRemove={() => remove(file, i)}
-                        />
-                      );
-                    })}
-                  </ul>
-                  {typed === '' || left.length > 0 ? null : (
-                    <p className={styles.none} role="status">
-                      {m.home_find_none()}
-                    </p>
-                  )}
-                </>
-              ) : cells[0] === undefined || papers[0] === undefined ? null : (
-                <Sheet
-                  kind="blank"
-                  cell={cells[0]}
-                  paper={papers[0]}
-                  name={m.home_blank()}
-                  meta={m.home_blank_hint()}
-                  busy={false}
-                  onPress={onOpen}
-                >
-                  <IconAdd />
-                </Sheet>
-              )}
-              {files.length > 0 || cells[1] === undefined || papers[1] === undefined ? null : (
-                <Sheet
-                  kind="sample"
-                  cell={cells[1]}
-                  paper={papers[1]}
-                  name={m.home_sample()}
-                  label={m.reader_open_sample()}
-                  meta={m.home_sample_hint()}
-                  busy={pending === 'sample'}
-                  onPress={onSample}
-                >
-                  <img
-                    className={styles.cover}
-                    alt=""
-                    draggable={false}
-                    src={`${import.meta.env.BASE_URL}sample/cover-${locale}.webp`}
-                  />
-                </Sheet>
-              )}
-            </div>
-          )}
-          {files.length === 0 || sampleOpen || covered ? null : (
+          <div
+            ref={body}
+            className={styles.sheets}
+            data-card=""
+            style={{ left: card.x, top: card.y - top, width: card.w, height: card.h }}
+          >
+            {files.length > 0 ? (
+              <>
+                <h2 className={styles.unseen} id="recents-title">
+                  {m.recents_title()}
+                </h2>
+                <ul className={styles.list} aria-labelledby="recents-title">
+                  {left.map((file, i) => {
+                    const cell = cells[i];
+                    const paper = papers[i];
+                    return cell === undefined || paper === undefined ? null : (
+                      <FileSheet
+                        key={file.id}
+                        file={file}
+                        cover={covers[file.id]}
+                        cell={cell}
+                        paper={paper}
+                        name={file.name}
+                        meta={metaOf(file)}
+                        open={
+                          file.open === undefined ? undefined : file.changed ? 'changed' : 'saved'
+                        }
+                        busy={typeof pending === 'object' && pending.file === file.id}
+                        onPress={() => onFile(file)}
+                        onKeyDown={(event) => onSheetKey(event, file, i)}
+                        onRemove={() => void remove(file, i)}
+                      />
+                    );
+                  })}
+                </ul>
+                {typed === '' || left.length > 0 ? null : (
+                  <p className={styles.none} role="status">
+                    {m.home_find_none()}
+                  </p>
+                )}
+              </>
+            ) : cells[0] === undefined || papers[0] === undefined ? null : (
+              <Sheet
+                kind="blank"
+                cell={cells[0]}
+                paper={papers[0]}
+                name={m.home_blank()}
+                meta={m.home_blank_hint()}
+                busy={false}
+                onPress={onOpen}
+              >
+                <IconAdd />
+              </Sheet>
+            )}
+            {files.length > 0 || cells[1] === undefined || papers[1] === undefined ? null : (
+              <Sheet
+                kind="sample"
+                cell={cells[1]}
+                paper={papers[1]}
+                name={m.home_sample()}
+                label={m.reader_open_sample()}
+                meta={m.home_sample_hint()}
+                busy={pending === 'sample'}
+                onPress={onSample}
+              >
+                <img
+                  className={styles.cover}
+                  alt=""
+                  draggable={false}
+                  src={`${import.meta.env.BASE_URL}sample/cover-${locale}.webp`}
+                />
+              </Sheet>
+            )}
+          </div>
+          {files.length === 0 || sampleOpen ? null : (
             <button
               type="button"
               className={styles.sampleLine}
@@ -665,7 +665,7 @@ export function Opening({
           </p>
         </div>
       </div>
-      {covered || noticed || files.length > 0 ? null : (
+      {noticed || files.length > 0 ? null : (
         <p
           className={styles.hint}
           data-hint=""

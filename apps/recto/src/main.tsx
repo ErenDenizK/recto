@@ -14,8 +14,15 @@ import { bootEngine, onPhone } from './engine/boot';
 import { getLocale } from './i18n';
 import { sayNotLoaded, startAgain, started } from './start';
 
+/**
+ * The Pocket Edition is built and tested everywhere but shown on the preview address only, until
+ * the owner has tried it: it cannot draw or edit yet, which the narrow layout can. His word
+ * removes this line (DSN-141).
+ */
+const pocketAwaitsOwner = import.meta.env.BASE_URL.endsWith('/next/');
+
 const shell =
-  onPhone() && window.location.hash !== '#system'
+  !pocketAwaitsOwner && onPhone() && window.location.hash !== '#system'
     ? import('./pocket/Pocket').then((mod) => mod.Pocket)
     : import('./App').then((mod) => mod.App);
 

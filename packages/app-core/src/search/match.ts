@@ -17,8 +17,9 @@
  */
 import type { Rect } from '@pdf-editor/document-model';
 
+import { withoutMarks } from '../case-fold';
 import { unionRect } from '../engine/clipped-repaint';
-import { type FindOptions, matchesIn } from '../text-edit/matches';
+import { type FindOptions, type MatchSpan, matchesIn } from '../text-edit/matches';
 import { assignRows } from '../viewer/text-model';
 
 /** What matching reads of an engine text run (`TextRun` of `@pdf-editor/engine` fits). */
@@ -54,14 +55,27 @@ function glyphStarts(run: PageRun): number[] {
   return starts;
 }
 
+/** The matches of `query` in `text`, the letters of both without their marks. */
+export function bareMatches(text: string, query: string, options: FindOptions): MatchSpan[] {
+  const hay = withoutMarks(text, options.matchCase);
+  const needle = withoutMarks(query, options.matchCase).text;
+  // The marks after a letter are its own: a match that ends before them takes them along.
+  return matchesIn(hay.text, needle, options).map(({ start, end }) => ({
+    start: hay.offsets[start] ?? text.length,
+    end: hay.offsets[end] ?? text.length,
+  }));
+}
+
 /**
  * The rectangles of every match of `query` (as `normalizeQuery` gives it) on a page with these
- * runs, in reading order: one list per match, one rectangle per visual row it covers.
+ * runs, in reading order: one list per match, one rectangle per visual row it covers. With
+ * `bare` the letters' marks do not count: Find's second look, when nothing matched (DSN-144).
  */
 export function pageMatches(
   runs: readonly PageRun[],
   query: string,
   options: FindOptions,
+  bare = false,
 ): Rect[][] {
   if (query === '' || runs.length === 0) return [];
   // The page text, and for each of its characters the run and the offset it comes from (-1
@@ -87,7 +101,7 @@ export function pageMatches(
       spaced = space;
     }
   });
-  const spans = matchesIn(text, query, options);
+  const spans = bare ? bareMatches(text, query, options) : matchesIn(text, query, options);
   if (spans.length === 0) return [];
   const rows = assignRows(runs);
   const starts = new Map<number, number[]>();

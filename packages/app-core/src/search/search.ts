@@ -134,7 +134,9 @@ function nextTask(): Promise<void> {
  * Searches the reader's active document for the store's query and options, cancelling any
  * running search. Pages are read from `startPage` (by default where the reader is, or where a
  * step in flight is heading) to the end, then from the first; the first hit at or after it is
- * current until the user steps. Resolves when done or cancelled.
+ * current until the user steps. When no page has the query as it is written, the matches without
+ * the letters' marks are given at the end ("saturn" finds "Satürn", DSN-144); an exact match
+ * anywhere leaves them out. Resolves when done or cancelled.
  */
 export async function runSearch(startPage = navigationBase()): Promise<void> {
   controller?.abort();
@@ -167,6 +169,8 @@ export async function runSearch(startPage = navigationBase()): Promise<void> {
     scan: { done: 0, total },
   });
   let hits: DocumentHit[] = [];
+  /** Matches without the letters' marks, kept only while there is no exact one. */
+  let near: DocumentHit[] = [];
   let scanned = 0;
   let failed = false;
   let lastPublish = -Infinity;
@@ -203,11 +207,15 @@ export async function runSearch(startPage = navigationBase()): Promise<void> {
       );
       if (own.signal.aborted) return;
       if (text.ok) {
-        found = pageMatches(text.value, needle, { matchCase, wholeWord }).map((rects) => ({
-          pageIndex,
-          pageId: page.id,
-          rects,
-        }));
+        const matches = (bare: boolean) =>
+          pageMatches(text.value, needle, { matchCase, wholeWord }, bare).map((rects) => ({
+            pageIndex,
+            pageId: page.id,
+            rects,
+          }));
+        found = matches(false);
+        if (hits.length > 0 || found.length > 0) near = [];
+        else near.push(...matches(true));
       } else failed = true;
     }
     scanned++;
@@ -223,6 +231,7 @@ export async function runSearch(startPage = navigationBase()): Promise<void> {
     if (own.signal.aborted) return;
   }
   controller = undefined;
+  if (hits.length === 0) hits = near.sort((a, b) => a.pageIndex - b.pageIndex);
   publish(failed && hits.length === 0 ? 'error' : 'done');
 }
 
