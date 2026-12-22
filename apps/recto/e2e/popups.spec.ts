@@ -209,7 +209,10 @@ test('the more menu opens as one object: readable by its fade’s end, no label 
         inspect?: { shapes(): Record<string, { cx: number; cy: number; hw: number; hh: number }> };
       }
     >('[data-stage="app"]');
-    const frame = () => {
+    // Read once the frame is painted: the stage draws in a frame callback after this one, and a
+    // read before it would pair this frame's fade with the last frame's glass.
+    const painted = new MessageChannel();
+    painted.port1.onmessage = () => {
       const popup = document.querySelector<HTMLElement>('[data-piece="menu"]');
       const s = stage?.inspect?.shapes().menu;
       if (popup) {
@@ -233,6 +236,7 @@ test('the more menu opens as one object: readable by its fade’s end, no label 
       }
       if (w.__on) requestAnimationFrame(frame);
     };
+    const frame = () => painted.port2.postMessage(null);
     requestAnimationFrame(frame);
   });
   await button(page, 'More').click();

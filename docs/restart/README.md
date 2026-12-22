@@ -27,6 +27,10 @@ What he added on 2026-12-22:
 - **Built for his look, 2026-12-22** (lane `restart/w3-home`, at `/recto/preview/`): the opening
   screen as sheets that grow into their documents (DSN-133), the drawn sky (DSN-130) and the sky
   notebook as the sample (DSN-134).
+- **Reported and repaired, 2026-12-22:** the mode buttons in a narrow window (DSN-135), and pages
+  whose colours an edit turned black (PF-38, refused for now). The engine starts early (PF-37).
+- **Studies, 2026-12-22:** `phone.md` (two directions, his choice; lead's pick A, one bar) and
+  `user-needs.md` (what people ask for, the engine's weak places, five recommendations).
 - **Phones:** the whole design system is reviewed and adapted to how a phone is used, not ported.
 - **Brand:** showcases, a stage show, and images and short clips for the README page. They need
   the sample document first.
