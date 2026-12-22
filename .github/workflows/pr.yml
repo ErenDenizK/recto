@@ -168,7 +168,13 @@ jobs:
   build-smoke:
     name: Build and smoke (Chromium)
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 15
+    # One runner drives the software-drawn glass one test at a time, so the suite is split over
+    # four; each builds for itself, which is quicker than waiting for a build job (PRC-48).
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     container:
       image: mcr.microsoft.com/playwright:v1.63.0-noble
       options: --user 1001 --ipc=host --init
@@ -189,12 +195,13 @@ jobs:
         run: pnpm --filter @pdf-editor/recto build
 
       - name: Smoke
-        run: pnpm --filter @pdf-editor/recto test:e2e --trace off
+        run: pnpm --filter @pdf-editor/recto test:e2e --trace off --shard=${{ matrix.shard }}/4
         env:
           E2E_SKIP_BUILD: '1'
 
       # Downloadable preview of this commit's build.
       - name: Upload build
+        if: matrix.shard == 1
         uses: actions/upload-artifact@v7
         with:
           name: recto-dist
@@ -206,7 +213,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report-recto-smoke
+          name: playwright-report-recto-smoke-${{ matrix.shard }}
           path: |
             apps/recto/playwright-report
             apps/recto/test-results
