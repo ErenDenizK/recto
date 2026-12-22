@@ -1,8 +1,8 @@
-/** What a press can pick up is read from the row itself (DSN-140). */
+/** What a press can pick up is read from the row itself (DSN-140), and where the drop then goes. */
 import { afterEach, expect, test } from 'vitest';
 
 import { Spring } from '../../glass';
-import { gripAt, type Puck } from './slide';
+import { Drop, gripAt, type Puck } from './slide';
 
 const SPEC = { stiffness: 200, damping: 20 };
 const choice = '<button data-control aria-pressed="false"></button>';
@@ -58,4 +58,39 @@ test('switches, a disabled choice, a row with nothing chosen and a lone choice a
   expect(style(4)).toBeNull();
   expect(row([choice, choice], [null])(0)).toBeNull();
   expect(row([choice, act], [0])(0)).toBeNull();
+});
+
+test('let go, it waits at its choice until that is taken, and goes back if it never is', () => {
+  row([choice, choice, choice], [0]);
+  const el = document.body.firstElementChild as HTMLElement;
+  const puck: Puck = { at: new Spring(0, SPEC), shown: true, home: 0 };
+  const grip = gripAt(el, [puck], [el.querySelector('span')], false, 20);
+  if (!grip) throw new Error('nothing to pick up');
+  const run = (seconds: number, drop: Drop) => {
+    let on = true;
+    for (let t = 0; on && t < seconds; t += 1 / 60) on = drop.step(1 / 60, null);
+    return on;
+  };
+  const slide = () => {
+    const drop = new Drop(el, false, grip);
+    drop.take(grip, puck.at.x + 20, true);
+    drop.follow(100);
+    run(0.3, drop);
+    expect(drop.drop(0)).toBe(el.querySelectorAll('button')[2]);
+    // On its choice and still going on, though that is not chosen yet.
+    expect(run(0.7, drop)).toBe(true);
+    expect(puck.at.x).toBeCloseTo(80, 0);
+    return drop;
+  };
+  const refused = slide();
+  expect(run(5, refused)).toBe(false);
+  expect(puck.at.x).toBeCloseTo(0, 1);
+  refused.end();
+
+  const taken = slide();
+  puck.home = 80;
+  taken.travel();
+  expect(run(5, taken)).toBe(false);
+  expect(puck.at.x).toBeCloseTo(80, 1);
+  taken.end();
 });

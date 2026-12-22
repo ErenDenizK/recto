@@ -16,8 +16,8 @@ interface Point {
 
 /** Points closer than this to the last are dropped, CSS px. */
 const STEP = 2;
-/** A press that spans less is a tap, CSS px. */
-const SPAN = 6;
+/** Travel up to which a press is a tap and past which it draws, CSS px: a fingertip rolls. */
+export const tapSlop = (event: PointerEvent) => (event.pointerType === 'mouse' ? 4 : 10);
 /** How long the closed loop's fade is given before it goes (ms). */
 const FADE_MS = 200;
 
@@ -111,7 +111,7 @@ export function followLasso(
       const samples = event.getCoalescedEvents?.() ?? [];
       for (const sample of samples.length > 0 ? samples : [event]) add(sample);
       if (svg === null) {
-        if (!points.some((p) => Math.hypot(p.x - start.x, p.y - start.y) >= SPAN)) return;
+        if (!points.some((p) => Math.hypot(p.x - start.x, p.y - start.y) > tapSlop(event))) return;
         svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         svg.setAttribute('class', styles.lasso ?? '');
         svg.setAttribute('width', '100%');

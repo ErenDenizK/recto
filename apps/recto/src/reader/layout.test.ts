@@ -14,6 +14,7 @@ import {
   PAD_Y,
   pagesInBand,
   pointOf,
+  pointTop,
   scrollToShow,
   startFit,
 } from './layout';
@@ -191,5 +192,14 @@ describe('zoom anchors', () => {
     expect(scrollToShow(layout, { x: 500, y: 9000 }, { x: 0, y: 0 }, viewport).top).toBe(
       layout.height - 600,
     );
+  });
+});
+
+describe('pointTop', () => {
+  test('a point at or near the page’s top shows the page’s edge, one below keeps 8 px above it', () => {
+    const page = { height: 1000 };
+    expect([-20, 0, 60, 100].map((y) => pointTop(y, page))).toEqual([0, 0, 0, 0]);
+    expect(pointTop(500, page)).toBe(492);
+    expect(pointTop(1200, page)).toBe(992);
   });
 });

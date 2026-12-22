@@ -577,10 +577,104 @@ test.describe('on a tablet', () => {
     await stroke(page, [pen, { x: pen.x + 120, y: pen.y }]);
     await useTool(page, 'select');
     await expect(marksLayer(page)).toHaveAttribute('data-marks', '1', { timeout: 20_000 });
-    // A fingertip a little off the stroke still takes it.
+    // A fingertip a little off the stroke still takes it, one that rolls a little too.
     await page.touchscreen.tap(pen.x + 60, pen.y + 8);
     await expect(selection(page)).toHaveAttribute('data-mark-kind', 'pen', { timeout: 20_000 });
+    await page.keyboard.press('Escape');
+    await expect(selection(page)).toHaveCount(0);
+    const cdp = await page.context().newCDPSession(page);
+    for (const [type, dx] of [
+      ['touchStart', 0],
+      ['touchMove', 4],
+      ['touchMove', 8],
+      ['touchEnd', 8],
+    ] as const) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: type === 'touchEnd' ? [] : [{ x: pen.x + 60 + dx, y: pen.y + 8, id: 1 }],
+      });
+    }
+    await expect(selection(page)).toHaveAttribute('data-mark-kind', 'pen');
     const handle = await selection(page).locator('[data-handle="se"]').boundingBox();
     expect(handle?.width).toBe(44);
   });
+
+  for (const pointer of ['mouse', 'touch', 'pen'] as const) {
+    test(`a loop begun beside a mark is drawn and moves nothing; a drag on the mark moves it (${pointer})`, async ({
+      page,
+    }) => {
+      await page.goto('./');
+      await page.getByRole('button', { name: 'Open the sample' }).waitFor();
+      await drop(page, 'simple-text.pdf', fixture('simple-text.pdf'));
+      await page.getByRole('button', { name: 'Edit', exact: true }).click();
+      await useTool(page, 'pen');
+      const from = await onPage(page, 0.3, 0.4);
+      await stroke(page, [from, { x: from.x + 120, y: from.y }]);
+      await useTool(page, 'select');
+      await expect(marksLayer(page)).toHaveAttribute('data-marks', '1', { timeout: 20_000 });
+      const cdp = await page.context().newCDPSession(page);
+      /** A press at the first of `points`, a move through the others and a release. */
+      const through = async (points: readonly Point[]) => {
+        const steps = points.flatMap((p, i) => {
+          const q = points[i - 1] ?? p;
+          return [0.25, 0.5, 0.75, 1].map((t) => ({
+            x: q.x + (p.x - q.x) * t,
+            y: q.y + (p.y - q.y) * t,
+          }));
+        });
+        const last = steps[steps.length - 1] as Point;
+        const send = (type: 'Pressed' | 'Moved' | 'Released', p: Point) =>
+          pointer === 'touch'
+            ? cdp.send('Input.dispatchTouchEvent', {
+                type: (
+                  { Pressed: 'touchStart', Moved: 'touchMove', Released: 'touchEnd' } as const
+                )[type],
+                touchPoints: type === 'Released' ? [] : [{ ...p, id: 1 }],
+              })
+            : cdp.send('Input.dispatchMouseEvent', {
+                type: `mouse${type}`,
+                ...p,
+                button: 'left',
+                buttons: type === 'Released' ? 0 : 1,
+                clickCount: 1,
+                pointerType: pointer,
+              });
+        await send('Pressed', steps[0] as Point);
+        for (const p of steps) await send('Moved', p);
+        await send('Released', last);
+      };
+
+      // From 8 px under the stroke, away from it and back over its right half.
+      const beside = { x: from.x + 60, y: from.y + 8 };
+      await through([
+        beside,
+        { x: from.x + 60, y: from.y + 60 },
+        { x: from.x + 160, y: from.y + 60 },
+        { x: from.x + 160, y: from.y - 30 },
+        { x: from.x + 80, y: from.y - 30 },
+      ]);
+      await expect(selection(page)).toHaveAttribute('data-mark-kind', 'pen');
+      await expect(page.locator('[data-lasso-line]')).toHaveCount(0);
+      const [x = 0, y = 0, width = 0, height = 0] = await rectOf(page);
+      await page.keyboard.press('Escape');
+      await expect(selection(page)).toHaveCount(0);
+
+      // Away from it only: nothing is taken and nothing moves.
+      await through([
+        beside,
+        { x: from.x + 60, y: from.y + 60 },
+        { x: from.x + 100, y: from.y + 60 },
+      ]);
+      await expect(page.locator('[data-lasso-line]')).toHaveCount(0);
+      await expect(selection(page)).toHaveCount(0);
+
+      // On the stroke itself: it moves, in the one gesture.
+      await through([
+        { x: from.x + 60, y: from.y + 1 },
+        { x: from.x + 60, y: from.y + 41 },
+      ]);
+      const k = ((await selection(page).boundingBox())?.width ?? 0) / width;
+      await expectRect(page, [x, y - 40 / k, width, height]);
+    });
+  }
 });

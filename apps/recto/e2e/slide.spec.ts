@@ -2,8 +2,8 @@
  * Sliding the selection (DSN-140), on the system page's frame: the puck of the mode pill, the tool
  * rail and a row of inks is picked up by a mouse or a finger, stays under it, resists past the
  * ends and is let go into the nearest choice; Escape, a second finger or leaving the piece lets it
- * go back; a tap, the keys and the rail's own move are as they were; under reduced motion it still
- * follows, with nothing swelling.
+ * go back; held on another choice it opens there; a tap, the keys and the rail's own move are as they
+ * were; under reduced motion it still follows, with nothing swelling.
  */
 import { type CDPSession, expect, type Locator, type Page, test } from '@playwright/test';
 
@@ -285,14 +285,38 @@ test('a flick goes one choice on, from where it is let go', async ({ page }) => 
   await expectPuckAt(page, 'mode', middle);
 });
 
-test('a press that hardly moves is a tap, and the keys choose as before', async ({ page }) => {
+test('a short press that hardly moves is a tap, and the keys choose as before', async ({
+  page,
+}) => {
   await open(page);
   const pages = await centre(control(page, 'mode', 2));
-  const hand = mouse(page);
-  await hand.down(pages);
-  await hand.move([pages[0] - 3, pages[1] + 1]);
-  await expect(slid(page)).toHaveCount(0);
-  await hand.up();
+  // In one go, so it is surely shorter than a hold: down, a little way, up, and its click.
+  const opened = await page.evaluate(
+    ([x, y]) => {
+      const target = document.elementFromPoint(x, y)?.closest('button');
+      // A real press gives it the focus.
+      target?.focus();
+      const send = (type: string, dx: number) =>
+        target?.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            isPrimary: true,
+            pointerId: 1,
+            pointerType: 'mouse',
+            clientX: x - dx,
+            clientY: y,
+          }),
+        );
+      send('pointerdown', 0);
+      send('pointermove', 3);
+      const drops = document.querySelectorAll('[data-slid]').length;
+      send('pointerup', 3);
+      target?.click();
+      return drops;
+    },
+    [pages[0], pages[1]] as const,
+  );
+  expect(opened).toBe(0);
   await pressed(page, 'mode', 2);
   await settled(page);
   expect(await clicks(page)).toBe(1);
@@ -305,6 +329,40 @@ test('a press that hardly moves is a tap, and the keys choose as before', async 
 
   await page.touchscreen.tap(...(await centre(control(page, 'rail', 3))));
   await pressed(page, 'rail', 3);
+});
+
+test('held on another choice the drop opens there, the pill keeps still, and letting go chooses', async ({
+  page,
+}) => {
+  await open(page);
+  const shape = () =>
+    page.evaluate(
+      () =>
+        document
+          .querySelector<HTMLElement & { inspect?: { shapes(): Record<string, unknown> } }>(
+            '[data-stage="frame"]',
+          )
+          ?.inspect?.shapes().mode,
+    );
+  const before = await shape();
+  const to = await centre(control(page, 'mode', 2));
+  const hand = mouse(page);
+  await hand.down(to);
+  await expect(piece(page, 'mode').locator(':scope > canvas')).toBeVisible();
+  await expectPuckAt(page, 'mode', to);
+  await settled(page);
+  // Only the drop is larger than the pill is thick; nothing is chosen yet.
+  const pill = await piece(page, 'mode').boundingBox();
+  const drop = await puck(page, 'mode').boundingBox();
+  expect(drop?.height ?? 0).toBeGreaterThan((pill?.height ?? 0) + 4);
+  expect(await shape()).toEqual(before);
+  await pressed(page, 'mode', 1);
+  await hand.up();
+  await pressed(page, 'mode', 2);
+  await settled(page);
+  await expect(slid(page)).toHaveCount(0);
+  await expect(piece(page, 'mode').locator(':scope > canvas')).toHaveCount(0);
+  expect(await clicks(page)).toBe(1);
 });
 
 test('the rail still moves: pulled off its edge by a tool, or along it by undo', async ({

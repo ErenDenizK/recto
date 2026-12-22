@@ -26,6 +26,7 @@ import {
   moveLineEdge,
   moveVertical,
   offsetAtPoint,
+  originalStylesOf,
   type ParagraphState,
   paragraphEdit,
   paragraphOfRun,
@@ -234,6 +235,35 @@ describe('an emptied paragraph', () => {
     // Select all and delete: the first removed character is bold too.
     const all = replaceRange(selectAll(initialState(input, 0)), { start: 0, end: 5 }, '');
     expect(insertText(all, 'Y').styles).toEqual(['bold']);
+  });
+
+  it('original text typed again has its own styles back, and what follows it goes on in the last', () => {
+    // A dictionary's entry: a bold head word, then regular text.
+    const setup = paragraph(['dord n. density'], { width: 300 });
+    const input = {
+      ...setup.input,
+      spans: [
+        { start: 0, end: 4, style: 'bold' },
+        { start: 4, end: 15, style: 's0' },
+      ],
+      styles: { s0: monoStyle(), bold: monoStyle() },
+    };
+    const text = 'dord n. a ghost';
+    const mixed = Array.from(text, (_, i) => (i < 4 ? 'bold' : 's0'));
+    const whole = selectAll(initialState(input, 0));
+    const typed = Array.from(text).reduce((s, ch) => insertText(s, ch), whole);
+    expect(typed).toMatchObject({ text, styles: mixed, anchor: 15, focus: 15 });
+    // Dictated or pasted at once, and typed after a delete: the same.
+    expect(insertText(whole, text).styles).toEqual(mixed);
+    expect(insertText(deleteBackward(whole), text).styles).toEqual(mixed);
+    // Only the words that differ are an edit; the same text again is none.
+    const original = originalStylesOf(input);
+    expect(paragraphEdit(input.text, typed, original)).toMatchObject({ start: 8, end: 15 });
+    expect(paragraphEdit(input.text, insertText(whole, input.text), original)).toBeNull();
+    // Another text takes the first character's style, whole.
+    expect(new Set(insertText(whole, 'Dord n. a ghost').styles)).toEqual(new Set(['bold']));
+    // Where nothing was taken away, typed text goes on in the style before the caret.
+    expect(insertText(initialState(input, 4), ' n').styles.slice(4, 6)).toEqual(['bold', 'bold']);
   });
 
   it('an empty paragraph from the start types in the input’s first style', () => {

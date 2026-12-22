@@ -203,19 +203,31 @@
 .selectionBox:focus-visible {
   box-shadow: 0 0 0 2px var(--accent-mid);
 }
-/* A handle's hit area, centred on its point; its mark is drawn inside. */
+/* A handle's hit area, its mark drawn inside on the handle's point. On a large box it is centred
+   there; as the box gets small it moves outwards (`--out-x`, `--out-y`) and its mark stays, so the
+   middle always moves the box (DSN-131). What it keeps of the box on each axis is a quarter of
+   what the box has beyond 24 px (MIN_GRIP); a side's keeps clear even of a thinner box, a corner
+   and a line's end stop at the edge, so their marks can still be pressed. */
 .handle {
+  --least: 0px;
+  --keeps-x: max(var(--least), min(var(--hit) / 2, (var(--w) - 24px) / 4));
+  --keeps-y: max(var(--least), min(var(--hit) / 2, (var(--h) - 24px) / 4));
+  --shift-x: calc(var(--out-x) * (var(--hit) / 2 - var(--keeps-x)));
+  --shift-y: calc(var(--out-y) * (var(--hit) / 2 - var(--keeps-y)));
   position: absolute;
   width: var(--hit);
   height: var(--hit);
-  transform: translate(-50%, -50%);
+  transform: translate(calc(var(--shift-x) - 50%), calc(var(--shift-y) - 50%));
   touch-action: none;
+}
+.handle:is([data-handle='n'], [data-handle='e'], [data-handle='s'], [data-handle='w']) {
+  --least: -6px;
 }
 .handle::after {
   content: '';
   position: absolute;
-  left: 50%;
-  top: 50%;
+  left: calc(50% - var(--shift-x));
+  top: calc(50% - var(--shift-y));
   width: 8px;
   height: 8px;
   box-sizing: border-box;
@@ -223,36 +235,6 @@
   border-radius: 50%;
   background: var(--paper);
   transform: translate(-50%, -50%);
-}
-/* On a small box the corners' hit areas reach outwards, their marks where they were, so its middle
-   and its edges stay free to move it (DSN-131). */
-.selectionBox[data-small] .handle[data-handle='nw'] {
-  translate: -35% -35%;
-}
-.selectionBox[data-small] .handle[data-handle='nw']::after {
-  left: 85%;
-  top: 85%;
-}
-.selectionBox[data-small] .handle[data-handle='ne'] {
-  translate: 35% -35%;
-}
-.selectionBox[data-small] .handle[data-handle='ne']::after {
-  left: 15%;
-  top: 85%;
-}
-.selectionBox[data-small] .handle[data-handle='sw'] {
-  translate: -35% 35%;
-}
-.selectionBox[data-small] .handle[data-handle='sw']::after {
-  left: 85%;
-  top: 15%;
-}
-.selectionBox[data-small] .handle[data-handle='se'] {
-  translate: 35% 35%;
-}
-.selectionBox[data-small] .handle[data-handle='se']::after {
-  left: 15%;
-  top: 15%;
 }
 .handle:is([data-handle='nw'], [data-handle='se']) {
   cursor: nwse-resize;

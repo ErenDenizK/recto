@@ -29,8 +29,9 @@
  *   before they are painted: the frame lands the pages flying in from the pages mode (DSN-119).
  * - **Landing.** A scroll request of the view store (a find hit, DSN-111; a link) is landed with
  *   the core's jump (`jumpScroll`: eased near, faded through far, at once under reduced motion);
- *   a region to reveal is brought minimally between the insets (`revealScroll`). A wheel or a
- *   press takes the scroll back from a running jump.
+ *   a region to reveal is brought minimally between the insets (`revealScroll`), a link's point
+ *   is put just under the top bar (`pointTop`, DSN-148). A wheel or a press takes the scroll
+ *   back from a running jump.
  * - **On a phone** (`phone`, DSN-141) the same column is laid otherwise: every page as wide as the
  *   screen (`evenSizes`), a document always opened so, what the shell says above page 1 in place
  *   of a frame's room (`head`), and no grid under a pinch. The shell moves it through a handle:
@@ -97,6 +98,7 @@ import {
   type PageRange,
   pagesInBand,
   pointOf,
+  pointTop,
   type Room,
   scrollToShow,
   startFit,
@@ -816,14 +818,13 @@ function DocumentColumn({
       const box = now.boxes[i];
       if (box === undefined) return;
       const from = jumpTarget(el) ?? { top: el.scrollTop, left: el.scrollLeft };
-      const frame = request.reveal === undefined ? undefined : frameOf(shown, pages, i, box);
-      let to = {
-        top: i === 0 && request.reveal === undefined ? 0 : box.top - inset,
-        left: from.left,
-      };
-      if (frame !== undefined && request.reveal !== undefined) {
-        const r = userRectToCss(frame, request.reveal);
-        to = revealScroll(
+      const { at } = request;
+      const region = at === undefined ? request.reveal : { ...at, width: 0, height: 0 };
+      const frame = region === undefined ? undefined : frameOf(shown, pages, i, box);
+      let to = { top: i === 0 && region === undefined ? 0 : box.top - inset, left: from.left };
+      if (frame !== undefined && region !== undefined) {
+        const r = userRectToCss(frame, region);
+        const seen = revealScroll(
           { top: box.top + r.top, left: box.left + r.left, width: r.width, height: r.height },
           {
             scrollTop: from.top,
@@ -834,6 +835,10 @@ function DocumentColumn({
             visibleHeight: el.clientHeight - inset - below,
           },
         );
+        const down = pointTop(r.top, box);
+        // The first page's top is the document's own, with what stands above it.
+        const top = i === 0 && down === 0 ? 0 : to.top + down;
+        to = at === undefined ? seen : { top, left: seen.left };
       }
       if (request.motion === 'instant') {
         cancelJump(el);
