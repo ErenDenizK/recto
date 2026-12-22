@@ -55,6 +55,10 @@ export function Lifted({
   const thing =
     drawn ??
     (lift?.alone ? <Thing source={lift.alone} box={at} dpr={dpr} multiply={multiply} /> : null);
+  // A group's highlighters lie under the rest of it, blended with the page.
+  const multiplied = lift?.multiplied ? (
+    <Thing source={lift.multiplied} box={at} dpr={dpr} multiply />
+  ) : null;
   return (
     <>
       {still ? (
@@ -74,6 +78,7 @@ export function Lifted({
       ) : under !== null ? (
         <Under canvas={under.canvas} box={under.box} />
       ) : null}
+      {multiplied}
       {shows === 1 ? thing : <div style={{ opacity: shows }}>{thing}</div>}
       {lift?.over ? <Over canvas={lift.over.canvas} box={lift.over.box} at={at} /> : null}
     </>

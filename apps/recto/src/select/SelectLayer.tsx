@@ -7,13 +7,17 @@
  *   (it reloads a page after every edit, undo and redo). The pointer finds the topmost under it
  *   (`markAt`: a stroke where it passes, a box where it lies) and the quiet outline the other
  *   tools use shows it on hover; each mark is also a button for the keyboard.
- * - **A tap** selects the topmost mark under it, or, on empty paper, deselects. A mouse press on
- *   a mark selects it and a drag moves it at once; a finger dragged on a mark that is not
- *   selected scrolls the page, as anywhere else.
- * - **The selected mark** is the shared selection box's (`MarkBox`).
+ * - **A tap** selects the topmost mark under it, or, on empty paper, deselects. A press on a mark
+ *   selects it and a drag moves it at once.
+ * - **The lasso** (DSN-131). A drag that begins on empty paper draws a loop round marks and takes
+ *   what it touches (`lassoed`), one as a tap would, several together. A finger draws it until a
+ *   stylus has been seen and scrolls the pages from then on; two fingers always scroll and zoom.
+ *   The text box tool has no lasso: a finger dragged there scrolls, as anywhere else.
+ * - **What is selected** is shown by `Selected`.
  */
 import {
   annotationStore,
+  lassoed,
   markAt,
   pageKey,
   visibleAnnotations,
@@ -25,22 +29,15 @@ import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from '
 
 import styles from '../edit/edit.module.css';
 import { cssBox, cssToUser } from '../edit/geometry';
-import type { Ends, Grab } from '../edit/SelectionBox';
+import type { Grab } from '../edit/SelectionBox';
 import { m } from '../i18n';
+import { markInput, watchPointers } from '../mark/marker';
 import type { PageOverlayProps } from '../reader/overlay';
 import { useStore } from '../reader/use-store';
-import { ShapeGhost } from '../shapes/ShapeGhost';
-import { textBoxHandling, useTextBoxMeasure } from '../textbox/boxing';
 import { markKind, selectable } from './kinds';
-import { MarkBox, type MarkBoxProps } from './MarkBox';
-import {
-  deselectMark,
-  type MarkPlace,
-  markStore,
-  noteListed,
-  selectMark,
-  transformSelected,
-} from './state';
+import { dropFollowing, followLasso, followScroll } from './lasso';
+import { Selected } from './Selected';
+import { deselectMark, type MarkPlace, markStore, selectMark, selectMarks } from './state';
 
 /** Travel past which a press is a drag, not a tap, CSS px. */
 const TAP_SLOP = 4;
@@ -48,7 +45,7 @@ const TAP_SLOP = 4;
 const REACH_PX = { mouse: 4, touch: 12 } as const;
 
 export function SelectLayer(props: PageOverlayProps) {
-  return <PageMarks {...props} />;
+  return <PageMarks {...props} lasso />;
 }
 
 /** What a layer of marks does with a tap and what it adds (the text box tool's). */
@@ -74,13 +71,18 @@ export function PageMarks({
   box,
   dpr,
   tool = {},
-}: PageOverlayProps & { readonly tool?: MarksTool }) {
+  lasso = false,
+}: PageOverlayProps & {
+  readonly tool?: MarksTool;
+  /** Empty paper takes a lasso (the select tool). */
+  readonly lasso?: boolean;
+}) {
   const pageId = useStore(workspaceStore, (s) => activeDocument(s.workspace)?.pages[pageIndex]?.id);
   const entry = useStore(annotationStore, (s) =>
     sourceId === undefined ? undefined : s.pages[pageKey(sourceId, index)],
   );
   const selected = useStore(markStore, (s) => s.selected);
-  const measure = useTextBoxMeasure();
+  const group = useStore(markStore, (s) => s.group);
   const [hover, setHover] = useState<string | null>(null);
   const [grab, setGrab] = useState<Grab | null>(null);
   const surface = useRef<HTMLDivElement>(null);
@@ -95,15 +97,12 @@ export function PageMarks({
       : { source: sourceId, index, pageIndex, pageId };
   const marks = selectable(visibleAnnotations(entry)).filter((a) => tool.takes?.(a) ?? true);
 
-  // The selection follows the page's listing.
   useEffect(() => {
-    if (place !== null && entry?.loaded) noteListed(place, visibleAnnotations(entry));
-    // `place` is new each render; its parts are the dependencies.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entry, sourceId, index, pageIndex, pageId]);
+    if (lasso) watchPointers();
+    return dropFollowing;
+  }, [lasso]);
 
   if (place === null) return null;
-  const mine = selected?.place.pageId === pageId ? selected : null;
   const page: Box = { left: 0, top: 0, width: box.width, height: box.height };
 
   /** A client point in the page's CSS px (a pinch's transform, the stage's fit). */
@@ -128,7 +127,55 @@ export function PageMarks({
 
   const onDown = (event: PointerEvent<HTMLDivElement>) => {
     const ignored = !event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0);
-    if (ignored || tool.press?.() === true) return;
+    if (ignored && !lasso) return;
+    if (tool.press?.() === true) return;
+    // The lasso's tool gives a finger the pen's rule: it draws until a stylus is seen, scrolls
+    // from then on, and a second one drops the loop for the reader's pinch.
+    if (lasso) {
+      const answer = markInput.press(event.nativeEvent, 'pen', event.timeStamp);
+      if (answer.drop) dropFollowing();
+      if (answer.role === 'ignore') return;
+      dropFollowing();
+      if (answer.role === 'pan') {
+        followScroll(event.currentTarget, event.nativeEvent);
+        tapWhenStill(event);
+        return;
+      }
+    }
+    tapWhenStill(event);
+    // What is pressed moves at once: by the mouse, and by whatever may draw a lasso; else a
+    // finger selects by a tap and scrolls.
+    if (event.pointerType !== 'mouse' && !lasso) return;
+    const mark = hit(toPage(event.clientX, event.clientY), event.pointerType);
+    if (!mark) {
+      if (!lasso || surface.current?.parentElement == null) return;
+      event.preventDefault();
+      followLasso(
+        surface.current.parentElement,
+        event.nativeEvent,
+        (e) => toPage(e.clientX, e.clientY),
+        {
+          began: deselectMark,
+          closed: (loop) =>
+            selectMarks(
+              place,
+              lassoed(
+                marks,
+                loop.map((p) => cssToUser(frame, p)),
+              ),
+            ),
+        },
+      );
+      return;
+    }
+    event.preventDefault();
+    setGrab({ pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY });
+    // The box takes the press when it comes; after the release no box may take it again.
+    window.addEventListener('pointerup', () => setGrab(null), { once: true });
+    selectMark(place, mark);
+  };
+  /** Takes a press released where it began as a tap. */
+  const tapWhenStill = (event: PointerEvent<HTMLDivElement>) => {
     const start = { id: event.pointerId, x: event.clientX, y: event.clientY };
     // A tap is a press released where it began; a finger the browser takes to scroll is cancelled.
     const stop = () => {
@@ -145,37 +192,11 @@ export function PageMarks({
     };
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', cancel);
-    // A mouse moves what it presses at once; a finger selects by a tap and scrolls otherwise.
-    if (event.pointerType !== 'mouse') return;
-    const mark = hit(toPage(event.clientX, event.clientY), 'mouse');
-    if (!mark) return;
-    event.preventDefault();
-    setGrab({ pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY });
-    // The box takes the press when it comes; after the release no box may take it again.
-    window.addEventListener('pointerup', () => setGrab(null), { once: true });
-    selectMark(place, mark);
   };
   const onMove = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'touch') return;
     setHover(hit(toPage(event.clientX, event.clientY), event.pointerType)?.id ?? null);
   };
-
-  const transform: MarkBoxProps['transform'] = (to, _sized, change) =>
-    transformSelected(to, change);
-  // A text box is made wider from its sides, its lines flowing again, whichever tool has it; a
-  // shape moves as its outline, its line keeping its width as its box grows.
-  const selectedMark = mine?.mark;
-  const handling =
-    selectedMark?.kind === 'free-text' && measure !== null
-      ? textBoxHandling(selectedMark, frame, measure)
-      : selectedMark && markKind(selectedMark) === 'shape'
-        ? {
-            transform,
-            ghost: (b: Box, ends?: Ends) => (
-              <ShapeGhost mark={selectedMark} frame={frame} page={page} box={b} ends={ends} />
-            ),
-          }
-        : { transform };
 
   return (
     <div
@@ -188,6 +209,7 @@ export function PageMarks({
       <div
         className={styles.signSurface}
         data-mark-surface=""
+        data-lasso={lasso ? '' : undefined}
         ref={surface}
         data-hovering={hover === null ? undefined : ''}
         onPointerDown={onDown}
@@ -195,7 +217,7 @@ export function PageMarks({
         onPointerLeave={() => setHover(null)}
       />
       {marks.map((mark, i) =>
-        mark.id === mine?.mark.id ? null : (
+        mark.id === selected?.mark.id || group?.marks.includes(mark) ? null : (
           <div
             key={mark.id}
             role="button"
@@ -215,22 +237,14 @@ export function PageMarks({
         ),
       )}
       {tool.children}
-      {mine ? (
-        <MarkBox
-          key={mine.mark.id}
-          source={place.source}
-          index={place.index}
-          mark={mine.mark}
-          kind={markKind(mine.mark) ?? 'pen'}
-          pageIndex={pageIndex}
-          frame={frame}
-          page={page}
-          dpr={dpr}
-          grab={grab}
-          {...handling}
-          {...(tool.tapSelected ? { onTap: () => tool.tapSelected?.(mine.mark) } : {})}
-        />
-      ) : null}
+      <Selected
+        place={place}
+        frame={frame}
+        page={page}
+        dpr={dpr}
+        grab={grab}
+        onTap={tool.tapSelected}
+      />
     </div>
   );
 }

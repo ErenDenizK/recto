@@ -5,7 +5,9 @@
  * the pointer is taken away), and the owner draws what moves inside it (`children`) and
  * commits. The body moves the box, a corner resizes it keeping its ratio, a side stretches it
  * (`selection.ts`). Images take all eight handles; a signature only its corners, so it is never
- * stretched (DSN-114). A line takes a handle on each of its two ends instead (`ends`): a drag of
+ * stretched (DSN-114). A rectangle or an ellipse takes its corners alone, which size it freely
+ * (Shift keeps its ratio), so a press on its edge always moves it (`free`, DSN-131); several
+ * marks together take no handle (`fixed`). A line takes a handle on each of its two ends instead (`ends`): a drag of
  * one moves that end alone, kept on the page, and the owner gives the box the line then takes
  * (DSN-122). A shape's box is kept whole within `within` instead of its centre on the page
  * (DSN-128).
@@ -33,6 +35,9 @@ import { dragBox, type Grip, gripArea, isCorner } from './selection';
 
 /** Travel before a press on the body is a drag, CSS px. */
 const MOVE_AFTER = 4;
+
+/** A box narrower than this keeps its middle for moving: its handles reach outwards, CSS px. */
+const SMALL = 96;
 
 /** Sides first, so that on a small box a corner's hit area lies over a side's. */
 const LAID = [...HANDLES.filter((h) => !isCorner(h)), ...HANDLES.filter(isCorner)];
@@ -71,6 +76,10 @@ interface SelectionBoxProps
   readonly grab?: Grab | null;
   /** Only the four corners: what it selects keeps its ratio. */
   readonly corners?: boolean;
+  /** Only the four corners, each sizing the box freely; Shift keeps its ratio. */
+  readonly free?: boolean;
+  /** It only moves: no handles. */
+  readonly fixed?: boolean;
   /**
    * A line's ends: a handle on each and none on the box. A drag of one gives the ends to
    * `onEnds`, which answers with the box the line takes.
@@ -89,6 +98,8 @@ export function SelectionBox({
   within,
   grab = null,
   corners = false,
+  free = false,
+  fixed = false,
   ends,
   onEnds,
   onDrag,
@@ -131,7 +142,7 @@ export function SelectionBox({
         const at = grip === 'start' ? a : b;
         const p = keepIn({ x: at.x + dx, y: at.y + dy }, page);
         last = take(grip === 'start' ? [p, b] : [a, p]);
-      } else last = dragBox(from, grip, dx, dy, page, whole);
+      } else last = dragBox(from, grip, dx, dy, page, whole, free && !event.shiftKey);
       live.current.onDrag(last);
     };
     const stop = () => {
@@ -176,6 +187,7 @@ export function SelectionBox({
       ref={root}
       className={styles.selectionBox}
       data-selection-box=""
+      data-small={!fixed && Math.min(box.width, box.height) < SMALL ? '' : undefined}
       style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
       onPointerDown={(event) => press('body', event)}
     >
@@ -193,7 +205,7 @@ export function SelectionBox({
               onPointerDown={(event) => press(end, event)}
             />
           ))
-        : (corners ? CORNERS : LAID).map((handle) => {
+        : (fixed ? [] : corners || free ? CORNERS : LAID).map((handle) => {
             const p = handlePoint(
               { left: 0, top: 0, width: box.width, height: box.height },
               handle,

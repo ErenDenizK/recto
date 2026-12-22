@@ -49,8 +49,14 @@ export function keepWholeIn(box: Box, limit: Box): Box {
  * `resizeBox` kept in `limit`: the edges `handle` moves stop at its edges, a corner's box
  * shrinking about the corner it holds, so it keeps its ratio. An edge it does not move is left.
  */
-function resizeWithin(start: Box, handle: Handle, dx: number, dy: number, limit: Box): Box {
-  const keepAspect = isCorner(handle);
+function resizeWithin(
+  start: Box,
+  handle: Handle,
+  dx: number,
+  dy: number,
+  limit: Box,
+  keepAspect: boolean,
+): Box {
   const box = resizeBox(start, handle, dx, dy, { keepAspect });
   const { sx, sy } = handleSides(handle);
   const room = (s: -1 | 0 | 1, from: number, size: number, low: number, high: number) =>
@@ -71,7 +77,8 @@ function resizeWithin(start: Box, handle: Handle, dx: number, dy: number, limit:
 
 /**
  * The box `start` after `grip` was dragged by (dx, dy): its centre kept in `limit`, or the whole
- * of it kept in `within` (a shape, which the page would clip, DSN-128).
+ * of it kept in `within` (a shape, which the page would clip, DSN-128). A corner keeps the ratio
+ * unless `free` (DSN-131).
  */
 export function dragBox(
   start: Box,
@@ -80,14 +87,16 @@ export function dragBox(
   dy: number,
   limit?: Box,
   within?: Box,
+  free = false,
 ): Box {
   if (grip === 'body') {
     const moved = moveBox(start, dx, dy);
     return within ? keepWholeIn(moved, within) : limit ? keepCentreIn(moved, limit) : moved;
   }
+  const keepAspect = isCorner(grip) && !free;
   return within
-    ? resizeWithin(start, grip, dx, dy, within)
-    : resizeBox(start, grip, dx, dy, { keepAspect: isCorner(grip) });
+    ? resizeWithin(start, grip, dx, dy, within, keepAspect)
+    : resizeBox(start, grip, dx, dy, { keepAspect });
 }
 
 /** The least a thing on the page is wide and high to a press, CSS px (DSN-120). */

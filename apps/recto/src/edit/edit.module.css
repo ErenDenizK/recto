@@ -224,6 +224,36 @@
   background: var(--paper);
   transform: translate(-50%, -50%);
 }
+/* On a small box the corners' hit areas reach outwards, their marks where they were, so its middle
+   and its edges stay free to move it (DSN-131). */
+.selectionBox[data-small] .handle[data-handle='nw'] {
+  translate: -35% -35%;
+}
+.selectionBox[data-small] .handle[data-handle='nw']::after {
+  left: 85%;
+  top: 85%;
+}
+.selectionBox[data-small] .handle[data-handle='ne'] {
+  translate: 35% -35%;
+}
+.selectionBox[data-small] .handle[data-handle='ne']::after {
+  left: 15%;
+  top: 85%;
+}
+.selectionBox[data-small] .handle[data-handle='sw'] {
+  translate: -35% 35%;
+}
+.selectionBox[data-small] .handle[data-handle='sw']::after {
+  left: 85%;
+  top: 15%;
+}
+.selectionBox[data-small] .handle[data-handle='se'] {
+  translate: 35% 35%;
+}
+.selectionBox[data-small] .handle[data-handle='se']::after {
+  left: 15%;
+  top: 15%;
+}
 .handle:is([data-handle='nw'], [data-handle='se']) {
   cursor: nwse-resize;
 }
@@ -548,8 +578,33 @@
 .markTarget:focus-visible {
   box-shadow: 0 0 0 2px var(--accent-mid);
 }
+/* The select tool draws its lasso on empty paper: the layer takes the finger, as the pen's does. */
+[data-mark-surface][data-lasso] {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: crosshair;
+}
 [data-mark-surface][data-hovering] {
   cursor: move;
+}
+/* The lasso as it is drawn: the line under the pointer and the region it closes. */
+.lasso {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+  fill: color-mix(in srgb, var(--accent-mid) 10%, transparent);
+  fill-rule: evenodd;
+  stroke: var(--accent-mid);
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: opacity var(--dur-quick) var(--ease);
+}
+.lasso[data-done] {
+  opacity: 0;
 }
 /* The text box tool writes: the page shows the text cursor, on a box too (a tap opens it). */
 [data-marks-tool='textbox'] > [data-mark-surface] {

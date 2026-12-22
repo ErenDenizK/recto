@@ -4,7 +4,8 @@
  * picture); a tap selects the topmost under it, a tap on empty paper or Escape deselects; the
  * pill holds one line, or Delete; a drag moves, a corner resizes keeping the ratio, a text box
  * is made wider from its side and its lines flow again; arrows nudge; Delete removes; each one
- * undo step. The sign tool takes only the signatures it placed, and the image tool only
+ * undo step. A loop drawn from empty paper takes every mark it touches, and they move and go
+ * together (the lasso, DSN-131). The sign tool takes only the signatures it placed, and the image tool only
  * pictures.
  *
  * The selection box says what it holds: `data-mark-kind` and `data-mark-rect` (points).
@@ -223,7 +224,7 @@ test('every kind of mark is selected by a tap; the pill says one line or offers 
   page,
 }) => {
   const picture = await everyKind(page);
-  await expect(note(page)).toHaveText('Select a mark to move or remove it.');
+  await expect(note(page)).toHaveText('Tap a mark, or draw a loop round several.');
   await expect(choices(page)).toHaveCount(0);
 
   // A tap beside a stroke, inside its box, selects nothing; a tap on the stroke selects it.
@@ -250,7 +251,7 @@ test('every kind of mark is selected by a tap; the pill says one line or offers 
   const empty = await onPage(page, 0.1, 0.7);
   await page.mouse.click(empty.x, empty.y);
   await expect(selection(page)).toHaveCount(0);
-  await expect(note(page)).toHaveText('Select a mark to move or remove it.');
+  await expect(note(page)).toHaveText('Tap a mark, or draw a loop round several.');
 });
 
 test('a mark moves, resizes from a corner, nudges and is deleted, each one undo step', async ({
@@ -311,6 +312,76 @@ test('a mark moves, resizes from a corner, nudges and is deleted, each one undo 
   await expect(marksLayer(page)).toHaveAttribute('data-marks', '4', { timeout: 20_000 });
   await undo(page).click();
   await expect(marksLayer(page)).toHaveAttribute('data-marks', '5', { timeout: 20_000 });
+});
+
+/** Draws a loop from the first of `points` through the others, the page's shares. */
+async function loop(page: Page, points: readonly (readonly [number, number])[]): Promise<void> {
+  const at: Point[] = [];
+  for (const [x, y] of points) at.push(await onPage(page, x, y));
+  await stroke(page, at);
+}
+
+test('a loop takes the marks it touches, which move and go together, each one undo step', async ({
+  page,
+}) => {
+  await everyKind(page);
+  const group = page.locator('[data-mark-group]');
+  // Round the pen's stroke and the text box, clear of the picture in the middle.
+  const round = [
+    [0.05, 0.36],
+    [0.36, 0.36],
+    [0.36, 0.66],
+    [0.05, 0.66],
+  ] as const;
+  await loop(page, round);
+  await expect(group).toHaveAttribute('data-mark-group', '2');
+  await expect(note(page)).toHaveText('2 marks');
+  await expect(page.locator('[data-lasso-line]')).toHaveCount(0);
+  await expect(group.locator('[data-handle]')).toHaveCount(0);
+
+  // They move by one drag, as one step.
+  const start = await rectOf(page);
+  const box = await group.boundingBox();
+  const scale = (box?.width ?? 0) / (start[2] ?? 1);
+  await drag(page, await centreOf(page), 45, 30);
+  const moved = [
+    (start[0] ?? 0) + 45 / scale,
+    (start[1] ?? 0) - 30 / scale,
+    start[2] ?? 0,
+    start[3] ?? 0,
+  ];
+  await expectRect(page, moved);
+  await undo(page).click();
+  await expectRect(page, start);
+  await redo(page).click();
+  await expectRect(page, moved);
+
+  // The arrows nudge them, and Delete takes them all.
+  await group.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expectRect(page, [(moved[0] ?? 0) - 1, ...moved.slice(1)]);
+  await page.keyboard.press('Delete');
+  await expect(marksLayer(page)).toHaveAttribute('data-marks', '3', { timeout: 20_000 });
+  await expect(selection(page)).toHaveCount(0);
+  await undo(page).click();
+  await expect(marksLayer(page)).toHaveAttribute('data-marks', '5', { timeout: 20_000 });
+});
+
+test('a loop round one mark selects it as a tap does, and round none lets go', async ({ page }) => {
+  await everyKind(page);
+  await loop(page, [
+    [0.05, 0.36],
+    [0.36, 0.36],
+    [0.36, 0.5],
+    [0.05, 0.5],
+  ]);
+  await expect(selection(page)).toHaveAttribute('data-mark-kind', 'pen');
+  await loop(page, [
+    [0.05, 0.75],
+    [0.2, 0.75],
+    [0.2, 0.8],
+  ]);
+  await expect(selection(page)).toHaveCount(0);
 });
 
 /** Waits until no piece of the stage moves. */
@@ -447,7 +518,7 @@ test('the Delete pill stands beside the selected mark and goes with it', async (
 
   // Deselected, it leaves the same way, and the line comes back to the bottom band.
   await page.keyboard.press('Escape');
-  await expect(note(page)).toHaveText('Select a mark to move or remove it.');
+  await expect(note(page)).toHaveText('Tap a mark, or draw a loop round several.');
   await expect.poll(pops).toContain('pop-out 0.12s');
   await expect(editPill(page)).toHaveCount(1);
   await settled(page);

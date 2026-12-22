@@ -2,8 +2,8 @@
  * What the select tool can take (DSN-116): every mark the app makes or can move, one entry per
  * kind. Each says which annotations are of it and how its box is sized: a corner keeps the
  * ratio; a text box is made wider or narrower from its sides and its lines flow again. A shape
- * (DSN-117) is sized as it was drawn (DSN-122): a rectangle or an ellipse from its corners and
- * from its four sides, which stretch it; a line or an arrow by its two ends, each moved alone.
+ * (DSN-117) is sized as it was drawn (DSN-122): a rectangle or an ellipse from its corners, which
+ * size it freely (DSN-131); a line or an arrow by its two ends, each moved alone.
  *
  * A placed signature is known by its mark (`isPlacedSignature`), before its ink or its picture
  * could be taken for a pen stroke or a picture. Hidden and locked marks are left out: nothing
@@ -17,9 +17,9 @@ export type MarkKind = 'signature' | 'highlighter' | 'pen' | 'textbox' | 'pictur
 
 /**
  * How a mark is sized: from its corners, keeping the ratio; wider from its sides; from its
- * corners and its sides (`sides`); or by its two ends (`ends`).
+ * corners, freely (`free`); or by its two ends (`ends`).
  */
-export type Sizing = 'ratio' | 'width' | 'sides' | 'ends';
+export type Sizing = 'ratio' | 'width' | 'free' | 'ends';
 
 interface Kind {
   readonly kind: MarkKind;
@@ -54,7 +54,7 @@ export function markKind(a: Annotation): MarkKind | null {
 /** How a mark the select tool takes is sized: a shape as it was drawn, the others by kind. */
 export function sizingOf(a: Annotation): Sizing {
   if (a.kind === 'line') return 'ends';
-  if (a.kind === 'square' || a.kind === 'circle') return 'sides';
+  if (a.kind === 'square' || a.kind === 'circle') return 'free';
   return KINDS.find((k) => k.is(a))?.sizing ?? 'ratio';
 }
 

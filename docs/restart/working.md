@@ -77,7 +77,12 @@ cause nobody has found after one honest attempt.
 
 ### 3. Parallel where independent, linear where seen
 
-- **What:** lanes that own different files and need no taste decision run at the same time
+- **What (PRC-48):** connected work, the same files or one feeling, is written by the lead, one
+  package after another. An agent takes only work that shares no file with it, at most one at a
+  time. A package is several of the owner's asks that belong together, in one pull request; it
+  ends with the live address and three to five things to look at. The earlier form, for when he
+  asks for more at once:
+- **Then:** lanes that own different files and need no taste decision run at the same time
   (core slices, tests, checks, option studies). Visible slices run one after the other, each on
   the approved design of the one before.
 - **Why:** two unseen visible piles cannot both be approved; two core slices can both be
@@ -116,8 +121,9 @@ cause nobody has found after one honest attempt.
 
 ### 7. Budget
 
-- **What:** one or two lanes at a time; the limit is shared with the owner's other work
-  (PRC-46). Earlier: at most three (PRC-45; PRC-44 closed the
+- **What:** the lead and at most one agent (PRC-48); the most efficient way, not the cheapest.
+  The limit is shared with the owner's other work (PRC-46). Before: one or two lanes at a time.
+  Locally only the specs a change touches are run; CI runs the whole smoke, in four shards. Earlier: at most three (PRC-45; PRC-44 closed the
   two-day window of PRC-42 the evening it opened).
   - Still one outcome per agent, and no agent without a brief.
   - An independent review only for storage, save, the engine seam and workflows. No separate

@@ -159,7 +159,7 @@ function measure(): Row[] {
     same.every((v) => near(v, T)),
   );
 
-  // 2. Every control: C by C, radius C/2; icons 20 centred; swatches 20; width samples.
+  // 2. Every control: C by C, radius C/2; icons 20 centred; swatches 24; width samples.
   const ctls = [...stageEl.querySelectorAll('[data-piece] [data-control]')].filter(vis);
   const bad = ctls.filter((c) => {
     const r = R(c);
@@ -222,10 +222,10 @@ function measure(): Row[] {
   if (pieces.flyout) {
     const dots = [...pieces.flyout.querySelectorAll('[data-swatch]')];
     add(
-      'swatches: 20 px discs',
-      '20×20 ×4',
+      'swatches: 24 px discs',
+      '24×24 ×4',
       dots.map((d) => `${f(R(d).w)}×${f(R(d).h)}`).join(' '),
-      dots.length === 4 && dots.every((d) => near(R(d).w, 20) && near(R(d).h, 20)),
+      dots.length === 4 && dots.every((d) => near(R(d).w, 24) && near(R(d).h, 24)),
     );
     const lns = [...pieces.flyout.querySelectorAll('[data-width-sample]')];
     add(

@@ -3,8 +3,10 @@
  * kinds (rectangle, ellipse, line, arrow) as icons drawn like the rail's, a divider, then the
  * pen's four inks and three widths, the same dots and the same remembered values as the pen's
  * (`choice.ts`; the kind is remembered with them). The chosen ones are pucked, as the rail marks
- * its tool. Nothing else: no fill, no dash, no corner.
+ * its tool. Nothing else: no fill, no dash, no corner. With a shape selected, an ink or a width
+ * is that shape's too, and once it is tapped or taken Delete stands beside it (DSN-131).
  */
+import { lineRect } from '@pdf-editor/app-core/annotations';
 import type { ReactNode } from 'react';
 
 import {
@@ -26,6 +28,11 @@ import { RAIL_ITEMS } from '../edit/tools';
 import { m } from '../i18n';
 import { choose, PEN_COLOURS, PEN_WIDTHS, SHAPES, useChoice } from '../mark/choice';
 import dots from '../mark/mark.module.css';
+import { paint } from '../mark/paint';
+import { useStore } from '../reader/use-store';
+import { SelectPiece } from '../select/SelectPiece';
+import { markStore, restyleSelected } from '../select/state';
+import { isShape } from './outline';
 
 const ITEMS: readonly Item[] = [
   ...ctls(SHAPES.length),
@@ -52,10 +59,24 @@ const colourLabel = [
 ];
 const widthLabel = [() => m.width_thin(), () => m.width_medium(), () => m.width_thick()];
 
+/** Draws the next shapes with `style`, and the selected one now. */
+function restyle(style: { readonly color?: string; readonly strokeWidth?: number }): void {
+  const selected = markStore.getState().selected;
+  if (selected === null || !isShape(selected.mark)) return;
+  void restyleSelected(style.color === undefined ? 'stroke' : 'color', (current) => {
+    if (!isShape(current)) return current;
+    const next = { ...current, ...style };
+    return next.kind === 'line' && next.vertices
+      ? { ...next, rect: lineRect(next.vertices, next.strokeWidth) }
+      : next;
+  });
+}
+
 export function ShapePiece({ pill }: { readonly pill: Rect }) {
   const { sys: s } = useStage();
   const dock = useDock();
   const choice = useChoice();
+  const selected = useStore(markStore, (state) => state.selected);
   const rect = piecePlace(s, null, runLength(s, ITEMS), pill, {
     rect: rail(s, dock, RAIL_ITEMS),
     dock,
@@ -64,49 +85,58 @@ export function ShapePiece({ pill }: { readonly pill: Rect }) {
   const widths = inks + PEN_COLOURS.length + 1;
 
   return (
-    <Piece
-      name="shapes"
-      label={m.shape_style_label()}
-      rect={rect}
-      items={ITEMS}
-      selected={[choice.shape, inks + choice.penColour, widths + choice.penWidth]}
-      tipSide="top"
-    >
-      {KIND.map((kind, i) => (
-        <IconButton
-          key={SHAPES[i]}
-          label={kind.label()}
-          selected={i === choice.shape}
-          data-shape={SHAPES[i]}
-          onClick={() => choose({ shape: i })}
-        >
-          {kind.icon}
-        </IconButton>
-      ))}
-      <Divider />
-      {PEN_COLOURS.map((colour, i) => (
-        <IconButton
-          key={colour}
-          label={colourLabel[i]?.() ?? ''}
-          selected={i === choice.penColour}
-          data-colour={colour}
-          onClick={() => choose({ penColour: i })}
-        >
-          <span className={dots.swatch} style={{ background: colour }} />
-        </IconButton>
-      ))}
-      <Divider />
-      {WIDTH_DOT_PX.map((px, i) => (
-        <IconButton
-          key={px}
-          label={widthLabel[i]?.() ?? ''}
-          selected={i === choice.penWidth}
-          data-width={PEN_WIDTHS[i]}
-          onClick={() => choose({ penWidth: i })}
-        >
-          <span className={dots.widthDot} style={{ width: px, height: px }} />
-        </IconButton>
-      ))}
-    </Piece>
+    <>
+      {selected !== null && !selected.fresh ? <SelectPiece pill={pill} /> : null}
+      <Piece
+        name="shapes"
+        label={m.shape_style_label()}
+        rect={rect}
+        items={ITEMS}
+        selected={[choice.shape, inks + choice.penColour, widths + choice.penWidth]}
+        tipSide="top"
+      >
+        {KIND.map((kind, i) => (
+          <IconButton
+            key={SHAPES[i]}
+            label={kind.label()}
+            selected={i === choice.shape}
+            data-shape={SHAPES[i]}
+            onClick={() => choose({ shape: i })}
+          >
+            {kind.icon}
+          </IconButton>
+        ))}
+        <Divider />
+        {PEN_COLOURS.map((colour, i) => (
+          <IconButton
+            key={colour}
+            label={colourLabel[i]?.() ?? ''}
+            selected={i === choice.penColour}
+            data-colour={colour}
+            onClick={() => {
+              choose({ penColour: i });
+              restyle({ color: colour });
+            }}
+          >
+            <span className={dots.swatch} style={paint(colour)} />
+          </IconButton>
+        ))}
+        <Divider />
+        {WIDTH_DOT_PX.map((px, i) => (
+          <IconButton
+            key={px}
+            label={widthLabel[i]?.() ?? ''}
+            selected={i === choice.penWidth}
+            data-width={PEN_WIDTHS[i]}
+            onClick={() => {
+              choose({ penWidth: i });
+              restyle({ strokeWidth: PEN_WIDTHS[i] ?? 2 });
+            }}
+          >
+            <span className={dots.widthDot} style={{ width: px, height: px }} />
+          </IconButton>
+        ))}
+      </Piece>
+    </>
   );
 }

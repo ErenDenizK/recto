@@ -135,7 +135,12 @@ export interface RenderOptions extends EngineCallOptions {
 export type PagePiece =
   | { readonly kind: 'image'; readonly ref: ImageObjectRef }
   /** An annotation, by its /NM (`Annotation.id`). */
-  | { readonly kind: 'annotation'; readonly id: string };
+  | { readonly kind: 'annotation'; readonly id: string }
+  /**
+   * Several annotations at once (PF-36). One that cannot be left out or drawn alone (without
+   * /F, without an appearance) is passed over, so the render still serves the others.
+   */
+  | { readonly kind: 'annotations'; readonly ids: readonly string[] };
 
 export interface RenderResult {
   /** Transferred to the caller; the adapter must not retain it. */

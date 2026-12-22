@@ -25,6 +25,7 @@ import { RAIL_ITEMS } from '../edit/tools';
 import { m } from '../i18n';
 import { choose, PEN_COLOURS, useChoice } from '../mark/choice';
 import markStyles from '../mark/mark.module.css';
+import { paint } from '../mark/paint';
 import { useStore } from '../reader/use-store';
 import { styleBox, textBoxStore } from './state';
 import styles from './textbox.module.css';
@@ -85,7 +86,7 @@ export function TextBoxPiece({ pill }: { readonly pill: Rect }) {
             refocus();
           }}
         >
-          <span className={markStyles.swatch} style={{ background: value }} />
+          <span className={markStyles.swatch} style={paint(value)} />
         </IconButton>
       ))}
       <Divider />

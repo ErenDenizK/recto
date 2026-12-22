@@ -49,6 +49,8 @@ import {
   useDock,
 } from '../design';
 import { getLocale, m } from '../i18n';
+import marks from '../mark/mark.module.css';
+import { paint } from '../mark/paint';
 import { FILE, PAGES, PH, PW } from './sample';
 import { SamplePage } from './SamplePage';
 import styles from './system-page.module.css';
@@ -254,7 +256,7 @@ export function FrameStage({ size, night }: { size: Size; night: boolean }) {
             selected={i === colour}
             onClick={() => setColour(i)}
           >
-            <span className={styles.swatch} data-swatch="" style={{ background: ink }} />
+            <span className={marks.swatch} data-swatch="" style={paint(ink)} />
           </IconButton>
         ))}
         <Divider />

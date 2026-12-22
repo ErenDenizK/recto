@@ -3,7 +3,7 @@
  * ellipse, line, arrow) is drawn by a drag in the pen's ink and width, the committed shape lies
  * within a pixel of the live one, Shift makes a square, a circle or a line at 0/45/90 degrees, a
  * press without a drag makes nothing; each shape is one undo step, is selected, moved, resized
- * (a rectangle or an ellipse from its corners and sides, a line or an arrow by its ends, DSN-122)
+ * (a rectangle or an ellipse freely from its corners, DSN-131, a line or an arrow by its ends, DSN-122)
  * and deleted by the select tool, is not touched by the eraser, comes back after a reload and is
  * a /Square, /Circle or /Line (an arrow: /LE OpenArrow) of its colour, width and place in the
  * saved file.
@@ -192,6 +192,8 @@ test('each kind is drawn by a drag and committed where it was shown, within a pi
   for (const [i, name] of (Object.keys(PLACES) as Kind[]).entries()) {
     const [x1, y1, x2, y2] = PLACES[name];
     await kind(page, name);
+    // An ink chosen with a shape selected is that shape's: let the last one go first.
+    await page.keyboard.press('Escape');
     if (name === 'ellipse') await pill(page).getByRole('button', { name: 'Red' }).click();
     if (name === 'line') await pill(page).getByRole('button', { name: 'Thick' }).click();
     const shown = await draw(page, await onPage(page, x1, y1), await onPage(page, x2, y2));
@@ -209,9 +211,46 @@ test('each kind is drawn by a drag and committed where it was shown, within a pi
     ['#DB1C22', 4],
     ['#DB1C22', 4],
   ]);
-  // The tool stays on for the next shape and nothing is selected.
+  // The tool stays on for the next shape, and the last one can be moved at once (DSN-131).
   await expect(rail(page).locator('[data-tool="shapes"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(selection(page)).toHaveAttribute('data-sizing', 'ends');
+});
+
+test('a drawn shape is moved by its line, styled and deleted without another tool', async ({
+  page,
+}) => {
+  await open(page);
+  await useTool(page, 'shapes');
+  await kind(page, 'ellipse');
+  const from = await onPage(page, 0.3, 0.3);
+  await draw(page, from, { x: from.x + 160, y: from.y + 120 });
+  await expectShapes(page, 1);
+  await expect(selection(page)).toHaveAttribute('data-sizing', 'free');
+  // Just drawn: no pill comes up between one shape and the next.
+  await expect(page.locator('[data-piece="edit"]')).toHaveCount(0);
+  const [x = 0, y = 0, w = 0, h = 0] = (await shapes(page))[0]?.numbers ?? [];
+  const at = async () => (await shapes(page))[0]?.numbers.map(Math.round);
+
+  // The top of an ellipse moves it, and never squashes it.
+  await drag(page, { x: from.x + 80, y: from.y + 1 }, 40, 30);
+  await expect.poll(at, { timeout: 20_000 }).toEqual([x + 40, y + 30, w, h].map(Math.round));
+
+  // Let go, a press inside it draws; a press on its line takes it again.
+  await page.keyboard.press('Escape');
   await expect(selection(page)).toHaveCount(0);
+  const middle = { x: from.x + 120, y: from.y + 90 };
+  await draw(page, { x: middle.x - 20, y: middle.y - 15 }, { x: middle.x + 20, y: middle.y + 15 });
+  await expectShapes(page, 2);
+  await drag(page, { x: from.x + 120, y: from.y + 31 }, 0, -30);
+  await expect.poll(at, { timeout: 20_000 }).toEqual([x + 40, y, w, h].map(Math.round));
+
+  // An ink is the selected shape's, and Delete stands beside it.
+  await pill(page).getByRole('button', { name: 'Red' }).click();
+  await expect
+    .poll(async () => (await shapes(page)).map((s) => s.color), { timeout: 20_000 })
+    .toEqual(['#DB1C22', '#1A1A1A']);
+  await page.locator('[data-piece="edit"]').getByRole('button', { name: 'Delete' }).click();
+  await expectShapes(page, 1);
 });
 
 test('Shift makes a square, a circle and a line at 0, 45 or 90 degrees', async ({ page }) => {
@@ -291,8 +330,8 @@ test('the select tool moves, resizes and deletes a shape, each one step', async 
   const inside = await onPage(page, 0.25, 0.22);
   await page.mouse.click(inside.x, inside.y);
   await expect(selection(page)).toHaveAttribute('data-mark-kind', 'shape');
-  // Its corners and its four sides.
-  await expect(selection(page).locator('[data-handle]:visible')).toHaveCount(8);
+  // Its corners, and nothing on its sides, whose edge moves it (DSN-131).
+  await expect(selection(page).locator('[data-handle]:visible')).toHaveCount(4);
   const rect = async () =>
     ((await selection(page).getAttribute('data-mark-rect')) ?? '').split(' ').map(Number);
   const start = await rect();
@@ -365,7 +404,7 @@ async function centreOf(page: Page, handle: string): Promise<Point> {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
-test('a line and an arrow are sized by their ends, a rectangle from its sides', async ({
+test('a line and an arrow are sized by their ends, a rectangle freely from its corners', async ({
   page,
 }) => {
   await open(page);
@@ -407,11 +446,11 @@ test('a line and an arrow are sized by their ends, a rectangle from its sides', 
   expect(Math.abs(tipY - b2)).toBeLessThanOrEqual(0.5);
   await useTool(page, 'select');
 
-  // A rectangle: its right side stretches it wider alone, its left side and height kept.
+  // A rectangle: a corner dragged across makes it wider alone, its left side and height kept.
   const [left = 0, top = 0, width = 0, height = 0] = rectangle?.numbers ?? [];
   await page.mouse.click(sheet.x + left + width / 2, sheet.y + top + height / 2);
-  await expect(selection(page)).toHaveAttribute('data-sizing', 'sides');
-  await drag(page, await centreOf(page, 'e'), 50, 0);
+  await expect(selection(page)).toHaveAttribute('data-sizing', 'free');
+  await drag(page, await centreOf(page, 'se'), 50, 0);
   await useTool(page, 'shapes');
   await expect
     .poll(() => listed(0), { timeout: 20_000 })
@@ -451,7 +490,7 @@ test('a shape is kept on its page while it is moved or sized, so its frame and i
 
   // A corner dragged far past the page's corner: the box stops at the page's edges.
   await page.mouse.click(...(Object.values(await onPage(page, 0.77, 0.75)) as [number, number]));
-  await expect(selection(page)).toHaveAttribute('data-sizing', 'sides');
+  await expect(selection(page)).toHaveAttribute('data-sizing', 'free');
   const se = await centreOf(page, 'se');
   await page.mouse.move(se.x, se.y);
   await page.mouse.down();

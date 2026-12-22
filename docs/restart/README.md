@@ -3,14 +3,31 @@
 Read this first. It holds the state of the December 2026 restart; the decisions log holds the
 full rows.
 
+## The owner's look of 2026-12-21, and the packages it set
+
+He saw the live build and liked it: the motion, the glass turning, the search. His asks are
+worked in packages, in this order, each with the live address and a few things to look at
+(PRC-48):
+
+1. Marks taken where they are (DSN-131, PF-36): an eraser with modes and sizes, the lasso, shapes
+   grabbed by their line and sized by their corners, livelier paints.
+2. Pages mode as a deck: pages out of sight look stacked, in both directions; a document opens
+   from where it was pressed and closes back to it.
+3. The home page, a sample document made to be tried, and a sky worked as a small simulation
+   (DSN-130, its own lane).
+4. The brand's presentation: the product page, the share image, images for his README.
+5. Measured performance of the interface and of editing, then the first layout for phones.
+6. A research report: what people need of such an app, where the engine is weak. It adds nothing
+   to the scope.
+
 ## The night of 2026-12-18
 
 The owner asked for a night of work on feel: motion, transitions and how the controls answer.
 Two audits of the live build (frame by frame, over a screencast) set the order; the lanes #257
-to #265 came of them. The owner has seen none of it. What changed:
+to #265 came of them. The owner saw it on 2026-12-21 (above). What changed:
 
 - Marks and pieces (#257, DSN-122): the page's end clears a piece resting low; a line resizes by
-  its ends and a shape from its sides; one-finger scrolling under a drawing tool flings; the
+  its ends and a shape from its sides (its corners since DSN-131); one-finger scrolling under a drawing tool flings; the
   Delete pill follows a moved mark.
 - Popups and states (#258, DSN-123): one enter and one exit for every popup; a finished sign
   card; pressed is not hover.

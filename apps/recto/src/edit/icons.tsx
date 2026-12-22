@@ -85,3 +85,23 @@ export const IconArrow = () => (
     <path d="M11 4h9v9" />
   </Svg>
 );
+
+/** The eraser takes the whole stroke: what it met is going, all of it (DSN-131). */
+export const IconEraseStroke = () => (
+  <Svg>
+    <path
+      d="M1.6 18c1.3-4.3 2.8-6.6 5.2-7.6M17.2 13.6c2.4-1 3.9-3.3 5.2-7.6"
+      strokeDasharray="0.1 3.5"
+      strokeWidth={STROKE * 1.25}
+    />
+    <circle cx="12" cy="12" r="4.75" />
+  </Svg>
+);
+
+/** The eraser takes what it passes over: the line stays on both sides of it (DSN-131). */
+export const IconErasePart = () => (
+  <Svg>
+    <path d="M1.6 18c1.3-4.3 2.8-6.6 5.2-7.6M17.2 13.6c2.4-1 3.9-3.3 5.2-7.6" />
+    <circle cx="12" cy="12" r="4.75" />
+  </Svg>
+);

@@ -23,6 +23,7 @@ import {
 import { m } from '../i18n';
 import { PEN_COLOURS } from '../mark/choice';
 import markStyles from '../mark/mark.module.css';
+import { paint } from '../mark/paint';
 import { useAnchor } from './BandPiece';
 import styles from './edit.module.css';
 import { piecePlace } from './geometry';
@@ -79,7 +80,7 @@ export function StylePiece({ pill }: { readonly pill: Rect }) {
             if (i !== ink) void styleParagraph({ fill: rgb });
           }}
         >
-          <span className={markStyles.swatch} style={{ background: PEN_COLOURS[i] }} />
+          <span className={markStyles.swatch} style={paint(PEN_COLOURS[i] ?? '')} />
         </IconButton>
       ))}
       <Divider />

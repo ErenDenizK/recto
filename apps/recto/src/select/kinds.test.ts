@@ -49,8 +49,8 @@ describe('markKind', () => {
     }
     const shape = (kind: 'square' | 'circle' | 'line') =>
       ({ id: kind, kind, pageIndex: 0, rect, strokeWidth: 2 }) as Annotation;
-    expect(sizingOf(shape('square'))).toBe('sides');
-    expect(sizingOf(shape('circle'))).toBe('sides');
+    expect(sizingOf(shape('square'))).toBe('free');
+    expect(sizingOf(shape('circle'))).toBe('free');
     expect(sizingOf(shape('line'))).toBe('ends');
   });
 });

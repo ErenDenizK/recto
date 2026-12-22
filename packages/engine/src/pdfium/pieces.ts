@@ -17,6 +17,8 @@
  *   fractional, is refused (`unsupported`) and the caller keeps its fallback. Alone, its
  *   normal appearance is drawn by `EPDF_RenderAnnotBitmap` with the very matrix the page
  *   render uses for the same rect (`buildUserToDeviceMatrix`), on transparent.
+ * - **Several annotations** (PF-36) are hidden together, or drawn alone into one bitmap in the
+ *   order given; one that is refused is passed over.
  *
  * The renders themselves are EmbedPDF's (`PdfiumNative.renderPageRect`), the same call the
  * adapter makes for every page and tile, so a piece's pixels line up with the page's.
@@ -133,8 +135,16 @@ function besideImage(
   return out;
 }
 
-/** The annotation drawn alone over `r.rect`, on transparent, aligned with the page render. */
-function annotationAlone(access: RawAccess, r: PieceRender, annot: number): PiecePixels {
+/**
+ * The annotations `ids` drawn alone over `r.rect`, in that order, on transparent, aligned with
+ * the page render; one with no appearance is passed over when `lenient`, else refused.
+ */
+function annotationsAlone(
+  access: RawAccess,
+  r: PieceRender,
+  ids: readonly string[],
+  lenient: boolean,
+): PiecePixels {
   const { module: m, memory } = access;
   const scale = Math.max(0.01, r.options.scaleFactor ?? 1);
   const rotation = r.options.rotation ?? 0;
@@ -154,17 +164,20 @@ function annotationAlone(access: RawAccess, r: PieceRender, annot: number): Piec
     new Float32Array(memory.heap().HEAPF32.buffer, matrix, 6).set([M.a, M.b, M.c, M.d, M.e, M.f]);
     const page = access.doc.acquirePage(r.page.index);
     try {
-      if (
-        !m.EPDF_RenderAnnotBitmap(
-          bitmap,
-          page.pagePtr,
-          annot,
-          APPEARANCE_MODE_NORMAL,
-          matrix,
-          RENDER_RGBA,
-        )
-      ) {
-        throw new EngineError('unsupported', 'The annotation has no appearance to draw');
+      for (const id of ids) {
+        const drawn = withAnnotation(access, r.page.index, id, (annot) =>
+          m.EPDF_RenderAnnotBitmap(
+            bitmap,
+            page.pagePtr,
+            annot,
+            APPEARANCE_MODE_NORMAL,
+            matrix,
+            RENDER_RGBA,
+          ),
+        );
+        if (!drawn && !lenient) {
+          throw new EngineError('unsupported', 'The annotation has no appearance to draw');
+        }
       }
     } finally {
       page.release();
@@ -218,6 +231,25 @@ function withHidden<R>(access: RawAccess, pageIndex: number, id: string, fn: () 
   });
 }
 
+/** Runs `fn` with each of `ids` hidden (`withHidden`), those refused left as they are. */
+function withAllHidden<R>(
+  access: RawAccess,
+  pageIndex: number,
+  ids: readonly string[],
+  fn: () => R,
+): R {
+  const [id, ...rest] = ids;
+  if (id === undefined) return fn();
+  const next = () => withAllHidden(access, pageIndex, rest, fn);
+  const plain = withAnnotation(
+    access,
+    pageIndex,
+    id,
+    (annot) => access.module.FPDFAnnot_HasKey(annot, 'F') && plainFlags(access, annot),
+  );
+  return plain ? withHidden(access, pageIndex, id, next) : next();
+}
+
 /**
  * The render `r` asks for: without its `without` piece, of its `only` piece alone, or of what
  * is drawn over its `over` image.
@@ -227,12 +259,12 @@ export function renderPiece(access: RawAccess, r: PieceRender): PiecePixels {
   const piece = r.only ?? r.over ?? r.without;
   if (!piece) return renderRect(access, r, r.options);
   if (piece.kind === 'annotation') {
-    if (r.only) {
-      return withAnnotation(access, r.page.index, piece.id, (annot) =>
-        annotationAlone(access, r, annot),
-      );
-    }
+    if (r.only) return annotationsAlone(access, r, [piece.id], false);
     return withHidden(access, r.page.index, piece.id, () => renderRect(access, r, r.options));
+  }
+  if (piece.kind === 'annotations') {
+    if (r.only) return annotationsAlone(access, r, piece.ids, true);
+    return withAllHidden(access, r.page.index, piece.ids, () => renderRect(access, r, r.options));
   }
   const page = access.doc.acquirePage(r.page.index);
   try {

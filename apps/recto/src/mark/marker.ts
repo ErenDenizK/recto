@@ -14,8 +14,9 @@
  * - **Pen-up.** The stroke is committed as one ink annotation (`createAnnotations`, one undo
  *   step) from the same centre line the live line was drawn from, and that committed line is
  *   drawn at once on a canvas of its own until the page has painted it (`whenPainted`).
- * - **The eraser** erases as it goes: each move's sweep that reaches an ink stroke is committed
- *   at once, every sweep of one drag under one history key (one undo step).
+ * - **The eraser** erases as it goes: what it swept since the last erase is committed as soon as
+ *   that one is written, every sweep of one drag under one history key (one undo step). A ring of
+ *   its size follows a finger or a stylus, which show no cursor.
  * - **A finger that scrolls** moves the pages itself: the layer takes every pointer
  *   (`touch-action: none`), so the browser does not scroll under a stylus. Lifted, it hands its
  *   velocity on to a glide, as the reader's own scroll does (`fling.ts`).
@@ -23,6 +24,7 @@
 import { commitErase, createAnnotations, type PageTarget } from '@pdf-editor/app-core/annotations';
 import {
   cssPointToUser,
+  type EraserMode,
   highlighterPath,
   inkCommit,
   inkDraft,
@@ -41,7 +43,7 @@ import type { Annotation } from '@pdf-editor/engine';
 
 import { highlightStyle, penStyle } from './choice';
 import { lineBox, livePlace, type Point, strokeLine, whenPainted } from './draw';
-import { eraseKey, eraserDiameter } from './erase';
+import { eraserStore, reaches } from './erase';
 import { fling } from './fling';
 import { InputRules, type MarkTool } from './input';
 import { HighlightLine } from './straighten';
@@ -55,7 +57,7 @@ let watching = false;
  * Pointers anywhere in the window, from the first layer on: a stylus hovering or touching counts
  * as seen, and every finger down counts for the two-finger rule, on a page or beside one.
  */
-function watchPointers(): void {
+export function watchPointers(): void {
   if (watching) return;
   watching = true;
   const passive = { capture: true, passive: true } as const;
@@ -108,10 +110,14 @@ type Gesture =
       readonly kind: 'erase';
       readonly pointerId: number;
       readonly diameter: number;
+      readonly mode: EraserMode;
       readonly coalesceKey: string;
-      /** What this drag already sent (`eraseKey`). */
-      readonly sent: Set<string>;
-      last: Point;
+      /** Swept and not yet sent, from the last point sent. */
+      swept: Point[];
+      /** An erase is being written. */
+      writing: boolean;
+      /** The ring under a finger or a stylus. */
+      readonly ring: HTMLElement | null;
     }
   | {
       readonly kind: 'pan';
@@ -238,6 +244,7 @@ export class PageMarker {
       g.stroke.cancel();
       this.clearLive();
     }
+    if (g.kind === 'erase') g.ring?.remove();
   }
 
   private readonly down = (event: PointerEvent): void => {
@@ -266,15 +273,18 @@ export class PageMarker {
     }
     if (answer.role === 'erase') {
       const at = this.at(event);
+      const { mode, size } = eraserStore.getState();
       this.gesture = {
         kind: 'erase',
         pointerId,
-        diameter: eraserDiameter(event.pointerType),
+        diameter: size,
+        mode,
         coalesceKey: `mark-erase:${globalThis.crypto.randomUUID()}`,
-        sent: new Set(),
-        last: at,
+        swept: [at],
+        writing: false,
+        ring: event.pointerType === 'mouse' ? null : this.ring(size),
       };
-      this.erase([at]);
+      this.erase(this.gesture);
       return;
     }
     const highlight = page.tool === 'highlighter';
@@ -331,9 +341,8 @@ export class PageMarker {
       return;
     }
     if (g.kind === 'erase') {
-      const points = events.map((e) => this.at(e));
-      this.erase([g.last, ...points]);
-      g.last = points[points.length - 1] ?? g.last;
+      for (const e of events) g.swept.push(this.at(e));
+      this.erase(g);
       return;
     }
     const samples = events.map((e) => this.sample(e));
@@ -351,7 +360,10 @@ export class PageMarker {
     markInput.release(event.pointerId, performance.now());
     if (g.kind === 'pen') this.finishPen(g, event);
     else if (g.kind === 'highlight') this.finishHighlight(g, event);
-    else if (g.kind === 'pan' && g.viewport) fling(g.viewport, g.track.velocity(event.timeStamp));
+    else if (g.kind === 'erase') {
+      g.ring?.remove();
+      this.erase(g);
+    } else if (g.kind === 'pan' && g.viewport) fling(g.viewport, g.track.velocity(event.timeStamp));
   };
 
   private readonly cancelEvent = (event: PointerEvent): void => {
@@ -584,21 +596,43 @@ export class PageMarker {
     );
   }
 
-  /** Erases what the sweep through `points` (CSS px of the page) touches, as this drag's step. */
-  private erase(points: readonly Point[]): void {
-    const g = this.gesture;
-    if (g?.kind !== 'erase') return;
+  /** The eraser's ring, `size` CSS px wide on the page, over the layer. */
+  private ring(size: number): HTMLElement {
+    const ring = document.createElement('div');
+    ring.dataset.eraserRing = '';
+    ring.style.width = `${size}px`;
+    ring.style.height = `${size}px`;
+    this.el.append(ring);
+    return ring;
+  }
+
+  /**
+   * Erases what `g` swept since its last erase, as that drag's step. While one is being written
+   * the sweep gathers, and goes whole when it is done: a fast drag never queues behind itself.
+   */
+  private erase(g: Extract<Gesture, { kind: 'erase' }>): void {
+    const last = g.swept[g.swept.length - 1];
+    if (last && g.ring) {
+      g.ring.style.transform = `translate(${last.x}px, ${last.y}px) translate(-50%, -50%)`;
+    }
+    if (g.writing || last === undefined) return;
     const page = this.page();
-    const sweep = sweepFromCss(page.frame, points, g.diameter);
-    const key = eraseKey(page.annotations, sweep);
-    if (key === null || g.sent.has(key)) return;
-    g.sent.add(key);
-    commitErase(page.target, sweep, 'stroke', {
+    const sweep = sweepFromCss(page.frame, g.swept, g.diameter);
+    // The next sweep goes on from here.
+    g.swept = [last];
+    if (!reaches(page.annotations, sweep, g.mode)) return;
+    g.writing = true;
+    void commitErase(page.target, sweep, g.mode, {
       coalesceKey: g.coalesceKey,
       coalesceWindowMs: Number.POSITIVE_INFINITY,
       inkOnly: true,
-    }).catch((error: unknown) => {
-      console.warn('Erasing failed', error);
-    });
+    })
+      .catch((error: unknown) => {
+        console.warn('Erasing failed', error);
+      })
+      .finally(() => {
+        g.writing = false;
+        if (g.swept.length > 1) this.erase(g);
+      });
   }
 }

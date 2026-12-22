@@ -7,7 +7,7 @@ import type {
 } from '@pdf-editor/engine';
 import { describe, expect, it } from 'vitest';
 
-import { markAt, transformMark } from './hit';
+import { markAt, shapeLineAt, transformMark } from './hit';
 
 const ink: InkAnnotation = {
   id: 'ink',
@@ -109,5 +109,31 @@ describe('transformMark', () => {
       width: 10,
       height: 20,
     });
+  });
+});
+
+describe('shapeLineAt', () => {
+  const shape = (kind: 'square' | 'circle') =>
+    ({
+      id: kind,
+      kind,
+      pageIndex: 0,
+      rect: { x: 0, y: 0, width: 200, height: 100 },
+      strokeWidth: 2,
+    }) as Annotation;
+
+  it('takes a rectangle on its edges, not the paper it encloses', () => {
+    expect(shapeLineAt([shape('square')], { x: 100, y: 3 }, 4)?.id).toBe('square');
+    expect(shapeLineAt([shape('square')], { x: 100, y: 50 }, 4)).toBeUndefined();
+  });
+
+  it('takes an ellipse on its ring, not at its box’s corner', () => {
+    expect(shapeLineAt([shape('circle')], { x: 100, y: 3 }, 4)?.id).toBe('circle');
+    expect(shapeLineAt([shape('circle')], { x: 3, y: 3 }, 4)).toBeUndefined();
+    expect(shapeLineAt([shape('circle')], { x: 100, y: 50 }, 4)).toBeUndefined();
+  });
+
+  it('takes no other mark', () => {
+    expect(shapeLineAt([ink, picture], { x: 50, y: 2 }, 4)).toBeUndefined();
   });
 });
