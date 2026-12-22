@@ -62,29 +62,22 @@ export function PagesLayer({ insetY, onRead }: PagesLayerProps) {
       attributes: true,
       attributeFilter: ['style', 'data-state'],
     });
-    // A cell easing to a new place moves under the glass every frame until it ends.
-    let running = 0;
+    // A cell easing to a new place moves under the glass every frame until it ends. Asked of the
+    // elements, not counted from their events: a copy taken away on its way tells no end.
     let frame = 0;
     const tick = () => {
-      frame = running > 0 ? requestAnimationFrame(tick) : 0;
+      const moving = el.getAnimations({ subtree: true }).some((a) => a.playState === 'running');
+      frame = moving ? requestAnimationFrame(tick) : 0;
       wake();
     };
     const start = () => {
-      running += 1;
       if (frame === 0) frame = requestAnimationFrame(tick);
     };
-    const stop = () => {
-      running = Math.max(0, running - 1);
-    };
     el.addEventListener('transitionrun', start);
-    el.addEventListener('transitionend', stop);
-    el.addEventListener('transitioncancel', stop);
     return () => {
       el.removeEventListener('scroll', wake, capture);
       observer.disconnect();
       el.removeEventListener('transitionrun', start);
-      el.removeEventListener('transitionend', stop);
-      el.removeEventListener('transitioncancel', stop);
       cancelAnimationFrame(frame);
     };
   }, [wake]);

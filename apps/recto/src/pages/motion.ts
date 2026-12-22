@@ -6,15 +6,21 @@
  *
  * - **Turn.** A rotated sheet turns from where it stood to its new shape on the flight's spring;
  *   its pixels turn with it (`Thumb`), so it never shows blank.
- * - **Appear.** A page that comes (a copy, an insert, an undone delete) fades in; a copy takes
- *   off from the page it copies and slides to its place, a page from elsewhere grows in place.
- * - **Leave.** A page that goes fades where it stood, as a still copy over the grid; a copy whose
- *   page stays goes back into it.
+ * - **Leave.** A page that goes is a leaf turned out of a book (DSN-151): it swings up on its left
+ *   edge, opaque to the end, until it stands on edge and is gone, without its number and its ring;
+ *   the pages after it wait until its place is nearly free, so no two sheets are ever seen through
+ *   each other. Several go together. A copy whose page stays fades back into it.
+ * - **Come.** A page from elsewhere (an undone delete, an insert) is turned in the reverse way, as
+ *   the others make room. A copy fades in and slides to its place from the page it copies.
+ * - **Wrap.** A page that goes over to another row goes on along its own, out at the end, and comes
+ *   in from the other end of the next, as words do when a line is set anew: the rows are one long
+ *   strip, on which the pages keep their order, so none crosses another (DSN-151). A page taken
+ *   past the others, as when a reorder is undone, goes straight to its place under them.
  * - **Lift and land.** A dragged page lifts from its place into the preview under the pointer,
  *   and on the drop (or a cancel) the page comes down from the preview into its cell.
  *
- * Under reduced motion nothing turns, slides or grows: the fades stay, short (app-core's
- * reduced fade), and a turned sheet fades in its new shape.
+ * Under reduced motion nothing turns or slides: a page goes and comes at once, a copy's fade stays,
+ * short (app-core's reduced fade), and a turned sheet fades in its new shape.
  */
 import { animateStyle, reducedMotion, solve, spring } from '@pdf-editor/app-core/motion';
 
@@ -24,10 +30,24 @@ import styles from './pages.module.css';
 
 /** A sheet's turn, a lift and a landing: the flight's critically damped spring. */
 const MOVE = spring(0.45);
-/** A page appearing or leaving: the flight's fade. */
+/** A copy appearing or going back: the flight's fade. */
 const FADE = spring(0.3);
-/** How small a page that appears in place starts, and a page that leaves ends. */
-const SHRUNK = 0.96;
+/**
+ * A leaf turned out of the book and back into it, ms: out, it picks up speed; in, it settles. The
+ * pages after it set off at `close`, which keeps the first of them just clear of the leaf's edge
+ * (their transition is 160 ms, quick first), and the whole takes no longer than a fade did. Of
+ * several leaves the later stand in the way of the pages after them, so these wait a little longer.
+ */
+const LEAF = {
+  out: { duration: 180, delay: 0, easing: 'cubic-bezier(0.35, 0, 0.8, 0.75)' },
+  in: { duration: 220, delay: 20, easing: 'cubic-bezier(0.2, 0.3, 0.3, 1)' },
+  close: 125,
+  closeSeveral: 160,
+  /** How far off the eye is, px: the edge that swings up grows by about a sixth. */
+  eye: 900,
+  /** The light it loses as it turns away. */
+  shade: 0.16,
+} as const;
 
 /** A box in some layer's own px. */
 export interface Box {
@@ -160,22 +180,16 @@ export function turn(
 }
 
 /**
- * A page that came into the grid: from `from` (a page it copies, offset in table px) it slides
- * to its cell on the cell's own transition and fades in; with no `from` it fades in and grows
- * where it stands.
+ * A copy that came into the grid: from the page it copies (`from`, its offset in table px) it
+ * slides to its cell on the cell's own transition and fades in.
  */
 export function appear(
   cell: HTMLElement,
-  sheet: HTMLElement | null,
-  from: { readonly dx: number; readonly dy: number } | null,
+  from: { readonly dx: number; readonly dy: number },
   started: Started,
 ): void {
   started(animateStyle(cell, 'opacity', 0, 1, { spring: FADE }));
-  if (from !== null) {
-    slideFrom(cell, from.dx, from.dy);
-  } else if (sheet !== null) {
-    started(animateStyle(sheet, 'transform', [0, 0, SHRUNK], [0, 0, 1], { spring: FADE }));
-  }
+  slideFrom(cell, from.dx, from.dy);
 }
 
 /**
@@ -191,24 +205,140 @@ function slideFrom(cell: HTMLElement, dx: number, dy: number): void {
   cell.style.transform = home;
 }
 
+/** The leaves now turning, by page: 0 lies in its place, 1 stands on edge. */
+const leaves = new Map<string, { animation: Animation; from: number; to: number }>();
+
 /**
- * A page that left the grid: a still copy of its cell (`gone`, already off the page) stands at
- * `at` in `layer` and fades, shrinking a little, or slides `into` the page it was a copy of.
+ * Turns the page's leaf on its left edge, out of the book (`to` 1) or into it (0); one that is
+ * turning the other way, by an undo or a redo on the way, is turned back from where it is.
  */
-export function leave(
-  gone: HTMLElement,
-  at: { readonly x: number; readonly y: number },
-  into: { readonly x: number; readonly y: number } | null,
+function turnLeaf(id: string, sheet: HTMLElement, to: 0 | 1, started: Started): Animation {
+  const was = leaves.get(id);
+  const done = was?.animation.effect?.getComputedTiming().progress ?? 1;
+  const from = was ? was.from + (was.to - was.from) * done : 1 - to;
+  was?.animation.cancel();
+  const at = (open: number): Keyframe => ({
+    transformOrigin: '0 50%',
+    transform: `perspective(${LEAF.eye}px) rotateY(${-90 * open}deg)`,
+    filter: `brightness(${1 - LEAF.shade * open})`,
+  });
+  const animation = sheet.animate([at(from), at(to)], {
+    ...(to === 1 ? LEAF.out : LEAF.in),
+    fill: to === 1 ? 'forwards' : 'backwards',
+  });
+  leaves.set(id, { animation, from, to });
+  started(animation);
+  const end = () => {
+    if (leaves.get(id)?.animation === animation) leaves.delete(id);
+  };
+  void animation.finished.then(end, end);
+  return animation;
+}
+
+/** A page from elsewhere is turned into its place; its number shows once it lies there. */
+export function comeIn(id: string, cell: HTMLElement, sheet: HTMLElement, started: Started): void {
+  if (reducedMotion()) return;
+  cell.dataset.landing = '';
+  const end = () => delete cell.dataset.landing;
+  void turnLeaf(id, sheet, 0, started).finished.then(end, end);
+}
+
+/** The still copies now going out at the end of a row, by page. */
+const wraps = new Map<string, HTMLElement>();
+
+/**
+ * Another document's page (`cell`), the same as one just taken off (`gone`), shows that one's
+ * picture until its own is drawn: it is simply there, with no white between.
+ */
+export function keepPicture(cell: HTMLElement, gone: HTMLElement): void {
+  const from = gone.querySelector('canvas');
+  const to = cell.querySelector('canvas');
+  if (!from || !to || from.width === 0) return;
+  to.width = from.width;
+  to.height = from.height;
+  to.getContext('2d')?.drawImage(from, 0, 0);
+  to.dataset.state = 'preview';
+}
+
+/** Where an element's transform draws it now. */
+function drawnAt(el: HTMLElement): { x: number; y: number } {
+  const { e, f } = new DOMMatrixReadOnly(getComputedStyle(el).transform);
+  return { x: e, y: f };
+}
+
+/**
+ * A page whose place `home` (table px) is now in another row: a still copy goes on from where the
+ * page is drawn, `by` px (left when negative), out at the grid's edge, while the cell comes in from
+ * the other edge, in step with the pages beside it. A page sent back on the way comes back from
+ * where that copy is. `scroll` is the grid's, before and now. Returns the copy.
+ */
+export function wrap(
+  id: string,
+  cell: HTMLElement,
+  home: { readonly x: number; readonly y: number },
+  by: number,
+  width: number,
+  scroll: { readonly was: number; readonly now: number },
   layer: HTMLElement,
-  started: Started,
-): void {
-  const copy = gone.cloneNode(true) as HTMLElement;
+): HTMLElement | undefined {
+  if (reducedMotion()) return undefined;
+  const at = drawnAt(cell);
+  const own = cell.offsetWidth;
+  const last = wraps.get(id);
+  const back = last && drawnAt(last);
+  last?.remove();
+  const { copy, end } = still(cell, { x: at.x, y: at.y - scroll.was }, layer);
+  wraps.set(id, copy);
+  copy.getBoundingClientRect();
+  copy.style.removeProperty('transition');
+  const out = by < 0 ? Math.min(at.x + by, -own) : Math.max(at.x + by, width);
+  copy.style.transform = `translate(${out}px, ${at.y - scroll.was}px)`;
+  const from =
+    back && Math.abs(back.y + scroll.now - home.y) < 1
+      ? back.x
+      : by < 0
+        ? Math.max(home.x - by, width)
+        : Math.min(home.x - by, -own);
+  slideFrom(cell, from - home.x, 0);
+  const done = () => {
+    end();
+    if (wraps.get(id) === copy) wraps.delete(id);
+  };
+  void Promise.all(copy.getAnimations().map((a) => a.finished)).then(done, done);
+  return copy;
+}
+
+/** A page taken past the others (a reorder undone) goes to its place under them. */
+export function passUnder(cell: HTMLElement): void {
+  const moves = cell.getAnimations();
+  if (moves.length === 0) return;
+  cell.style.zIndex = '-1';
+  const end = () => cell.style.removeProperty('z-index');
+  void Promise.all(moves.map((a) => a.finished)).then(end, end);
+}
+
+/** Holds a cell just sent to a new place until the `count` leaves turning now are out of its way. */
+export function waitForLeaves(cell: HTMLElement, count: number): void {
+  const delay = count > 1 ? LEAF.closeSeveral : LEAF.close;
+  for (const move of cell.getAnimations()) {
+    if (move instanceof CSSTransition && !Number(move.currentTime))
+      move.effect?.updateTiming({ delay });
+  }
+}
+
+/** A still copy of a cell, its pixels too, standing at `at` in `layer`; `end` takes it away. */
+function still(
+  cell: HTMLElement,
+  at: { readonly x: number; readonly y: number },
+  layer: HTMLElement,
+): { copy: HTMLElement; end: () => void } {
+  const copy = cell.cloneNode(true) as HTMLElement;
   quiet(copy);
   copy.inert = true;
   copy.style.pointerEvents = 'none';
   copy.style.transition = 'none';
   copy.style.transform = `translate(${at.x}px, ${at.y}px)`;
-  const pixels = copyPixels(gone.querySelector('canvas'));
+  const pixels = copyPixels(cell.querySelector('canvas'));
   const blank = copy.querySelector('canvas');
   let unregister: (() => void) | undefined;
   if (pixels && blank) {
@@ -218,24 +348,44 @@ export function leave(
     notePainted(pixels);
   }
   layer.append(copy);
+  return {
+    copy,
+    end: () => {
+      unregister?.();
+      copy.remove();
+    },
+  };
+}
+
+/**
+ * A page that left the grid: a still copy of its cell (`gone`, already off the page) stands at
+ * `at` in `layer` and is turned out, or slides `into` the page it was a copy of and fades.
+ */
+export function leave(
+  id: string,
+  gone: HTMLElement,
+  at: { readonly x: number; readonly y: number },
+  into: { readonly x: number; readonly y: number } | null,
+  layer: HTMLElement,
+  started: Started,
+): void {
+  if (into === null && reducedMotion()) return;
+  const { copy, end } = still(gone, at, layer);
+  const sheet = copy.querySelector<HTMLElement>(`.${styles.sheet}`);
+  if (into === null && sheet) {
+    copy.removeAttribute('aria-selected');
+    copy.querySelector(`.${styles.number}`)?.remove();
+    void turnLeaf(id, sheet, 1, started).finished.then(end, end);
+    return;
+  }
   const fade = animateStyle(copy, 'opacity', 1, 0, { spring: FADE, keep: true });
   started(fade);
   if (into !== null) {
     copy.getBoundingClientRect();
     copy.style.removeProperty('transition');
     copy.style.transform = `translate(${into.x}px, ${into.y}px)`;
-  } else {
-    const sheet = copy.querySelector<HTMLElement>(`.${styles.sheet}`);
-    if (sheet) {
-      started(
-        animateStyle(sheet, 'transform', [0, 0, 1], [0, 0, SHRUNK], { spring: FADE, keep: true }),
-      );
-    }
   }
-  void fade.finished.then(() => {
-    unregister?.();
-    copy.remove();
-  });
+  void fade.finished.then(end);
 }
 
 /**
