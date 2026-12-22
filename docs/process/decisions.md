@@ -261,13 +261,16 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-138](decisions/design.md) | Legible first: accent selection with a white icon, type 16 and 14, icons 22 with a 2 px line, the sky steps back behind a document | In force | 2026-12-22 |
 | [DSN-139](decisions/design.md) | A paragraph is laid out no wider than its column, as its wrapped neighbours show it | In force | 2026-12-22 |
 | [DSN-140](decisions/design.md) | The selection's puck can be held and slid to another choice; it chooses on release; one mechanism in the pieces | In force; its look corrected by DSN-143 | 2026-12-22 |
+| [DSN-141](decisions/design.md) | A phone has its own shell, the Pocket Edition: one bar of glass, one flow of pages at the screen's width | In force | 2026-12-22 |
 | [DSN-143](decisions/design.md) | The selection's puck opens into a drop of clear glass, pressed, slid or sent; the piece keeps still | In force; the look is for the owner to confirm; how it lands by DSN-151 | 2026-12-22 |
 | [DSN-144](decisions/design.md) | Find is never empty as it opens or closes; a word typed without its marks is found when it stands nowhere as typed | In force | 2026-12-22 |
 | [DSN-145](decisions/design.md) | Save is one body for Save, Saving and Saved, which it says only of a slow save | In force | 2026-12-22 |
 | [DSN-146](decisions/design.md) | A file taken off home and pages deleted offer their undo for 5 s; what was removed goes for good only when that ends | In force | 2026-12-22 |
 | [DSN-147](decisions/design.md) | A question dims the page and comes on its spring, 400 wide with equal answers; a wrong password shakes once | In force | 2026-12-22 |
 | [DSN-148](decisions/design.md) | Links land under the top bar; small things move by their middle; drags take a mark they are on; retyped text keeps style | In force | 2026-12-22 |
+| [DSN-149](decisions/design.md) | A changed document can leave the phone: Share stands last in the reading bar; shared or saved marks it as the desktop's download does | In force | 2026-12-22 |
 | [DSN-151](decisions/design.md) | A deleted page is turned out like a leaf before the gap closes, back in on undo; the glass drop lands sharp | In force; the look is for the owner to confirm | 2026-12-22 |
+| [DSN-152](decisions/design.md) | A rewritten paragraph keeps its first line's and later lines' edges and the wide space after a list marker | In force | 2026-12-22 |
 
 ## Motion
 

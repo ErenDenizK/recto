@@ -30,8 +30,8 @@ export function hasPdfHeader(bytes: Uint8Array): boolean {
 }
 
 /**
- * What the person is told about a file that did not open: a skipped password is no failure
- * (they chose it); the engine's own failure (`internal`: its worker or wasm did not start, or it
+ * What the person is told about a file that did not open: a skipped password or an opening given
+ * up is no failure (they chose it); the engine's own failure (`internal`: its worker or wasm did not start, or it
  * broke) is ours, not the file's; a file without a PDF header is "not a PDF"; anything else, a
  * damaged file.
  */
@@ -39,7 +39,7 @@ export async function failureOf(
   file: File,
   error: EngineFailure,
 ): Promise<OpenFailure | undefined> {
-  if (error.code === 'password-cancelled') return undefined;
+  if (error.code === 'password-cancelled' || error.code === 'aborted') return undefined;
   if (error.code === 'internal') return { kind: 'engine', file };
   if (error.code === 'corrupt' || error.code === 'read-failed') {
     try {
@@ -56,12 +56,21 @@ export async function failureOf(
  * Opens what the person picked or dropped. Files that are not PDFs by name or type are not
  * offered to the engine; the first failure is returned (the reader shows one message).
  */
-export async function openFiles(files: readonly File[]): Promise<OpenFailure | undefined> {
+export async function openFiles(
+  files: readonly File[],
+  /** Aborted when the person gives the opening up. */
+  signal?: AbortSignal,
+  /** The recent file they are opened for, which one that opens takes the place of. */
+  replaces?: string,
+): Promise<OpenFailure | undefined> {
   const pdfs = filterPdfFiles(files);
   const [first] = files;
   if (pdfs.length === 0)
     return first === undefined ? undefined : { kind: 'not-pdf', name: first.name };
-  const report = await openDocuments(pdfs);
+  const report = await openDocuments(pdfs, {
+    signal,
+    ...(replaces === undefined ? {} : { replaces }),
+  });
   for (const skipped of report.skipped) {
     const file = pdfs.find((candidate) => candidate.name === skipped.name);
     const failure =
@@ -79,9 +88,9 @@ export function sampleUrl(): string {
 }
 
 /** Opens a fresh copy of the sample. */
-export async function openTheSample(): Promise<OpenFailure | undefined> {
-  const opened = await openSample(sampleUrl(), getLocale());
-  if (opened.ok) return undefined;
+export async function openTheSample(signal?: AbortSignal): Promise<OpenFailure | undefined> {
+  const opened = await openSample(sampleUrl(), getLocale(), signal);
+  if (opened.ok || signal?.aborted === true) return undefined;
   if (opened.reason === 'open-failed' && opened.error.code === 'internal')
     return { kind: 'engine', file: undefined };
   return { kind: 'sample' };

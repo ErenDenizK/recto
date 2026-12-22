@@ -229,6 +229,44 @@ describe('createZoomController', () => {
     expect(landing).toEqual(at(200, 500));
   });
 
+  it('springs back to fit page where there is no grid to open', async () => {
+    const { host } = fakeHost();
+    const { enterGrid: _none, ...bare } = host;
+    const controller = createZoomController({
+      ...bare,
+      bounds: () => ({ ...BOUNDS, zoom: 0.6 }),
+    });
+    controller.start(at(300, 300), true);
+    controller.change(0.6, at(300, 300));
+    controller.end(0.6, 0, at(300, 300));
+    await vi.waitFor(() => expect(host.commit).toHaveBeenCalledTimes(1));
+    expect(host.commit.mock.calls[0]?.[0]).toEqual({ zoom: 0.6, fit: 'page' });
+    expect(controller.busy).toBe(false);
+  });
+
+  it('glides a point of the layer to where it is asked, at the zoom asked', async () => {
+    const { host, transforms, controller } = fakeHost();
+    controller.glideTo({ zoom: 2.4, fit: null }, at(200, 500), at(150, 320));
+    expect(host.prepare).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(host.commit).toHaveBeenCalledTimes(1));
+    expect(host.commit).toHaveBeenCalledWith({ zoom: 2.4, fit: null }, at(200, 500), at(150, 320));
+    expect(shownAt(transforms.at(-1), at(200, 500)).x).toBeCloseTo(150, 6);
+    expect(transforms.at(-1)?.scale).toBeCloseTo(2, 6);
+  });
+
+  it('a glide asked for during another turns it, and commits once', async () => {
+    const { host, transforms, controller } = fakeHost();
+    expect(controller.heading).toBeUndefined();
+    controller.glideTo({ zoom: 2.4, fit: null }, at(200, 500), at(150, 320));
+    await vi.waitFor(() => expect(transforms.length).toBeGreaterThan(2));
+    controller.glideTo({ zoom: 1.8, fit: null }, at(260, 700), at(150, 320));
+    expect(controller.heading).toEqual({ zoom: 1.8, fit: null });
+    await vi.waitFor(() => expect(host.commit).toHaveBeenCalledTimes(1));
+    expect(host.commit).toHaveBeenCalledWith({ zoom: 1.8, fit: null }, at(260, 700), at(150, 320));
+    expect(host.prepare).toHaveBeenCalledTimes(1);
+    expect(shownAt(transforms.at(-1), at(260, 700)).x).toBeCloseTo(150, 6);
+  });
+
   it('a pinch grabs a settle where it is', () => {
     const { host, transforms, controller } = fakeHost();
     controller.smartZoom(at(200, 500));

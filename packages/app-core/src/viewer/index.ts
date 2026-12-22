@@ -7,6 +7,7 @@
  * - `view-store.ts`: `viewStore`, the page view's zoom, fit, page and scroll requests.
  * - `geometry.ts`, `page-frame.ts`: PDF user space ⇄ the CSS px of a shown page.
  * - `text-model.ts`, `text-spans.ts`, `copy-pulse.ts`: the text layer's lines and copy.
+ * - `text-column.ts`: the column of text under a point, for a double tap.
  * - `zoom-controller.ts`: pinch, notch and double-tap zoom on one transformed layer.
  * - `navigation.ts`: page moves, Go to page, the remembered page.
  * - `jump.ts`, `jump-landed.ts`, `jump-prefetch.ts`: the page view's eased jumps.
@@ -132,6 +133,7 @@ export {
   whenPenUp,
 } from './read-controller';
 export { type DocumentReader, documentReader, setDocumentReader } from './reader';
+export { textColumn } from './text-column';
 export {
   assembleCopyText,
   assignRows,
