@@ -19,6 +19,13 @@
   color: var(--ink);
   cursor: text;
 }
+/* In find's row it takes the room the controls leave, also while the piece grows (DSN-144): never
+   less than its magnifier, which the body's edge uncovers. */
+.fills {
+  flex: 1 1 0;
+  min-width: var(--C);
+  overflow: hidden;
+}
 /* Its focus ring inside its edge, as the password field's. */
 .field:focus-within {
   box-shadow: inset 0 0 0 2px var(--accent-mid);
@@ -67,6 +74,37 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/*
+ * The two rows of the top right piece as they cross (Crossing.tsx, DSN-144): `.body` lies on the
+ * piece's body as large as it is in this frame, and each row stands at its right end, which the
+ * piece keeps, so what is there does not move while the field grows out to the left.
+ */
+.body {
+  position: absolute;
+  inset: 0 var(--inset, 0);
+  border-radius: calc(var(--T) / 2);
+}
+.body[data-crossing] {
+  overflow: clip;
+}
+.row {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--gap-in);
+  padding: var(--pad);
+}
+/* The ring inside the control's edge, as the field's: outside, it would lie on the body's own edge,
+   and be cut by it while the body moves. */
+.row button:focus-visible {
+  outline-offset: -2px;
+}
+.row[aria-hidden] {
+  pointer-events: none;
 }
 
 /*
