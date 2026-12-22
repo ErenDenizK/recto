@@ -3,9 +3,12 @@
  * mode is left board a flight (`board`): where each stands and a copy of its pixels. The mode
  * that comes lands them (`land`) once its own pages are laid out: each page that is in view in
  * both travels from where it stood to its new place, on a critically damped spring, the nearest
- * to the page being read first; the new mode's other pages in view appear round them in the same
- * order, and the old mode's pages that have no place in view fade where they stood. The ground and
- * the frame's pieces stand still; nothing zooms the stage and no screen cross-fades into another.
+ * to the page being read first. The other pages of the pages mode are a deck under that page
+ * (DSN-132): they come out from beneath it, at its size, each to its place in the grid, and on the
+ * way back they gather beneath it. The deck is the grid's own sheets, or the copies left of them,
+ * moved by one transform each on the flights' spring, so it costs no picture and no layout. The
+ * ground and the frame's pieces stand still; nothing zooms the stage and no screen cross-fades
+ * into another.
  *
  * A page in flight is a copy laid in the stage's flight layer (`[data-flight]`, over both modes,
  * under the glass): it shows the pixels the page showed, scaled, while its own sheet waits hidden
@@ -33,10 +36,38 @@ const FADE = spring(0.3);
 /** Each page of distance from the page being read waits this long, up to `STEPS` of them. */
 const STEP = 0.024;
 const STEPS = 8;
-/** How small a page that appears starts. */
+/** How small a page that appears starts, when the page being read is not there to come from. */
 const SHRUNK = 0.96;
 /** A landed copy waits at most this long for its sheet's own pixels. */
 const WAIT_MS = 1500;
+/** A gathering deck starts to fade this long after it sets off, so it is seen to gather. */
+const GATHER = 0.2;
+/** The deck's nearest pages are whole from the start; the rest fade in. */
+const WHOLE = 4;
+/** A number shows once its page is nearly at its place. */
+const NUMBER = 0.2;
+/** Pages dealt one by one leave this far apart, all of them within `DEAL`. */
+const TICK = 0.05;
+const DEAL = 0.45;
+/** Dealt from the deck, the first page leaves once the deck is nearly at its place. */
+const SETTLE = 0.16;
+/** The reading column's gap as a share of a page's height, for a page that is not laid out. */
+const GAP = 0.036;
+/** A page past the screen's edge waits at most this share of its height beyond it. */
+const BEYOND = 0.12;
+
+/**
+ * How the pages that are not in view while reading come to the grid, to be chosen by the owner
+ * (DSN-132): from their own places in the reading column, or from a deck under the page being
+ * read; all at once, or one after another.
+ */
+export const WAYS = ['place', 'place-ticks', 'deck', 'deck-ticks'] as const;
+export type Way = (typeof WAYS)[number];
+let way: Way = 'place-ticks';
+export const chosenWay = () => way;
+export function chooseWay(next: Way): void {
+  way = next;
+}
 
 type Mode = 'read' | 'pages';
 
@@ -79,6 +110,34 @@ const meets = (a: Box, b: Box) =>
   a.left + a.width > b.left &&
   a.top < b.top + b.height &&
   a.top + a.height > b.top;
+
+/**
+ * The transform that lays a page standing at `at` under one at `deck`: centred on it, and inside
+ * it whichever way it is turned, so nothing of the deck shows round the page on top.
+ */
+function under(at: Box, deck: Box): readonly number[] {
+  return [
+    deck.left + deck.width / 2 - (at.left + at.width / 2),
+    deck.top + deck.height / 2 - (at.top + at.height / 2),
+    Math.min(deck.width / at.width, deck.height / at.height),
+  ];
+}
+
+/**
+ * The transform that lays a page standing at `at` where it is in the reading column: `steps`
+ * pages below (or above) the page read at `read`, at its size. One far off the screen waits just
+ * past the edge of `view`, so every page comes in at a speed the eye can follow.
+ */
+function inColumn(at: Box, read: Box, steps: number, view: Box): readonly number[] {
+  const scale = read.width / at.width;
+  const height = at.height * scale;
+  const top = read.top + steps * read.height * (1 + GAP);
+  const kept = Math.min(
+    Math.max(top, view.top - height * (1 + BEYOND)),
+    view.top + view.height + height * BEYOND,
+  );
+  return under(at, { left: read.left, top: kept, width: read.width, height });
+}
 
 /** A copy of a canvas's pixels; none for an empty one. */
 export function copyPixels(from: HTMLCanvasElement | null | undefined): HTMLCanvasElement | null {
@@ -228,9 +287,11 @@ export function land(
     });
   };
 
-  // The grid's cells left behind fade where they stood, under the pages that fly on.
+  // The grid's cells left behind gather under the page being read, under the pages that fly on.
   const left = [...b.seats].filter(([, seat]) => seat.cell !== null);
-  if (left.length > 0) leaveCells(left, pages, layer, local, started);
+  const top = pages.get(b.focus)?.sheet;
+  const deck = top === undefined ? null : local(boxOf(top));
+  if (left.length > 0) leaveCells(left, pages, b.focus, deck, local(origin), layer, local, started);
   // Farthest first, so the page being read flies over the rest.
   const order = [...b.seats.keys()].sort((a, c) => Math.abs(c - b.focus) - Math.abs(a - b.focus));
   for (const index of order) {
@@ -239,51 +300,118 @@ export function land(
     if (seat !== undefined && at !== undefined)
       fly(index, seat, at, layer, local, wait(index), started);
   }
-  // The arriving mode's other pages in view appear where they stand.
-  for (const [index, at] of pages) {
-    if (b.seats.has(index) || at.cell === undefined) continue;
-    const delay = wait(index);
-    started(animateStyle(at.cell, 'opacity', 0, 1, { spring: FADE, delay }));
-    started(
-      animateStyle(at.sheet, 'transform', [0, 0, SHRUNK], [0, 0, 1], { spring: FADE, delay }),
-    );
-  }
+  // The arriving mode's other pages in view come from their own places in the reading column, or
+  // from under the page being read; without that page they appear where they stand.
+  const read = b.seats.get(b.focus);
+  const landing = pages.get(b.focus)?.sheet;
+  const from = read === undefined ? null : local(read.rect);
+  const others = [...pages].filter(([index, at]) => !b.seats.has(index) && at.cell !== undefined);
+  others.sort(([a], [c]) => Math.abs(a - b.focus) - Math.abs(c - b.focus) || a - c);
+  const step = way.endsWith('ticks') ? Math.min(TICK, DEAL / Math.max(1, others.length)) : 0;
+  others.forEach(([index, at], nth) => {
+    const { cell, sheet } = at;
+    if (cell === undefined) return;
+    if (from === null) {
+      const delay = wait(index);
+      started(animateStyle(cell, 'opacity', 0, 1, { spring: FADE, delay }));
+      started(animateStyle(sheet, 'transform', [0, 0, SHRUNK], [0, 0, 1], { spring: FADE, delay }));
+      return;
+    }
+    const own = local(boxOf(sheet));
+    const depth = Math.abs(index - b.focus);
+    let delay = nth * step;
+    let start: readonly number[];
+    if (way === 'place' || way === 'place-ticks') {
+      start = inColumn(own, from, index - b.focus, local(origin));
+    } else if (way === 'deck' || landing === undefined) {
+      start = under(own, from);
+      if (depth > WHOLE) started(animateStyle(cell, 'opacity', 0, 1, { spring: FADE, delay }));
+    } else {
+      // The deck has shrunk with the page on it: the rest are dealt from where it lands.
+      delay += SETTLE;
+      start = under(own, local(boxOf(landing)));
+      started(animateStyle(cell, 'opacity', 0, 1, { spring: spring(0.08), delay }));
+    }
+    cell.style.zIndex = String(-depth);
+    sheet.setAttribute('data-moving', '');
+    const move = animateStyle(sheet, 'transform', start, [0, 0, 1], { spring: FLY, delay });
+    started(move);
+    if (at.number) {
+      const after = delay + NUMBER;
+      started(animateStyle(at.number, 'opacity', 0, 1, { spring: FADE, delay: after }));
+    }
+    void move.finished.then(() => {
+      cell.style.removeProperty('z-index');
+      sheet.removeAttribute('data-moving');
+    });
+  });
   wake();
 }
 
 /**
- * The grid's cells left behind fade where they stood, as one layer and in one animation: a
- * screenful of cells costs one motion, not two each. A cell whose page flies on leaves only its
- * number.
+ * The grid's cells left behind gather under the page being read, which lands at `deck`, and fade
+ * as one layer on the way; with no such page in view they fade where they stood. A cell whose
+ * page flies on leaves only its number.
  */
 function leaveCells(
   seats: readonly (readonly [number, Seat])[],
   pages: ReadonlyMap<number, Arrival>,
+  focus: number,
+  deck: Box | null,
+  view: Box,
   layer: HTMLElement,
   local: (r: Box) => Box,
   started: (motion: Motion | Motion<readonly number[]>) => void,
 ): void {
   const group = document.createElement('div');
   group.className = styles.left ?? '';
-  for (const [index, seat] of seats) {
-    if (seat.cell === null) continue;
-    const { copy, rect } = seat.cell;
+  if (deck !== null) group.setAttribute('data-gathering', '');
+  const leaving = seats.filter(([index]) => !pages.has(index)).length;
+  const step = way.endsWith('ticks') ? Math.min(TICK, DEAL / Math.max(1, leaving)) / 2 : 0;
+  // The page on top takes the deck with it from its own cell, when the deck was dealt from there.
+  const seat = seats.find(([index]) => index === focus)?.[1];
+  const home = way === 'deck-ticks' && seat !== undefined ? local(seat.rect) : deck;
+  const moves: Promise<unknown>[] = [];
+  for (const [index, { cell, rect: at }] of seats) {
+    if (cell === null) continue;
+    const { copy, rect } = cell;
     const r = local(rect);
     copy.style.transform = `translate(${r.left}px, ${r.top}px)`;
     copy.style.transition = 'none';
     const sheet = copy.querySelector<HTMLElement>(`.${styles.sheet}`);
-    if (pages.has(index) && sheet) sheet.style.visibility = 'hidden';
     group.append(copy);
+    if (sheet === null) continue;
+    if (pages.has(index)) sheet.style.visibility = 'hidden';
+    else if (deck !== null && home !== null) {
+      copy.removeAttribute('aria-selected');
+      const depth = Math.abs(index - focus);
+      copy.style.zIndex = String(-depth);
+      sheet.setAttribute('data-moving', '');
+      const to = way.startsWith('place')
+        ? inColumn(local(at), deck, index - focus, view)
+        : under(local(at), home);
+      // The farthest leave first, so the nearest are the last to be seen beside the page read.
+      const delay = Math.max(0, leaving - depth) * step;
+      const options = { spring: FLY, delay, keep: true } as const;
+      const move = animateStyle(sheet, 'transform', [0, 0, 1], to, options);
+      started(move);
+      moves.push(move.finished);
+    }
   }
   layer.prepend(group);
-  const fade = animateStyle(group, 'opacity', 1, 0, { spring: FADE, keep: true });
-  started(fade);
+  // Pages that go back to the reading column leave the screen by themselves; the rest fade.
+  if (deck === null || !way.startsWith('place')) {
+    const delay = deck === null ? 0 : GATHER;
+    const fade = animateStyle(group, 'opacity', 1, 0, { spring: FADE, delay, keep: true });
+    started(fade);
+    moves.push(fade.finished);
+  }
   const stop = () => {
     running.delete(stop);
     group.remove();
   };
   running.add(stop);
-  void fade.finished.then(stop);
+  void Promise.allSettled(moves).then(stop);
 }
 
 /** One page's flight from its seat to its sheet; the sheet shows once the copy has landed. */

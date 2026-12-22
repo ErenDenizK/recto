@@ -36,6 +36,9 @@
 
 .sizer {
   position: relative;
+  /* Never shorter than the grid, so the deck its pages come out of is not cut (flight.ts). */
+  min-block-size: 100%;
+  isolation: isolate;
   overflow: clip;
 }
 
@@ -71,12 +74,19 @@
   outline-offset: 8px;
   transition:
     transform var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease),
     outline-color var(--dur) var(--ease),
     outline-offset var(--dur) var(--ease);
 }
 .cell[aria-selected='true'] .sheet {
   outline-color: var(--pages-ring);
   outline-offset: 4px;
+}
+/* On its way to its place or from it (flight.ts): an edge, and no shadow until it lies down. A
+   wide shadow is drawn anew at every size it passes; it cost half the frames. */
+.sheet[data-moving] {
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.14);
+  transition: none;
 }
 /* A held finger has lifted the page. */
 .cell[data-lifted] .sheet {
@@ -174,10 +184,20 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The grid's cells left behind as the reader comes, fading together (DSN-119). */
+/* The grid's cells left behind as the reader comes, gathering under the page being read and
+   fading together (DSN-119, DSN-132). Their numbers go first: a number has no page to ride on. */
 .left {
   position: absolute;
   inset: 0;
+  isolation: isolate;
+}
+.left[data-gathering] .number {
+  animation: number-gone var(--pop-out) var(--ease) forwards;
+}
+@keyframes number-gone {
+  to {
+    opacity: 0;
+  }
 }
 
 /* A page in flight between reading and this mode (flight.ts, DSN-119): its pixels on paper,
