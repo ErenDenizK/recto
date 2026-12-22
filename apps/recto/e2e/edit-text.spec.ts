@@ -309,6 +309,123 @@ test('a heading takes Turkish letters, commits, undoes, redoes and stays', async
   await expect(heading(page)).toHaveAccessibleName('Edit text: Working with PDF Fixtures ğşıİ');
 });
 
+/** A frame of typing: the preview over the page, in device px, and the right edge of what is open. */
+interface TypedFrame {
+  /** The preview's bitmap less the room it is laid in, and its place on the page. */
+  readonly size: readonly [number, number];
+  readonly place: readonly [number, number];
+  readonly right: number;
+}
+
+test('a dictionary entry keeps to its column in every frame typed, drawn pixel on pixel (DSN-139)', async ({
+  page,
+}) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Open the sample' }).click();
+  await expect(page.locator('[data-page-index="0"] canvas[data-layer="page"]')).toHaveAttribute(
+    'data-state',
+    'rendered',
+    { timeout: 30_000 },
+  );
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const viewport = page.locator('[data-reader-viewport]');
+  const zoom = async () => Number(await viewport.getAttribute('data-zoom'));
+  const entry = page.getByRole('button', { name: /^Edit text: dord \(/ });
+  const sheet = page.locator('[data-page-index="3"]');
+
+  // 100 %, a fractional zoom, and 200 % or the step after it.
+  for (const least of [1, 1.2, 2]) {
+    while ((await zoom()) < least) {
+      const was = await zoom();
+      await page.keyboard.press('Control+=');
+      await expect.poll(zoom).toBeGreaterThan(was);
+    }
+    // The fourth page comes into the document as the reader nears it.
+    await expect
+      .poll(async () => {
+        if ((await sheet.count()) === 0) await viewport.evaluate((el) => el.scrollBy(0, 400));
+        return sheet.count();
+      })
+      .toBe(1);
+    await expect(entry).toBeAttached({ timeout: 30_000 });
+    await entry.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await expect(sheet.locator('canvas[data-layer="page"]')).toHaveAttribute(
+      'data-state',
+      'rendered',
+      { timeout: 30_000 },
+    );
+    // Its first word, once the page holds still.
+    const word = { x: 16, y: 10 };
+    await entry.click({ position: word });
+    await expect(page.locator('[data-edit-field]')).toBeFocused({ timeout: 20_000 });
+    await editor(page).dblclick({ position: word });
+
+    await page.evaluate(() => {
+      const w = window as unknown as { __typed: TypedFrame[]; __typing: boolean };
+      w.__typed = [];
+      w.__typing = true;
+      const read = () => {
+        const preview = document.querySelector<HTMLCanvasElement>('[data-edit-preview]');
+        const editor = document.querySelector('[data-edit-editor]');
+        // Not laid yet: nothing of it is seen.
+        if (preview && !preview.hidden && editor) {
+          const under = document
+            .querySelector('[data-page-index="3"] canvas[data-layer="page"]')
+            ?.getBoundingClientRect();
+          const r = preview.getBoundingClientRect();
+          w.__typed.push({
+            size: [r.width - preview.width, r.height - preview.height],
+            place: [r.left - (under?.left ?? NaN), r.top - (under?.top ?? NaN)],
+            right: Math.max(r.right, editor.getBoundingClientRect().right),
+          });
+        }
+      };
+      const frame = () => {
+        read();
+        if (w.__typing) requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+      // As a new bitmap is drawn, too: a frame may be shown right after it.
+      const preview = document.querySelector('[data-edit-preview]');
+      if (preview) new MutationObserver(read).observe(preview, { attributeFilter: ['width'] });
+    });
+    const preview = page.locator('[data-edit-preview]');
+    const height = () => preview.evaluate((el: HTMLCanvasElement) => el.height);
+    await page.keyboard.type('D o', { delay: 60 });
+    await expect(preview).toBeVisible();
+    // Then a line more than there were: the preview grows.
+    const was = await height();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await expect.poll(height).toBeGreaterThan(was);
+
+    const { frames, next } = await page.evaluate(() => {
+      const w = window as unknown as { __typed: TypedFrame[]; __typing: boolean };
+      w.__typing = false;
+      // Where the next column starts: its paragraph is the nearest one right of the entry.
+      const lefts = [...document.querySelectorAll('[data-edit-layer="3"] [data-edit-target]')]
+        .map((el) => el.getBoundingClientRect())
+        .map((r) => r.left);
+      const own = document.querySelector('[data-edit-editor]')?.getBoundingClientRect().left ?? NaN;
+      const page = document.querySelector('[data-page-index="3"]')?.getBoundingClientRect();
+      const quarter = (page?.width ?? NaN) / 4;
+      return { frames: w.__typed, next: Math.min(...lefts.filter((x) => x > own + quarter)) };
+    });
+    expect(Math.max(...frames.map((f) => f.right))).toBeLessThan(next);
+    const off = frames
+      .flatMap((f) => [...f.size, ...f.place.map((v) => v - Math.round(v))])
+      .map(Math.abs);
+    // A layout px is 1/64 of one.
+    expect(Math.max(...off)).toBeLessThanOrEqual(1 / 32);
+
+    // Taken back: the entry as it was, for the next zoom.
+    for (let i = 0; i < 5; i++) await page.keyboard.press('Backspace');
+    await page.keyboard.type('dord');
+    await page.keyboard.press('Escape');
+    await committed(page);
+  }
+});
+
 test('a press right after redo opens the paragraph, as redone, at once', async ({ page }) => {
   await openFixture(page);
   await page.getByRole('button', { name: 'Edit', exact: true }).click();

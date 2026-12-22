@@ -41,6 +41,7 @@ import type { TextEditPages } from './pages';
 import {
   type CaretLine,
   caretLines,
+  columnRight,
   initialState,
   type LayoutFunctions,
   moveTo,
@@ -203,14 +204,17 @@ export async function openParagraphSession(
   revision: number,
   at: { readonly caret: number } | { readonly point: { readonly x: number; readonly y: number } },
 ): Promise<ParagraphOpen> {
-  const [analysis, fns] = await Promise.all([
+  const [analysis, fns, blocks] = await Promise.all([
     pages.paragraphLayout(block.ref, revision),
     pages.engine.paragraphLayout(),
+    pages.pageParagraphs(block.ref.source, block.ref.pageIndex),
   ]);
   if (analysis.refusal) return { ok: false, refusal: analysis.refusal };
+  const { measure } = analysis.input;
+  const right = columnRight(block, blocks, measure.right);
   const setup: ParagraphSetup = {
     block,
-    input: analysis.input,
+    input: { ...analysis.input, measure: { ...measure, right } },
     paragraphGap: analysis.paragraphGap,
     gapBelow: analysis.gapBelow,
     pageRoom: analysis.pageRoom,

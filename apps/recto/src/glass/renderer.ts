@@ -479,8 +479,9 @@ export class GlassRenderer {
     const boxes = new Float32Array(MAX_PAGES * 4);
     const infos = new Float32Array(MAX_PAGES * 2);
     under.forEach((page, i) => {
-      const tex = this.texture(page);
+      // Its unit first: an upload binds on the active one, and would take the page's before it.
       gl.activeTexture(gl.TEXTURE0 + i);
+      const tex = this.texture(page);
       gl.bindTexture(gl.TEXTURE_2D, tex?.tex ?? this.blank);
       boxes.set([page.box.x, page.box.y, page.box.w, page.box.h], i * 4);
       infos.set([tex ? tex.width / Math.max(page.box.w, 1) : 1, tex ? 1 : 0], i * 2);

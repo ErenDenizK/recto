@@ -51,7 +51,7 @@ import type { Rect, SourceId } from '@pdf-editor/document-model';
 import { substituteScale } from '../fonts/substitutes';
 import type { RawAccess } from '../pdfium/host/hosted-engine';
 import type { RawDocContext, RawPageContext } from '../pdfium/host/doc-context';
-import { type PageGeometry, userToDeviceRect } from '../pdfium/coords';
+import { deviceToUserRect, type PageGeometry, userToDeviceRect } from '../pdfium/coords';
 import type {
   LayoutLine,
   OverflowDecision,
@@ -730,12 +730,16 @@ function geometryOf(raw: RawText, pagePtr: number): PageGeometry {
   };
 }
 
+/** A rectangle of a page's rendering, whole device px from its top-left. */
+interface PixelArea {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+}
+
 /** Device pixel rectangle of a user-space rect at `scale` (outward rounded). */
-function devicePixels(
-  g: PageGeometry,
-  rect: Rect,
-  scale: number,
-): { x0: number; y0: number; x1: number; y1: number } {
+function devicePixels(g: PageGeometry, rect: Rect, scale: number): PixelArea {
   const d = userToDeviceRect(g, rect);
   return {
     x0: Math.floor(d.origin.x * scale),
@@ -746,14 +750,39 @@ function devicePixels(
 }
 
 /**
- * The page (or `clip`, user space) rendered at `scale` as `renderPage` orients it (the
+ * The pixels of the page a preview of `rect` shows at `scale`, never past the page, and the same
+ * area in user space: what is drawn there lies pixel on pixel over the page's own rendering.
+ */
+function previewArea(
+  raw: RawText,
+  pagePtr: number,
+  rect: Rect,
+  scale: number,
+): { readonly pixels: PixelArea; readonly clip: Rect } {
+  const g = geometryOf(raw, pagePtr);
+  const d = devicePixels(g, rect, scale);
+  const x0 = Math.max(0, d.x0);
+  const y0 = Math.max(0, d.y0);
+  const x1 = Math.min(Math.round(g.displayWidth * scale), d.x1);
+  const y1 = Math.min(Math.round(g.displayHeight * scale), d.y1);
+  return {
+    pixels: { x0, y0, x1, y1 },
+    clip: deviceToUserRect(g, {
+      origin: { x: x0 / scale, y: y0 / scale },
+      size: { width: (x1 - x0) / scale, height: (y1 - y0) / scale },
+    }),
+  };
+}
+
+/**
+ * The page (or `pixels` of it) rendered at `scale` as `renderPage` orients it (the
  * page's /Rotate applied), on white, RGBA.
  */
 export function renderArea(
   raw: RawText,
   pagePtr: number,
   scale: number,
-  clip?: Rect,
+  pixels?: PixelArea,
   annotations = false,
 ): RgbaImage {
   const { m, mem } = raw;
@@ -764,7 +793,7 @@ export function renderArea(
     x1: Math.round(g.displayWidth * scale),
     y1: Math.round(g.displayHeight * scale),
   };
-  const area = clip ? devicePixels(g, clip, scale) : full;
+  const area = pixels ?? full;
   const width = Math.max(1, area.x1 - area.x0);
   const height = Math.max(1, area.y1 - area.y0);
   const stride = width * 4;
@@ -1249,6 +1278,8 @@ interface Written {
 interface Outcome {
   readonly result: ParagraphEditResult;
   readonly image?: RgbaImage;
+  /** The area `image` shows, user space. */
+  readonly clip?: Rect;
 }
 
 /** `applyParagraphEdit`, its dry run and `analyzeParagraphLayout` inside raw tasks. */
@@ -1613,7 +1644,7 @@ export class ParagraphWriter {
       if (misplaced) {
         throw textEditError('verification-failed', `Paragraph check failed: ${misplaced}`);
       }
-      let image: RgbaImage | undefined;
+      let preview: { readonly image: RgbaImage; readonly clip: Rect } | undefined;
       // An edit that changes nothing (the same text) writes nothing.
       const changes = plan.placements.length > 0 || plan.removed.length > 0 || plan.moved.size > 0;
       if (commit && changes) {
@@ -1622,7 +1653,10 @@ export class ParagraphWriter {
           throw new Error('FPDFPage_GenerateContent failed');
       } else if (previewScale !== undefined) {
         applyAnnotationMoves(raw, pagePtr, moves);
-        image = renderArea(raw, pagePtr, previewScale, extent, true);
+        // All the edit may change is shown, the same margin the check allows: old ink reaches past
+        // its glyph boxes, and what the preview left out stayed on the page beside it.
+        const { pixels, clip } = previewArea(raw, pagePtr, allowed, previewScale);
+        preview = { image: renderArea(raw, pagePtr, previewScale, pixels, true), clip };
       }
 
       const substitutions = layout.substituted.map((s) => {
@@ -1656,7 +1690,7 @@ export class ParagraphWriter {
         verification: report,
         box: extent,
       };
-      return { result, ...(image ? { image } : {}) };
+      return { result, ...preview };
     } finally {
       // Committed: the cached page is stale. Not committed: closing it drops every change.
       access.dropPageCache(target.pageIndex);
