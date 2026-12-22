@@ -419,8 +419,9 @@ test('the rail’s selection is never empty while it moves to the next tool', as
   await page.evaluate(() => {
     interface Frame {
       t: number;
-      disc: number;
+      fill: boolean;
       lit: number | null;
+      drop: string | null;
     }
     const w = window as unknown as { __frames: Frame[]; __on: boolean };
     w.__frames = [];
@@ -451,7 +452,23 @@ test('the rail’s selection is never empty while it moves to the next tool', as
       }
       return dot / len;
     };
-    const frame = (t: number) => {
+    /** The drop as painted: whether it is whole in its middle, and how far it is off the puck. */
+    const dropAt = (x: number, y: number) => {
+      const canvas = rail.querySelector<HTMLCanvasElement>(':scope > canvas');
+      if (!canvas) return null;
+      const r = canvas.getBoundingClientRect();
+      const k = canvas.width / Math.max(r.width, 1);
+      const alpha = canvas
+        .getContext('2d')
+        ?.getImageData(Math.round((x - r.x) * k), Math.round((y - r.y) * k), 1, 1).data[3];
+      return alpha === 255 && getComputedStyle(canvas).visibility === 'visible' ? 'whole' : 'empty';
+    };
+    // Read once a frame's callbacks have all run, before it is painted: what the frame shows.
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;visibility:hidden;height:1px';
+    document.body.append(probe);
+    new ResizeObserver(() => read(performance.now())).observe(probe);
+    const read = (t: number) => {
       const puck = rail.querySelector(':scope > [data-puck]') as HTMLElement;
       const p = puck.getBoundingClientRect();
       const disc = p.y + p.height / 2;
@@ -464,7 +481,15 @@ test('the rail’s selection is never empty while it moves to the next tool', as
             .color.match(/[\d.]+/g)
             ?.map(Number)
         : null;
-      w.__frames.push({ t, disc, lit: colour ? shade(colour) : null });
+      w.__frames.push({
+        t,
+        fill: getComputedStyle(puck).backgroundColor !== 'rgba(0, 0, 0, 0)',
+        lit: colour ? shade(colour) : null,
+        drop: dropAt(p.x + p.width / 2, disc),
+      });
+    };
+    const frame = () => {
+      probe.style.width = probe.style.width === '1px' ? '2px' : '1px';
       if (w.__on) requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
@@ -477,24 +502,21 @@ test('the rail’s selection is never empty while it moves to the next tool', as
   await still(page);
   const frames = await page.evaluate(() => {
     const w = window as unknown as {
-      __frames: { t: number; disc: number; lit: number | null }[];
+      __frames: { t: number; fill: boolean; lit: number | null; drop: string | null }[];
       __on: boolean;
     };
     w.__on = false;
     return w.__frames;
   });
   expect(frames.length).toBeGreaterThan(4);
-  // In every frame the fill is on its way (moving faster than 20 px/s) or under a lit control.
-  for (let i = 1; i < frames.length; i++) {
-    const a = frames[i - 1];
-    const b = frames[i];
-    if (!a || !b) continue;
-    const speed = Math.abs(b.disc - a.disc) / Math.max((b.t - a.t) / 1000, 1e-3);
-    expect(
-      speed > 20 || (b.lit ?? 0) >= 0.5,
-      `frame at ${Math.round(b.t - (frames[0]?.t ?? 0))} ms: speed ${Math.round(speed)}, lit ${b.lit}`,
-    ).toBe(true);
-  }
+  // In every frame either the drop is there, whole, or the fill is, under a lit control (DSN-143);
+  // and the drop was seen on its way.
+  const lost = frames.filter(
+    (f) => f.drop !== 'whole' && !(f.drop === null && f.fill && (f.lit ?? 0) >= 0.5),
+  );
+  expect(lost).toEqual([]);
+  expect(frames.some((f) => f.drop === 'whole')).toBe(true);
+  expect(frames.at(-1)?.drop).toBe(null);
 });
 
 test('one menu row is lit at a time; the keys’ ring stays inside the menu', async ({ page }) => {
