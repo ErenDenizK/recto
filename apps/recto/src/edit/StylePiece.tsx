@@ -88,6 +88,7 @@ export function StylePiece({ pill }: { readonly pill: Rect }) {
         label={m.edit_bold()}
         selected={bold}
         data-style="bold"
+        data-switch=""
         onMouseDown={keepFocus}
         onClick={() => void styleParagraph({ bold: !bold })}
       >
@@ -99,6 +100,7 @@ export function StylePiece({ pill }: { readonly pill: Rect }) {
         label={m.edit_italic()}
         selected={italic}
         data-style="italic"
+        data-switch=""
         onMouseDown={keepFocus}
         onClick={() => void styleParagraph({ italic: !italic })}
       >

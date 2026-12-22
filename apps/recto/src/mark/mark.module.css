@@ -47,11 +47,9 @@
     color-mix(in oklab, var(--paint) 80%, white),
     var(--paint) 62%
   );
-  box-shadow: 0 0 0 1px var(--swatch-ring);
-}
-/* The chosen colour stands on the selection fill inside a white ring, so a blue is told from it. */
-[aria-pressed='true'] > .swatch {
-  box-shadow: 0 0 0 2px var(--puck-ink);
+  /* The chosen colour stands on the selection fill inside a white ring (`--lit-ring`, the control's),
+     so a blue is told from it. */
+  box-shadow: var(--lit-ring, 0 0 0 1px var(--swatch-ring));
 }
 
 /* An eraser size: its circle, hollow, as the cursor draws it. */

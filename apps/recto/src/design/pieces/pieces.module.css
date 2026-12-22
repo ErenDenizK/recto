@@ -132,6 +132,39 @@
   pointer-events: none;
 }
 
+/* In the hand (DSN-140): over the controls, a drop with the glass's light on it, showing the row
+   where it lies in the selection's ink. Its own layers, so a move is two transforms. */
+.puck[data-slid] {
+  z-index: 1;
+  overflow: hidden;
+  will-change: transform;
+}
+.lens {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-in);
+  padding: var(--pad);
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.lens[data-vertical] {
+  flex-direction: column;
+}
+/* The light, from the top left as the glass has it: a rim, and a sheen that falls off inwards. */
+.gleam {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.3), transparent 62%);
+  box-shadow:
+    inset 1px 1px 1.5px rgba(255, 255, 255, 0.6),
+    inset -1px -1px 1.5px rgba(255, 255, 255, 0.28);
+}
+
 /* A control: a C circle, its icon 20 centred. */
 .control {
   position: relative;
@@ -157,6 +190,7 @@
 .control[aria-pressed='true'],
 .control[aria-expanded='true'] {
   color: var(--puck-ink);
+  --lit-ring: 0 0 0 2px var(--puck-ink);
   /* ...and the one taking it lights as the fill arrives, so the selection never shows a lit
      control without its fill nor a fill under an unlit one (DSN-123). */
   transition:
@@ -185,6 +219,19 @@
   background: var(--press);
   transition-duration: 0ms;
 }
+/* While the puck is in the hand no control of its row is lit but by the puck over it. */
+.lens > .control {
+  color: var(--puck-ink);
+  transition: none;
+}
+.piece > .control[data-passed]:not([data-disabled]) {
+  transition: none;
+}
+.piece > .control[data-passed='']:not([data-disabled]) {
+  --lit-ring: initial;
+  background: none;
+  color: var(--ink);
+}
 .control:focus-visible,
 .control[data-preview='focus'],
 .cap:focus-visible,
@@ -202,7 +249,12 @@
   background: var(--hair);
   pointer-events: none;
 }
-.piece[data-vertical] > .divider {
+.lens > .divider {
+  background: var(--puck-ink);
+  opacity: 0.3;
+}
+.piece[data-vertical] > .divider,
+.lens[data-vertical] > .divider {
   width: var(--D);
   height: 1px;
 }

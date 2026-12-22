@@ -58,6 +58,8 @@ export interface GlassPart {
   ink: number;
   /** Press light: centre, radius, whiteness (0: none). */
   light: [number, number, number, number];
+  /** A swell of the body round a puck in the hand, with its own softness (DSN-140). */
+  swell?: GlassShape | undefined;
   /** A bud melts into its group's first shape with the softer BUD neck. */
   bud?: boolean | undefined;
   /** Below 1 the part is its own group at this opacity (a reduced-motion fade). */
@@ -555,6 +557,7 @@ class FrameLoop {
       parts.forEach((p, i) => {
         if (i > 0 && p.bud) budNeck(first, p.shape);
       });
+      for (const p of parts) if (p.swell) glass.push(p.swell);
       groups.push({
         key,
         shapes: glass,
