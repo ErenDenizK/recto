@@ -262,6 +262,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-139](decisions/design.md) | A paragraph is laid out no wider than its column, as its wrapped neighbours show it | In force | 2026-12-22 |
 | [DSN-140](decisions/design.md) | The selection's puck can be held and slid to another choice; it chooses on release; one mechanism in the pieces | In force; the feel is for the owner to confirm | 2026-12-22 |
 | [DSN-141](decisions/design.md) | A phone has its own shell, the Pocket Edition: one bar of glass, one flow of pages at the screen's width | In force | 2026-12-22 |
+| [DSN-149](decisions/design.md) | A changed document can leave the phone: Share stands last in the reading bar; shared or saved marks it as the desktop's download does | In force | 2026-12-22 |
 
 ## Motion
 
