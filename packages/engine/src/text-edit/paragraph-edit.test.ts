@@ -383,13 +383,86 @@ describe('dry runs and previews', () => {
       1.5,
     );
     console.warn(`[t5] word-tagged preview (dry run + render): ${ms(t)}`);
-    expect(preview.clip).toEqual(preview.result.box);
+    // The paragraph and the 1 pt round it the edit may change, in whole pixels.
+    const { box } = preview.result;
     expect(preview.width).toBe(
-      Math.ceil((preview.clip.x + preview.clip.width) * 1.5) - Math.floor(preview.clip.x * 1.5),
+      Math.ceil((box.x + box.width + 1) * 1.5) - Math.floor((box.x - 1) * 1.5),
     );
+    expect(preview.clip.width).toBeCloseTo(preview.width / 1.5, 9);
+    expect(preview.clip.height).toBeCloseTo(preview.height / 1.5, 9);
     expect(preview.bitmap.width).toBe(preview.width);
     preview.bitmap.close();
     await h.adapter.close(id);
+  });
+});
+
+describe('the preview over the page it was made for', () => {
+  /**
+   * The page as shown at `scale` with the preview of emptying its first paragraph laid at
+   * `clip`, and the page once the edit is committed: the same picture, or something of the old
+   * text or of what stands beside it is wrong.
+   */
+  async function laid(bytes: ArrayBuffer, scale: number) {
+    const id = await h.open(bytes);
+    const [block] = await blocksOf(id);
+    if (!block) throw new Error('no paragraph');
+    const edit = { ref: block.ref, text: '', caretSpan: { start: 0, end: block.text.length } };
+    const before = await pixels(id, scale);
+    const preview = await h.editor.renderParagraphPreview(id, 0, edit, scale);
+    const canvas = new OffscreenCanvas(before.width, before.height);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('no 2d context');
+    ctx.putImageData(before, 0, 0);
+    const left = preview.clip.x * scale;
+    const top = (PAGE[1] - preview.clip.y - preview.clip.height) * scale;
+    ctx.drawImage(preview.bitmap, Math.round(left), Math.round(top));
+    preview.bitmap.close();
+    const shown = ctx.getImageData(0, 0, before.width, before.height);
+    const result = await h.editor.applyParagraphEdit(id, 0, edit, { commit: true });
+    expect(result.committed).toBe(true);
+    const after = await pixels(id, scale);
+    await h.adapter.close(id);
+    // Nothing of the page is left out.
+    const everywhere = { x: -100, y: -100, width: 0, height: 0 };
+    return {
+      /** Pixels that are not the committed page's. */
+      wrong: changedOutside(shown, after, everywhere, PAGE[1], scale),
+      changed: changedOutside(before, after, everywhere, PAGE[1], scale),
+      /** How far the clip is from whole pixels. */
+      off: Math.max(...[left, top].map((v) => Math.abs(v - Math.round(v)))),
+      size: [
+        preview.clip.width * scale - preview.width,
+        preview.clip.height * scale - preview.height,
+      ],
+      left,
+      top,
+    };
+  }
+  const PAGE: [number, number] = [400, 200];
+  const LINES = 'BT /F1 11 Tf 14 TL 40.3 120.4 Td (Quay, jolly fog) Tj T* (gypsy jig) Tj ET';
+  /** Rules inside the margin the preview covers, above, under and to the left of the text. */
+  const RULES = '0.8 0.1 0.1 RG 0.4 w 20 103.2 m 200 103.2 l S 39.4 90 m 39.4 150 l S';
+  /** A line of another size right under it, and one beside it. */
+  const NEXT = 'BT /F1 18 Tf 40 86 Td (Hdlbk) Tj ET BT /F1 30 Tf 250 104 Td (Next) Tj ET';
+
+  test.each([1, 2, 2.52, 1.337])(
+    'shows the committed page pixel for pixel at %s, its rules and neighbours kept',
+    async (scale) => {
+      const seen = await laid(await rawPdf({ content: `${RULES} ${LINES} ${NEXT}` }), scale);
+      expect(seen.changed).toBeGreaterThan(50);
+      expect(seen.wrong).toBe(0);
+      expect(seen.off).toBeLessThan(1e-6);
+      for (const size of seen.size) expect(Math.abs(size)).toBeLessThan(1e-6);
+    },
+  );
+
+  test.each([1, 2, 1.337])('stops at the page’s edge at %s', async (scale) => {
+    // Its last line stands on the bottom edge and its text starts at the left one.
+    const content = 'BT /F1 11 Tf 14 TL 0 17 Td (Quay, jolly fog) Tj T* (gypsy jig) Tj ET';
+    const seen = await laid(await rawPdf({ content }), scale);
+    expect(seen.left).toBeCloseTo(0, 9);
+    expect(seen.wrong).toBe(0);
+    for (const size of seen.size) expect(Math.abs(size)).toBeLessThan(1e-6);
   });
 });
 

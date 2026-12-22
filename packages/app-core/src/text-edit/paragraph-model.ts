@@ -391,6 +391,43 @@ export function originalStylesOf(input: LayoutInput): readonly string[] {
   return styles;
 }
 
+/** Blocks whose left edges or sizes differ by less than this (points) are set in one column. */
+const SAME_COLUMN = 0.5;
+
+/**
+ * The right edge `block` may be laid out to (DSN-139): the engine's, but not past the column it
+ * is set in. The engine takes the furthest edge of all that lies over or under the paragraph, so
+ * a heading across the page let a line run over its column's rule. The paragraphs of the same
+ * size that start at the same left edge show the column: none of those the producer wrapped was
+ * wrapped wider than its own `wrapRight` (TXT-27). Never short of a line already in the column.
+ */
+export function columnRight(
+  block: ParagraphBlock,
+  blocks: readonly ParagraphBlock[],
+  right: number,
+): number {
+  if (block.align !== 'left') return right;
+  let wrapped = Infinity;
+  let longest = block.measure.right;
+  for (const b of blocks) {
+    if (
+      (b.align !== 'left' && b.align !== 'justify') ||
+      b.refusal !== undefined ||
+      Math.abs(b.measure.left - block.measure.left) > SAME_COLUMN ||
+      Math.abs(b.size - block.size) > SAME_COLUMN ||
+      Math.abs(b.direction.x - block.direction.x) > 1e-6 ||
+      Math.abs(b.direction.y - block.direction.y) > 1e-6
+    ) {
+      continue;
+    }
+    longest = Math.max(longest, b.measure.right);
+    if (b.lines.some((line) => line.end === 'space' || line.end === 'joined')) {
+      wrapped = Math.min(wrapped, b.wrapRight ?? b.measure.right);
+    }
+  }
+  return Math.min(right, Math.max(wrapped, longest));
+}
+
 /**
  * Lays the paragraph out for the state's text and applies the overflow policy. (The old app
  * also laid it out in another measure for TXT-24's width bars, behind a flag: not ported.)
