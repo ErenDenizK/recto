@@ -26,7 +26,12 @@ import { workspaceStore } from '@pdf-editor/app-core/workspace';
 /** What the launch has to say, if anything. */
 export type LaunchNotice =
   | { readonly kind: 'session-replay'; readonly name: string }
-  | { readonly kind: 'session-failed'; readonly name: string }
+  | {
+      readonly kind: 'session-failed';
+      readonly name: string;
+      /** Those of them that are not merely waiting for their password. */
+      readonly lost: readonly string[];
+    }
   | { readonly kind: 'session-newer' }
   | { readonly kind: 'session-damaged'; readonly tabIds: readonly string[] };
 
@@ -62,7 +67,12 @@ export async function restoreKept(
       return { kind: 'session-replay', name: names.join(', ') };
     }
     if (outcome.failed.length > 0) {
-      return { kind: 'session-failed', name: outcome.failed.join(', ') };
+      const locked = ('locked' in outcome ? outcome.locked : undefined) ?? [];
+      return {
+        kind: 'session-failed',
+        name: outcome.failed.join(', '),
+        lost: outcome.failed.filter((title) => !locked.includes(title)),
+      };
     }
   }
   if (kept.newer.length > 0) return { kind: 'session-newer' };

@@ -95,6 +95,13 @@
   background: var(--press);
   transform: scale(0.92);
 }
+.control[data-next] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.control[data-next]:active {
+  background: color-mix(in srgb, var(--accent) 84%, #000);
+}
 .control:disabled {
   opacity: 0.38;
 }

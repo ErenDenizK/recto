@@ -36,7 +36,11 @@ test('names the documents that could not be brought back', async () => {
     { sessions: [kept('a')], damaged: [], newer: [] },
     { ok: true, restored: [], failed: ['Report', 'Notes'], withHistory: false, replayFailed: [] },
   );
-  expect(await restoreKept(session)).toEqual({ kind: 'session-failed', name: 'Report, Notes' });
+  expect(await restoreKept(session)).toEqual({
+    kind: 'session-failed',
+    name: 'Report, Notes',
+    lost: ['Report', 'Notes'],
+  });
 });
 
 test('work from a newer build is said, unreadable work offered to discard', async () => {

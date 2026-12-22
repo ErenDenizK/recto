@@ -5,13 +5,22 @@ import styles from './bar.module.css';
 
 interface ControlProps extends Omit<ComponentProps<'button'>, 'className' | 'aria-label'> {
   readonly label: string;
+  /** It is the next step: the one blue thing. */
+  readonly next?: boolean;
   readonly children: ReactNode;
 }
 
 /** A round control with an icon. */
-export function Control({ label, children, ...rest }: ControlProps) {
+export function Control({ label, next = false, children, ...rest }: ControlProps) {
   return (
-    <button type="button" className={styles.control} aria-label={label} data-item="" {...rest}>
+    <button
+      type="button"
+      className={styles.control}
+      aria-label={label}
+      data-next={next || undefined}
+      data-item=""
+      {...rest}
+    >
       {children}
     </button>
   );

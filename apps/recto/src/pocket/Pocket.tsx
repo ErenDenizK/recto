@@ -25,7 +25,7 @@ import {
   removeRecent,
   reopenRecent,
 } from '@pdf-editor/app-core/files';
-import { savedStore, watchSavedMarks } from '@pdf-editor/app-core/save';
+import { isInFile, savedStore, watchSavedMarks } from '@pdf-editor/app-core/save';
 import { viewStore } from '@pdf-editor/app-core/viewer';
 import {
   answerPassword,
@@ -46,6 +46,7 @@ import { appSession, launch } from '../app/session';
 import { Sky } from '../design/ground';
 import { IconMore, IconSearch } from '../design/icons';
 import { LOOKS, SKY } from '../design/sky/looks';
+import { fetchEngineWhenIdle } from '../engine/boot';
 import { m } from '../i18n';
 import { type OpenFailure, openFiles, openTheSample } from '../reader/open';
 import { useStore } from '../reader/use-store';
@@ -58,13 +59,15 @@ import {
   forgetForm,
   Menu,
   type Notice,
+  longForm,
   noticeForm,
   openingForm,
   passwordForm,
   type Remedy,
+  shareForm,
 } from './bar/trays';
 import { Home, type Pending } from './home/Home';
-import { IconDocuments } from './icons';
+import { IconDocuments, IconKeep, IconShare } from './icons';
 import { useEdges } from './keyboard';
 import { cross } from './crossing';
 import { goOut } from './motion';
@@ -74,9 +77,14 @@ import { Read, type ReadHandle } from './read/Read';
 import { Ruler, rulerWay } from './read/Ruler';
 import { useSlide } from './read/slide';
 import { SmallPage } from './read/SmallPage';
+import { useShare } from './share';
 
 /** An opening shorter than this is not said: the pressed sheet is enough. */
 const SOON_MS = 350;
+/** One this long says why, and offers to give it up. */
+const LONG_MS = 5000;
+/** Making a file to hand over is said only if it takes this long. */
+const PREPARING_MS = 300;
 /** A document's cover is taken this long after it came on screen. */
 const COVER_MS = 1200;
 /** The page asked for is the page shown until the reader is there. */
@@ -115,7 +123,9 @@ export function Pocket() {
   const [panel, setPanel] = useState<Panel>(undefined);
   const [folded, setFolded] = useState(false);
   const [pending, setPending] = useState<Pending | undefined>(undefined);
-  const [slow, setSlow] = useState(false);
+  /** The document an opening ended in; it is over once that one is on screen. */
+  const [opened, setOpened] = useState<DocumentId | undefined>(undefined);
+  const [slow, setSlow] = useState<'soon' | 'long' | undefined>(undefined);
   const [leaving, setLeaving] = useState(false);
   const [aim, setAim] = useState<number | undefined>(undefined);
 
@@ -123,32 +133,55 @@ export function Pocket() {
     launching || ws.activeDocument === undefined ? undefined : ws.documents[ws.activeDocument];
   const reading = doc !== undefined && !leaving;
   const files = homeFiles(ws, recents, marks);
+  const changed = doc !== undefined && !isInFile(ws, doc.id, marks);
+  const share = useShare(reading ? doc.id : undefined, changed);
   // The list holds still under the pressed sheet until the document is there.
   const [listed, setListed] = useState(files);
   const shelf = pending === undefined && !reading ? files : listed;
 
   // A new document is a new reading.
   // On screen, and not only open: the home page stands until it has a page to show.
-  const [here, setHere] = useState(false);
+  const [arrived, setArrived] = useState<DocumentId | undefined>(undefined);
+  const here = doc !== undefined && arrived === doc.id;
   const [shownDoc, setShownDoc] = useState(doc?.id);
   if (shownDoc !== doc?.id) {
     setShownDoc(doc?.id);
-    setHere(false);
+    setArrived(undefined);
     setPanel(undefined);
     setFolded(false);
     setAim(undefined);
     setLeaving(false);
   }
+  if (opened !== undefined && here && opened === doc.id) {
+    setOpened(undefined);
+    setPending(undefined);
+  }
 
   const waiting = launching || pending !== undefined;
   useEffect(() => {
     if (!waiting) return;
-    const timer = window.setTimeout(() => setSlow(true), SOON_MS);
+    const soon = window.setTimeout(() => setSlow('soon'), SOON_MS);
+    const long = window.setTimeout(() => setSlow('long'), LONG_MS);
     return () => {
-      window.clearTimeout(timer);
-      setSlow(false);
+      window.clearTimeout(soon);
+      window.clearTimeout(long);
+      setSlow(undefined);
     };
   }, [waiting]);
+  // A file made in less than this is not said (glass-kit 3.6).
+  const preparing = share.now?.kind === 'preparing';
+  const [slowly, setSlowly] = useState(false);
+  useEffect(() => {
+    if (!preparing) return;
+    const timer = window.setTimeout(() => setSlowly(true), PREPARING_MS);
+    return () => {
+      window.clearTimeout(timer);
+      setSlowly(false);
+    };
+  }, [preparing]);
+  // What the first open needs is fetched while the home page is only looked at.
+  const quiet = !waiting && !reading;
+  useEffect(() => (quiet ? fetchEngineWhenIdle() : undefined), [quiet]);
   // An answered question stays while the answer is tried, so a wrong one is said where it was
   // typed; an answer that takes long is an opening like any other.
   const [answered, setAnswered] = useState<PasswordRequest | undefined>(undefined);
@@ -167,24 +200,38 @@ export function Pocket() {
   useLaunch(setLaunching, setNotice);
 
   // --- Opening ---------------------------------------------------------------------------------
-  const press = (control: Pending) => {
+  /** Gives up the opening that runs. */
+  const [running, setRunning] = useState<AbortController | undefined>(undefined);
+  const giveUp = () => {
+    running?.abort();
+    setOpened(undefined);
+    setPending(undefined);
+  };
+  const press = (control: Pending): AbortSignal => {
+    running?.abort();
+    const own = new AbortController();
+    setRunning(own);
+    setOpened(undefined);
     setNotice(undefined);
     setAgain(undefined);
     setPanel(undefined);
     setListed(files);
     setPending(control);
+    return own.signal;
   };
-  // It ends when the document is there, or now when none is: a failure, a password not given.
-  const opened = (failure: OpenFailure | undefined) => {
+  // It ends when the document it opened is there, which may be the one on screen already, or now
+  // when there is none: a failure, a password not given.
+  const settle = (signal: AbortSignal, failure: OpenFailure | undefined) => {
+    if (signal.aborted) return;
     setNotice(failure);
-    if (failure !== undefined || workspaceStore.getState().workspace.activeDocument === undefined) {
-      setPending(undefined);
-    }
+    const id = workspaceStore.getState().workspace.activeDocument;
+    if (failure !== undefined || id === undefined) setPending(undefined);
+    else setOpened(id);
   };
   const openChosen = async (chosen: readonly File[], control: Pending) => {
     if (chosen.length === 0) return;
-    press(control);
-    opened(await openFiles(chosen));
+    const signal = press(control);
+    settle(signal, await openFiles(chosen, signal));
   };
   // While a file is being chosen the engine starts, so its first page does not wait for that; it
   // never starts before (its worker is large, `engine/boot.ts`).
@@ -195,15 +242,16 @@ export function Pocket() {
   };
   const sample = () => {
     if (pending !== undefined) return;
-    press('sample');
-    void openTheSample().then(opened);
+    const signal = press('sample');
+    void openTheSample(signal).then((failure) => settle(signal, failure));
   };
   // Straight from the press: the browser's permission prompt needs its activation.
-  const reopen = async (file: HomeFile) => {
+  const reopen = async (file: HomeFile, signal: AbortSignal) => {
     if (file.entry === undefined) return;
     const result = await reopenRecent(file.entry);
+    if (signal.aborted) return;
     if (result.ok) {
-      opened(await openFiles([result.file]));
+      settle(signal, await openFiles([result.file], signal));
       return;
     }
     setPending(undefined);
@@ -222,20 +270,24 @@ export function Pocket() {
       }
     });
   };
-  const openFile = (file: HomeFile) => {
-    if (pending !== undefined || leaving) return;
-    press({ file: file.id });
+  /** Answers whether it is being opened: not while another is, or one is being left. */
+  const openFile = (file: HomeFile): boolean => {
+    if (pending !== undefined || leaving) return false;
+    const signal = press({ file: file.id });
     const id = file.open;
     const shown = id === undefined ? undefined : ws.documents[id];
     if (id === undefined || shown === undefined) {
-      void reopen(file);
-      return;
+      void reopen(file, signal);
+      return true;
     }
     // One not shown for a while waits without the engine's copy of it (DSN-137).
     const engine = getEngineService();
-    void Promise.all(documentSources(shown).map((source) => engine.ensureOpen(source))).then(() =>
-      workspaceStore.getState().focusDocument(id),
-    );
+    void Promise.all(documentSources(shown).map((source) => engine.ensureOpen(source))).then(() => {
+      if (signal.aborted) return;
+      workspaceStore.getState().focusDocument(id);
+      setOpened(id);
+    });
+    return true;
   };
 
   // --- Reading ---------------------------------------------------------------------------------
@@ -314,19 +366,22 @@ export function Pocket() {
     const first = !crossed.current;
     crossed.current = true;
     return cross(home.current, layer.current, reading, first, () => {
-      setHere(true);
-      setPending(undefined);
+      setArrived(readingId);
     });
-  }, [reading, launching]);
+    // Each document arrives for itself: one opened over another too.
+  }, [readingId, reading, launching]);
 
   // --- What is open, innermost last, and what the bar is ----------------------------------------
+  const sharing = shareForm(share, doc?.title ?? '', slowly);
   const open = (
     [
       reading && 'document',
       panel !== undefined && 'panel',
       panel === 'forget' && 'forget',
       again !== undefined && 'again',
+      sharing !== undefined && share.now?.kind !== 'saved' && 'share',
       notice !== undefined && 'notice',
+      pending !== undefined && 'opening',
       asking !== undefined && 'password',
     ] as const
   ).filter((name) => name !== false);
@@ -336,6 +391,8 @@ export function Pocket() {
     else if (name === 'forget') setPanel('more');
     else if (name === 'again') setAgain(undefined);
     else if (name === 'notice') setNotice(undefined);
+    else if (name === 'opening') giveUp();
+    else if (name === 'share') share.close();
     else if (name === 'password' && request !== undefined) answerPassword(request.id, null);
   };
   useBack(
@@ -344,8 +401,7 @@ export function Pocket() {
     (depth) => close(open[depth]),
     () => {
       const last = files.find((file) => file.open !== undefined);
-      if (last !== undefined) openFile(last);
-      return last !== undefined;
+      return last !== undefined && openFile(last);
     },
   );
   // A keyboard's Escape closes what lies over the page or the document, never the document.
@@ -373,6 +429,24 @@ export function Pocket() {
           void appSession().then((session) =>
             Promise.all(failure.tabIds.map((id) => session.discard(id))),
           );
+        },
+      };
+    }
+    if (failure.kind === 'session-full') {
+      // What is at stake can leave from here, or is brought up first.
+      const at = changed ? undefined : files.find((file) => file.changed);
+      if (!changed && at === undefined) return undefined;
+      return {
+        label:
+          at !== undefined
+            ? m.pocket_full_show()
+            : share.sheet
+              ? m.pocket_share()
+              : m.pocket_share_save(),
+        run: () => {
+          setNotice(undefined);
+          if (at === undefined) share.press();
+          else openFile(at);
         },
       };
     }
@@ -407,7 +481,9 @@ export function Pocket() {
         () => setAgain(undefined),
       );
     }
-    if (waiting && slow) return openingForm();
+    if (sharing !== undefined) return sharing;
+    if (pending !== undefined && slow === 'long') return longForm(giveUp);
+    if (waiting && slow !== undefined) return openingForm();
     if (launching) return undefined;
     if (panel === 'forget') return forgetForm(forget, () => setPanel('more'));
     if (panel === 'more') {
@@ -512,6 +588,22 @@ export function Pocket() {
           >
             <PageNumber number={shown} />
           </Control>
+          <Control
+            label={
+              share.sheet
+                ? changed
+                  ? m.pocket_share_new()
+                  : m.pocket_share()
+                : changed
+                  ? m.pocket_keep_new()
+                  : m.pocket_keep()
+            }
+            next={changed}
+            onPointerDown={share.begin}
+            onClick={share.press}
+          >
+            {share.sheet ? <IconShare /> : <IconKeep />}
+          </Control>
         </>
       ),
     };
@@ -542,6 +634,7 @@ export function Pocket() {
             name={doc.title}
             pages={count}
             page={page}
+            changed={changed}
             top={edges.top}
             foot={barHeight}
             onHandle={(next) => {
@@ -565,7 +658,7 @@ export function Pocket() {
       )}
       {form === undefined ? null : <Bar form={form} />}
       <p className={styles.status} role="status">
-        {waiting && slow && asking === undefined ? m.pocket_opening() : ''}
+        {waiting && slow !== undefined && asking === undefined ? m.pocket_opening() : ''}
       </p>
     </div>
   );
@@ -588,13 +681,17 @@ function useLaunch(
     void Promise.all([launch(), recents]).then(([said]) => {
       if (!live) return;
       setLaunching(false);
+      // A password not given is no loss: the file waits on the home page.
+      if (said?.kind === 'session-failed' && said.lost.length === 0) return;
       if (said !== undefined) setNotice(said);
     });
     void appSession().then((session) => {
       if (!live) return;
       stopFull = session.status.subscribe((now, was) => {
         if (now.writeFailed === 'quota' && was.writeFailed !== 'quota') {
-          setNotice({ kind: 'session-full' });
+          const { workspace } = workspaceStore.getState();
+          const changed = workspace.documentOrder.some((id) => !isInFile(workspace, id));
+          setNotice({ kind: 'session-full', changed });
         }
       });
     });

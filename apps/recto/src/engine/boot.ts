@@ -12,10 +12,17 @@
  * factories are left out: nothing in the new app uses them yet.
  */
 import wasmUrl from '@embedpdf/pdfium/pdfium.wasm?url';
-import { configureEngine, scheduleEnginePrewarm } from '@pdf-editor/app-core/engine';
+import {
+  configureEngine,
+  downloadEngineAhead,
+  scheduleEnginePrewarm,
+} from '@pdf-editor/app-core/engine';
 // Vite's `?worker` constructors: a worker script is fetched only when one is constructed.
 import AssemblerWorker from '@pdf-editor/engine/assembler.worker?worker';
 import PdfiumWorker from '@pdf-editor/engine/pdfium.worker?worker';
+// The same scripts' addresses, for the phone to have them before it needs them.
+import assemblerUrl from '@pdf-editor/engine/assembler.worker?worker&url';
+import workerUrl from '@pdf-editor/engine/pdfium.worker?worker&url';
 
 /** Under this on its shorter side, a window read with a finger is a phone's, in CSS px. */
 const PHONE = 600;
@@ -35,4 +42,27 @@ export function bootEngine(): void {
     timings: import.meta.env.DEV,
   });
   if (!onPhone()) scheduleEnginePrewarm();
+}
+
+/** Once the phone's home page has stood this long, what the first open needs is fetched. */
+const SETTLED_MS = 1500;
+
+/**
+ * The engine's download on a phone (DSN-149): asked for once the home page has settled and the
+ * browser is idle, so the first press waits for the worker's start and not for 3 MB. Nothing is
+ * started (PF-37). Returns what calls it off, as when a document is opened before.
+ */
+export function fetchEngineWhenIdle(): () => void {
+  let idle: number | undefined;
+  const run = () => void downloadEngineAhead([workerUrl, wasmUrl, assemblerUrl]);
+  const timer = window.setTimeout(() => {
+    // Safari has no idle callback.
+    if (typeof requestIdleCallback === 'function')
+      idle = requestIdleCallback(run, { timeout: 2000 });
+    else run();
+  }, SETTLED_MS);
+  return () => {
+    window.clearTimeout(timer);
+    if (idle !== undefined) cancelIdleCallback(idle);
+  };
 }

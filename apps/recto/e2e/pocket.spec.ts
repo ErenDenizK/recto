@@ -9,172 +9,32 @@
  * The gestures are real touches sent through Chromium's protocol, so only Chromium runs them. No
  * test waits on a page's pixels, only on where things are.
  */
-import { type CDPSession, expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
 import { sampleIsIssueSeven } from './issue-seven';
-
-const FIXTURES = new URL('../../../test/fixtures/', import.meta.url).pathname;
-const PHONE = { width: 390, height: 844 };
+import {
+  bar,
+  broken,
+  button,
+  finger,
+  FIXTURES,
+  form,
+  keptAt,
+  keyboard,
+  noPicker,
+  ON_PHONE,
+  onPage,
+  openChangedSample,
+  openFixture,
+  openSample,
+  PHONE,
+  reader,
+  still,
+} from './pocket-kit';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'touches go through the CDP');
-test.use({
-  launchOptions: {
-    ...chromiumLaunchOptions(),
-    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
-  },
-  deviceScaleFactor: 1,
-  hasTouch: true,
-  locale: 'en-US',
-  viewport: PHONE,
-});
-test.beforeEach(async ({ page }) => {
-  // No phone's browser keeps a way back to a file.
-  await page.addInitScript(() => {
-    Reflect.deleteProperty(window, 'showOpenFilePicker');
-  });
-});
-
-const reader = (page: Page) => page.locator('[data-reader-viewport]');
-const bar = (page: Page) => page.locator('[data-pocket-bar]');
-const form = (page: Page, name: string) => page.locator(`[data-form="${name}"]:not([inert])`);
-const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name });
-const onPage = (page: Page, index: number) =>
-  expect(reader(page)).toHaveAttribute('data-current-page', String(index));
-
-/** The bar and the page have come to rest: the same places for five frames. */
-async function still(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((done) => {
-        let was = '';
-        let same = 0;
-        const look = () => {
-          const at = [...document.querySelectorAll('[data-pocket-bar], [data-page-index]')]
-            .map((el) => {
-              const { x, y, width, height } = el.getBoundingClientRect();
-              return [x, y, width, height].map(Math.round).join(' ');
-            })
-            .join();
-          same = at === was && document.querySelector('[data-leaving]') === null ? same + 1 : 0;
-          was = at;
-          if (same >= 5) done();
-          else requestAnimationFrame(look);
-        };
-        look();
-      }),
-  );
-}
-
-async function openSample(page: Page): Promise<void> {
-  await sampleIsIssueSeven(page);
-  await page.goto('./');
-  await page.locator('[data-sheet="sample"]').tap();
-  await form(page, 'reading').waitFor();
-  await still(page);
-}
-
-async function openFixture(page: Page, name: string): Promise<void> {
-  const chooser = page.waitForEvent('filechooser');
-  await button(page, 'Open a PDF').tap();
-  await (await chooser).setFiles(FIXTURES + name);
-}
-
-interface Finger {
-  readonly cdp: CDPSession;
-  readonly touch: (type: string, points: readonly (readonly [number, number])[]) => Promise<void>;
-}
-
-async function finger(page: Page): Promise<Finger> {
-  const cdp = await page.context().newCDPSession(page);
-  return {
-    cdp,
-    touch: async (type, points) => {
-      await cdp.send('Input.dispatchTouchEvent', {
-        type: type as 'touchStart',
-        touchPoints: points.map(([x, y], id) => ({ x, y, id })),
-      });
-    },
-  };
-}
-
-/** The phone's keyboard, `height` px over the page: the visual viewport loses it. */
-async function keyboard(page: Page, height: number): Promise<void> {
-  await page.evaluate((height) => {
-    const view = window.visualViewport;
-    if (!view) return;
-    Object.defineProperty(view, 'height', {
-      configurable: true,
-      get: () => window.innerHeight - height,
-    });
-    view.dispatchEvent(new Event('resize'));
-  }, height);
-}
-
-/** When the documents were last written to this device; 0 while nothing is kept. */
-function keptAt(page: Page): Promise<number> {
-  return page.evaluate(async () => {
-    const open = indexedDB.open('recto2:session:v1');
-    await new Promise((resolve) => {
-      open.onsuccess = open.onerror = resolve;
-    });
-    const db = open.result;
-    const all = db
-      .transaction('recto2:manifests', 'readonly')
-      .objectStore('recto2:manifests')
-      .getAll() as IDBRequest<{ text: string }[]>;
-    await new Promise((resolve) => {
-      all.onsuccess = all.onerror = resolve;
-    });
-    db.close();
-    return Math.max(
-      0,
-      ...all.result.map(({ text }) => (JSON.parse(text) as { savedAt: number }).savedAt),
-    );
-  });
-}
-
-/** What is wrong with what the screen shows now, by the rules every state keeps. */
-function broken(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
-    const wrong: string[] = [];
-    const seen = (el: Element) => {
-      const style = getComputedStyle(el);
-      return style.visibility !== 'hidden' && el.closest('[inert]') === null;
-    };
-    const all = [...document.querySelectorAll<HTMLElement>('body *')].filter(seen);
-    const glass = all.filter((el) => getComputedStyle(el).backdropFilter !== 'none');
-    if (glass.length > 1) wrong.push(`${glass.length} pieces of glass`);
-    const controls = all.filter((el) => el.matches('button, input, [role="slider"]'));
-    const inBar = controls.filter((el) => el.closest('[data-pocket-bar]'));
-    if (inBar.length > 6) wrong.push(`${inBar.length} controls in the bar`);
-    if (inBar.length === 0) wrong.push('nothing in the bar');
-    for (const el of controls) {
-      const name = el.getAttribute('aria-label') ?? el.textContent;
-      const box = (el.matches('input') ? (el.closest('label') ?? el) : el).getBoundingClientRect();
-      if (box.width < 44 || box.height < 44) {
-        wrong.push(`${name}: ${box.width} × ${box.height}`);
-      }
-      const below = el.closest('[data-pocket-home]') ? Infinity : window.innerHeight;
-      if (box.left < 0 || box.right > window.innerWidth || box.top < 0 || box.bottom > below) {
-        wrong.push(`${name} is off the screen`);
-      }
-      if (el.scrollWidth > el.clientWidth + 1 && !el.matches('input')) wrong.push(`${name} is cut`);
-      if (el.matches('input') && Number.parseFloat(getComputedStyle(el).fontSize) < 16) {
-        wrong.push(`${name}: a field under 16 px`);
-      }
-    }
-    for (const el of all) {
-      const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim());
-      const small = Number.parseFloat(getComputedStyle(el).fontSize) < 14;
-      if (own && small) wrong.push(`"${el.textContent}" under 14 px`);
-    }
-    if (document.scrollingElement && document.scrollingElement.scrollWidth > window.innerWidth) {
-      wrong.push('the page is wider than the screen');
-    }
-    return wrong;
-  });
-}
+test.use(ON_PHONE);
+test.beforeEach(({ page }) => noPicker(page));
 
 test.describe('the shell', () => {
   const scripts = (page: Page) => {
@@ -472,6 +332,12 @@ test('no word is cut by the edge of the bar while it changes its form', async ({
   await page.evaluate(() => {
     const cut = new Set<string>();
     Object.assign(window, { cut });
+    // A form's height in the last frame. One that differs has grown since, in a task of its own,
+    // and has not been painted: the body answers it in the frame to come.
+    const framed = new WeakMap<Element, number>();
+    const sizes = new ResizeObserver((entries) => {
+      for (const { target } of entries) framed.set(target, (target as HTMLElement).offsetHeight);
+    });
     const look = () => {
       const bar = document.querySelector('[data-pocket-bar]');
       const edge = bar?.getBoundingClientRect();
@@ -483,8 +349,14 @@ test('no word is cut by the edge of the bar while it changes its form', async ({
         const box = words.getBoundingClientRect();
         if (box.width === 0) continue;
         if (box.left < edge.left - 2 || box.right > edge.right + 2 || box.top < edge.top - 2) {
-          cut.add(`${el.closest<HTMLElement>('[data-form]')?.dataset.form}: ${el.textContent}`);
+          const own = el.closest<HTMLElement>('[data-form]');
+          const last = own ? framed.get(own) : undefined;
+          const painted = last === undefined || last === own?.offsetHeight;
+          if (painted) cut.add(`${own?.dataset.form}: ${el.textContent}`);
         }
+      }
+      for (const own of bar?.querySelectorAll('[data-form]') ?? []) {
+        if (!framed.has(own)) sizes.observe(own);
       }
     };
     // After each paint: the body answers a form that grew between the frame's scripts and its paint.
@@ -590,9 +462,7 @@ test('Back closes one thing at a time and Forward opens the document again', asy
   await expect(form(page, 'reading')).toBeVisible();
 });
 
-test('every recent file is reachable; one from an earlier visit is chosen again', async ({
-  page,
-}) => {
+test('every recent file is reachable', async ({ page }) => {
   await page.goto('./');
   for (const name of ['simple-text.pdf', 'mixed-sizes.pdf', 'rotated-pages.pdf', 'images.pdf']) {
     await openFixture(page, name);
@@ -612,47 +482,219 @@ test('every recent file is reachable; one from an earlier visit is chosen again'
 });
 
 test('a session of the large shell opens here with its changes', async ({ page }) => {
-  await sampleIsIssueSeven(page);
-  // A reload while a change is not on the device yet asks first; the person leaves.
-  page.on('dialog', (dialog) => void dialog.accept());
-  // The large shell first, in the same browser profile: one page of the sample is taken out.
-  await page.setViewportSize({ width: 1180, height: 820 });
-  await page.goto('./');
-  await page.getByRole('button', { name: 'Open the sample' }).tap();
-  await page.locator('[data-stage="app"]').waitFor();
-  await expect.poll(() => keptAt(page), { timeout: 10_000 }).toBeGreaterThan(0);
-  await page.getByRole('button', { name: 'Pages', exact: true }).tap();
-  // A held page is selected.
-  const { touch } = await finger(page);
-  const cell = page.locator('[role="option"][aria-posinset="2"]');
-  await cell.waitFor();
-  // The pages have landed in the grid (DSN-119).
-  await page.waitForFunction(() => {
-    const stage = document.querySelector<HTMLElement & { inspect?: { settled(): boolean } }>(
-      '[data-stage="app"]',
-    );
-    return (
-      stage?.inspect?.settled() === true &&
-      document.querySelector('[data-flying], [data-leaving]') === null
-    );
-  });
-  const box = await cell.boundingBox();
-  if (!box) throw new Error('no page');
-  await touch('touchStart', [[box.x + box.width / 2, box.y + box.height / 2]]);
-  await expect(page.locator('[role="option"][aria-selected="true"]')).toHaveCount(1);
-  await touch('touchEnd', []);
-  const before = await keptAt(page);
-  await page.getByRole('button', { name: 'Delete', exact: true }).tap();
-  await expect(page.locator('[role="option"]')).toHaveCount(7);
-  // The change is on the device (PF-31 writes it 0.1 s later). Leaving sooner than that is the
-  // session's own case and the same in both shells; this test is about the change of shell.
-  await expect.poll(() => keptAt(page), { timeout: 10_000 }).toBeGreaterThan(before);
-  await page.setViewportSize(PHONE);
-  await page.reload();
-  await expect(form(page, 'reading')).toBeVisible();
+  await openChangedSample(page);
   await expect(button(page, /^Page \d of 7/)).toBeVisible();
   // And back: the large shell still has it.
   await page.setViewportSize({ width: 1180, height: 820 });
   await page.reload();
   await expect(page.locator('[data-stage="app"]')).toContainText('/ 7');
+});
+
+for (const wait of [80, 140, 200]) {
+  test(`the next match pressed ${wait} ms into a glide lands where a slow press does`, async ({
+    page,
+  }) => {
+    await openSample(page);
+    await button(page, 'Find').tap();
+    const next = button(page, 'Next match');
+    const count = page.locator('[data-find-count]');
+    const at = async () => {
+      await still(page);
+      const word = await page.locator('[data-find-marks] > [data-current]').boundingBox();
+      if (!word) throw new Error('no word');
+      return word;
+    };
+    // The first word is glided to from the whole page, with a zoom: the press comes into that.
+    const pressed = next.evaluate(
+      (el: HTMLElement, wait) =>
+        new Promise<void>((done) => {
+          const look = () => {
+            const gliding = document.querySelector('[data-reader-layer][style*="transform:"]');
+            if (gliding === null) requestAnimationFrame(look);
+            else {
+              setTimeout(() => {
+                el.click();
+                done();
+              }, wait);
+            }
+          };
+          look();
+        }),
+      wait,
+    );
+    await page.keyboard.type('letter');
+    await pressed;
+    await expect(count).toHaveText('2 / 6');
+    const fast = await at();
+    await button(page, 'Previous match').tap();
+    await at();
+    await next.tap();
+    await expect(count).toHaveText('2 / 6');
+    const slow = await at();
+    expect(Math.abs(fast.y - slow.y)).toBeLessThan(2);
+    expect(Math.abs(fast.x - slow.x)).toBeLessThan(2);
+  });
+}
+
+test('a file opened while another is read takes its place', async ({ page }) => {
+  // The engine fails on the second file it is given, once.
+  await page.addInitScript(() => {
+    let opens = 0;
+    const post = Reflect.get(Worker.prototype, 'postMessage') as (...args: unknown[]) => void;
+    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+      const [message] = args as [{ path?: string[] } | undefined];
+      if (message?.path?.at(-1) === 'open') {
+        opens += 1;
+        if (opens === 2) throw new Error('the engine broke');
+      }
+      post.apply(this, args);
+    };
+  });
+  await page.goto('./');
+  const chooser = page.waitForEvent('filechooser');
+  await button(page, 'Open a PDF').tap();
+  await (await chooser).setFiles([FIXTURES + 'simple-text.pdf', FIXTURES + 'many-pages.pdf']);
+  await button(page, 'Try again').tap();
+  await form(page, 'reading').waitFor();
+  await expect(button(page, /^Page 1 of (?!1,)\d{2,}/)).toBeVisible();
+  await page.goBack();
+  await expect(form(page, 'home')).toBeVisible();
+  await expect(page.locator('[data-sheet]')).toHaveCount(2);
+});
+
+test('Back and Forward at once leave no dead press', async ({ page }) => {
+  await openSample(page);
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        history.back();
+        setTimeout(() => {
+          history.forward();
+          done();
+        }, 60);
+      }),
+  );
+  await expect(form(page, 'home')).toBeVisible();
+  await expect(reader(page)).toHaveCount(0);
+  // The tab stands where the home page does: one more Back leaves the app.
+  await expect
+    .poll(() => page.evaluate(() => (history.state as Record<string, number>)['recto2:depth']))
+    .toBe(0);
+});
+
+test('an opening that takes long says why and can be given up', async ({ page }) => {
+  let release = (): void => undefined;
+  const held = new Promise<void>((done) => {
+    release = done;
+  });
+  await page.route('**/*.wasm', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await sampleIsIssueSeven(page);
+  await page.goto('./');
+  const sheet = page.locator('[data-sheet="sample"]');
+  await sheet.tap();
+  await form(page, 'opening').waitFor();
+  // Back gives it up at any time.
+  await page.goBack();
+  await expect(form(page, 'home')).toBeVisible();
+  await sheet.tap();
+  await form(page, 'opening-long').waitFor();
+  await still(page);
+  await expect(bar(page)).toContainText('downloads its PDF reader');
+  await button(page, 'Cancel').tap();
+  await expect(form(page, 'home')).toBeVisible();
+  await expect(sheet).not.toHaveAttribute('aria-busy');
+  release();
+  // Neither of the two given up comes on screen by itself; the next press opens one document.
+  await sheet.tap();
+  await form(page, 'reading').waitFor();
+  await page.goBack();
+  await form(page, 'home').waitFor();
+  await expect(page.locator('[data-sheet]')).toHaveCount(1);
+});
+
+test('the engine is fetched while home is looked at, and not started', async ({ page }) => {
+  const asked: string[] = [];
+  page.on('requestfinished', (request) => asked.push(request.url()));
+  await page.goto('./');
+  await form(page, 'home').waitFor();
+  await expect
+    .poll(() => asked.filter((url) => /pdfium.*\.(wasm|js)$/.test(url)).length, { timeout: 15_000 })
+    .toBe(2);
+  expect(page.workers()).toHaveLength(0);
+});
+
+for (const [name, size, chunk] of [
+  ['phone', PHONE, 'Pocket'],
+  ['desktop', { width: 1180, height: 820 }, 'App'],
+] as const) {
+  test(`a shell that did not arrive is asked for again, then said (${name})`, async ({ page }) => {
+    await page.setViewportSize(size);
+    // How many more page loads go without it.
+    let without = 1;
+    page.on('request', (request) => {
+      if (request.isNavigationRequest()) without -= 1;
+    });
+    await page.route(`**/assets/${chunk}-*.js`, async (route) => {
+      if (without >= 0) await route.abort();
+      else await route.continue();
+    });
+    const shell = page.locator(
+      name === 'phone' ? '[data-pocket-bar]' : '[data-stage], main button',
+    );
+    await page.goto('./');
+    await expect(shell.first()).toBeVisible();
+    without = 2;
+    await page.reload();
+    await expect(page.getByRole('alert')).toContainText('did not load');
+    await button(page, 'Reload').tap();
+    await expect(shell.first()).toBeVisible();
+  });
+}
+
+test('a locked file whose password is not given at the start waits on the home page', async ({
+  page,
+}) => {
+  await page.goto('./');
+  await openFixture(page, 'encrypted-aes-256.pdf');
+  await page.getByLabel('Password', { exact: true }).fill('user');
+  await button(page, 'Open').tap();
+  await form(page, 'reading').waitFor();
+  await expect.poll(() => keptAt(page), { timeout: 10_000 }).toBeGreaterThan(0);
+  await page.reload();
+  await page.getByLabel('Password', { exact: true }).waitFor();
+  await button(page, 'Cancel').tap();
+  await expect(form(page, 'home')).toBeVisible();
+  await expect(page.locator('[data-sheet]')).toContainText('encrypted-aes-256');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('a file from an earlier visit is chosen again', async ({ page }) => {
+  await page.goto('./');
+  await openFixture(page, 'simple-text.pdf');
+  await form(page, 'reading').waitFor();
+  await expect.poll(() => keptAt(page), { timeout: 10_000 }).toBeGreaterThan(0);
+  // The kept session is gone (the phone cleared it) and the list of files is not.
+  await page.goto('./sample/cover-en.webp');
+  await page.evaluate(
+    () =>
+      new Promise((done) => {
+        const gone = indexedDB.deleteDatabase('recto2:session:v1');
+        gone.onsuccess = gone.onerror = done;
+      }),
+  );
+  await page.goto('./');
+  await page.locator('[data-sheet]').first().tap();
+  await form(page, 'again').waitFor();
+  await still(page);
+  await expect(bar(page)).toContainText('simple-text');
+  const chooser = page.waitForEvent('filechooser');
+  await button(page, 'Choose file').tap();
+  await (await chooser).setFiles(FIXTURES + 'simple-text.pdf');
+  await form(page, 'reading').waitFor();
+  await page.goBack();
+  await form(page, 'home').waitFor();
+  await expect(page.locator('[data-sheet]')).toHaveCount(1);
 });

@@ -2,8 +2,9 @@
  * The forms of the bar in which it says or asks something (DSN-141): a password, what did not
  * open and why, a file the phone does not give back by itself, the menu and its one question.
  */
+import { engineArrived } from '@pdf-editor/app-core/engine';
 import { answerPassword, type PasswordRequest } from '@pdf-editor/app-core/workspace';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import type { LaunchNotice } from '../../app/session';
 import { buildLine } from '../../build';
@@ -18,6 +19,8 @@ import {
   useAppearance,
 } from '../../menu/preferences';
 import type { OpenFailure } from '../../reader/open';
+import { IconDone } from '../icons';
+import type { Share } from '../share';
 import styles from './bar.module.css';
 import { Action, Said } from './controls';
 import type { Form } from './Bar';
@@ -27,7 +30,8 @@ export type Notice =
   | OpenFailure
   | LaunchNotice
   | { readonly kind: 'missing'; readonly name: string }
-  | { readonly kind: 'session-full' };
+  /** The device is full: whether a changed document is at stake, or only what is kept for later. */
+  | { readonly kind: 'session-full'; readonly changed: boolean };
 
 function noticeText(notice: Notice): string {
   switch (notice.kind) {
@@ -50,7 +54,7 @@ function noticeText(notice: Notice): string {
     case 'session-damaged':
       return m.session_damaged();
     case 'session-full':
-      return m.session_full();
+      return notice.changed ? m.pocket_full_changed() : m.pocket_full();
   }
 }
 
@@ -110,9 +114,9 @@ export const forgetForm = (onForget: () => void, onClose: () => void): Form => (
 });
 
 /** The bar while a file takes its time: a page whose lines are being written. */
-export const openingForm = (): Form => ({
-  name: 'opening',
-  label: m.pocket_opening(),
+const writingForm = (name: string, label: string): Form => ({
+  name,
+  label,
   content: (
     <span className={styles.opening} data-item="">
       <span className={styles.writing} aria-hidden="true">
@@ -120,8 +124,81 @@ export const openingForm = (): Form => ({
         <i />
         <i />
       </span>
-      {m.pocket_opening()}
+      {label}
     </span>
+  ),
+});
+export const openingForm = (): Form => writingForm('opening', m.pocket_opening());
+
+/**
+ * What is said while a document is handed over (`share.ts`); undefined where the bar stays what it
+ * is, as under the system's own sheet.
+ */
+export function shareForm(share: Share, name: string, slow: boolean): Form | undefined {
+  const { now } = share;
+  const act = share.sheet ? m.pocket_share() : m.pocket_share_save();
+  const tray = (kind: string, text: string, answers: ReactNode, alert = false): Form => ({
+    name: `share-${kind}`,
+    label: act,
+    tray: true,
+    wide: true,
+    content: (
+      <Said text={text} alert={alert}>
+        <Action quiet onClick={share.close}>
+          {kind === 'password' ? m.reader_password_cancel() : m.notice_close()}
+        </Action>
+        {answers}
+      </Said>
+    ),
+  });
+  const go = (words: string) => <Action onClick={share.go}>{words}</Action>;
+  switch (now?.kind) {
+    case undefined:
+      return undefined;
+    case 'preparing':
+      return slow ? writingForm('share-preparing', m.pocket_preparing()) : undefined;
+    case 'password':
+      return tray(now.kind, m.pocket_share_password(), go(act));
+    case 'ready':
+      return tray(now.kind, m.pocket_share_ready({ name }), go(act));
+    case 'refused':
+      return tray(
+        now.kind,
+        m.pocket_share_refused({ name }),
+        <Action onClick={share.save}>{m.pocket_share_save()}</Action>,
+        true,
+      );
+    case 'failed':
+      return tray(now.kind, m.pocket_share_failed({ name }), go(m.notice_retry()), true);
+    case 'saved':
+      return {
+        name: 'share-saved',
+        label: m.pocket_saved(),
+        content: (
+          <span className={styles.opening} data-item="">
+            <IconDone />
+            {m.pocket_saved()}
+          </span>
+        ),
+      };
+  }
+}
+
+/** An opening that takes long: why it may, and a way out of it. */
+export const longForm = (onCancel: () => void): Form => ({
+  name: 'opening-long',
+  label: m.pocket_opening(),
+  tray: true,
+  wide: true,
+  content: (
+    <Said
+      title={m.pocket_opening()}
+      text={engineArrived() ? m.pocket_opening_file() : m.pocket_opening_engine()}
+    >
+      <Action quiet onClick={onCancel}>
+        {m.reader_password_cancel()}
+      </Action>
+    </Said>
   ),
 });
 

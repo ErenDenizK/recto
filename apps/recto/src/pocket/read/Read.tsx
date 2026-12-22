@@ -12,6 +12,7 @@ import { attachTaps } from '@pdf-editor/app-core/motion';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
 
 import { pagesText } from '../../app/words';
+import { m } from '../../i18n';
 import { type PhoneColumn, Reader, type ReaderHandle } from '../../reader';
 import { nearAt, readAhead } from './column';
 import styles from './read.module.css';
@@ -43,6 +44,8 @@ interface ReadProps {
   readonly name: string;
   readonly pages: number;
   readonly page: number;
+  /** It has changes its file does not hold. */
+  readonly changed: boolean;
   /** The safe area over the pages, and what the bar and the keyboard take under them. */
   readonly top: number;
   readonly foot: number;
@@ -52,7 +55,8 @@ interface ReadProps {
   readonly onTap: () => void;
 }
 
-export function Read({ name, pages, page, top, foot, onHandle, onFold, onTap }: ReadProps) {
+export function Read(props: ReadProps) {
+  const { name, pages, page, changed, top, foot, onHandle, onFold, onTap } = props;
   const live = useRef({ onHandle, onFold, onTap });
   useEffect(() => {
     live.current = { onHandle, onFold, onTap };
@@ -99,7 +103,9 @@ export function Read({ name, pages, page, top, foot, onHandle, onFold, onTap }: 
     <header className={styles.head}>
       <div className={styles.headIn} style={{ bottom: -(top + HEAD) + 14 }}>
         <h1 className={styles.name}>{name}</h1>
-        <span className={styles.pages}>{pagesText(pages)}</span>
+        <span className={styles.pages}>
+          {changed ? `${pagesText(pages)} · ${m.home_state_changed()}` : pagesText(pages)}
+        </span>
       </div>
     </header>
   );

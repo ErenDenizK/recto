@@ -28,6 +28,30 @@ export const IconDocuments = () => (
   </Svg>
 );
 
+/** A sheet on its way out: to another app. */
+export const IconShare = () => (
+  <Svg>
+    <path d="M12 15V3.5" />
+    <path d="M7.8 7.4 12 3.2l4.2 4.2" />
+    <path d="M8 11H6.5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2H16" />
+  </Svg>
+);
+
+/** The same, down onto this device. */
+export const IconKeep = () => (
+  <Svg>
+    <path d="M12 3.5V15" />
+    <path d="M7.8 11.1 12 15.3l4.2-4.2" />
+    <path d="M4.5 16.5V19a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-2.5" />
+  </Svg>
+);
+
+export const IconDone = () => (
+  <Svg>
+    <path d="m5.5 12.5 4.3 4.3L18.5 7.6" />
+  </Svg>
+);
+
 export const IconLeft = () => (
   <Svg>
     <path d="m15 6-6 6 6 6" />

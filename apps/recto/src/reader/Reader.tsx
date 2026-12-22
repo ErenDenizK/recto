@@ -686,21 +686,25 @@ function DocumentColumn({
     const unstep = setZoomStepper(step);
 
     // The phone's shell takes the reader somewhere: near, on the zoom's spring; from further away
-    // the pages would run past unread, so it is there and fades in.
-    let heading = 1;
+    // the pages would run past unread, so it is there and fades in. One asked for while another
+    // glide runs turns that glide from where it is (DSN-149): ended first, it would commit a zoom
+    // that is not laid out yet, and the way would be measured on the layout before it.
     let waiting = (): void => undefined;
     const go = ({ page, x, y, at, times }: ReaderPlace) => {
-      controller.stop();
-      settleLayer();
       cancelJump(el);
-      const { layout: laid, shownZoom: now, fits: fit } = live.current;
+      const { layout: laid, fits: fit } = live.current;
+      // Asked for no zoom of its own, it keeps the one the column is on its way to.
+      const now = controller.heading ?? {
+        zoom: live.current.shownZoom,
+        fit: viewStore.getState().fitMode,
+      };
       const { sizes: pages, dpr: ratio, room: around, insetY: head, floor: foot } = live.current;
       const box = laid.boxes[page];
       if (box === undefined) return;
       const resting = times !== undefined && times < AT_REST;
       const rest: ZoomRest = {
-        zoom: times === undefined ? now : resting ? fit.width : clampZoom(fit.width * times),
-        fit: resting ? 'width' : times === undefined ? viewStore.getState().fitMode : null,
+        zoom: times === undefined ? now.zoom : resting ? fit.width : clampZoom(fit.width * times),
+        fit: resting ? 'width' : times === undefined ? now.fit : null,
       };
       const p = { x: box.left + x * box.width, y: box.top + y * box.height };
       // Where the column will stand once there: it scrolls no further than its ends, so the glide
@@ -721,7 +725,6 @@ function DocumentColumn({
       };
       const away = Math.abs(p.y - to.y) / Math.max(1, el.clientHeight);
       if (away <= 1) {
-        heading = rest.zoom / fit.width;
         controller.glideTo(rest, p, to);
         if (glide.current === null && controller.busy) {
           // The pages it passes are there before it moves.
@@ -733,8 +736,10 @@ function DocumentColumn({
       // What was on screen stays there until the page jumped to has something to show.
       waiting();
       const leaveLast = holdLast(el);
+      controller.stop(false);
+      settleLayer();
       const point = { anchor: { page, x, y }, at };
-      if (Math.abs(rest.zoom - now) < 1e-9) show(laid, point);
+      if (Math.abs(rest.zoom - live.current.shownZoom) < 1e-9) show(laid, point);
       else {
         kept.current = point;
         viewStore.setState({ zoom: rest.zoom, fitMode: rest.fit });
@@ -761,7 +766,7 @@ function DocumentColumn({
         if (box === undefined || p.y >= box.top || gone >= box.top - p.y) return anchorAt(laid, p);
         return { page: first - 1, x: (p.x - box.left) / box.width, y: 1 };
       },
-      times: () => (controller.busy ? heading : live.current.shownZoom / live.current.fits.width),
+      times: () => (controller.heading?.zoom ?? live.current.shownZoom) / live.current.fits.width,
     });
 
     const detachPinch = attachPinch(el, {
