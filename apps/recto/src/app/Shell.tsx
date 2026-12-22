@@ -350,7 +350,8 @@ export function Shell() {
   // Leaves the document for the opening screen: it fades out first, its page on its way to its
   // sheet; then it is laid down open, or closed (`left`). False when it stays.
   const leave = async (close: boolean): Promise<boolean> => {
-    if (doc === undefined || leaving !== undefined || phase !== undefined) return false;
+    // A press while the document is still coming in counts too: it turns round.
+    if (doc === undefined || leaving !== undefined || phase === 'leaving') return false;
     if (question !== undefined || request !== undefined) return false;
     const { id } = doc;
     if (!(await settled()) || (close && !(await mayClose(id)))) return false;

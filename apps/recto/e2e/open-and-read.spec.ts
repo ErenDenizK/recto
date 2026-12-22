@@ -1588,6 +1588,18 @@ test.describe('home, with documents open (DSN-137)', () => {
     await expect(sheets(page)).toHaveCount(2);
   });
 
+  test('a press on the wordmark counts while the document is still coming in', async ({ page }) => {
+    await start(page);
+    // Its way in held long: the press lands in the middle of it.
+    await page.addStyleTag({
+      content: '[data-phase="arriving"] * { animation-duration: 20s !important }',
+    });
+    await drop(page, 'Report.pdf', fixture('markdown-source.pdf'));
+    await wordmark(page).click();
+    await expect(sheets(page)).toBeFocused();
+    await expect(sheets(page)).toHaveAccessibleName('Report, Open · 2 pages');
+  });
+
   test('a file dropped while the document leaves is shown, not the opening screen', async ({
     page,
   }) => {
