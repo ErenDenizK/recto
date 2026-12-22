@@ -12,7 +12,8 @@
  * 3. Starts the writer: every history change, and the page shown in each document, is kept
  *    within 2 s, and at once when the page is about to be left (`beforeunload`, PF-30) or
  *    hidden. A change of the view alone (a page, the active document, a save's file facts)
- *    writes only the small view record (PF-28).
+ *    writes only the small view record (PF-28). What is under way and not in the history yet is
+ *    kept as if it were (`under-way.ts`, PF-39).
  * 4. Installs the `beforeunload` rule: ask only while some document has changes and either a
  *    change is not on the device yet or storage is not persistent.
  *
@@ -31,6 +32,7 @@ import { fileFactsOf, isInFile, savedStore, watchSavedMarks } from '../save/save
 import { viewStore } from '../viewer/view-store';
 import { joinHistory } from '../workspace/own-history';
 import { workspaceStore } from '../workspace/workspace-store';
+import { dropRefused } from './refused';
 import {
   listSessions,
   readKeptManifests,
@@ -47,6 +49,7 @@ import {
   type StorageUsage,
 } from './storage';
 import { claimTabLock, claimThisTab, liveTabIds, type ReleaseLock } from './tabs';
+import { onUnderWay, untoldUnderWay, withUnderWay } from './under-way';
 import { SnapshotWriter } from './writer';
 
 export interface SessionStatus {
@@ -65,7 +68,11 @@ export interface SessionStatus {
 
 /** Why a restore did not start, beside `RestoreOutcome`'s codes. */
 export type SessionRestoreOutcome =
-  | RestoreOutcome
+  | (Extract<RestoreOutcome, { ok: true }> & {
+      /** Restored without their last change: the engine refused what it had not taken yet (PF-39). */
+      readonly refused: readonly DocumentId[];
+    })
+  | Extract<RestoreOutcome, { ok: false }>
   /** No kept session has this id (discarded meanwhile), or nothing is kept here. */
   | { readonly ok: false; readonly code: 'missing'; readonly failed: readonly string[] }
   /** Kept by a newer version of the app: this one cannot read it (`SessionList.newer`). */
@@ -118,9 +125,9 @@ function persist(): Promise<boolean> {
   })();
 }
 
-/** Whether some open document has changes its file does not hold. */
+/** Whether some open document has changes its file does not hold, those under way included. */
 function anyChanged(): boolean {
-  const ws = workspaceStore.getState().workspace;
+  const ws = withUnderWay(workspaceStore.getState().history).present.workspace;
   return ws.documentOrder.some((id) => !isInFile(ws, id));
 }
 
@@ -166,6 +173,7 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
 
   let writer: SnapshotWriter | undefined;
   const shouldWarnBeforeUnload = (): boolean => {
+    if (untoldUnderWay()) return true;
     if (!anyChanged()) return false;
     if (writer === undefined) return true;
     return writer.pending || status.getState().persisted !== true;
@@ -208,13 +216,14 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
   const pages = new Map<DocumentId, number>();
   const snapshotState = (): SnapshotState => {
     const { history, aside, files, workspace } = workspaceStore.getState();
+    const own = withUnderWay(history);
     return {
       // The document on screen first, then the steps of the others (DSN-137).
-      history: joinHistory(history, aside, DEFAULT_HISTORY_TAIL),
+      history: joinHistory(own, aside, DEFAULT_HISTORY_TAIL),
       files,
       page: (id) =>
         id === workspace.activeDocument ? viewStore.getState().currentPage : (pages.get(id) ?? 0),
-      changed: (id) => !isInFile(workspace, id),
+      changed: (id) => !isInFile(own.present.workspace, id),
       facts: fileFactsOf,
     };
   };
@@ -250,11 +259,12 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
   });
   // A save changes what the file holds: the view record's `changed` and `writtenOver`.
   const offSaved = savedStore.subscribe(() => active.noteChange('view'));
-  // Hidden, the page lives on (a phone may kill it later); `pagehide` is the last chance where
-  // no `beforeunload` came (PF-30).
+  const offUnderWay = onUnderWay(() => active.noteChange('content'));
+  // Hidden is a leave: a phone may kill the page from then on, with no further word (PF-39).
+  // `pagehide` is the last chance where no `beforeunload` came (PF-30).
   const leaveNow = () => active.leave();
   const onVisibility = () => {
-    if (globalThis.document?.visibilityState === 'hidden') void active.flush();
+    if (globalThis.document?.visibilityState === 'hidden') active.leave();
   };
   globalThis.document?.addEventListener('visibilitychange', onVisibility);
   globalThis.addEventListener?.('pagehide', leaveNow);
@@ -299,12 +309,13 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
           });
           // The restored history is a change noted like any other: written by now if the replay
           // took longer than the settle (PF-31), and then not written again.
+          const after = await dropRefused(outcome.ok ? outcome.replayFailed : []);
           if (outcome.ok) await active.flush();
           // A write that was running then and failed is tried again before the lock goes: the
           // flush only waited for it, and the kept manifest is still stored.
           if (outcome.ok && status.getState().writeFailed !== null) await active.flush();
           await release();
-          return outcome;
+          return outcome.ok ? { ...outcome, ...after } : outcome;
         } catch (error) {
           await release();
           throw error;
@@ -338,6 +349,7 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
       offWorkspace();
       offView();
       offSaved();
+      offUnderWay();
       globalThis.document?.removeEventListener('visibilitychange', onVisibility);
       globalThis.removeEventListener?.('pagehide', leaveNow);
       active.stop();

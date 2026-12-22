@@ -202,6 +202,12 @@ function applyPatch(
   return true;
 }
 
+/** Whether the page's list holds every edit the engine has made: it is there, not being read. */
+export function isListed(source: SourceId, pageIndex: number): boolean {
+  const key = pageKey(source, pageIndex);
+  return annotationStore.getState().pages[key] !== undefined && !running.has(key);
+}
+
 const watched = new WeakSet<EngineService>();
 
 /** A closed source's pages go, and the selection on them. */

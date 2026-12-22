@@ -223,7 +223,8 @@ export async function replaceAll(
       }
     }
     return { edits: edits.map((e) => e.edit), label: `replace:${String(replaced)}`, value: true };
-  });
+    // What each run becomes is known only as the engine takes it.
+  }, 'untold');
   if (committed === true || edits.length === 0) return { replaced, edits, skipped, skippedMatches };
   // The history moved while it ran: the runner took every run back.
   for (const run of written) skipped.push({ ...run, reason: 'failed' });

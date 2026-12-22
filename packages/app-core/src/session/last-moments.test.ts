@@ -1,0 +1,493 @@
+/**
+ * The last moments of a page (PF-39), with the real engine and the real IndexedDB: an action the
+ * engine has not answered yet when the page is left is there after a restart, once and in its
+ * order, as an ordinary step that can be undone. The page's end is made at the storage: what the
+ * leave wrote in its own task is all that lands. The writer's part: writer.test.ts.
+ */
+import type { DocumentId, SourceId } from '@pdf-editor/document-model';
+import type { Annotation, InkAnnotation, NewAnnotation } from '@pdf-editor/engine';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  appendInkPath,
+  commitErase,
+  createAnnotations,
+  deleteAnnotations,
+  removeLastInkPath,
+  replaceWithShape,
+  updateAnnotations,
+} from '../annotations/actions';
+import { annotationStore, type PageTarget } from '../annotations/annotation-store';
+import { readAnnotations, registerEditPreparer, whenIdle } from '../annotations/edit-runner';
+import { openFixture, resetCore } from '../annotations/test-page';
+import { getEngineService } from '../engine';
+import { deleteImage, replaceImage, transformImage } from '../images/actions';
+import { listPageImages } from '../images/page-images';
+import { isInFile } from '../save/saved-marks';
+import {
+  commitParagraphEdit,
+  commitParagraphMove,
+  commitParagraphStyle,
+  commitRunEdit,
+} from '../text-edit/commit';
+import { TextEditPages } from '../text-edit/pages';
+import { replaceAll } from '../text-edit/replace';
+import { checkRun, openRunSession, runCommitPlan, setRunText } from '../text-edit/session';
+import { workspaceStore } from '../workspace/workspace-store';
+import { openSession, type Session } from './session';
+import { openSessionStorage, SESSION_DB_NAME, type SessionStorage } from './storage';
+import { TAB_ID_KEY } from './tabs';
+import { beginClosing } from './under-way';
+
+const model = () => workspaceStore.getState();
+const label = () => 'edit';
+
+let dbName: string;
+let storage: SessionStorage;
+const sessions: Session[] = [];
+
+async function load(): Promise<Session> {
+  const opened = await openSessionStorage({ name: dbName });
+  if (!opened.ok) throw new Error(`IndexedDB unavailable: ${opened.reason}`);
+  storage = opened.storage;
+  // Nothing writes by itself in time: only a flush or a leave does.
+  const session = await openSession({ storage, debounceMs: 60_000 });
+  sessions.push(session);
+  return session;
+}
+
+/** The person leaves; `pagehide`, or only hidden, as a phone does before it kills the page. */
+function leave(how: 'pagehide' | 'hidden' = 'pagehide'): void {
+  if (how === 'pagehide') {
+    globalThis.dispatchEvent(new Event('pagehide'));
+    return;
+  }
+  const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  document.dispatchEvent(new Event('visibilitychange'));
+  state.mockRestore();
+}
+
+/**
+ * The page goes: nothing it writes from here on lands. The browser empties the microtasks after the
+ * leave's listeners, and no more; no request is answered.
+ */
+async function dies(): Promise<void> {
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  vi.spyOn(storage, 'commit').mockResolvedValue(undefined);
+  vi.spyOn(storage, 'commitNow').mockResolvedValue(undefined);
+  vi.spyOn(storage, 'putView').mockResolvedValue(true);
+}
+
+/** A new page load on what is stored; `first` is the session of the page that went. */
+async function restart(first: Session) {
+  await whenIdle();
+  await first.stop();
+  resetCore();
+  const second = await load();
+  return { second, outcome: await second.restore(first.tabId) };
+}
+
+const ink = (x: number, more: Partial<NewAnnotation> = {}): NewAnnotation =>
+  ({
+    kind: 'ink',
+    pageIndex: 0,
+    rect: { x: x - 2, y: 598, width: 54, height: 14 },
+    paths: [
+      [
+        { x, y: 600 },
+        { x: x + 50, y: 610 },
+      ],
+    ],
+    widths: [[2, 2]],
+    strokeWidth: 2,
+    color: '#112233',
+    opacity: 1,
+    ...more,
+  }) as NewAnnotation;
+
+const PATH = {
+  path: [
+    { x: 100, y: 640 },
+    { x: 150, y: 650 },
+  ],
+  widths: [2, 2],
+};
+
+/** The marks of the first page as they look: without their times, and `id`s only on request. */
+async function marks(source: SourceId, ids = true): Promise<unknown[]> {
+  return (await readAnnotations(source, 0)).map(({ modified: _when, id, ...mark }) =>
+    ids ? { id, ...mark } : mark,
+  );
+}
+
+async function shownMarks(target: PageTarget): Promise<readonly Annotation[]> {
+  // As the reader lists the marks of a page it shows.
+  await annotationStore.getState().reloadPage(target.source, target.pageIndex);
+  return readAnnotations(target.source, target.pageIndex);
+}
+
+async function pageText(source: SourceId): Promise<string> {
+  const text = await getEngineService().getPageText(source, 0);
+  if (!text.ok) throw new Error(text.error.message);
+  return text.value.map((run) => run.text).join(' ');
+}
+
+describe('the last moments', { timeout: 40_000 }, () => {
+  beforeAll(() => {
+    resetCore();
+  });
+  beforeEach(() => {
+    dbName = `${SESSION_DB_NAME}-test-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    sessionStorage.removeItem(TAB_ID_KEY);
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await whenIdle();
+    for (const session of sessions.splice(0)) await session.stop();
+    resetCore();
+    await new Promise((resolve) => {
+      const req = indexedDB.deleteDatabase(dbName);
+      req.onsuccess = req.onerror = req.onblocked = resolve;
+    });
+  });
+
+  // Each kind of mark edit: what it starts from, and the action.
+  const kinds: Record<
+    string,
+    {
+      from?: readonly NewAnnotation[];
+      act: (target: PageTarget, ids: string[]) => Promise<unknown>;
+    }
+  > = {
+    'a stroke': { act: (target) => createAnnotations(target, [ink(100)]) },
+    'a second stroke of an open ink': {
+      from: [ink(100)],
+      act: (target, [id]) =>
+        appendInkPath(target, () => Promise.resolve(id), PATH, {
+          inkId: id ?? '',
+          coalesceKey: 'burst',
+          label: () => ({ kind: 'burst', page: 1, strokes: 2 }),
+        }),
+    },
+    'the last stroke taken back': {
+      from: [
+        ink(100, {
+          paths: [...(ink(100) as InkAnnotation).paths, PATH.path],
+          widths: [
+            [2, 2],
+            [2, 2],
+          ],
+        }),
+      ],
+      act: (target, [id]) =>
+        removeLastInkPath(target, () => Promise.resolve(id), {
+          inkId: id ?? '',
+          coalesceKey: 'burst',
+          label: () => ({ kind: 'burst', page: 1, strokes: 1 }),
+        }),
+    },
+    'marks recoloured': {
+      from: [ink(100), ink(200)],
+      act: (target, ids) =>
+        updateAnnotations(target, ids, (a) => ({ ...a, color: '#AA0000' }), {
+          action: 'color',
+        }),
+    },
+    'marks deleted': {
+      from: [ink(100), ink(200)],
+      act: (target, ids) => deleteAnnotations(target, ids.slice(0, 1)),
+    },
+    'a stroke that becomes a shape': {
+      from: [ink(100)],
+      act: (target, [id]) =>
+        replaceWithShape(
+          target,
+          id ?? '',
+          {
+            kind: 'square',
+            pageIndex: 0,
+            rect: { x: 90, y: 590, width: 80, height: 40 },
+            color: '#112233',
+            opacity: 1,
+            strokeWidth: 2,
+          },
+          'square',
+          'shape',
+        ),
+    },
+    'marks erased': {
+      from: [ink(100), ink(300)],
+      act: (target) =>
+        commitErase(
+          target,
+          {
+            points: [
+              { x: 125, y: 590 },
+              { x: 125, y: 620 },
+            ],
+            radius: 4,
+          },
+          'stroke',
+        ),
+    },
+  };
+  for (const [what, { from, act }] of Object.entries(kinds)) {
+    it(`keeps ${what} the engine has not answered`, async () => {
+      const first = await load();
+      const doc = await openFixture('simple-text.pdf');
+      const target = doc.target(0);
+      if (from) await createAnnotations(target, from);
+      const ids = (await shownMarks(target)).map((a) => a.id);
+      const steps = model().history.past.length;
+      const before = await marks(target.source);
+      await first.flush();
+
+      const done = act(target, ids);
+      leave('hidden');
+      await dies();
+      await done;
+      await whenIdle();
+      // A mark made takes another id than the one the leave gave it.
+      const live = await marks(target.source, false);
+      expect(live).not.toEqual(before);
+
+      const { outcome, second } = await restart(first);
+      expect(outcome).toMatchObject({ ok: true, replayFailed: [], refused: [] });
+      expect(await marks(target.source, false)).toEqual(live);
+      expect(model().history.past.length).toBe(steps + 1);
+      // Kept, not saved.
+      expect(isInFile(model().workspace, model().workspace.documentOrder[0] as DocumentId)).toBe(
+        false,
+      );
+      expect(second.shouldWarnBeforeUnload()).toBe(true);
+      model().undo();
+      await whenIdle();
+      expect(await marks(target.source)).toEqual(before);
+    });
+  }
+
+  const texts: Record<string, (pages: TextEditPages, source: SourceId) => Promise<unknown>> = {
+    'a line edited': async (pages, source) => {
+      const run = (await pages.pageRuns(source, 0)).find((r) => r.text.includes('PAGE 1'));
+      if (!run) throw new Error('no run');
+      const typed = setRunText(openRunSession(run, pages.revision(source, 0)), 'PAGE 1 EDITED');
+      const plan = runCommitPlan(typed, await checkRun(pages, typed));
+      if (plan.kind !== 'commit') throw new Error('no commit');
+      return () => commitRunEdit(run, plan.range, plan.fit, label);
+    },
+    'a paragraph edited': async (pages, source) => {
+      const block = (await pages.pageParagraphs(source, 0))[0];
+      if (!block) throw new Error('no paragraph');
+      const text = `Written ${block.text}`;
+      return () =>
+        commitParagraphEdit({ ref: block.ref, text, caretSpan: { start: 0, end: 8 } }, label);
+    },
+    'a paragraph moved': async (pages, source) => {
+      const block = (await pages.pageParagraphs(source, 0))[0];
+      if (!block) throw new Error('no paragraph');
+      return () =>
+        commitParagraphMove(block, pages.revision(source, 0), { dx: 12, dy: -20 }, label);
+    },
+    'a paragraph in bold': async (pages, source) => {
+      const block = (await pages.pageParagraphs(source, 0))[0];
+      if (!block) throw new Error('no paragraph');
+      return () => commitParagraphStyle(block, { bold: true }, label);
+    },
+  };
+  for (const [what, ready] of Object.entries(texts)) {
+    it(`keeps ${what}, not answered yet`, async () => {
+      const first = await load();
+      const { source } = await openFixture('simple-text.pdf');
+      await first.flush();
+      const pages = new TextEditPages(getEngineService());
+      const look = async () => {
+        const read = new TextEditPages(getEngineService());
+        const runs = await read.pageRuns(source, 0);
+        read.dispose();
+        return runs.map((r) => ({ text: r.text, box: r.lineBox, mode: r.renderMode }));
+      };
+      const before = await look();
+      const act = (await ready(pages, source)) as () => Promise<{ ok: boolean }>;
+      const done = act();
+      leave();
+      await dies();
+      expect(await done).toMatchObject({ ok: true });
+      const live = await look();
+      expect(live).not.toEqual(before);
+      pages.dispose();
+
+      const { outcome } = await restart(first);
+      expect(outcome).toMatchObject({ ok: true, replayFailed: [], refused: [] });
+      expect(await look()).toEqual(live);
+      model().undo();
+      await whenIdle();
+      expect(await look()).toEqual(before);
+    });
+  }
+
+  for (const what of ['moved', 'deleted', 'replaced'] as const) {
+    it(`keeps a picture ${what}, not answered yet`, async () => {
+      const first = await load();
+      const doc = await openFixture('images.pdf');
+      const target = doc.target(0);
+      await first.flush();
+      const look = async () =>
+        (await listPageImages(target.source, 0)).map((i) =>
+          i.kind === 'object'
+            ? { box: i.bounds, size: [i.image.pixelWidth, i.image.pixelHeight] }
+            : i,
+        );
+      const image = (await listPageImages(target.source, 0))[0];
+      if (!image) throw new Error('no image');
+      const before = await look();
+      const canvas = new OffscreenCanvas(20, 10);
+      canvas.getContext('2d');
+      const png = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer());
+      const done =
+        what === 'moved'
+          ? transformImage(target, image, { ...image.bounds, x: image.bounds.x + 30 })
+          : what === 'deleted'
+            ? deleteImage(target, image)
+            : replaceImage(target, image, png);
+      // A replacement is read and checked first: under way from then on.
+      if (what === 'replaced')
+        await vi.waitFor(() => expect(first.shouldWarnBeforeUnload()).toBe(true));
+      leave();
+      await dies();
+      expect(await done).toMatchObject({ ok: true });
+      const live = await look();
+      expect(live).not.toEqual(before);
+      const { outcome } = await restart(first);
+      expect(outcome).toMatchObject({ ok: true, replayFailed: [], refused: [] });
+      expect(await look()).toEqual(live);
+    });
+  }
+
+  it('asks before it leaves a replace-all, which only the engine can tell', async () => {
+    const first = await load();
+    const { source } = await openFixture('simple-text.pdf');
+    await first.flush();
+    const pages = new TextEditPages(getEngineService());
+    expect(first.shouldWarnBeforeUnload()).toBe(false);
+    const done = replaceAll(pages, [{ source, pageIndex: 0 }], 'PAGE', 'SIDE', {
+      matchCase: true,
+      wholeWord: false,
+    });
+    expect(first.shouldWarnBeforeUnload()).toBe(true);
+    await done;
+    pages.dispose();
+    expect(await pageText(source)).toContain('SIDE');
+  });
+
+  it('two in flight come back in their order', async () => {
+    const first = await load();
+    const target = (await openFixture('simple-text.pdf')).target(0);
+    await first.flush();
+    const one = createAnnotations(target, [ink(100, { id: 'one' })]);
+    const two = updateAnnotations(target, ['one'], (a) => ({ ...a, color: '#AA0000' }), {
+      action: 'color',
+    });
+    leave();
+    await dies();
+    await Promise.all([one, two]);
+    const { outcome } = await restart(first);
+    expect(outcome).toMatchObject({ ok: true, replayFailed: [], refused: [] });
+    expect(await marks(target.source)).toMatchObject([{ id: 'one', color: '#AA0000' }]);
+    model().undo();
+    await whenIdle();
+    expect(await marks(target.source)).toMatchObject([{ id: 'one', color: '#112233' }]);
+    model().undo();
+    await whenIdle();
+    expect(await marks(target.source)).toEqual([]);
+  });
+
+  it('an undo pressed while one is in flight leaves it out', async () => {
+    const first = await load();
+    const target = (await openFixture('simple-text.pdf')).target(0);
+    await createAnnotations(target, [ink(100, { id: 'earlier' })]);
+    await first.flush();
+    const running = createAnnotations(target, [ink(200)]);
+    model().undo();
+    leave();
+    await dies();
+    await running;
+    await restart(first);
+    expect(await marks(target.source)).toEqual([]);
+    model().redo();
+    await whenIdle();
+    expect(await marks(target.source)).toMatchObject([{ id: 'earlier' }]);
+  });
+
+  it('is there once when the page comes back and goes on', async () => {
+    const first = await load();
+    const target = (await openFixture('simple-text.pdf')).target(0);
+    await first.flush();
+    const steps = model().history.past.length;
+    const done = createAnnotations(target, [ink(100, { id: 'one' })]);
+    leave();
+    await done;
+    // The page lived; the ordinary write replaces what the leave wrote.
+    await first.flush();
+    await dies();
+    await restart(first);
+    expect(await marks(target.source)).toMatchObject([{ id: 'one' }]);
+    expect(model().history.past.length).toBe(steps + 1);
+    // Taken by the engine: no longer one that a restore may drop.
+    expect(model().workspace.engineEdits[0]?.inverse).toBeDefined();
+  });
+
+  it('one the engine refuses is dropped and said; what came before and after stands', async () => {
+    const first = await load();
+    const target = (await openFixture('simple-text.pdf')).target(0);
+    await createAnnotations(target, [ink(100, { id: 'before' })]);
+    await first.flush();
+    const refused = createAnnotations(target, [ink(200, { id: 'refused' })]);
+    const after = createAnnotations(target, [ink(300, { id: 'after' })]);
+    leave();
+    await dies();
+    await Promise.all([refused, after]);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const off = registerEditPreparer('annotation.create', (edit) =>
+      (edit.payload as { annotation: { id: string } }).annotation.id === 'refused'
+        ? Promise.reject(new Error('refused'))
+        : Promise.resolve(edit),
+    );
+    try {
+      const { outcome } = await restart(first);
+      const [id] = model().workspace.documentOrder;
+      expect(outcome).toMatchObject({ ok: true, restored: [id], replayFailed: [], refused: [id] });
+    } finally {
+      off();
+    }
+    expect(await marks(target.source)).toMatchObject([{ id: 'before' }, { id: 'after' }]);
+    model().undo();
+    await whenIdle();
+    expect(await marks(target.source)).toMatchObject([{ id: 'before' }]);
+  });
+
+  it('a document on its way out stays closed, the others open with none shown', async () => {
+    const first = await load();
+    const a = await openFixture('simple-text.pdf');
+    const b = await openFixture('images.pdf');
+    await first.flush();
+    const closed = beginClosing(b.doc as DocumentId);
+    leave();
+    await dies();
+    closed();
+    model().closeDocument(b.doc as DocumentId);
+    await restart(first);
+    expect(model().workspace.documentOrder).toEqual([a.doc]);
+    expect(model().workspace.activeDocument).toBeUndefined();
+  });
+
+  it('the last document on its way out leaves nothing to bring back', async () => {
+    const first = await load();
+    const a = await openFixture('simple-text.pdf');
+    await first.flush();
+    beginClosing(a.doc as DocumentId);
+    leave();
+    await dies();
+    const { outcome } = await restart(first);
+    expect(outcome).toMatchObject({ ok: false, code: 'missing' });
+  });
+});

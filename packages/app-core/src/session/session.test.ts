@@ -233,6 +233,7 @@ describe('the session', { timeout: 40_000 }, () => {
       failed: [],
       withHistory: true,
       replayFailed: [],
+      refused: [],
     });
     // The workspace and its last 20 steps are what they were. The model's source pages also
     // carry the engine's crop box, which the model's serializer does not keep (the engine
@@ -681,6 +682,7 @@ describe('the session', { timeout: 40_000 }, () => {
       failed: [],
       withHistory: true,
       replayFailed: [],
+      refused: [],
     });
     expect(model().workspace.activeDocument).toBe(b);
     expect(viewStore.getState().currentPage).toBe(1);
@@ -759,6 +761,7 @@ describe('the session', { timeout: 40_000 }, () => {
         failed: [],
         withHistory: true,
         replayFailed: [a],
+        refused: [],
       });
     } finally {
       refuse();
@@ -883,6 +886,7 @@ describe('the session', { timeout: 40_000 }, () => {
       failed: ['outline'],
       withHistory: false,
       replayFailed: [],
+      refused: [],
     });
     expect(model().history.past).toHaveLength(0);
     // Its bytes are gone, so it can never come back: the old manifest goes with the write.
@@ -973,6 +977,7 @@ describe('the session', { timeout: 40_000 }, () => {
         failed: ['locked'],
         withHistory: false,
         replayFailed: [],
+        refused: [],
       });
       const third = await reload(second);
       const listed = await third.list();
@@ -990,6 +995,7 @@ describe('the session', { timeout: 40_000 }, () => {
         failed: [],
         withHistory: false,
         replayFailed: [],
+        refused: [],
       });
       await third.flush();
       expect((await third.list()).sessions.map((s) => s.tabId)).toEqual([second.tabId]);

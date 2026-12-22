@@ -53,10 +53,18 @@
  * app) and stamp images kept by id outside the log (the workspace store has no blob store yet:
  * an image travels inline as base64, PF-27).
  */
-import type { EngineEdit, SourceId, Workspace } from '@pdf-editor/document-model';
+import {
+  type EngineEdit,
+  type History,
+  historyMetaOf,
+  pushHistory,
+  type SourceId,
+  type Workspace,
+} from '@pdf-editor/document-model';
 import type { Annotation, PdfEditor } from '@pdf-editor/engine';
 
 import { type EngineService, getEngineService } from '../engine';
+import { beginUnderWay } from '../session/under-way';
 import { documentSources, workspaceStore } from '../workspace/workspace-store';
 import { type RectFix, rotatedRectFix } from './engine-quirks';
 
@@ -378,7 +386,8 @@ async function tryEdit(ctx: EngineContext, edit: EngineEdit | undefined): Promis
 
 /** Whether undoing `edits` needs a reopen: one of them has a replay-required inverse. */
 async function needsReopen(edits: readonly EngineEdit[]): Promise<boolean> {
-  if (edits.every(isAnnotationEdit)) return false;
+  // An edit kept while it was under way has no inverse, a mark's neither (PF-39).
+  if (edits.every((edit) => isAnnotationEdit(edit) && edit.inverse !== undefined)) return false;
   const { isReplayRequired } = await import('@pdf-editor/engine/client');
   return edits.some((edit) => edit.inverse === undefined || isReplayRequired(edit.inverse));
 }
@@ -581,17 +590,59 @@ export function noteExecuted(edit: EngineEdit): void {
 }
 
 /**
+ * What an action will do, named before the engine is asked (PF-39), so that a page left meanwhile
+ * keeps it: asked at each write of the session, with the workspace the action comes on top of. None
+ * when there is nothing to do. The edits take new ids, and a mark made takes one it keeps, as later
+ * edits name it.
+ */
+export type ComingEdits = (ws: Workspace) => readonly EngineEdit[];
+
+/**
+ * Names `coming` to the session until the returned `end` is called. `running` is told when the
+ * action begins: from then on it counts only while the history stands where it stood, as the action
+ * is dropped otherwise. While it waits, an undo pressed after it takes it out as well.
+ */
+function nameUnderWay(coming: ComingEdits | 'untold'): {
+  readonly running: () => void;
+  readonly end: () => void;
+} {
+  if (coming === 'untold') return { running: () => undefined, end: beginUnderWay('untold') };
+  const undone = workspaceStore.getState().history.future.length;
+  let began: string | undefined;
+  const end = beginUnderWay((history: History) => {
+    const moved =
+      began === undefined
+        ? workspaceStore.getState().history.future.length > undone
+        : historyPosition() !== began;
+    const before = history.present.workspace;
+    const edits = moved ? [] : coming(before);
+    if (edits.length === 0) return history;
+    const ws = { ...before, engineEdits: [...before.engineEdits, ...edits] };
+    return pushHistory(history, ws, edits[0]?.kind ?? '', { meta: historyMetaOf(before, ws) });
+  });
+  return {
+    running: () => {
+      began = historyPosition();
+    },
+    end,
+  };
+}
+
+/**
  * Runs a person's action in the queue: the engine first catches up with the history, then
  * `action` executes its edits through the engine (`executeEdit`) and returns them; they are
  * committed as one history entry. The edits are reverted in the engine, and nothing is
  * committed, when the action throws (the error is passed on and reported as `action`), when
  * the commit fails, or when the history moved while the action ran (an undo during a drag):
  * committing then would land on the wrong history. Resolves to the action's value, or undefined
- * when nothing was committed.
+ * when nothing was committed. `coming` says what it will do, for a page left before it is done;
+ * `untold` where only the engine can say, and leaving asks first.
  */
 export function runAction<T>(
   action: (ctx: EngineContext) => Promise<ActionResult<T> | undefined>,
+  coming: ComingEdits | 'untold',
 ): Promise<T | undefined> {
+  const named = nameUnderWay(coming);
   return enqueue(async () => {
     const ctx = await engineContext();
     await reconcileNow(ctx);
@@ -602,6 +653,7 @@ export function runAction<T>(
       await getEngineService().ensureOpen(source);
     }
     const position = historyPosition();
+    named.running();
     const executed: EngineEdit[] = [];
     executedDuringAction = executed;
     let result: ActionResult<T> | undefined;
@@ -620,6 +672,8 @@ export function runAction<T>(
       return undefined;
     }
     let mergedFrom: EngineEdit | undefined;
+    // In this step it goes from under way to the history: it is in exactly one of them.
+    named.end();
     committing = true;
     let ok: boolean;
     try {
@@ -656,7 +710,7 @@ export function runAction<T>(
     pagesChanged(result.edits);
     if (!sameAsApplied(workspaceStore.getState().workspace)) void scheduleReconcile();
     return result.value;
-  });
+  }).finally(named.end);
 }
 
 /** The engine could not be brought to the workspace's edits: an exclusive task did not run. */

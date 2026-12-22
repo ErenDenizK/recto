@@ -60,6 +60,7 @@ import {
   reopenRecent,
 } from '@pdf-editor/app-core/files';
 import { whenIdle } from '@pdf-editor/app-core/annotations';
+import { beginClosing } from '@pdf-editor/app-core/session';
 import {
   isInFile,
   saveCopy,
@@ -220,9 +221,10 @@ export function Shell() {
     setListedCovers(covers);
   };
   // The document being left for the opening screen, closing or staying open: it stays on the
-  // stage until it has faded out (DSN-126).
+  // stage until it has faded out (DSN-126). One that closes is closed for the kept session from the
+  // press on (PF-39), until `closed` says that it is.
   const [leaving, setLeaving] = useState<
-    { readonly id: DocumentId; readonly close: boolean } | undefined
+    { readonly id: DocumentId; readonly closed: (() => void) | undefined } | undefined
   >(undefined);
   // Whether the opening screen came back from a document (its sheet then takes focus).
   const [returned, setReturned] = useState(false);
@@ -280,7 +282,10 @@ export function Shell() {
       // A file dropped meanwhile is open: it is shown, not the opening screen.
       const { activeDocument: active } = workspace;
       focusDocument(null);
-      if (leaving.close) closeDocument(leaving.id);
+      if (leaving.closed !== undefined) {
+        leaving.closed();
+        closeDocument(leaving.id);
+      }
       if (active !== undefined && active !== leaving.id) focusDocument(active);
       next();
     });
@@ -409,7 +414,7 @@ export function Shell() {
     });
     setReturned(true);
     setNotice(undefined);
-    setLeaving({ id, close });
+    setLeaving({ id, closed: close ? beginClosing(id) : undefined });
     return true;
   };
   // Back from the opening screen to the document shown last, if one is open.

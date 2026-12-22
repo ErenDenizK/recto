@@ -12,7 +12,8 @@
  *   Only one session comes back, because a restore never merges into open documents; another
  *   one stays kept and comes back at the next launch with nothing open.
  * - **Said in one line** (the notice line): a document whose changes the engine could not show
- *   again (`replayFailed`: kept, not lost), documents that could not be brought back (`failed`:
+ *   again (`replayFailed`: kept, not lost), one whose last change the engine had not taken when
+ *   the page went and refuses now (`refused`, PF-39), documents that could not be brought back (`failed`:
  *   their bytes are gone, or their password was not given again), work kept by a newer build
  *   (`newer`: nothing to discard here, a newer build reads it), and kept work that cannot be
  *   read (`damaged`: the line offers to discard it, the core never drops it by itself).
@@ -26,6 +27,7 @@ import { workspaceStore } from '@pdf-editor/app-core/workspace';
 /** What the launch has to say, if anything. */
 export type LaunchNotice =
   | { readonly kind: 'session-replay'; readonly name: string }
+  | { readonly kind: 'session-refused'; readonly name: string }
   | { readonly kind: 'session-failed'; readonly name: string }
   | { readonly kind: 'session-newer' }
   | { readonly kind: 'session-damaged'; readonly tabIds: readonly string[] };
@@ -60,6 +62,11 @@ export async function restoreKept(
       const ws = workspaceStore.getState().workspace;
       const names = outcome.replayFailed.map((id) => ws.documents[id]?.title ?? '');
       return { kind: 'session-replay', name: names.join(', ') };
+    }
+    if (outcome.ok && outcome.refused.length > 0) {
+      const ws = workspaceStore.getState().workspace;
+      const names = outcome.refused.map((id) => ws.documents[id]?.title ?? '');
+      return { kind: 'session-refused', name: names.join(', ') };
     }
     if (outcome.failed.length > 0) {
       return { kind: 'session-failed', name: outcome.failed.join(', ') };

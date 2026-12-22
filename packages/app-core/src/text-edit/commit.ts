@@ -10,6 +10,7 @@
  * exported, so no edit reaches the engine without reaching the history (replace-all runs the
  * same way, `replace.ts`).
  */
+import type { EngineEdit } from '@pdf-editor/document-model';
 import type {
   LocatedRun,
   ParagraphBlock,
@@ -22,8 +23,12 @@ import { getEngineService } from '../engine';
 import {
   applyParagraphEdit,
   applyRunEdit,
+  moveOf,
   moveParagraph,
+  paragraphEdit,
   type ParagraphEditApplied,
+  restyleOf,
+  runEdit,
   styleParagraph,
   type TextEditApplied,
   type TextEditFailed,
@@ -43,24 +48,28 @@ function unchanged(applied: AppliedTextEdit): boolean {
 
 /**
  * Runs `apply` in the edit runner's queue and commits what it wrote as one history entry
- * labelled `label`. Answers the applied edit once it is in the history; a failed apply as it
+ * labelled `label`; `coming` is the edit it will be (PF-39). Answers the applied edit once it is in the history; a failed apply as it
  * failed (nothing was written); and a failure when the history moved while the edit ran (an
  * undo meanwhile), in which case the edit was taken back.
  */
 async function commitTextEdit<A extends AppliedTextEdit>(
   apply: (engine: TextEditEngine) => Promise<A>,
   label: (applied: Extract<A, { ok: true }>) => string,
+  coming: () => EngineEdit,
 ): Promise<A | TextEditFailed> {
   const run: { applied?: A } = {};
   try {
-    const committed = await runAction(async () => {
-      const applied = await apply(getEngineService());
-      run.applied = applied;
-      if (!applied.ok || unchanged(applied)) return undefined;
-      noteExecuted(applied.edit);
-      const done = applied as Extract<A, { ok: true }>;
-      return { edits: [applied.edit], label: label(done), value: true };
-    });
+    const committed = await runAction(
+      async () => {
+        const applied = await apply(getEngineService());
+        run.applied = applied;
+        if (!applied.ok || unchanged(applied)) return undefined;
+        noteExecuted(applied.edit);
+        const done = applied as Extract<A, { ok: true }>;
+        return { edits: [applied.edit], label: label(done), value: true };
+      },
+      () => [coming()],
+    );
     if (committed === true && run.applied !== undefined) return run.applied;
   } catch (error) {
     return { ok: false, error };
@@ -78,7 +87,11 @@ export function commitRunEdit(
   fit: FitChoice,
   label: (applied: Extract<TextEditApplied, { ok: true }>) => string,
 ): Promise<TextEditApplied> {
-  return commitTextEdit((engine) => applyRunEdit(engine, run, range, fit), label);
+  return commitTextEdit(
+    (engine) => applyRunEdit(engine, run, range, fit),
+    label,
+    () => runEdit(run, range, fit),
+  );
 }
 
 /** Writes a paragraph edit (`paragraphCommitPlan`'s), as one history entry. */
@@ -86,7 +99,11 @@ export function commitParagraphEdit(
   paragraph: ParagraphEdit,
   label: (applied: Extract<ParagraphEditApplied, { ok: true }>) => string,
 ): Promise<ParagraphEditApplied> {
-  return commitTextEdit((engine) => applyParagraphEdit(engine, paragraph), label);
+  return commitTextEdit(
+    (engine) => applyParagraphEdit(engine, paragraph),
+    label,
+    () => paragraphEdit(paragraph),
+  );
 }
 
 /** Moves a paragraph read at page `revision` by `d` (`clampMove` first), as one history entry. */
@@ -96,7 +113,11 @@ export function commitParagraphMove(
   d: { readonly dx: number; readonly dy: number },
   label: (applied: Extract<ParagraphEditApplied, { ok: true }>) => string,
 ): Promise<ParagraphEditApplied> {
-  return commitTextEdit((engine) => moveParagraph(engine, block, revision, d), label);
+  return commitTextEdit(
+    (engine) => moveParagraph(engine, block, revision, d),
+    label,
+    () => paragraphEdit(moveOf(block, d)),
+  );
 }
 
 /** Restyles a whole paragraph (`styleParagraph`, PF-33), as one history entry. */
@@ -105,5 +126,9 @@ export function commitParagraphStyle(
   change: ParagraphRestyle,
   label: (applied: Extract<ParagraphEditApplied, { ok: true }>) => string,
 ): Promise<ParagraphEditApplied> {
-  return commitTextEdit((engine) => styleParagraph(engine, block, change), label);
+  return commitTextEdit(
+    (engine) => styleParagraph(engine, block, change),
+    label,
+    () => paragraphEdit(restyleOf(block, change)),
+  );
 }

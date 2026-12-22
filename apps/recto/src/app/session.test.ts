@@ -2,6 +2,7 @@
 // know: changes not shown again, documents not brought back, work from a newer build, unreadable
 // work (DSN-110).
 import type { SessionList, SessionRestoreOutcome } from '@pdf-editor/app-core/session';
+import type { DocumentId } from '@pdf-editor/app-core/workspace';
 import { expect, test } from 'vitest';
 
 import { restoreKept } from './session';
@@ -25,7 +26,7 @@ function fake(list: SessionList, outcome?: SessionRestoreOutcome) {
 test('restores the first kept session and says nothing when all came back', async () => {
   const { session, restored } = fake(
     { sessions: [kept('a'), kept('b')], damaged: [], newer: [] },
-    { ok: true, restored: [], failed: [], withHistory: true, replayFailed: [] },
+    { ok: true, restored: [], failed: [], withHistory: true, replayFailed: [], refused: [] },
   );
   expect(await restoreKept(session)).toBeUndefined();
   expect(restored).toEqual(['a']);
@@ -34,9 +35,31 @@ test('restores the first kept session and says nothing when all came back', asyn
 test('names the documents that could not be brought back', async () => {
   const { session } = fake(
     { sessions: [kept('a')], damaged: [], newer: [] },
-    { ok: true, restored: [], failed: ['Report', 'Notes'], withHistory: false, replayFailed: [] },
+    {
+      ok: true,
+      restored: [],
+      failed: ['Report', 'Notes'],
+      withHistory: false,
+      replayFailed: [],
+      refused: [],
+    },
   );
   expect(await restoreKept(session)).toEqual({ kind: 'session-failed', name: 'Report, Notes' });
+});
+
+test('says that a document came back without its last change', async () => {
+  const { session } = fake(
+    { sessions: [kept('a')], damaged: [], newer: [] },
+    {
+      ok: true,
+      restored: [],
+      failed: [],
+      withHistory: true,
+      replayFailed: [],
+      refused: ['gone' as DocumentId],
+    },
+  );
+  expect(await restoreKept(session)).toEqual({ kind: 'session-refused', name: '' });
 });
 
 test('work from a newer build is said, unreadable work offered to discard', async () => {

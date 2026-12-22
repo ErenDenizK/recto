@@ -141,7 +141,23 @@ export async function applyRunEdit(
   fit: FitChoice,
   tier: 'auto' | 2 = 'auto',
 ): Promise<TextEditApplied> {
-  const edit: EngineEdit = {
+  try {
+    const applied = await executeTextEdit(engine, runEdit(run, range, fit, tier));
+    if (!applied.textEdit) throw new Error('The engine returned no text edit result');
+    return { ok: true, edit: recorded(applied), result: applied.textEdit };
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+/** The engine edit `applyRunEdit` makes. */
+export function runEdit(
+  run: LocatedRun,
+  range: EditRange,
+  fit: FitChoice,
+  tier: 'auto' | 2 = 'auto',
+): EngineEdit {
+  return {
     id: newId(),
     source: run.source,
     pageIndex: run.pageIndex,
@@ -155,13 +171,6 @@ export async function applyRunEdit(
       fit,
     }),
   };
-  try {
-    const applied = await executeTextEdit(engine, edit);
-    if (!applied.textEdit) throw new Error('The engine returned no text edit result');
-    return { ok: true, edit: recorded(applied), result: applied.textEdit };
-  } catch (error) {
-    return failed(error);
-  }
 }
 
 /**
@@ -172,21 +181,44 @@ export async function applyParagraphEdit(
   engine: TextEditEngine,
   paragraph: ParagraphEdit,
 ): Promise<ParagraphEditApplied> {
-  const edit: EngineEdit = {
-    id: newId(),
-    source: paragraph.ref.source,
-    pageIndex: paragraph.ref.pageIndex,
-    kind: 'text.editParagraph',
-    payload: paragraphEditPayloadOf(paragraph),
-  };
   try {
-    const applied = await executeTextEdit(engine, edit);
+    const applied = await executeTextEdit(engine, paragraphEdit(paragraph));
     if (!applied.paragraphEdit) throw new Error('The engine returned no paragraph edit result');
     return { ok: true, edit: recorded(applied), result: applied.paragraphEdit };
   } catch (error) {
     return failed(error);
   }
 }
+
+/** The engine edit `applyParagraphEdit` makes. */
+export function paragraphEdit(paragraph: ParagraphEdit): EngineEdit {
+  return {
+    id: newId(),
+    source: paragraph.ref.source,
+    pageIndex: paragraph.ref.pageIndex,
+    kind: 'text.editParagraph',
+    payload: paragraphEditPayloadOf(paragraph),
+  };
+}
+
+/** The paragraph edit that moves `block` by `d`. */
+export const moveOf = (
+  block: ParagraphBlock,
+  d: { readonly dx: number; readonly dy: number },
+): ParagraphEdit => ({
+  ref: block.ref,
+  text: block.text,
+  caretSpan: { start: 0, end: 0 },
+  frame: { dx: d.dx, dy: d.dy },
+});
+
+/** The paragraph edit that gives `block` the style `change`. */
+export const restyleOf = (block: ParagraphBlock, change: ParagraphRestyle): ParagraphEdit => ({
+  ref: block.ref,
+  text: block.text,
+  caretSpan: { start: 0, end: 0 },
+  restyle: change,
+});
 
 /**
  * Moves a paragraph by `d` points of unrotated user space (TXT-24: the writer translates its
@@ -203,12 +235,7 @@ export async function moveParagraph(
   if (engine.pageRevision(block.ref.source, block.ref.pageIndex) !== revision) {
     return failed(textEditError('stale-run', 'The page changed since the paragraph was read'));
   }
-  return applyParagraphEdit(engine, {
-    ref: block.ref,
-    text: block.text,
-    caretSpan: { start: 0, end: 0 },
-    frame: { dx: d.dx, dy: d.dy },
-  });
+  return applyParagraphEdit(engine, moveOf(block, d));
 }
 
 /**
@@ -221,12 +248,7 @@ export function styleParagraph(
   block: ParagraphBlock,
   change: ParagraphRestyle,
 ): Promise<ParagraphEditApplied> {
-  return applyParagraphEdit(engine, {
-    ref: block.ref,
-    text: block.text,
-    caretSpan: { start: 0, end: 0 },
-    restyle: change,
-  });
+  return applyParagraphEdit(engine, restyleOf(block, change));
 }
 
 /** The move cut so `box` stays inside `crop` (the page's CropBox, user space; TXT-24). */

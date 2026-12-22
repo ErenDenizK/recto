@@ -33,5 +33,6 @@ export {
   type StorageUsage,
   VIEWS_STORE,
 } from './storage';
+export { beginClosing } from './under-way';
 export { TAB_ID_KEY, TAB_LOCK_PREFIX } from './tabs';
 export { SNAPSHOT_DEBOUNCE_MS, SNAPSHOT_MAX_WAIT_MS, type WriterStatus } from './writer';

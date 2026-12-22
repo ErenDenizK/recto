@@ -216,6 +216,84 @@ describe('SnapshotWriter', () => {
     });
   });
 
+  /** One turn of the first page on top of `h`'s history, noted. */
+  function turn(h: Harness): void {
+    const { workspace } = h.history.present;
+    const page = Object.values(workspace.documents)[0]?.pages[0]?.id;
+    if (!page) throw new Error('no page');
+    const now = h.history.past.length + 1;
+    h.history = pushHistory(h.history, rotatePages(workspace, [page], 90), 'Rotate', { now });
+    h.writer.noteChange('content');
+  }
+  const steps = async () => deserializeHistoryTail((await manifest())?.history).past.length;
+
+  it('a leave writes what came after the write that is running, which never lands over it', async () => {
+    const h = harness(createHistory(open(['a.pdf']).ws, 'Open', 0));
+    h.writer.noteChange('content');
+    await h.writer.flush();
+    turn(h);
+    let answer: () => void = () => undefined;
+    const stored = await storage.storedSources();
+    const read = vi
+      .spyOn(storage, 'storedSources')
+      .mockReturnValueOnce(new Promise((resolve) => (answer = () => resolve(stored))));
+    void h.writer.flush();
+    await vi.waitFor(() => expect(read).toHaveBeenCalled());
+    // The second change comes while the first is being written; then the page is left.
+    turn(h);
+    h.writer.leave();
+    await vi.waitFor(async () => expect(await steps()).toBe(2));
+    // The page lives a little longer: the older write gets its answer after all.
+    const commit = vi.spyOn(storage, 'commit');
+    answer();
+    await h.writer.whenIdle();
+    expect(commit).not.toHaveBeenCalled();
+    expect(await steps()).toBe(2);
+    expect(h.writer.pending).toBe(false);
+  });
+
+  it('a page that lives on after such a leave has it written once more, in the queue', async () => {
+    const h = harness(createHistory(open(['a.pdf']).ws, 'Open', 0));
+    h.writer.noteChange('content');
+    await h.writer.flush();
+    turn(h);
+    void h.writer.flush();
+    turn(h);
+    h.writer.leave();
+    turn(h);
+    await h.writer.flush();
+    await h.writer.whenIdle();
+    expect(await steps()).toBe(3);
+    expect(h.writer.pending).toBe(false);
+  });
+
+  it('a document closed behind a running write is gone when the page is left', async () => {
+    const { ws, docs } = open(['a.pdf']);
+    const h = harness(createHistory(ws, 'Open', 0));
+    h.writer.noteChange('content');
+    await h.writer.flush();
+    turn(h);
+    const read = vi.spyOn(storage, 'storedSources').mockReturnValue(new Promise(() => undefined));
+    void h.writer.flush();
+    await vi.waitFor(() => expect(read).toHaveBeenCalled());
+    h.history = createHistory(closeDocument(ws, docs[0] as DocumentId), 'Close', 5);
+    h.writer.noteChange('content');
+    h.writer.leave();
+    await vi.waitFor(async () => expect(await manifest()).toBeUndefined());
+  });
+
+  it('a leave behind Forget everything writes nothing back that was forgotten', async () => {
+    const h = harness(createHistory(open(['a.pdf']).ws, 'Open', 0));
+    h.writer.noteChange('content');
+    await h.writer.flush();
+    turn(h);
+    const cleared = h.writer.clearAll();
+    h.writer.leave();
+    expect(await cleared).toBe(true);
+    await h.writer.whenIdle();
+    expect(await storage.usage()).toEqual({ bytes: 0, sources: 0, manifests: 0 });
+  });
+
   it('a leave after a view write found no manifest repeats no view record', async () => {
     const { ws } = open(['a.pdf']);
     const h = harness(createHistory(ws, 'Open', 0));
