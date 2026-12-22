@@ -2,8 +2,8 @@
  * Open and read (DSN-105), against the built app at its root: the opening screen, the sample and
  * dropped files opening into the reading frame, the page and zoom pill following the reader, the
  * frame measured against the proportion system at desktop and tablet size, closing back to the
- * opening screen with the file in Recents, reopening it where it was left, the name block turning
- * into a piece when a page is beneath it, the dressed states (the engine's own failure apart from
+ * opening screen with the file in Recents, reopening it where it was left, going home with the
+ * document open and back, many files on the opening screen (DSN-137), the dressed states (the engine's own failure apart from
  * a damaged file), the solid fallback without WebGL, Save a copy handing the file back, and the Tab
  * order.
  *
@@ -121,28 +121,6 @@ async function scrollToPage(page: Page, index: number): Promise<void> {
   }, index);
 }
 
-const brandPiece = (page: Page) => page.locator('[data-piece="brand"]');
-
-/** Zooms in until a page is as wide as the name block's reach, then scrolls one under it. */
-async function underTheName(page: Page): Promise<void> {
-  const reach = async () =>
-    page.evaluate(() => {
-      const brand = document.querySelector('[data-piece="brand"]')?.getBoundingClientRect();
-      const sheet = document.querySelector('[data-page-index]')?.getBoundingClientRect();
-      return (brand?.right ?? 0) - (sheet?.left ?? 0);
-    });
-  await viewport(page).focus();
-  while ((await reach()) <= 0) {
-    const before = await zoomOf(page);
-    await page.keyboard.press('Control+Equal');
-    await expect.poll(() => zoomOf(page)).toBeGreaterThan(before);
-  }
-  await viewport(page).evaluate((el) => {
-    el.scrollTop += el.clientHeight / 2;
-  });
-  await expect(brandPiece(page)).toHaveAttribute('data-present', 'true');
-}
-
 const zoomOf = async (page: Page) => Number(await viewport(page).getAttribute('data-zoom'));
 const percent = (zoom: number) =>
   new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 0 }).format(zoom);
@@ -192,10 +170,9 @@ function measureFrame(): Row[] {
     if (!el) throw new Error(`missing ${sel}`);
     return el;
   };
-  // A piece without its body (the name block on the ground) is measured as the plain block.
   const pieces: Record<string, HTMLElement> = {};
   for (const el of stageEl.querySelectorAll<HTMLElement>('[data-piece]')) {
-    if (vis(el) && el.dataset.piece && el.dataset.present !== 'false') {
+    if (vis(el) && el.dataset.piece) {
       pieces[el.dataset.piece] = el;
     }
   }
@@ -211,22 +188,9 @@ function measureFrame(): Row[] {
   const exp = R(button);
   const brandEl = one('[data-piece="brand"]');
   const brand = R(brandEl);
-  const brandPiece = brandEl.dataset.present === 'true';
   const W = st.width;
   const H = st.height;
-  const ids = [
-    'mode',
-    'cluster',
-    'pill',
-    ...(brandPiece ? ['brand'] : []),
-    ...(solid ? [] : ['saved']),
-  ];
-  add(
-    'brand: a piece while a page is beneath it',
-    'as measured',
-    brandPiece ? 'piece' : 'plain',
-    true,
-  );
+  const ids = ['mode', 'cluster', 'pill', 'brand', ...(solid ? [] : ['saved'])];
 
   // Pieces: T thick, radius T/2; the solid button the same height and shadow.
   for (const id of ids) {
@@ -254,19 +218,6 @@ function measureFrame(): Row[] {
     near(cluster.h, exp.h) && near(cluster.y, exp.y),
   );
   add('brand block: height = T', T, f(brand.h), near(brand.h, T));
-  if (!brandPiece) {
-    // On the ground it is the prototype's block: padding 4, 12 apart.
-    const word = R(one('[data-wordmark]'));
-    const hair = R(one('[data-piece="brand"] [data-divider]'));
-    const name = R(one('[data-title]'));
-    add(
-      'brand plain: wordmark at 20, divider and name 12 apart',
-      '20, 12, 12',
-      `${f(word.x)}, ${f(hair.x - word.r)}, ${f(name.x - hair.r)}`,
-      near(word.x, 20) && near(hair.x - word.r, 12) && near(name.x - hair.r, 12),
-    );
-  }
-
   // Controls: C by C, circles; selection fills circles of C on their control; icons 20 centred.
   const ctls = [...stageEl.querySelectorAll('[data-piece] [data-control]')].filter(vis);
   const bad = ctls.filter((c) => {
@@ -618,13 +569,6 @@ for (const size of ['pointer', 'touch'] as const) {
       ]);
       await page.keyboard.press('Escape');
       await expect(page.locator('[data-piece="menu"]')).toHaveCount(0);
-
-      // A page beneath the name block makes it a piece, measured as the others.
-      await underTheName(page);
-      await settled(page);
-      const pieceRows = await page.evaluate(measureFrame);
-      report(`reading with a page under the name, ${size}`, pieceRows);
-      expect(pieceRows.filter((r) => !r[3])).toEqual([]);
     });
   });
 }
@@ -814,69 +758,6 @@ test('a window narrower than the page at 100 % starts at fit width', async ({ pa
   expect(await zoomOf(page)).toBeLessThan(1);
 });
 
-test('the name block becomes a piece by moving, never by a jump', async ({ page }) => {
-  await page.setViewportSize(VIEWPORT.touch);
-  await start(page);
-  await page.getByRole('button', { name: 'Open the sample' }).click();
-  await sharp(page);
-  await expect(brandPiece(page)).toHaveAttribute('data-present', 'false');
-  await settled(page);
-  // Where the name's text starts, at each frame's time, from the scroll that puts a page under
-  // it. The motion runs on time (`--dur`, `--ease`), so a loaded machine paints fewer frames of
-  // it, not a different motion: the claim is read against the time between frames, never
-  // against the count of frames.
-  const { track, dur, slope } = await page.evaluate(async () => {
-    const name = document.querySelector('[data-title]');
-    const el = document.querySelector<HTMLElement>('[data-reader-viewport]');
-    if (!name || !el) throw new Error('no reader');
-    const style = getComputedStyle(name);
-    const [x1 = 0, y1 = 0, x2 = 1, y2 = 1] = (
-      /cubic-bezier\(([^)]*)\)/.exec(style.getPropertyValue('--ease'))?.[1] ?? ''
-    )
-      .split(',')
-      .map(Number);
-    // The ease's steepest slope, dy/dx along the curve.
-    const d = (a: number, b: number, s: number) =>
-      3 * a * (1 - s) ** 2 + 6 * (b - a) * s * (1 - s) + 3 * (1 - b) * s * s;
-    let slope = 0;
-    for (let i = 0; i <= 1000; i++)
-      slope = Math.max(slope, d(y1, y2, i / 1000) / d(x1, x2, i / 1000));
-    const text = document.createRange();
-    text.selectNodeContents(name);
-    const frame = () => new Promise<number>((resolve) => requestAnimationFrame(resolve));
-    const track = [{ t: await frame(), x: text.getBoundingClientRect().left }];
-    el.scrollTop += el.clientHeight / 2;
-    const until = performance.now() + 600;
-    while (performance.now() < until) {
-      const t = await frame();
-      track.push({ t, x: text.getBoundingClientRect().left });
-    }
-    // The build writes `--dur` in whichever unit is shorter (".16s").
-    const dur = style.getPropertyValue('--dur').trim();
-    return { track, dur: parseFloat(dur) * (dur.endsWith('ms') ? 1 : 1000), slope };
-  });
-  await expect(brandPiece(page)).toHaveAttribute('data-present', 'true');
-  const first = track[0]?.x ?? 0;
-  const last = track[track.length - 1]?.x ?? 0;
-  const distance = last - first;
-  // As a piece the text moves in by the capsules' sides (about 20).
-  expect(distance).toBeGreaterThan(16);
-  // It never moves faster than the motion's own curve allows in the time between two frames
-  // (a layout unit, 1/64 px, of rounding), so no frame carries it by a jump.
-  const fastest = (distance * slope) / dur;
-  for (let i = 1; i < track.length; i++) {
-    const a = track[i - 1];
-    const b = track[i];
-    if (!a || !b) continue;
-    expect(Math.abs(b.x - a.x)).toBeLessThanOrEqual(fastest * (b.t - a.t) + 1 / 64);
-  }
-  // And it takes the motion's time: from the last frame where it stood to the first where it
-  // arrived is most of `--dur` (a jump does it from one frame to the next).
-  const left = track.findLastIndex((p) => p.x === first);
-  const arrived = track.findIndex((p) => p.x === last);
-  expect((track[arrived]?.t ?? 0) - (track[left]?.t ?? 0)).toBeGreaterThanOrEqual(dur * 0.9);
-});
-
 test("the engine's own failure is not called a damaged file, and trying again works", async ({
   page,
 }) => {
@@ -1005,7 +886,7 @@ test('Tab goes through the controls in visual order; Mod+O opens the picker', as
   await expect(viewport(page)).toBeFocused();
   expect(await viewport(page).evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
   const order: string[] = [];
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     await page.keyboard.press('Tab');
     order.push(
       await page.evaluate(() => {
@@ -1016,7 +897,7 @@ test('Tab goes through the controls in visual order; Mod+O opens the picker', as
     );
   }
   // Save is disabled while everything is in the file (DSN-110).
-  expect(order).toEqual(['mode', 'cluster', 'pill']);
+  expect(order).toEqual(['brand', 'mode', 'cluster', 'pill']);
   // Disabled controls say what they are and are not reached.
   await expect(page.getByRole('button', { name: 'Find' })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Saved' })).toBeDisabled();
@@ -1058,7 +939,7 @@ test('without WebGL the frame is solid from the same tokens, at the same rects',
 /**
  * One frame of the screen as the page sees it in a requestAnimationFrame callback (DSN-126):
  * what is pressed and pending, the opening card, the wordmark, the frame's pieces and the
- * leaving copies, the glass drawn, the reader's pages, the zoom readout and the name block.
+ * leaving copies, the glass drawn, the reader's pages and the zoom readout.
  */
 interface Frame {
   readonly t: number;
@@ -1088,13 +969,6 @@ interface Frame {
   /** The committed zoom (`data-zoom`) and the scale the column shows on top of it. */
   readonly zoom: number | null;
   readonly scale: number;
-  readonly brand: {
-    readonly present: string | null;
-    readonly left: number;
-    readonly top: number;
-    readonly right: number;
-    readonly bottom: number;
-  } | null;
 }
 
 /** Samples every frame (`Frame`) until `stopFrames`; `press` names the event that is the press. */
@@ -1145,7 +1019,6 @@ async function sampleFrames(
       const viewport = document.querySelector<HTMLElement>('[data-reader-viewport]');
       const layer = viewport?.querySelector<HTMLElement>(':scope > div > div');
       const scale = /scale\(([^)]+)\)/.exec(layer?.style.transform ?? '')?.[1];
-      const brand = document.querySelector<HTMLElement>('[data-piece="brand"]');
       const box = (el: Element) => {
         const r = el.getBoundingClientRect();
         return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
@@ -1177,7 +1050,6 @@ async function sampleFrames(
           document.querySelector('[data-piece="pill"] button[data-cap]')?.textContent ?? null,
         zoom: viewport ? Number(viewport.dataset.zoom) : null,
         scale: scale === undefined ? 1 : Number(scale),
-        brand: brand ? { present: brand.dataset.present ?? null, ...box(brand) } : null,
       });
       if (w.__sampling) requestAnimationFrame(frame);
     };
@@ -1481,9 +1353,7 @@ test.describe('arriving, leaving and zooming (DSN-126)', () => {
     return f.readout === percent(shown);
   };
 
-  test('the readout follows a wheel zoom and a pinch in every frame; the name is backed', async ({
-    page,
-  }) => {
+  test('the readout follows a wheel zoom and a pinch in every frame', async ({ page }) => {
     await start(page);
     await page.getByRole('button', { name: 'Open the sample' }).click();
     await sharp(page);
@@ -1503,19 +1373,6 @@ test.describe('arriving, leaving and zooming (DSN-126)', () => {
     expect(frames.some((f) => f.scale > 1.2)).toBe(true);
     for (const f of frames)
       expect(readsShown(f), `${f.readout} at ${f.zoom} × ${f.scale}`).toBe(true);
-    // Wherever a page lies under the name block, it has its body (DSN-105).
-    const under = (f: Frame) =>
-      f.brand !== null &&
-      f.sheets.some(
-        (s) =>
-          s.left < f.brand!.right - 1 &&
-          s.right > f.brand!.left + 1 &&
-          s.top < f.brand!.bottom - 1 &&
-          s.bottom > f.brand!.top + 1,
-      );
-    expect(frames.some(under)).toBe(true);
-    for (const f of frames.filter(under)) expect(f.brand?.present).toBe('true');
-
     // A trackpad pinch out: small wheel deltas with Mod, followed as they come.
     await sampleFrames(page);
     await page.keyboard.down('Control');
@@ -1581,6 +1438,295 @@ test.describe('arriving, leaving and zooming (DSN-126)', () => {
     expect(after?.i).toBe(before?.i);
     expect(after?.x ?? 0).toBeCloseTo(before?.x ?? 0, 2);
     expect(after?.y ?? 0).toBeCloseTo(before?.y ?? 0, 2);
+  });
+});
+
+test.describe('home, with documents open (DSN-137)', () => {
+  const sheets = (page: Page) => page.locator('[data-row="recent"]');
+  const wordmark = (page: Page) => page.getByRole('button', { name: 'recto: Home' });
+  const closeRow = async (page: Page) => {
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: 'Close document' }).click();
+  };
+  /** Turns the second page of the document on screen: a change to save. */
+  const turnPage = async (page: Page) => {
+    await page.getByRole('button', { name: 'Pages', exact: true }).click();
+    await page.locator('[role="option"][aria-posinset="2"]').click();
+    await page.getByRole('button', { name: 'Rotate', exact: true }).click();
+    await page.getByRole('button', { name: 'Read', exact: true }).click();
+  };
+
+  /** Lists `count` files as opened before, the newest first, without covers. */
+  async function listFiles(page: Page, count: number): Promise<void> {
+    await start(page);
+    await page.evaluate(async (count) => {
+      const open = indexedDB.open('recto2:recents:v1');
+      await new Promise((resolve) => (open.onsuccess = resolve));
+      const tx = open.result.transaction('entries', 'readwrite');
+      for (let i = 0; i < count; i++) {
+        const name = i === 7 ? 'Kira Sözleşmesi 2026.pdf' : `Document number ${i + 1}.pdf`;
+        tx.objectStore('entries').put({
+          id: `e${i}`,
+          name,
+          size: 1000 + i,
+          pages: i + 1,
+          openedAt: Date.now() - i * 3_600_000,
+        });
+      }
+      await new Promise((resolve) => (tx.oncomplete = resolve));
+      open.result.close();
+    }, count);
+    await page.reload();
+    await expect(sheets(page)).toHaveCount(count);
+  }
+
+  test('the wordmark lays the document down open; its sheet brings it back as it was left', async ({
+    page,
+  }) => {
+    await start(page);
+    await drop(page, 'Long report.pdf', fixture('many-pages.pdf'));
+    await sharp(page);
+    await turnPage(page);
+    await expect(viewport(page)).toBeVisible();
+    await page.keyboard.press('Control+Equal');
+    await scrollToPage(page, 5);
+    await expect(pill(page).first()).toHaveText('6 / 400');
+    await still(page);
+    const zoom = await zoomOf(page);
+    const word = await wordmark(page).locator('span').boundingBox();
+
+    await wordmark(page).focus();
+    await expect(page.locator('[data-tip]')).toHaveCount(0);
+    await wordmark(page).click();
+    const sheet = sheets(page);
+    await expect(sheet).toBeFocused();
+    await expect(sheet).toHaveAccessibleName('Long report, Not saved · 400 pages');
+    await still(page);
+    // The wordmark stands where it stood; the sample is a quiet line now.
+    const plain = await page.locator('[data-wordmark] span').boundingBox();
+    expect(Math.abs((plain?.x ?? 0) - (word?.x ?? 0))).toBeLessThanOrEqual(0.5);
+    expect(Math.abs((plain?.y ?? 0) - (word?.y ?? 0))).toBeLessThanOrEqual(0.5);
+    await expect(page.locator('[data-row="sample"] [data-paper]')).toHaveCount(0);
+
+    await page.keyboard.press('Enter');
+    await sharp(page, 5);
+    await expect(pill(page).first()).toHaveText('6 / 400');
+    expect(await zoomOf(page)).toBeCloseTo(zoom, 6);
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+    // Its undo step is still there, and nothing under it.
+    await page.getByRole('button', { name: 'Pages', exact: true }).click();
+    await page.keyboard.press('Control+z');
+    await expect(page.getByRole('button', { name: 'Saved' })).toBeDisabled();
+    await page.keyboard.press('Control+z');
+    await expect(page.locator('[role="option"]').first()).toBeVisible();
+  });
+
+  test("the browser's Back goes home and Forward returns; so does Escape", async ({ page }) => {
+    await start(page);
+    await drop(page, 'Report.pdf', fixture('markdown-source.pdf'));
+    await sharp(page);
+    await still(page);
+    await page.goBack();
+    await expect(sheets(page)).toBeFocused();
+    await expect(sheets(page)).toHaveAccessibleName('Report, Open · 2 pages');
+    await still(page);
+    await page.goForward();
+    await sharp(page);
+    await still(page);
+    await wordmark(page).click();
+    await expect(sheets(page)).toBeFocused();
+    await still(page);
+    await page.keyboard.press('Escape');
+    await sharp(page);
+    await still(page);
+    // Home is one step back however often a person has been there and back.
+    await page.goBack();
+    await expect(sheets(page)).toBeFocused();
+    expect(new URL(page.url()).pathname).toBe('/');
+  });
+
+  test('several documents stay open; closing one with changes asks first', async ({ page }) => {
+    await start(page);
+    await dropAll(page, [
+      { name: 'First.pdf', bytes: fixture('markdown-source.pdf') },
+      { name: 'Second.pdf', bytes: fixture('images.pdf') },
+    ]);
+    await sharp(page);
+    await expect(page.locator('[data-title]')).toHaveText('First');
+    await turnPage(page);
+    await still(page);
+    await wordmark(page).click();
+    await expect(sheets(page)).toHaveCount(2);
+    // The one shown last is first; the other, never shown, has its cover too.
+    await expect(sheets(page).nth(0)).toHaveAccessibleName('First, Not saved · 2 pages');
+    await expect(sheets(page).nth(1)).toHaveAccessibleName(/^Second, Open/);
+    await still(page);
+    await sheets(page).nth(1).click();
+    await expect(page.locator('[data-title]')).toHaveText('Second');
+    await sharp(page);
+    await still(page);
+    // Its change is First's own: Second has nothing to save.
+    await expect(page.getByRole('button', { name: 'Saved' })).toBeDisabled();
+    await closeRow(page);
+    await expect(sheets(page).filter({ hasText: 'Second' })).toBeFocused();
+    await expect(sheets(page).nth(0)).toHaveAccessibleName('First, Not saved · 2 pages');
+    await still(page);
+
+    // Closing First from its corner asks; Escape keeps it.
+    const card = page.getByRole('form', { name: 'Close First without saving?' });
+    await sheets(page).nth(0).hover();
+    await page.getByRole('button', { name: 'Close First' }).click();
+    await expect(card.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+    await expect(sheets(page).nth(0)).toHaveAccessibleName('First, Not saved · 2 pages');
+    await sheets(page).nth(0).focus();
+    await page.keyboard.press('Delete');
+    await card.getByRole('button', { name: 'Close', exact: true }).click();
+    // Closed, both are files that were opened.
+    await expect(page.locator('[data-open]')).toHaveCount(0);
+    await expect(sheets(page)).toHaveCount(2);
+  });
+
+  test('a file dropped while the document leaves is shown, not the opening screen', async ({
+    page,
+  }) => {
+    await start(page);
+    await drop(page, 'First.pdf', fixture('markdown-source.pdf'));
+    await sharp(page);
+    await still(page);
+    // Its way out held still: the drop lands in the middle of it.
+    await page.addStyleTag({
+      content: '[data-phase="leaving"] * { animation-duration: 2s !important }',
+    });
+    await closeRow(page);
+    await expect(page.locator('[inert][data-phase="leaving"]')).toHaveCount(1);
+    await drop(page, 'Second.pdf', fixture('images.pdf'));
+    await expect(page.locator('[data-title]')).toHaveText('Second');
+    await expect(page.locator('[data-phase]')).toHaveCount(0);
+    await sharp(page);
+    await expect(page.locator('[data-title]')).toHaveText('Second');
+    // First closed as asked: home has it as a file, and Second open.
+    await wordmark(page).click();
+    await expect(sheets(page)).toHaveCount(2);
+    await expect(page.locator('[data-open]')).toHaveCount(1);
+  });
+
+  for (const size of ['pointer', 'touch'] as const) {
+    for (const count of [3, 8, 20, 60]) {
+      test(`${count} files at ${VIEWPORT[size].width}: one grid, clear of the bar`, async ({
+        browser,
+        baseURL,
+      }) => {
+        const context = await browser.newContext({
+          viewport: VIEWPORT[size],
+          hasTouch: size === 'touch',
+          locale: 'en-US',
+          ...(baseURL === undefined ? {} : { baseURL }),
+        });
+        const page = await context.newPage();
+        await listFiles(page, count);
+        await still(page);
+        const at = await sheets(page).evaluateAll((els) =>
+          els.map((el) => {
+            const paper = el.querySelector('[data-paper]')?.getBoundingClientRect();
+            const r = el.getBoundingClientRect();
+            return { x: r.left, y: r.top, w: r.width, h: r.height, foot: paper?.bottom ?? 0 };
+          }),
+        );
+        const bar = await page.locator('[data-button]').boundingBox();
+        const rows = [...new Set(at.map((a) => a.y))];
+        const columns = at.filter((a) => a.y === at[0]?.y).length;
+        expect(new Set(at.map((a) => `${a.w}×${a.h}`)).size).toBe(1);
+        // Papers of a row on one line, rows as far apart as each other, and columns too.
+        for (const y of rows) {
+          expect(new Set(at.filter((a) => a.y === y).map((a) => a.foot)).size).toBe(1);
+        }
+        const gaps = (list: readonly number[]) =>
+          new Set(list.slice(1).map((v, i) => Math.round(v - (list[i] ?? 0))));
+        expect(gaps(rows).size).toBeLessThanOrEqual(1);
+        expect(gaps(at.slice(0, columns).map((a) => a.x)).size).toBeLessThanOrEqual(1);
+        expect(at[0]?.y ?? 0).toBeGreaterThanOrEqual((bar?.y ?? 0) + (bar?.height ?? 0) + 16);
+        // The field to find one stands there once they are many.
+        await expect(page.locator('[data-names-field]')).toHaveCount(count >= 13 ? 1 : 0);
+        const scrolls = await page.locator('[data-shelf]').getAttribute('data-shelf');
+        if (count === 60) expect(scrolls).toBe('scrolls');
+        if (count <= 8) expect(scrolls).toBe('fits');
+        // Scrolled to its end, the last sheet is whole, and so are the quiet lines after it.
+        await page.locator('[data-shelf]').evaluate((el) => {
+          el.scrollTop = el.scrollHeight;
+        });
+        await expect(sheets(page).last()).toBeInViewport({ ratio: 1 });
+        await expect(page.getByText('Stays on this device')).toBeInViewport({ ratio: 1 });
+        await context.close();
+      });
+    }
+  }
+
+  test('typing finds a file by its name; a file leaves the list and stays away', async ({
+    page,
+  }) => {
+    await listFiles(page, 9);
+    const field = page.locator('[data-names-field]');
+    await expect(field).toHaveCount(0);
+    const place = () =>
+      sheets(page)
+        .first()
+        .evaluate((el) => el.getBoundingClientRect().toJSON() as object);
+    const first = await place();
+    await page.keyboard.type('sozles');
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('sozles');
+    await expect(sheets(page)).toHaveCount(1);
+    await expect(sheets(page)).toHaveAccessibleName(/^Kira Sözleşmesi 2026/);
+    // It stands where the first one stood, as large.
+    expect(await place()).toEqual(first);
+    await page.keyboard.type('x');
+    await expect(page.getByRole('status').filter({ hasText: 'No file' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(sheets(page)).toHaveCount(9);
+    await expect(field).toHaveCount(0);
+
+    // The arrows go through the grid by its rows and columns.
+    await sheets(page).first().focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowDown');
+    await expect(sheets(page).nth(6)).toBeFocused();
+    await page.keyboard.press('Delete');
+    await expect(sheets(page)).toHaveCount(8);
+    await expect(page.locator('[data-entry="e6"]')).toHaveCount(0);
+    // The one that takes its place has the focus.
+    await expect(page.locator('[data-entry="e7"]')).toBeFocused();
+    await page.reload();
+    await expect(sheets(page)).toHaveCount(8);
+  });
+
+  test('a finger that holds a sheet shows its corner, and does not open it', async ({
+    browser,
+    baseURL,
+  }) => {
+    const context = await browser.newContext({
+      viewport: VIEWPORT.touch,
+      hasTouch: true,
+      isMobile: true,
+      locale: 'en-US',
+      ...(baseURL === undefined ? {} : { baseURL }),
+    });
+    const page = await context.newPage();
+    await listFiles(page, 3);
+    await still(page);
+    const box = await sheets(page).nth(1).boundingBox();
+    if (!box) throw new Error('no sheet');
+    const cdp = await context.newCDPSession(page);
+    const touchPoints = [{ x: box.x + box.width / 2, y: box.y + 80 }];
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints });
+    const corner = page.getByRole('button', { name: 'Remove Document number 2 from the list' });
+    await expect(corner).toHaveCSS('opacity', '1');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+    await corner.tap();
+    await expect(sheets(page)).toHaveCount(2);
+    await context.close();
   });
 });
 

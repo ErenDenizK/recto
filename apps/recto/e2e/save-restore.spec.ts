@@ -2,7 +2,8 @@
  * Save and the session (DSN-110), against the built app: a text edit comes back after a reload,
  * Save hands over a file that reopens with it, and Forget everything leaves the first launch
  * with nothing of the new app's on the device. A change made just before a reload is kept: the
- * reloads here never wait for the session's write (PF-30).
+ * reloads here never wait for the session's write (PF-30). Documents left open on the opening
+ * screen come back there, each with its own changes (DSN-137).
  *
  * The edit is the engine's work, so this spec runs it. The save picker is taken away, as in a
  * browser without one, so Save downloads and the file can be read back.
@@ -271,6 +272,57 @@ test('a document closed just before a reload stays closed', async ({ page }) => 
     timeout: 30_000,
   });
   await expect(firstPage(page)).toHaveCount(0);
+});
+
+test('documents left open at home come back there after a reload, each with its own changes', async ({
+  page,
+}) => {
+  const title = page.locator('[data-title]');
+  const sheets = page.locator('[data-row="recent"]');
+  const home = page.getByRole('button', { name: 'recto: Home' });
+  /** Turns the first page of the document on screen. */
+  const turn = async () => {
+    await page.getByRole('button', { name: 'Pages', exact: true }).click();
+    await page.locator('[role="option"][aria-posinset="1"]').click();
+    await page.getByRole('button', { name: 'Rotate', exact: true }).click();
+    await expect(saveButton(page)).toHaveText('Save');
+  };
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Open the sample' }).waitFor();
+  await drop(page, 'first.pdf', readFileSync(FIXTURE));
+  await turn();
+  await home.click();
+  await expect(sheets).toHaveAccessibleName('first, Not saved · 2 pages');
+  await drop(page, 'second.pdf', readFileSync(FIXTURE));
+  await expect(title).toHaveText('second');
+  await turn();
+  await home.click();
+  await expect(sheets).toHaveCount(2);
+
+  await page.reload();
+  // The opening screen it was, with both open and neither saved.
+  await expect(sheets).toHaveCount(2, { timeout: 30_000 });
+  await expect(sheets.nth(0)).toHaveAccessibleName('second, Not saved · 2 pages');
+  await expect(sheets.nth(1)).toHaveAccessibleName('first, Not saved · 2 pages');
+  for (const name of ['first', 'second']) {
+    await sheets.filter({ hasText: name }).click();
+    await expect(title).toHaveText(name);
+    // One step of its own to take back, whatever was changed last.
+    await expect(saveButton(page)).toHaveText('Save');
+    await page.getByRole('button', { name: 'Pages', exact: true }).click();
+    await expect(page.locator('[role="option"]').first()).toBeVisible();
+    await page.keyboard.press('Control+z');
+    await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Redo' })).toBeEnabled();
+    if (name === 'first') await home.click();
+  }
+  // A reload with one of them on screen comes back to it, and Back still goes home.
+  await page.reload();
+  await expect(firstPage(page)).toHaveAttribute('data-state', 'rendered', { timeout: 30_000 });
+  await expect(title).toHaveText('second');
+  await page.goBack();
+  await expect(sheets).toHaveCount(2);
+  await expect(sheets.nth(0)).toHaveAccessibleName(/^second, /);
 });
 
 /** Every `recto2:` name on the device, with what it holds: keys, databases' records, caches. */
