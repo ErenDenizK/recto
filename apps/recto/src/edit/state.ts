@@ -10,7 +10,10 @@
  * - **Leaving** (Escape, a press outside, the mode or another block) commits: unchanged closes;
  *   text a font cannot write, text that would leave the page, or a change that could not be
  *   written keeps the editor open and says so; text that runs into what is below (a paragraph)
- *   or past its line (a line) asks first, and the answer commits.
+ *   or past its line (a line) asks first, and the answer commits. Whatever refuses a commit, the
+ *   text stays in the editor as typed; only undo drops it (`step`).
+ * - **While typing** the piece already says what leaving would refuse: the overlay has the
+ *   engine check the text in each pause (`noteCheck`, `noteParagraphCheck`).
  * - **Settling.** A committed editor stays on the page, read-only, until the page has painted
  *   the change (`settled`), so the old text never flashes back in between.
  * - **The page goes** with an editor open: the session keeps what leaving it would write, so the
@@ -271,6 +274,17 @@ export function noteCheck(text: string, result: TextEditability): void {
   const editor = state.editor;
   if (editor?.kind !== 'line' || editor.session.text !== text) return;
   set({ editor: { ...editor, check: { text, result } } });
+}
+
+/**
+ * The open paragraph as typed (`session`) cannot be written, found in a pause: said as leaving
+ * would say it, until the text changes.
+ */
+export function noteParagraphCheck(session: ParagraphSession, found: 'off-page' | 'refused'): void {
+  const editor = state.editor;
+  if (editor?.kind !== 'paragraph' || editor.settling || editor.busy || editor.ask !== null) return;
+  if (editor.session.laid !== session.laid) return;
+  set({ editor: { ...editor, ask: { kind: found === 'off-page' ? 'off-page' : 'failed' } } });
 }
 
 const fresh = { ask: null, settling: false, busy: false } as const;

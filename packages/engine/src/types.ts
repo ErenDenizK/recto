@@ -3420,6 +3420,12 @@ export interface ParagraphEditOptions extends EngineCallOptions {
    * same on the source, ending with one `GenerateContent`.
    */
   readonly commit: boolean;
+  /**
+   * A dry run nobody waits for: in short turns, between which the page renders and the previews
+   * that wait go first and `signal` gives it up. A page whose turns are not short (its objects or
+   * images are too many) is not compared (`changedPixelsOutside` absent).
+   */
+  readonly background?: boolean;
 }
 
 /** An annotation moved with the words it lies on. */
@@ -3442,8 +3448,12 @@ export interface ParagraphEditVerification {
   readonly maxDrift: number;
   /** Largest difference of a glyph box from the plan, points (tolerance 0.05). */
   readonly maxBoxError: number;
-  /** Pixels that differ outside the paragraph box at scale 2 (must be 0). */
-  readonly changedPixelsOutside: number;
+  /**
+   * Pixels that differ outside the paragraph box and 1 pt round it at scale 2 (must be 0). Absent
+   * where the page was not compared: in a preview, and in a `background` dry run of a page that
+   * costs too much. Whether such an edit can be written is known only from the commit.
+   */
+  readonly changedPixelsOutside?: number;
   /** Text objects written (reused containers and new objects) and moved. */
   readonly objectsWritten: number;
   readonly objectsMoved: number;
@@ -3479,7 +3489,10 @@ export interface ParagraphEditResult {
 
 /** The dry-run page's paragraph area rendered for the overlay's settled preview. */
 export interface ParagraphPreview extends RenderResult {
-  /** The rendered area (`ParagraphEditResult.box`), unrotated user space. */
+  /**
+   * The rendered area, unrotated user space: `ParagraphEditResult.box` and 1 pt round it, in
+   * whole pixels, within the page.
+   */
   readonly clip: Rect;
   readonly result: ParagraphEditResult;
 }
@@ -3503,7 +3516,10 @@ export interface PdfParagraphEditor {
     edit: ParagraphEdit,
     options: ParagraphEditOptions,
   ): Promise<ParagraphEditResult>;
-  /** The dry run's paragraph area at `scale` (as `renderPage` with `clip` would draw it). */
+  /**
+   * The dry run's paragraph area at `scale` (as `renderPage` with `clip` would draw it), ahead of
+   * the page renders that wait unless `priority` is `normal`.
+   */
   renderParagraphPreview(
     source: SourceId,
     pageIndex: number,
