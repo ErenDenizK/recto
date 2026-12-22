@@ -783,4 +783,37 @@ test.describe('on a tablet', () => {
       .toBeLessThan((start[1] ?? 0) - 20);
     expect(await viewport.evaluate((el) => el.scrollTop)).toBe(top);
   });
+
+  test('a finger moves a small image by its middle and sizes it from outside it', async ({
+    page,
+  }) => {
+    await imageTool(page);
+    const cdp = await page.context().newCDPSession(page);
+    for (const [name, side] of [
+      ['tiny.png', 24],
+      ['small.png', 72],
+      ['wide.png', 150],
+    ] as const) {
+      await pick(page, 'Add image', { name, buffer: await png(page, side, side, '#ff0000') });
+      await expect(selection(page)).toBeVisible({ timeout: 20_000 });
+      const box = await selection(page).boundingBox();
+      if (!box) throw new Error('No image');
+      expect(box.width).toBeLessThan(100);
+      const start = await rectOf(page);
+      const [, y = 0, width = 0] = start;
+      const k = box.width / width;
+      // Half-way from its middle to its edge, where a fingertip lands.
+      const at = await centreOf(selection(page));
+      await touch(cdp, { x: at.x, y: at.y + box.height / 4 }, 40);
+      await expectRect(page, [start[0] ?? 0, y - 40 / k, width, width]);
+      // A corner's area takes a finger still, and sizes it.
+      const se = await centreOf(selection(page).locator('[data-handle="se"]'));
+      await touch(cdp, se, 30);
+      await expect
+        .poll(async () => (await rectOf(page))[2], { timeout: 20_000 })
+        .toBeGreaterThan(width + 5);
+      await choices(page).filter({ hasText: 'Delete' }).click();
+      await expect(selection(page)).toHaveCount(0);
+    }
+  });
 });

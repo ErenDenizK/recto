@@ -9,8 +9,10 @@ import { skull } from './art/fossil.ts';
 import { Plate, type Pt } from './engrave.ts';
 
 const SIZE = 62;
+/** Empty paper above and below: a finger takes the picture between its handles, so it needs height. */
+const AIR = 20;
 /** The picture's box on the page, and where in it the neck meets the skull. */
-export const SKULL = { width: 70, height: 36, joint: [66, 14] } as const;
+export const SKULL = { width: 70, height: 36 + 2 * AIR, air: AIR, joint: [66, 14 + AIR] } as const;
 const DPI = 720;
 
 /** The shapes of a plate in the order they were drawn, each with its colour. */
@@ -85,7 +87,7 @@ export async function skullPicture(doc: PDFDocument): Promise<PDFImage> {
   const [w, h] = [Math.round(SKULL.width * k), Math.round(SKULL.height * k)];
   const plate = new Recorder();
   const inks = { bone: [1, 1, 1], line: [0, 0, 0] } as const;
-  skull(plate, inks, SKULL.joint[0] - SIZE * 0.98, 17.2, SIZE);
+  skull(plate, inks, SKULL.joint[0] - SIZE * 0.98, 17.2 + AIR, SIZE);
   const tone = new Float32Array(w * h).fill(1);
   const cover = new Float32Array(w * h);
   const mask = (rings: readonly (readonly Pt[])[]) => {

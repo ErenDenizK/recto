@@ -13,6 +13,8 @@
  *   rim light, frost, the press light, a legibility floor over each body with labels, and the drop shadow
  *   on the one recipe solid pieces use (`--shadow-piece`). Every body is drawn
  *   `OPTICAL_GLASS_INSET` (design/system.ts) inside its shape.
+ * - `Lens` (lens.ts) draws a selection's drop over the controls: clear glass bending what is under
+ *   it (DSN-143).
  * - `PointerLight` (pointer.ts) fills each group's pointer light from a mouse's moves (GLS-32).
  * - `setGround(ground)` gives the stage's ground as one more source when it is not flat; without
  *   it the glass reads the ground colour.
@@ -38,6 +40,7 @@ export {
   swellScale,
 } from './shapes';
 export { BUD, FROST, HOVER, LIGHT, MENU, OPTICS, POP, SPRINGS } from './look';
+export { Lens, LENS_FINE, type LensDrop, type LensRow, type LensScene } from './lens';
 export { PointerLight } from './pointer';
 export { SHADOW_REACH } from './shader';
 export { Fade, fromOmega, Pop, Spring, type SpringSpec } from './springs';
@@ -87,6 +90,11 @@ export class GlassLayer {
     } catch (error) {
       this.toSolid(`draw: ${error instanceof Error ? error.message : String(error)}`);
     }
+  }
+
+  /** Paints the glass as last drawn on `ctx`, whose unit is a CSS px of the stage. */
+  paint(ctx: CanvasRenderingContext2D): void {
+    this.renderer?.paint(ctx);
   }
 
   destroy(): void {

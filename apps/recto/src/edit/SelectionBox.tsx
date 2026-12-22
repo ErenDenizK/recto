@@ -17,14 +17,16 @@
  *   selected moves it at once (`grab`), as a mouse expects.
  * - **Touch.** The box takes the finger (`touch-action: none`), so a drag on it moves it and
  *   the page does not scroll; a handle's hit area is the control circle C on a tablet (44 px),
- *   its mark small.
+ *   its mark small. As the box gets small the hit areas move outwards, off the box, so its
+ *   middle always moves it.
  * - **Zoom.** Client px are turned into the layer's px by the layer's shown size over its laid
  *   out one, so a pinch in progress or the fitted stage does not change how far a drag goes.
  */
-import { HANDLES, handlePoint } from '@pdf-editor/app-core/images';
+import { HANDLES, handlePoint, handleSides } from '@pdf-editor/app-core/images';
 import type { Box } from '@pdf-editor/app-core/viewer';
 import {
   type ComponentProps,
+  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   useLayoutEffect,
   useRef,
@@ -35,9 +37,6 @@ import { dragBox, type Grip, gripArea, isCorner } from './selection';
 
 /** Travel before a press on the body is a drag, CSS px. */
 const MOVE_AFTER = 4;
-
-/** A box narrower than this keeps its middle for moving: its handles reach outwards, CSS px. */
-const SMALL = 96;
 
 /** Sides first, so that on a small box a corner's hit area lies over a side's. */
 const LAID = [...HANDLES.filter((h) => !isCorner(h)), ...HANDLES.filter(isCorner)];
@@ -187,7 +186,6 @@ export function SelectionBox({
       ref={root}
       className={styles.selectionBox}
       data-selection-box=""
-      data-small={!fixed && Math.min(box.width, box.height) < SMALL ? '' : undefined}
       style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
       onPointerDown={(event) => press('body', event)}
     >
@@ -195,34 +193,58 @@ export function SelectionBox({
       {/* A thin box is taken across MIN_GRIP (DSN-120); its handles lie over this. */}
       <span aria-hidden="true" style={{ position: 'absolute', ...gripArea(box) }} />
       {ends
-        ? ENDS.map((end, i) => (
-            <span
-              key={end}
-              className={styles.handle}
-              data-handle={end}
-              aria-hidden="true"
-              style={{ left: (ends[i]?.x ?? 0) - box.left, top: (ends[i]?.y ?? 0) - box.top }}
-              onPointerDown={(event) => press(end, event)}
-            />
-          ))
+        ? ENDS.map((end, i) => {
+            const at = ends[i] ?? ends[0];
+            const other = ends[1 - i] ?? ends[1];
+            const [dx, dy] = [at.x - other.x, at.y - other.y];
+            const length = Math.max(Math.abs(dx), Math.abs(dy));
+            return (
+              <span
+                key={end}
+                className={styles.handle}
+                data-handle={end}
+                aria-hidden="true"
+                style={{
+                  left: at.x - box.left,
+                  top: at.y - box.top,
+                  ...away(
+                    length > 0 ? dx / length : 0,
+                    length > 0 ? dy / length : 0,
+                    length,
+                    length,
+                  ),
+                }}
+                onPointerDown={(event) => press(end, event)}
+              />
+            );
+          })
         : (fixed ? [] : corners || free ? CORNERS : LAID).map((handle) => {
             const p = handlePoint(
               { left: 0, top: 0, width: box.width, height: box.height },
               handle,
             );
+            const { sx, sy } = handleSides(handle);
             return (
               <span
                 key={handle}
                 className={styles.handle}
                 data-handle={handle}
                 aria-hidden="true"
-                style={{ left: p.x, top: p.y }}
+                style={{ left: p.x, top: p.y, ...away(sx, sy, box.width, box.height) }}
                 onPointerDown={(event) => press(handle, event)}
               />
             );
           })}
     </div>
   );
+}
+
+/**
+ * Which way a handle's hit area gives way as its box gets small, and the box it does so for
+ * (edit.module.css, `.handle`): (x, y) points from the box's middle out through the handle.
+ */
+function away(x: number, y: number, width: number, height: number): CSSProperties {
+  return { '--out-x': x, '--out-y': y, '--w': `${width}px`, '--h': `${height}px` } as CSSProperties;
 }
 
 /** `p` moved onto `limit` (unchanged without one, or when it already lies there). */

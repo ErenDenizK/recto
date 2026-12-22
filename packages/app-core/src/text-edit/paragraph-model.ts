@@ -8,7 +8,8 @@
  * - **Text.** `ParagraphState.text` starts as the paragraph's de-hyphenated text
  *   (`ParagraphBlock.text`, equal to `LayoutInput.text`); `\n` is a line break the user typed.
  *   Every UTF-16 unit has a style id of the layout input. Typed text inherits the style of
- *   the character before the caret (the first character's at the start).
+ *   the character before the caret (the first character's at the start), but original text typed
+ *   again where it was taken away has its own back (DSN-148).
  * - **One edit.** However many keys were typed, the layout and the writer see one
  *   replacement of the original text (`paragraphEdit`: common prefix and suffix), so lines
  *   before the first change stay byte-identical (spec §4.3). The replacement carries a style
@@ -57,6 +58,8 @@ export interface ParagraphState {
    * the input's first style. Without it typed text would take no style at all.
    */
   readonly typing?: string;
+  /** The original text and its styles, which `origins` point into (absent with them). */
+  readonly source?: { readonly text: string; readonly styles: readonly string[] };
 }
 
 export interface TextRange {
@@ -97,6 +100,7 @@ export function initialState(input: LayoutInput, caret: number): ParagraphState 
   return {
     text: input.text,
     styles: stylesOf(input),
+    source: { text: input.text, styles: originalStylesOf(input) },
     origins: Array.from({ length: input.text.length }, (_, i) => i),
     anchor: at,
     focus: at,
@@ -121,8 +125,44 @@ export function styleAt(state: ParagraphState, offset: number, fallback = ''): s
 }
 
 /**
+ * `insert` typed at `start`, `kept` being the origins of the text that stays: in the style
+ * `typed`, but for original text typed again where it was taken away (DSN-148). A character that
+ * is the one the original has next after the character before it, and is gone from the text, is
+ * that one again, in its own style; what is typed after it goes on in that style. So a paragraph
+ * selected whole and typed anew keeps its bold head word bold and what follows regular, as far as
+ * the new text begins as the old one did.
+ */
+function typedAgain(
+  { origins, source }: ParagraphState,
+  start: number,
+  kept: ReadonlySet<number>,
+  insert: string,
+  typed: string,
+): { readonly styles: readonly string[]; readonly origins: readonly number[] } {
+  const styles: string[] = [];
+  const from: number[] = [];
+  let style = typed;
+  // The original character before the next one: -1 at the paragraph's start, none after typed text.
+  const last = start === 0 ? -1 : (origins?.[start - 1] ?? -1);
+  let next = start > 0 && last < 0 ? undefined : last + 1;
+  for (const ch of insert) {
+    if (next !== undefined && (kept.has(next) || !source?.text.startsWith(ch, next))) {
+      next = undefined;
+    }
+    if (next !== undefined) style = source?.styles[next] ?? style;
+    for (let i = 0; i < ch.length; i++) {
+      styles.push(style);
+      from.push(next === undefined ? -1 : next + i);
+    }
+    if (next !== undefined) next += ch.length;
+  }
+  return { styles, origins: from };
+}
+
+/**
  * Replaces `range` by `insert` (typed: the style before the range, else the first replaced
- * character's, else the emptied paragraph's `typing` style), caret after it. The inserted text
+ * character's, else the emptied paragraph's `typing` style; original text typed again in its own,
+ * `typedAgain`), caret after it. The inserted text
  * is stored composed (NFC): a base letter and a combining mark (g + U+0306, as macOS and some
  * PDFs hold "ğ") become the one letter the fonts and the bundled faces map; a lone combining
  * mark has no advance of its own and would be refused as unsupported.
@@ -138,22 +178,29 @@ export function replaceRange(
   const end = Math.max(start, clampOffset(state.text, range.end));
   const typed = style ?? styleAt(state, start, state.typing ?? '');
   const text = state.text.slice(0, start) + insert + state.text.slice(end);
-  const styles = [
-    ...state.styles.slice(0, start),
-    ...new Array<string>(insert.length).fill(typed),
-    ...state.styles.slice(end),
-  ];
+  const before = state.origins?.slice(0, start) ?? [];
+  const after = state.origins?.slice(end) ?? [];
+  const added =
+    state.source === undefined || style !== undefined
+      ? {
+          styles: new Array<string>(insert.length).fill(typed),
+          origins: new Array<number>(insert.length).fill(-1),
+        }
+      : typedAgain(state, start, new Set([...before, ...after]), insert, typed);
+  const styles = [...state.styles.slice(0, start), ...added.styles, ...state.styles.slice(end)];
   const caret = start + insert.length;
-  const origins = state.origins
-    ? [
-        ...state.origins.slice(0, start),
-        ...new Array<number>(insert.length).fill(-1),
-        ...state.origins.slice(end),
-      ]
-    : undefined;
+  const origins = state.origins && [...before, ...added.origins, ...after];
   // Emptied: remember the style the text had, so what is typed next takes it.
   const typing = text === '' && typed !== '' ? { typing: typed } : {};
-  return { text, styles, ...(origins ? { origins } : {}), anchor: caret, focus: caret, ...typing };
+  return {
+    text,
+    styles,
+    ...(origins ? { origins } : {}),
+    ...(state.source ? { source: state.source } : {}),
+    anchor: caret,
+    focus: caret,
+    ...typing,
+  };
 }
 
 /** Types `insert` over the selection. */

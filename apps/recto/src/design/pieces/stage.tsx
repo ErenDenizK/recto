@@ -30,6 +30,9 @@ import {
   type GlassMode,
   type GlassShape,
   type GroundSource,
+  Lens,
+  type LensDrop,
+  type LensScene,
   meltGroup,
   OPTICS,
   type PageSource,
@@ -77,6 +80,8 @@ export interface GlassEntry {
   part(tone: Tone): GlassPart | null;
   /** Ends its motion where it is going, at once. */
   finish?(): void;
+  /** Its selection's drops this frame, drawn over its controls (DSN-143). */
+  drops?(k: number): readonly LensDrop[];
 }
 
 interface StageApi {
@@ -414,6 +419,7 @@ export function Stage({
 /** The one frame loop of a stage: steps every entry, builds the groups, draws the glass. */
 class FrameLoop {
   layer: GlassLayer | null = null;
+  private lens: Lens | null = null;
   stage: HTMLElement | null = null;
   tone: Tone | null = null;
   scale = 1;
@@ -456,7 +462,12 @@ class FrameLoop {
     layer.setGround(this.ground);
     onMode(layer.mode);
     this.wake();
+    // The drop's shader is ready before the first press.
+    const warm = globalThis.requestIdleCallback?.(() => (this.lens ??= new Lens()));
     return () => {
+      if (warm !== undefined) cancelIdleCallback(warm);
+      this.lens?.destroy();
+      this.lens = null;
       layer.destroy();
       if (this.layer === layer) this.layer = null;
     };
@@ -543,8 +554,12 @@ class FrameLoop {
       byGroup.set(e.group, list);
     }
     this.lastShapes = shapes;
+    const k = (globalThis.devicePixelRatio || 1) * Math.max(this.scale, 0.5);
     const layer = this.layer;
-    if (layer?.mode !== 'glass') return;
+    if (layer?.mode !== 'glass') {
+      this.drawDrops(null, k);
+      return;
+    }
     const groups: GlassGroup[] = [];
     for (const [key, list] of byGroup) {
       list.sort((a, b) => a.layer - b.layer);
@@ -571,6 +586,18 @@ class FrameLoop {
       if (Array.isArray(p)) pages.push(...(p as readonly PageSource[]));
       else if (p) pages.push(p as PageSource);
     }
-    layer.draw(groups, pages, tone, (globalThis.devicePixelRatio || 1) * Math.max(this.scale, 0.5));
+    layer.draw(groups, pages, tone, k);
+    const glass = (ctx: CanvasRenderingContext2D) => layer.paint(ctx);
+    this.drawDrops({ pages, ground: this.ground, tone, glass }, k);
+  }
+
+  /** The selections' drops, over the controls and over the glass just drawn. */
+  private drawDrops(scene: LensScene | null, k: number): void {
+    for (const e of this.entries) {
+      for (const drop of e.drops?.(k) ?? []) {
+        this.lens ??= new Lens();
+        this.lens.draw(drop, scene, k);
+      }
+    }
   }
 }
