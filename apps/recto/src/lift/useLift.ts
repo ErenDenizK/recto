@@ -32,6 +32,11 @@ export interface LiftSpec {
   readonly rect: Rect;
   /** Whether the engine draws the thing alone (false: its owner draws it). */
   readonly alone: boolean;
+  /**
+   * A group's marks drawn alone in two (PF-36): those the page paints over it, and those it
+   * multiplies (a highlighter's), which the drag blends as the page does.
+   */
+  readonly parts?: { readonly plain: readonly string[]; readonly multiplied: readonly string[] };
   /** Changes whenever what is lifted changes (the piece, its rect, the page's revision). */
   readonly key: string;
 }
@@ -42,6 +47,8 @@ export interface Lift {
   readonly under: { readonly canvas: HTMLCanvasElement; readonly box: Box } | 'veil' | null;
   /** The thing alone, rendered over its rect; null until it comes. */
   readonly alone: HTMLCanvasElement | null;
+  /** A group's multiplied marks alone, rendered over its rect. */
+  readonly multiplied: HTMLCanvasElement | null;
   /** What the page paints over an image object, across the part in view, and where. */
   readonly over: { readonly canvas: HTMLCanvasElement; readonly box: Box } | null;
 }
@@ -93,17 +100,24 @@ export function useLift(
     // A lift of another key is an earlier one's: this one starts afresh.
     const update = (change: Partial<Lift>) =>
       setLift((was) => ({
-        ...(was?.key === key ? was : { key, under: null, alone: null, over: null }),
+        ...(was?.key === key
+          ? was
+          : { key, under: null, alone: null, multiplied: null, over: null }),
         ...change,
       }));
     const rotation = viewRotation(frame);
     const region = pixelRegion(frame, width, dpr, cssBox(frame, spec.rect));
-    const ask = (scale: number, clip: Rect, mode: 'without' | 'alone' | 'over') =>
+    const ask = (
+      scale: number,
+      clip: Rect,
+      mode: 'without' | 'alone' | 'over',
+      piece: PagePiece = spec.piece,
+    ) =>
       renderPiece(spec.source, spec.index, {
         scale,
         rotation,
         clip,
-        piece: spec.piece,
+        piece,
         mode,
         signal,
       }).then((bitmap) => {
@@ -120,7 +134,20 @@ export function useLift(
         if (!signal.aborted) update({ under: 'veil' });
       },
     );
-    if (spec.alone) {
+    if (spec.parts) {
+      const { plain, multiplied } = spec.parts;
+      for (const [ids, part] of [
+        [plain, 'alone'],
+        [multiplied, 'multiplied'],
+      ] as const) {
+        if (ids.length === 0) continue;
+        // A group is moved, never sized: the page's own density is enough.
+        void ask(scale, region.clip, 'alone', { kind: 'annotations', ids }).then(
+          (canvas) => update({ [part]: canvas }),
+          () => undefined,
+        );
+      }
+    } else if (spec.alone) {
       const odd = frame.rotation === 90 || frame.rotation === 270;
       const shown = odd
         ? { width: spec.rect.height, height: spec.rect.width }

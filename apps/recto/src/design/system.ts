@@ -25,7 +25,7 @@ export const EDGE = 16;
 export const OPTICAL_GLASS_INSET = 0;
 export const HAIR = 1;
 export const ICON = 20;
-export const SWATCH = 20;
+export const SWATCH = 24;
 export const MENU_W = 240;
 /** The opening screen's card and the cards of the reader's states (DSN-102, DSN-105). */
 export const CARD_W = 560;

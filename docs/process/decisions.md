@@ -114,6 +114,7 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PF-33](decisions/product.md) | A paragraph's colour, synthetic bold and slant change as a whole on its objects; session format 2 | In force | 2026-12-12 |
 | [PF-34](decisions/product.md) | A moving thing's renders: page without it, it alone, what lies over an image; one task, bytes unchanged | In force | 2026-12-12 |
 | [PF-35](decisions/product.md) | With software WebGL the glass shows each group on its own canvas, copying only those changed; on a GPU, one canvas | In force | 2026-12-18 |
+| [PF-36](decisions/product.md) | Several annotations left out of a render together, and drawn alone together, in one task | In force | 2026-12-22 |
 
 ## Design
 
@@ -247,6 +248,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-126](decisions/design.md) | Open, close, zoom as one motion: press held, screens fade over, pages fade in drawn, readout per frame | In force | 2026-12-18 |
 | [DSN-128](decisions/design.md) | Selection pill stands beside the selection; undo carries a mark; pressed paragraph looks pressed; shapes kept on page | In force | 2026-12-19 |
 | [DSN-129](decisions/design.md) | Glass and content move as one: menu scales open, edge pieces show glass with icons; strokes draw no glass | In force | 2026-12-19 |
+| [DSN-131](decisions/design.md) | Eraser modes and sizes; select tool is a lasso; shapes grabbed by their line, sized by corners; 24 px paints | In force | 2026-12-22 |
 
 ## Motion
 
@@ -503,6 +505,7 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PRC-45](decisions/process.md) | The owner looks in batches: visible work merges after the lead's look and one design critique; at most three agents; the lead sets each big step | In force; amended by PRC-46 | 2026-12-11 |
 | [PRC-46](decisions/process.md) | The limit is shared: one or two lanes; the lead's own look before a merge, a review only for storage, save and the engine seam; visible work is decided in writing before it is built | In force | 2026-12-11 |
 | [PRC-47](decisions/process.md) | A typed signature is drawn in one OFL face, Hurricane (39 KB woff2), loaded when the sign card opens | In force | 2026-12-12 |
+| [PRC-48](decisions/process.md) | Connected work by the lead in a line; at most one agent, for independent work; smoke in four shards | In force | 2026-12-22 |
 
 ## Foundations (ADR titles)
 

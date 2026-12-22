@@ -270,8 +270,17 @@ test('the pen’s pill holds four inks and three widths, the choice marked', asy
   );
 
   await useTool(page, 'eraser');
-  await expect(markPill(page)).toHaveCount(0);
-  await expect(page.locator('[data-piece="edit"]')).toHaveText('Choose a stroke to erase.');
+  // What it takes, a divider, its four sizes; the whole stroke, 24 px, first (DSN-131).
+  await expect(markPill(page).getByRole('button')).toHaveCount(6);
+  await expect(markPill(page).locator('[aria-pressed="true"]')).toHaveCount(2);
+  await expect(markPill(page).locator('[data-eraser-mode="stroke"]')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(markPill(page).locator('[data-eraser-size="24"]')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 });
 
 test('a mouse stroke lands where it was drawn at 100 % and 200 %, one undo step each', async ({
@@ -352,6 +361,58 @@ test('a drag of the eraser takes whole strokes, as one step', async ({ page }) =
   await expectInks(page, 2);
   await redo(page).click();
   await expectInks(page, 0);
+});
+
+test('the eraser takes only what it passes over, as wide as its size, pen and highlighter alike', async ({
+  page,
+}) => {
+  await open(page);
+  await useTool(page, 'pen');
+  const a = await onPage(page, 0.2, 0.4);
+  await mouseStroke(page, [a, { x: a.x + 200, y: a.y }]);
+  await expectInks(page, 1);
+  await useTool(page, 'highlighter');
+  await mouseStroke(page, [
+    { x: a.x, y: a.y + 60 },
+    { x: a.x + 200, y: a.y + 60 },
+  ]);
+  await expectInks(page, 2);
+  const before = await inks(page);
+
+  await useTool(page, 'eraser');
+  await markPill(page).locator('[data-eraser-mode="partial"]').click();
+  await markPill(page).locator('[data-eraser-size="48"]').click();
+  // Down across the right end of both: what is left ends where the circle met it.
+  await mouseStroke(page, [
+    { x: a.x + 190, y: a.y - 40 },
+    { x: a.x + 190, y: a.y + 100 },
+  ]);
+  // The circle reaches 24 px to the left of its middle, 10 px short of the end: 34 px of the line
+  // go, and half its thickness more, so that its round end meets the circle and does not enter it.
+  // The listed rect is the paint and a point on each side.
+  const middle = (Number(before[0]?.[3]) - Number(before[0]?.[4])) / 200;
+  const expected = before.map((ink) => 34 * middle + (Number(ink[4]) - 2) / 2);
+  await expect
+    .poll(
+      async () =>
+        (await inks(page)).map((ink, i) =>
+          Math.abs(Number(before[i]?.[3]) - Number(ink[3]) - (expected[i] ?? 0)) < 2
+            ? 'there'
+            : ink.join(' '),
+        ),
+      { timeout: 20_000 },
+    )
+    .toEqual(['there', 'there']);
+  // One drag, one step; the choice stays for the next.
+  await undo(page).click();
+  await expect.poll(() => inks(page), { timeout: 20_000 }).toEqual(before);
+  await page.reload();
+  await expect(canvasOf(page)).toHaveAttribute('data-state', 'rendered', { timeout: 30_000 });
+  await useTool(page, 'eraser');
+  await expect(markPill(page).locator('[data-eraser-size="48"]')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 });
 
 test('the eraser takes the file’s own ink and leaves its other marks', async ({ page }) => {

@@ -22,7 +22,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { PageOverlayProps } from '../reader/overlay';
 import { useStore } from '../reader/use-store';
 import { highlightStyle, penStyle, useChoice } from './choice';
-import { eraserDiameter } from './erase';
+import { eraserStore } from './erase';
 import type { MarkTool } from './input';
 import { type MarkPage, PageMarker } from './marker';
 import styles from './mark.module.css';
@@ -72,6 +72,7 @@ function SourceMarkLayer(
   const { sourceId, index, pageIndex, frame, box, dpr, tool, target } = props;
   const entry = useStore(annotationStore, (s) => s.pages[pageKey(sourceId, index)]);
   const choice = useChoice();
+  const eraserSize = useStore(eraserStore, (s) => s.size);
   const layer = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -95,7 +96,7 @@ function SourceMarkLayer(
 
   let cursor: string;
   if (tool === 'eraser') {
-    cursor = eraserCursor(eraserDiameter('mouse'));
+    cursor = eraserCursor(eraserSize);
   } else {
     const style = tool === 'pen' ? penStyle(choice) : highlightStyle(choice);
     cursor = penCursor(style.color, 1, style.width * frame.scale);

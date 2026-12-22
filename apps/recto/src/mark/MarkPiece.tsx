@@ -5,10 +5,13 @@
  * - **Pen:** its four inks as dots, a divider, its three widths as dots of growing size; the
  *   chosen ink and width are pucked, as the rail marks its tool.
  * - **Highlighter:** its four tints; one width, so no widths.
- * - **Eraser:** one line that says what it does.
+ * - **Eraser** (DSN-131): what it takes (the whole stroke, or only what it passes over), a
+ *   divider, its four sizes as rings, as its cursor draws them.
  *
  * Nothing else: the choice is kept on this device (`choice.ts`).
  */
+import { ERASER_SIZES, type EraserMode } from '@pdf-editor/app-core/ink';
+
 import {
   ctls,
   DIV,
@@ -22,17 +25,28 @@ import {
   useDock,
   useStage,
 } from '../design';
-import { BandPiece } from '../edit/BandPiece';
 import { piecePlace } from '../edit/geometry';
+import { IconErasePart, IconEraseStroke } from '../edit/icons';
 import { RAIL_ITEMS } from '../edit/tools';
 import { m } from '../i18n';
+import { useStore } from '../reader/use-store';
 import { choose, HIGHLIGHT_COLOURS, PEN_COLOURS, PEN_WIDTHS, useChoice } from './choice';
+import { eraserStore } from './erase';
 import type { MarkTool } from './input';
 import styles from './mark.module.css';
+import { paint } from './paint';
 
 const PEN_ITEMS: readonly Item[] = [...ctls(PEN_COLOURS.length), DIV, ...ctls(PEN_WIDTHS.length)];
 const HIGHLIGHT_ITEMS: readonly Item[] = ctls(HIGHLIGHT_COLOURS.length);
+const ERASER_MODES: readonly EraserMode[] = ['stroke', 'partial'];
+const ERASER_ITEMS: readonly Item[] = [
+  ...ctls(ERASER_MODES.length),
+  DIV,
+  ...ctls(ERASER_SIZES.length),
+];
 
+/** The eraser sizes' rings, px: the smaller ones as they are, the largest as a control holds. */
+const ERASER_RING_PX = [6, 12, 20, 28] as const;
 /** The width dots' diameters, px, thin to thick. */
 const WIDTH_DOT_PX = [4, 8, 12] as const;
 
@@ -49,36 +63,75 @@ const tintLabel = [
   () => m.colour_pink(),
   () => m.colour_blue(),
 ];
+const eraserLabel = [() => m.eraser_stroke(), () => m.eraser_part()];
+const eraserSizeLabel = [
+  () => m.size_small(),
+  () => m.size_medium(),
+  () => m.size_large(),
+  () => m.size_largest(),
+];
 
 export function MarkPiece({ pill, tool }: { readonly pill: Rect; readonly tool: MarkTool }) {
   const { sys: s } = useStage();
   const dock = useDock();
   const choice = useChoice();
 
+  const eraserMode = useStore(eraserStore, (e) => e.mode);
+  const eraserSize = useStore(eraserStore, (e) => e.size);
+  const place = (items: readonly Item[]) =>
+    piecePlace(s, null, runLength(s, items), pill, { rect: rail(s, dock, RAIL_ITEMS), dock });
+
   if (tool === 'eraser') {
     return (
-      <BandPiece
-        pill={pill}
-        label={m.tool_eraser()}
-        message={m.mark_eraser_hint()}
-        actions={[]}
-        anchored={false}
-      />
+      <Piece
+        name="mark"
+        label={m.eraser_style_label()}
+        rect={place(ERASER_ITEMS)}
+        items={ERASER_ITEMS}
+        selected={[
+          ERASER_MODES.indexOf(eraserMode),
+          ERASER_MODES.length + 1 + ERASER_SIZES.indexOf(eraserSize),
+        ]}
+        tipSide="top"
+      >
+        {ERASER_MODES.map((mode, i) => (
+          <IconButton
+            key={mode}
+            label={eraserLabel[i]?.() ?? ''}
+            selected={mode === eraserMode}
+            data-eraser-mode={mode}
+            onClick={() => eraserStore.getState().setMode(mode)}
+          >
+            {mode === 'stroke' ? <IconEraseStroke /> : <IconErasePart />}
+          </IconButton>
+        ))}
+        <Divider />
+        {ERASER_SIZES.map((size, i) => (
+          <IconButton
+            key={size}
+            label={eraserSizeLabel[i]?.() ?? ''}
+            selected={size === eraserSize}
+            data-eraser-size={size}
+            onClick={() => eraserStore.getState().setSize(size)}
+          >
+            <span
+              className={styles.ringDot}
+              style={{ width: ERASER_RING_PX[i], height: ERASER_RING_PX[i] }}
+            />
+          </IconButton>
+        ))}
+      </Piece>
     );
   }
 
   const pen = tool === 'pen';
   const items = pen ? PEN_ITEMS : HIGHLIGHT_ITEMS;
-  const rect = piecePlace(s, null, runLength(s, items), pill, {
-    rect: rail(s, dock, RAIL_ITEMS),
-    dock,
-  });
 
   return (
     <Piece
       name="mark"
       label={pen ? m.pen_style_label() : m.highlighter_style_label()}
-      rect={rect}
+      rect={place(items)}
       items={items}
       selected={
         pen ? [choice.penColour, PEN_COLOURS.length + 1 + choice.penWidth] : [choice.highlight]
@@ -94,7 +147,7 @@ export function MarkPiece({ pill, tool }: { readonly pill: Rect; readonly tool: 
               data-colour={colour}
               onClick={() => choose({ penColour: i })}
             >
-              <span className={styles.swatch} style={{ background: colour }} />
+              <span className={styles.swatch} style={paint(colour)} />
             </IconButton>
           ))
         : HIGHLIGHT_COLOURS.map((colour, i) => (
@@ -105,7 +158,7 @@ export function MarkPiece({ pill, tool }: { readonly pill: Rect; readonly tool: 
               data-colour={colour}
               onClick={() => choose({ highlight: i })}
             >
-              <span className={styles.swatch} style={{ background: colour }} />
+              <span className={styles.swatch} style={paint(colour)} />
             </IconButton>
           ))}
       {pen ? <Divider /> : null}

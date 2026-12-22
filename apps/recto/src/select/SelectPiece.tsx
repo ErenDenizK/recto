@@ -1,7 +1,7 @@
 /**
  * The select tool's pill (DSN-116): with nothing selected, one short line in the bottom band;
- * with a mark selected, its one action, Delete, beside the mark (DSN-128). Nothing else: no
- * colour, no second selection.
+ * with a mark selected, its one action, Delete, beside the mark (DSN-128); with several, how many
+ * they are and Delete, beside them (DSN-131). Nothing else.
  */
 import type { Rect } from '../design';
 import { BandPiece } from '../edit/BandPiece';
@@ -10,19 +10,19 @@ import { useStore } from '../reader/use-store';
 import { deleteSelected, markStore } from './state';
 
 export function SelectPiece({ pill }: { readonly pill: Rect }) {
-  const selected = useStore(markStore, (s) => s.selected);
+  const count = useStore(markStore, (s) => s.group?.marks.length ?? (s.selected ? 1 : 0));
   return (
     <BandPiece
       pill={pill}
       label={m.select_piece()}
-      message={selected === null ? m.select_hint() : null}
+      message={count === 0 ? m.select_hint() : count > 1 ? m.select_count({ count }) : null}
       actions={
-        selected === null
+        count === 0
           ? []
           : [{ id: 'delete', label: m.select_delete(), run: () => void deleteSelected() }]
       }
       anchored={false}
-      beside={selected !== null}
+      beside={count > 0}
     />
   );
 }

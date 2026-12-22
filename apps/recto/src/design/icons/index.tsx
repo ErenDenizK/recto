@@ -120,9 +120,12 @@ export const IconEraser = () => (
   </Svg>
 );
 
+/** A lasso: the select tool draws one round what it takes (DSN-131). */
 export const IconSelect = () => (
   <Svg>
-    <path d="M4 4.7a.5.5 0 0 1 .7-.7l16 6.5a.5.5 0 0 1-.1 1l-6.1 1.6a2 2 0 0 0-1.4 1.4l-1.6 6.1a.5.5 0 0 1-1 .1z" />
+    <path d="M7 14.9C4.6 13.9 3 12.1 3 10c0-3.3 4-6 9-6s9 2.7 9 6-4 6-9 6c-.7 0-1.3 0-2-.1" />
+    <circle cx="8.3" cy="16" r="1.7" />
+    <path d="M8.3 17.700c.1 1.5-.7 2.5-2.3 3.3" />
   </Svg>
 );
 

@@ -196,3 +196,17 @@ describe('Multiply ink', () => {
     await adapter.close(id);
   });
 });
+
+test('the rect stays the same however often the ink is written back as it was listed', async () => {
+  const { id } = await open(await barDoc());
+  const first = await listed(id, (await adapter.createAnnotation(id, multiplyInk())).id);
+  let ink = first;
+  for (let i = 0; i < 3; i++) {
+    await adapter.updateAnnotation(id, ink);
+    ink = await listed(id, first.id);
+  }
+  expect(ink.rect).toEqual(first.rect);
+  // Clear of the paint by a point on each side.
+  expect(first.rect.height).toBeCloseTo(WIDTH + 2, 1);
+  await adapter.close(id);
+});

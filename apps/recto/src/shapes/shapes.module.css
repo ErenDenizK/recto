@@ -10,6 +10,10 @@
   -webkit-touch-callout: none;
   cursor: crosshair;
 }
+/* Over a shape's line: it can be taken. */
+.layer[data-hovering] {
+  cursor: move;
+}
 
 /* The live shape and the shapes waiting for the page to paint them. */
 .drawn {

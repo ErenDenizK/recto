@@ -69,6 +69,42 @@ export function markAt<T extends Annotation>(
   return undefined;
 }
 
+/**
+ * The topmost shape of `marks` whose drawn line passes within `reach` of `p` (DSN-131): a line
+ * along its length, a rectangle or an ellipse on its outline and not in the paper it encloses, so
+ * the shapes tool takes what is drawn and still draws inside it.
+ */
+export function shapeLineAt<T extends Annotation>(
+  marks: readonly T[],
+  p: Point,
+  reach: number,
+): T | undefined {
+  return marks.findLast((mark) => {
+    if (mark.kind === 'line') return onLine(mark, p, reach);
+    if (mark.kind !== 'square' && mark.kind !== 'circle') return false;
+    if (!onRect(mark, p, reach)) return false;
+    const r = mark.rect;
+    const within = reach + mark.strokeWidth;
+    if (mark.kind === 'square') {
+      return (
+        p.x <= r.x + within ||
+        p.x >= r.x + r.width - within ||
+        p.y <= r.y + within ||
+        p.y >= r.y + r.height - within
+      );
+    }
+    // How far out p lies along its ray from the centre: 1 on the ellipse.
+    const rx = Math.max(r.width / 2, 1e-3);
+    const ry = Math.max(r.height / 2, 1e-3);
+    const x = p.x - (r.x + rx);
+    const y = p.y - (r.y + ry);
+    const out = Math.hypot(x / rx, y / ry);
+    if (out === 0) return Math.min(rx, ry) <= within;
+    const from = Math.hypot(x, y);
+    return Math.abs(from - from / out) <= within;
+  });
+}
+
 const same = (a: number, b: number) => Math.abs(a - b) < 0.01;
 const q = (v: number) => Math.round(v * 100) / 100;
 

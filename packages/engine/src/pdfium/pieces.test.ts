@@ -367,6 +367,30 @@ describe('an annotation left out (PF-34)', () => {
   }
 });
 
+test('several annotations left out together, and drawn alone together (PF-36)', async () => {
+  const id = await open(await markedPage());
+  const kinds = ['pen', 'rectangle', 'line', 'text box'] as const;
+  const ids: string[] = [];
+  for (const kind of kinds) {
+    ids.push((await adapter.createAnnotation(id, MARKS[kind] as NewAnnotation)).id);
+  }
+  const stays = await adapter.createAnnotation(id, MARKS.ellipse as NewAnnotation);
+  const piece: PagePiece = { kind: 'annotations', ids };
+  const clip = { x: 30, y: 30, width: 300, height: 220 };
+  const before = await save(id);
+  const withThem = await render(id, { scale: 2, clip });
+  const without = await render(id, { scale: 2, clip, without: piece });
+  const alone = await render(id, { scale: 2, clip, only: piece });
+  expect(sameBytes(before, await save(id))).toBe(true);
+  expect(differing(withThem, await render(id, { scale: 2, clip }))).toBe(0);
+  for (const mark of ids) await adapter.deleteAnnotation(id, 0, mark);
+  expect(differing(without, await render(id, { scale: 2, clip }))).toBe(0);
+  // Alone over the page without them: the page, but where the mark that stays lay over them.
+  await adapter.deleteAnnotation(id, 0, stays.id);
+  expect(differing(composite(without, alone, 'source-over'), withThem, 2)).toBeLessThan(400);
+  await adapter.close(id);
+});
+
 test('an annotation without /F is refused: hiding it would add /F to the file', async () => {
   const doc = await PDFDocument.create();
   const page = doc.addPage([300, 200]);

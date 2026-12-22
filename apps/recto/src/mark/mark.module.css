@@ -21,14 +21,40 @@
   mix-blend-mode: multiply;
 }
 
-/* An ink or a tint in its control, whole, with the swatch ring on the ground around it: so a
-   colour like its ground (the black ink on the night's pill and on its selection fill) keeps an
-   edge, in both themes (DSN-128). */
+/* The eraser's ring under a finger or a stylus, which show no cursor (DSN-131): dark and light, so
+   it shows on any page. */
+.layer > [data-eraser-ring] {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  border: 1px solid rgba(0, 0, 0, 0.7);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.35);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9);
+  pointer-events: none;
+}
+
+/* An ink or a tint in its control: the paint itself (`paint`), a little lighter where the light falls
+   (DSN-131), with the swatch ring on the ground around it, so a colour like its ground (the black ink on the night's pill and on its
+   selection fill) keeps an edge, in both themes (DSN-128). */
 .swatch {
   width: var(--swatch);
   height: var(--swatch);
   border-radius: 50%;
+  background: linear-gradient(
+    165deg,
+    color-mix(in oklab, var(--paint) 80%, white),
+    var(--paint) 62%
+  );
   box-shadow: 0 0 0 1px var(--swatch-ring);
+}
+
+/* An eraser size: its circle, hollow, as the cursor draws it. */
+.ringDot {
+  box-sizing: border-box;
+  border: 1.75px solid currentColor;
+  border-radius: 50%;
 }
 
 /* A pen width: a dot of the control's own ink, as large as the line is thick. */

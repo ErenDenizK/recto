@@ -35,7 +35,7 @@ prototype or a Labs trial in the old app.
 | Comments panel (Yorumlar paneli)                                  | medium               | **Out**                                                     | owner                                                     |
 | Images: move, resize, replace, add                                | medium               | **Core**                                                    | owner, 2026-12-10 (PRD-45)                                |
 | Stamps                                                            | medium               | **Later**                                                   | lead, owner did not object                                |
-| Lasso (Kement)                                                    | medium               | **Later**, first in line                                    | owner                                                     |
+| Lasso (Kement)                                                    | medium               | **Core**                                                    | owner, 2026-12-22 (DSN-131)                               |
 | **Text and forms** (Metin ve formlar)                             |                      |                                                             |                                                           |
 | Text editing, of existing text (Metin düzenleme)                  | large                | **Core**                                                    | owner                                                     |
 | Form filling                                                      | medium               | **Later**                                                   | owner, 2026-12-10 (PRD-45)                                |
@@ -91,7 +91,7 @@ The roadmap's phase order ([roadmap.md](roadmap.md), phases 2 to 7).
 After 1.0, in the four waves of the roadmap's phase 10. Each arrives behind an in-app switch, off
 until the owner approves it (PRD-44), one at a time.
 
-1. Wave 1, closest to PDF editing: lasso (first in line); redaction; split, interleave, crop,
+1. Wave 1, closest to PDF editing: redaction; split, interleave, crop,
    resize; password protection; document info and metadata; outline editing.
 2. Wave 2: page numbers and watermark; smaller copy, flatten, images or text; stamps; command
    palette.

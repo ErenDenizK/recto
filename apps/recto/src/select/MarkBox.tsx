@@ -4,7 +4,7 @@
  *
  * - **Handles.** A corner sizes a mark keeping its ratio; a text box is made wider or narrower
  *   from its two sides instead, its lines flowing again (`reflow`), its other handles not shown.
- *   A rectangle or an ellipse also stretches from its four sides; a line or an arrow has a handle
+ *   A rectangle or an ellipse is sized freely from its corners (DSN-131); a line or an arrow has a handle
  *   on each end instead, and a drag of one moves that end alone (`sizingOf`, DSN-122).
  * - **Keys.** Arrows nudge by 1 pt (Shift: 10), one change for each press, however long it is
  *   held; Delete or Backspace deletes; Escape deselects. Each change is one history step.
@@ -396,6 +396,7 @@ export function MarkBox({
         within={within}
         grab={grab}
         corners={sizing === 'ratio'}
+        free={sizing === 'free'}
         ends={ends}
         onEnds={pull}
         role="button"

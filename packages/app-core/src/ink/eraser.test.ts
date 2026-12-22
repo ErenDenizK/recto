@@ -179,11 +179,13 @@ describe('Partial', () => {
     expect(eraseInk(burst, pass(200, 0, 100, 5), 'partial')).toBeUndefined();
   });
 
-  it('highlighter ink (Multiply) erases whole paths, and Highlights erase whole', () => {
+  it('highlighter ink (Multiply) is cut as the pen’s is, and Highlights erase whole', () => {
     const free = ink([line(0, 100, 0), line(0, 100, 50)], { blendMode: 'multiply' });
     const outcome = eraseInk(free, pass(50, -10, 10, 3), 'partial');
     if (!outcome || outcome.remove) throw new Error('expected an update');
-    expect(outcome.update.paths).toEqual([line(0, 100, 50)]);
+    expect(outcome.cut).toBe(1);
+    expect(outcome.update.paths).toHaveLength(3);
+    expect(outcome.update.paths).toContainEqual(line(0, 100, 50));
 
     const highlight = {
       id: 'hl-1',
@@ -209,8 +211,8 @@ describe('Partial', () => {
     );
     expect(plan.removals.map((a) => a.id)).toEqual(['hl-1']);
     expect(plan.updates.map((a) => a.id)).toEqual(['ink-1']);
-    // The free Multiply stroke goes whole, as does the highlight: two strokes, nothing cut.
-    expect({ strokes: plan.strokes, cuts: plan.cuts }).toEqual({ strokes: 2, cuts: 0 });
+    // The highlight goes whole; the free Multiply stroke is cut.
+    expect({ strokes: plan.strokes, cuts: plan.cuts }).toEqual({ strokes: 1, cuts: 1 });
     expect(
       sweepTouchesQuads(
         highlight.kind === 'highlight' ? highlight.quads : [],
@@ -267,7 +269,7 @@ describe('the options', () => {
     store.getState().setSize(48);
     expect(createEraserStore().getState()).toMatchObject({ mode: 'partial', size: 48 });
     localStorage.setItem(ERASER_STORAGE_KEY, JSON.stringify({ v: 1, mode: 'x', size: 13 }));
-    expect(createEraserStore().getState()).toMatchObject({ mode: 'stroke', size: 12 });
+    expect(createEraserStore().getState()).toMatchObject({ mode: 'stroke', size: 24 });
     store.getState().forget();
     expect(localStorage.getItem(ERASER_STORAGE_KEY)).toBeNull();
     expect(store.getState()).toMatchObject({ mode: 'stroke', size: DEFAULT_ERASER_SIZE });

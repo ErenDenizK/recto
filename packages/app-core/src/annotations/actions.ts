@@ -7,8 +7,8 @@
  *
  * Ported from the old app's `annotations/actions.ts`, with `replaceWithShape` from
  * `pen/shape-commit.ts`, `commitErase` from `pen/eraser.ts`, the selection's style edits from
- * `annotation-store.ts` and the text marks of `selection-markup.ts`. The lasso's edits and
- * stamps are Later; the interface announces what an action did (its label is returned to it
+ * `annotation-store.ts` and the text marks of `selection-markup.ts`. Stamps are Later; the
+ * interface announces what an action did (its label is returned to it
  * through the history).
  */
 import type { EngineEdit, Rect, SourceId } from '@pdf-editor/document-model';
