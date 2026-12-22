@@ -2,7 +2,7 @@
  * The grid's own motion as pages are arranged (DSN-125): the grid is a table of sheets, and every
  * change to it is a motion that can be followed. Cells moving to new places ease there on their
  * stylesheet transition (`--dur`, as delete and undo always have); what this file adds is the
- * rest, in the language of the flights between the modes (DSN-119, `flight.ts`):
+ * rest, in the language of the flights between the modes (DSN-132, `flight.ts`):
  *
  * - **Turn.** A rotated sheet turns from where it stood to its new shape on the flight's spring;
  *   its pixels turn with it (`Thumb`), so it never shows blank.

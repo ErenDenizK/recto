@@ -1,73 +1,72 @@
 /**
- * Reading to the pages mode and back as one staged motion (DSN-119). The pages on screen as one
- * mode is left board a flight (`board`): where each stands and a copy of its pixels. The mode
- * that comes lands them (`land`) once its own pages are laid out: each page that is in view in
- * both travels from where it stood to its new place, on a critically damped spring, the nearest
- * to the page being read first. The other pages of the pages mode are a deck under that page
- * (DSN-132): they come out from beneath it, at its size, each to its place in the grid, and on the
- * way back they gather beneath it. The deck is the grid's own sheets, or the copies left of them,
- * moved by one transform each on the flights' spring, so it costs no picture and no layout. The
- * ground and the frame's pieces stand still; nothing zooms the stage and no screen cross-fades
- * into another.
+ * Reading to the pages mode and back as one motion (DSN-132). Reading, the pages lie one under
+ * another; the pages mode lays them out on a table. So every page moves between two places of its
+ * own, its place in the reading column and its place in the grid, all of them at once on one
+ * critically damped curve: a page that was off the screen comes in from the side it lay on, the
+ * nearer ones first only because their way is shorter. Nothing stands in the grid before it has
+ * arrived, and nothing of the grid is left when the column has come together again.
  *
- * A page in flight is a copy laid in the stage's flight layer (`[data-flight]`, over both modes,
- * under the glass): it shows the pixels the page showed, scaled, while its own sheet waits hidden
- * at its place. When the copy lands the sheet shows, and the copy goes once the sheet holds
- * pixels of its own, so the hand-over is never a blank sheet and never a swap of two pictures at
- * two sizes. A copy takes its sheet's pixels in flight as soon as they are sharper, so a page
- * that grows sharpens on the way, as a page does in place. The copies are page sources of
- * the glass, so the glass refracts the pages as they move.
+ * - **Board and land.** As one mode is left its pages in view board (`board`): where each stands
+ *   and its picture. The mode that comes lands them (`land`) once its own pages are laid out and
+ *   before they are painted, so the first frame shows exactly what the last one showed.
+ * - **What moves.** The arriving mode's own pages, each from its other place. On a page that was
+ *   on screen lies the picture it had (`over`), part of the sheet that moves, and it dissolves
+ *   into the page's own picture on the way: never a blank sheet, never a swap at the end, and
+ *   never a page behind showing through. The grid's cells left
+ *   behind are taken as they are, not copied, and go back to their places in the column under the
+ *   page being read.
+ * - **How far.** A page near the screen starts at its true place. Farther ones start nearer than
+ *   that (`nearer`), in the same order and from the same side, so a page 300 away does not shoot
+ *   across the screen.
+ * - **What it costs.** One transform per page in view, one or two fades, all on the compositor; no
+ *   layout and no React work while they run, and no drawing: the thumbnails are made while the
+ *   document is read (`ahead.ts`). At most `MOVERS` pages move; on a wall of a screen the
+ *   farthest fade in at their places once the rest have nearly landed.
+ * - **Turning back.** A mode asked for in mid-flight boards the pages where they are, with the
+ *   speed they have, and comes back to the very place it was left at.
  *
- * Only what is in view moves: a 500-page file boards and lands a few dozen pages at most. Under
- * reduced motion nothing boards and the mode changes at once.
+ * The ground and the frame's pieces stand still. The glass is asked for a frame while pages move,
+ * so it refracts them on the way. Under reduced motion no page moves: the mode fades in, briefly.
+ *
+ * The sheets of the opening screen use the same flight to grow into a document and back
+ * (`pickUp`, `layDown`, DSN-133).
  */
-import { animateStyle, type Motion, reducedMotion, spring } from '@pdf-editor/app-core/motion';
-import { selectionSnapshot } from '@pdf-editor/app-core/pages';
+import { animateStyle, reducedMotion, spring } from '@pdf-editor/app-core/motion';
+import { displaySize, selectionSnapshot } from '@pdf-editor/app-core/pages';
 import { viewStore } from '@pdf-editor/app-core/viewer';
-import { activeDocument, workspaceStore } from '@pdf-editor/app-core/workspace';
+import { activeDocument, type PageId, workspaceStore } from '@pdf-editor/app-core/workspace';
 
-import { notePainted, registerCanvas } from '../reader/canvases';
+import { GAP } from '../reader/layout';
+import { makeAhead } from './ahead';
 import styles from './pages.module.css';
 
-/** A page's flight: critically damped, so it never passes its place. */
-const FLY = spring(0.45);
-/** A page appearing or fading where it stands. */
+/** The flight's critically damped spring, rad/s: it never passes its place. */
+const OMEGA = (2 * Math.PI) / 0.45;
+/** Seconds until what is left of the way (0.05 %) can no longer be seen. */
+const TIME = 10 / OMEGA;
+/** Points of the curve handed to the browser. */
+const POINTS = 60;
+/** The most a turn in mid-flight is thrown by the speed it had, shares of the way a second. */
+const THROW = 40;
+/** The most pages that move. */
+const MOVERS = 96;
+/** The mode coming in under reduced motion. */
 const FADE = spring(0.3);
-/** Each page of distance from the page being read waits this long, up to `STEPS` of them. */
-const STEP = 0.024;
-const STEPS = 8;
-/** How small a page that appears starts, when the page being read is not there to come from. */
-const SHRUNK = 0.96;
-/** A landed copy waits at most this long for its sheet's own pixels. */
-const WAIT_MS = 1500;
-/** A gathering deck starts to fade this long after it sets off, so it is seen to gather. */
-const GATHER = 0.2;
-/** The deck's nearest pages are whole from the start; the rest fade in. */
-const WHOLE = 4;
-/** A number shows once its page is nearly at its place. */
-const NUMBER = 0.2;
-/** Pages dealt one by one leave this far apart, all of them within `DEAL`. */
-const TICK = 0.05;
-const DEAL = 0.45;
-/** Dealt from the deck, the first page leaves once the deck is nearly at its place. */
-const SETTLE = 0.16;
-/** The reading column's gap as a share of a page's height, for a page that is not laid out. */
-const GAP = 0.036;
-/** A page past the screen's edge waits at most this share of its height beyond it. */
-const BEYOND = 0.12;
-
 /**
- * How the pages that are not in view while reading come to the grid, to be chosen by the owner
- * (DSN-132): from their own places in the reading column, or from a deck under the page being
- * read; all at once, or one after another.
+ * Into the grid, a page's reading picture dissolves into its thumbnail between these seconds: the
+ * page is then about twice its thumbnail's size, where both look the same.
  */
-export const WAYS = ['place', 'place-ticks', 'deck', 'deck-ticks'] as const;
-export type Way = (typeof WAYS)[number];
-let way: Way = 'place-ticks';
-export const chosenWay = () => way;
-export function chooseWay(next: Way): void {
-  way = next;
-}
+const DISSOLVE = { at: 0.11, for: 0.13 } as const;
+/** Back to reading, the thumbnail gives way as soon as the page has pixels of its own. */
+const REVEAL = 0.14;
+/** The pages' numbers come as the pages nearly lie in their places, and go first. */
+const NUMBERS = { at: 0.24, for: 0.2, gone: 0.08 } as const;
+/** On the opening screen the page read gives way to its sheet's cover, slower to another page's. */
+const HOME = { at: 0.34, for: 0.16, other: 0.24 } as const;
+/** A page that waits past the grid's edge stands this share of its height beyond it. */
+const BEYOND = 0.2;
+/** A picture waits at most this long over a page that has no pixels of its own. */
+const WAIT_MS = 1500;
 
 type Mode = 'read' | 'pages';
 
@@ -77,15 +76,19 @@ interface Box {
   readonly width: number;
   readonly height: number;
 }
+interface Size {
+  readonly width: number;
+  readonly height: number;
+}
 
 /** A page as the mode being left showed it. */
 interface Seat {
   /** Its sheet's box, client px. */
   readonly rect: Box;
-  /** A copy of its pixels, or none when it had none yet. */
-  readonly pixels: HTMLCanvasElement | null;
-  /** The pages mode's cell, copied whole (its number and ring), with its box. */
-  readonly cell: { readonly copy: HTMLElement; readonly rect: Box } | null;
+  /** Its pictures as they lay one over another; none when it had none yet. */
+  readonly pictures: readonly HTMLCanvasElement[];
+  /** The grid's own cell, when the grid is left: its box and its sheet's, from its corner. */
+  readonly cell?: { readonly el: HTMLElement; readonly rest: Box; readonly sheet: Box } | undefined;
 }
 
 interface Boarding {
@@ -93,12 +96,35 @@ interface Boarding {
   /** The page being read, or the one focused in the grid (0-based). */
   readonly focus: number;
   readonly seats: ReadonlyMap<number, Seat>;
+  /** How fast the pages were moving away from where they now go, shares of the way a second. */
+  readonly speed: number;
 }
 
 let boarding: Boarding | null = null;
-/** Copies in flight by page index, and everything still moving, to board again mid-way. */
-const flying = new Map<number, HTMLElement>();
+/** The flight between the modes now in the air: where to, how far, and its end. */
+let aloft: { readonly to: Mode; readonly speed: number; readonly clock: Animation } | null = null;
+/** What a page in flight shows over the arriving mode's own, by page index: a picture, a cell. */
+const over = new Map<number, HTMLElement>();
+/** Everything still moving, to be ended at once. */
 const running = new Set<() => void>();
+/** Where the reader stood when it was last left: the page read, its size and its place. */
+let stood: { readonly page: PageId; readonly width: number; x: number; y: number } | null = null;
+
+/** The share of the way left `t` seconds into a flight that began at `speed`. */
+const leftAt = (t: number, speed: number) => (1 + (OMEGA + speed) * t) * Math.exp(-OMEGA * t);
+
+/** The flight's curve as a timing function: the spring from its start to rest, ending exactly. */
+function curve(speed: number): string {
+  const rest = leftAt(TIME, speed);
+  const points = Array.from({ length: POINTS + 1 }, (_, i) =>
+    ((1 - leftAt((i / POINTS) * TIME, speed)) / (1 - rest)).toFixed(4),
+  );
+  const easing = `linear(${points.join(', ')})`;
+  // A browser without `linear()` gets the nearest curve it can draw.
+  return CSS.supports('animation-timing-function', easing)
+    ? easing
+    : 'cubic-bezier(0.25, 0.6, 0.15, 1)';
+}
 
 const boxOf = (el: Element): Box => {
   const r = el.getBoundingClientRect();
@@ -111,33 +137,8 @@ const meets = (a: Box, b: Box) =>
   a.top < b.top + b.height &&
   a.top + a.height > b.top;
 
-/**
- * The transform that lays a page standing at `at` under one at `deck`: centred on it, and inside
- * it whichever way it is turned, so nothing of the deck shows round the page on top.
- */
-function under(at: Box, deck: Box): readonly number[] {
-  return [
-    deck.left + deck.width / 2 - (at.left + at.width / 2),
-    deck.top + deck.height / 2 - (at.top + at.height / 2),
-    Math.min(deck.width / at.width, deck.height / at.height),
-  ];
-}
-
-/**
- * The transform that lays a page standing at `at` where it is in the reading column: `steps`
- * pages below (or above) the page read at `read`, at its size. One far off the screen waits just
- * past the edge of `view`, so every page comes in at a speed the eye can follow.
- */
-function inColumn(at: Box, read: Box, steps: number, view: Box): readonly number[] {
-  const scale = read.width / at.width;
-  const height = at.height * scale;
-  const top = read.top + steps * read.height * (1 + GAP);
-  const kept = Math.min(
-    Math.max(top, view.top - height * (1 + BEYOND)),
-    view.top + view.height + height * BEYOND,
-  );
-  return under(at, { left: read.left, top: kept, width: read.width, height });
-}
+/** Whether a page shows a picture; one without a canvas (a blank page) has nothing to wait for. */
+const painted = (canvas: HTMLCanvasElement | null) => canvas?.dataset.state !== 'placeholder';
 
 /** A copy of a canvas's pixels; none for an empty one. */
 export function copyPixels(from: HTMLCanvasElement | null | undefined): HTMLCanvasElement | null {
@@ -178,53 +179,571 @@ function focusOf(from: Mode): number {
 }
 
 /**
+ * The grid's thumbnails, taken as the grid is left: those on screen fly on after their cells are
+ * gone, and emptying the rest would hold the first frame up. A thumbnail taken is not emptied as
+ * it unmounts (`Thumb`); what unmounting would have done is done when the pages have landed.
+ */
+const taken = new Map<HTMLCanvasElement, (() => void) | null>();
+
+/** Whether a flight has taken this unmounted thumbnail; `clear` is then called as it lands. */
+export function flownAway(canvas: HTMLCanvasElement, clear: () => void): boolean {
+  if (!taken.has(canvas)) return false;
+  taken.set(canvas, clear);
+  return true;
+}
+
+function letGo(): void {
+  for (const clear of taken.values()) clear?.();
+  taken.clear();
+}
+
+/** The speed a flight back would start with: that of the flight in the air, the other way. */
+function thrown(from: Mode): number {
+  if (aloft?.to !== from) return 0;
+  const t = Number(aloft.clock.currentTime ?? 0) / 1000;
+  const left = leftAt(t, aloft.speed);
+  const slope = (OMEGA + aloft.speed) * Math.exp(-OMEGA * t) - OMEGA * left;
+  return left > 0.98 ? 0 : Math.min(THROW, Math.max(0, -slope / (1 - left)));
+}
+
+/**
  * Boards the pages in view as `from` is left for the other mode: call it before the mode
- * changes, while its pages are still on screen. A flight still running is boarded where it is.
+ * changes, while its pages are still on screen. A flight still in the air is boarded where it is.
  */
 export function board(from: Mode): void {
-  boarding = null;
+  if (boarding !== null) letGo();
+  const seats = new Map<number, Seat>();
+  const focus = focusOf(from);
+  const speed = thrown(from);
   if (reducedMotion()) {
     stopAll();
-    return;
-  }
-  const seats = new Map<number, Seat>();
-  if (from === 'read') {
-    const viewport = document.querySelector('[data-reader-viewport]');
+  } else if (from === 'read') {
+    const viewport = document.querySelector<HTMLElement>('[data-reader-viewport]');
     const view = viewport ? boxOf(viewport) : null;
     for (const sheet of viewport?.querySelectorAll<HTMLElement>('[data-page-index]') ?? []) {
       const index = Number(sheet.dataset.pageIndex);
-      const inFlight = flying.get(index);
-      const rect = boxOf(inFlight ?? sheet);
+      const rect = boxOf(sheet);
       if (view === null || !meets(rect, view)) continue;
-      const canvas = (inFlight ?? sheet).querySelector('canvas');
-      seats.set(index, { rect, pixels: copyPixels(canvas), cell: null });
+      const own = sheet.querySelector('canvas');
+      const pictures = [painted(own) ? copyPixels(own) : null, ...lying(index)];
+      seats.set(index, { rect, pictures: pictures.filter((c) => c !== null) });
+    }
+    // Cells still on their way to the column turn back from where they are.
+    for (const [index, el] of over) {
+      const rect = boxOf(el.querySelector(`.${styles.sheet}`) ?? el);
+      if (seats.has(index) || view === null || !meets(rect, view)) continue;
+      seats.set(index, { rect, pictures: lying(index) });
     }
   } else {
     const grid = document.querySelector('[data-pages-grid]');
     const view = grid ? boxOf(grid) : null;
-    for (const cell of grid?.querySelectorAll<HTMLElement>('[data-page-id]') ?? []) {
-      const sheet = cell.querySelector<HTMLElement>('[data-sheet]');
-      if (!sheet) continue;
+    for (const canvas of grid?.querySelectorAll('canvas') ?? []) taken.set(canvas, null);
+    for (const el of grid?.querySelectorAll<HTMLElement>('[data-page-id]') ?? []) {
+      const sheet = el.querySelector<HTMLElement>('[data-sheet]');
+      if (sheet === null || view === null || !meets(boxOf(el), view)) continue;
       const index = Number(sheet.dataset.pageIndex);
-      const inFlight = flying.get(index);
-      const rect = boxOf(inFlight ?? sheet);
-      const cellRect = boxOf(cell);
-      if (view === null || !meets(cellRect, view)) continue;
-      const canvas = (inFlight ?? sheet).querySelector('canvas');
-      const copy = cell.cloneNode(true) as HTMLElement;
-      quiet(copy);
-      const into = copy.querySelector('canvas');
-      if (into && canvas && canvas.width > 0) {
-        into.width = canvas.width;
-        into.height = canvas.height;
-        into.getContext('2d')?.drawImage(canvas, 0, 0);
-      }
-      seats.set(index, { rect, pixels: copyPixels(canvas), cell: { copy, rect: cellRect } });
+      const [rest, inside] = [el, sheet].map(({ style }) => ({
+        left: Number.parseFloat(style.left) || 0,
+        top: Number.parseFloat(style.top) || 0,
+        width: Number.parseFloat(style.width),
+        height: Number.parseFloat(style.height),
+      })) as [Box, Box];
+      const cell = { el, rest, sheet: inside };
+      seats.set(index, { rect: boxOf(sheet), pictures: lying(index), cell });
     }
   }
   stopAll();
-  if (seats.size > 0)
-    boarding = { to: from === 'read' ? 'pages' : 'read', focus: focusOf(from), seats };
+  if (from === 'read') stood = standing(focus);
+  boarding = { to: from === 'read' ? 'pages' : 'read', focus, seats, speed };
+}
+
+/** The pictures still seen over page `index` in flight, as they are now. */
+function lying(index: number): HTMLCanvasElement[] {
+  const el = over.get(index);
+  if (el === undefined || Number(getComputedStyle(el).opacity) < 0.5) return [];
+  return [...el.querySelectorAll('canvas')].map(copyPixels).filter((c) => c !== null);
+}
+
+/** Where the reader stands: the page read (`focus`) and its place in the viewport. */
+function standing(focus: number): typeof stood {
+  const doc = activeDocument(workspaceStore.getState().workspace);
+  const viewport = document.querySelector('[data-reader-viewport]');
+  const sheet = viewport?.querySelector(`[data-page-index="${focus}"]`);
+  const page = doc?.pages[focus]?.id;
+  if (!viewport || !sheet || page === undefined) return null;
+  const view = boxOf(viewport);
+  const at = boxOf(sheet);
+  return { page, width: at.width, x: at.left - view.left, y: at.top - view.top };
+}
+
+/**
+ * Sets the reader back where it stood, when it comes back to the page it was left on at the size
+ * it had; the pages then in view.
+ */
+function backTo(viewport: HTMLElement, focus: number): Map<number, Arrival> {
+  const now = standing(focus);
+  if (stood !== null && now?.page === stood.page && Math.abs(now.width - stood.width) < 1) {
+    viewport.scrollTop += now.y - stood.y;
+    viewport.scrollLeft += now.x - stood.x;
+  }
+  const view = boxOf(viewport);
+  const pages = new Map<number, Arrival>();
+  for (const sheet of viewport.querySelectorAll<HTMLElement>('[data-page-index]')) {
+    if (meets(boxOf(sheet), view)) pages.set(Number(sheet.dataset.pageIndex), { sheet });
+  }
+  return pages;
+}
+
+/** Ends every flight at once: the pictures go, the pages lie in their places. */
+function stopAll(): void {
+  for (const stop of [...running]) stop();
+  running.clear();
+  over.clear();
+  aloft = null;
+}
+
+/** The flight layer's own measure: a client box in the layer's px, and the layer's box. */
+function ground(layer: HTMLElement) {
+  const origin = boxOf(layer);
+  const k = layer.offsetWidth > 0 ? origin.width / layer.offsetWidth : 1;
+  const local = (r: Box): Box => ({
+    left: (r.left - origin.left) / k,
+    top: (r.top - origin.top) / k,
+    width: r.width / k,
+    height: r.height / k,
+  });
+  return { local, view: local(origin) };
+}
+
+/**
+ * How far past the screen's edge a page starts that lies `far` beyond it: its true place within a
+ * screen (`screen` px), then ever closer to it than it is. The order is kept, and so is the side.
+ */
+export function nearer(far: number, screen: number): number {
+  return far <= screen ? far : screen * (1 + Math.log(far / screen));
+}
+
+/**
+ * The places of the document's pages in the reading column, round the page `focus` that lies at
+ * `read`: at its zoom, centred on it, the reader's gap apart; one off the screen `view` stands
+ * nearer than it is and is no larger than it is seen (`size`: its size in the grid).
+ */
+function columnOf(focus: number, read: Box, view: Box): (index: number, size: Size) => Box {
+  const ws = workspaceStore.getState().workspace;
+  const pages = activeDocument(ws)?.pages ?? [];
+  const shape = (index: number): Size => {
+    const page = pages[index];
+    return page === undefined ? { width: 1, height: 1 } : displaySize(ws, page);
+  };
+  const zoom = read.width / shape(focus).width;
+  const centre = read.left + read.width / 2;
+  // The column's tops from the page read outwards, each worked out once.
+  const tops = new Map([[focus, read.top]]);
+  const topOf = (index: number): number => {
+    const step = index < focus ? -1 : 1;
+    for (let i = focus + step; !tops.has(index); i += step) {
+      if (tops.has(i)) continue;
+      const before = tops.get(i - step) ?? read.top;
+      tops.set(i, before + step * (shape(step < 0 ? i : i - step).height * zoom + GAP));
+    }
+    return tops.get(index) ?? read.top;
+  };
+  return (index, size) => {
+    const width = shape(index).width * zoom;
+    const height = shape(index).height * zoom;
+    const top = topOf(index);
+    const below = top - (view.top + view.height);
+    const above = view.top - (top + height);
+    const far = Math.max(below, above, 0);
+    const near = nearer(far, view.height);
+    const share = far > view.height ? view.height / far : 1;
+    const w = size.width + (width - size.width) * share;
+    const h = size.height + (height - size.height) * share;
+    return {
+      left: centre - w / 2,
+      top: below > 0 ? top - far + near : above > 0 ? top + height + far - near - h : top,
+      width: w,
+      height: h,
+    };
+  };
+}
+
+/** Of things by page index, the one nearest page `focus`. */
+function nearestTo<T>(focus: number, things: ReadonlyMap<number, T>): [number, T] | undefined {
+  return [...things].sort(([p], [q]) => Math.abs(p - focus) - Math.abs(q - focus))[0];
+}
+
+/** Something a flight moves, by its sheet: the element, and where both lie at rest. */
+interface Mover {
+  readonly el: HTMLElement;
+  /** The element's box, and its sheet's (itself, or a part of it), in the layer's px. */
+  readonly rest: Box;
+  readonly sheet: Box;
+}
+
+/** The transform that shows the sheet at `at`; the element's own inline place is kept in it. */
+function shownAt({ el, rest, sheet }: Mover, at: Box): string {
+  const x = at.width / sheet.width;
+  const y = at.height / sheet.height;
+  const left = at.left - rest.left - x * (sheet.left - rest.left);
+  const top = at.top - rest.top - y * (sheet.top - rest.top);
+  return `translate(${left}px, ${top}px) ${el.style.transform} scale(${x}, ${y})`;
+}
+
+/** What sets off together, on one curve, and ends together. */
+class Flight {
+  private readonly animations: Animation[] = [];
+  private readonly undo: (() => void)[] = [];
+  /** Pictures still lying over a page. */
+  private readonly lying = new Set<HTMLElement>();
+  private readonly easing: string;
+  private readonly wake: () => void;
+  private landed = false;
+  private ended = false;
+  /** The first move: the flight's clock. */
+  clock: Animation | undefined;
+
+  constructor(speed: number, wake: () => void) {
+    this.easing = curve(speed);
+    this.wake = wake;
+    running.add(this.stop);
+  }
+
+  /** Moves `mover` from `from` to `to`, on the compositor. */
+  move(mover: Mover, from: Box, to: Box): void {
+    const { el } = mover;
+    const animation = el.animate(
+      [{ transform: shownAt(mover, from) }, { transform: shownAt(mover, to) }],
+      { duration: TIME * 1000, easing: this.easing, fill: 'both' },
+    );
+    // Its layer is drawn once, at its own size, and only moved from then on.
+    el.style.willChange = 'transform';
+    el.style.transformOrigin = '0 0';
+    this.after(() => {
+      el.style.removeProperty('will-change');
+      el.style.removeProperty('transform-origin');
+    });
+    this.clock ??= animation;
+    this.animations.push(animation);
+  }
+
+  /** Fades `el` between two opacities over `time` seconds, `delay` seconds from now. */
+  fade(el: HTMLElement, from: number, to: number, delay: number, time: number): Animation {
+    const animation = el.animate([{ opacity: from }, { opacity: to }], {
+      duration: time * 1000,
+      delay: delay * 1000,
+      fill: 'both',
+    });
+    this.animations.push(animation);
+    return animation;
+  }
+
+  /** Done as the flight ends. */
+  after(undo: () => void): void {
+    this.undo.push(undo);
+  }
+
+  /**
+   * Lays `picture` over a page until the page has pixels of its own (`canvas`): then `reveal`
+   * shows the page and says over which fade the picture goes.
+   */
+  cover(picture: HTMLElement, canvas: HTMLCanvasElement | null, reveal: () => Animation): void {
+    this.lying.add(picture);
+    const gone = () => {
+      this.lying.delete(picture);
+      picture.remove();
+      if (this.landed && this.lying.size === 0) this.stop();
+    };
+    const show = () => void reveal().finished.then(gone, () => undefined);
+    this.after(() => picture.remove());
+    if (canvas === null || painted(canvas)) {
+      show();
+      return;
+    }
+    const observer = new MutationObserver(() => {
+      if (!painted(canvas)) return;
+      observer.disconnect();
+      show();
+    });
+    observer.observe(canvas, { attributeFilter: ['data-state'] });
+    this.after(() => observer.disconnect());
+  }
+
+  /** Seconds since it set off. */
+  get time(): number {
+    return Number(this.clock?.currentTime ?? 0) / 1000;
+  }
+
+  /** Lets it fly, the glass asked for every frame; `landed` hears once all lies in its place. */
+  fly(landed: () => void): void {
+    const tick = () => {
+      if (this.ended) return;
+      this.wake();
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    const end = () => {
+      this.landed = true;
+      if (this.lying.size === 0) this.stop();
+      else {
+        // A picture waits over its page for the page's own; what the flight laid does not scroll.
+        const timer = window.setTimeout(this.stop, WAIT_MS);
+        const events = ['wheel', 'touchmove'] as const;
+        for (const event of events)
+          window.addEventListener(event, this.stop, { capture: true, passive: true });
+        this.after(() => {
+          window.clearTimeout(timer);
+          for (const event of events)
+            window.removeEventListener(event, this.stop, { capture: true });
+        });
+      }
+      landed();
+    };
+    if (this.clock === undefined) end();
+    else void this.clock.finished.then(end, () => undefined);
+  }
+
+  /** Ends it now: every page lies in its place, every picture is gone. */
+  readonly stop = (): void => {
+    if (this.ended) return;
+    this.ended = true;
+    running.delete(this.stop);
+    for (const animation of this.animations) animation.cancel();
+    for (const undo of this.undo) undo();
+    this.wake();
+  };
+}
+
+/** A page's pictures on its own sheet, over what the sheet holds: they move as the sheet does. */
+function layOn(sheet: HTMLElement, pictures: readonly HTMLCanvasElement[]): HTMLElement {
+  const el = document.createElement('div');
+  el.className = styles.flying ?? '';
+  el.style.inset = '0';
+  el.append(...pictures);
+  sheet.append(el);
+  return el;
+}
+
+/** A picture's element, the size of `at` and lying there: pictures one over another on paper. */
+function lay(pictures: readonly HTMLCanvasElement[], at: Box, layer: HTMLElement): HTMLElement {
+  const el = document.createElement('div');
+  el.className = styles.flying ?? '';
+  el.style.left = `${at.left}px`;
+  el.style.top = `${at.top}px`;
+  el.style.width = `${at.width}px`;
+  el.style.height = `${at.height}px`;
+  el.append(...pictures);
+  layer.append(el);
+  return el;
+}
+
+/** Marks `el` as what page `index` shows in flight, while it is there. */
+function mark(el: HTMLElement, index: number, flight: Flight): void {
+  el.setAttribute('data-flying', String(index));
+  over.set(index, el);
+  flight.after(() => {
+    if (over.get(index) === el) over.delete(index);
+  });
+}
+
+/**
+ * Where a page stands that is not in the grid's view: past the edge on the side of the pages in
+ * view (`others`) it lies on, at the size (`size`) of a page there.
+ */
+function aside(
+  page: Box,
+  size: Size,
+  index: number,
+  others: ReadonlyMap<number, unknown>,
+  view: Box,
+): Box {
+  const scale = Math.min(1, size.width / page.width);
+  const width = page.width * scale;
+  const height = page.height * scale;
+  const before = index < Math.min(...others.keys());
+  return {
+    left: page.left + (page.width - width) / 2,
+    top: before ? view.top - height * (1 + BEYOND) : view.top + view.height + height * BEYOND,
+    width,
+    height,
+  };
+}
+
+/** A page of the arriving mode in view: its sheet, and in the grid its cell and number. */
+export interface Arrival {
+  readonly sheet: HTMLElement;
+  readonly cell?: HTMLElement | undefined;
+  readonly number?: HTMLElement | undefined;
+}
+
+/**
+ * Lands the boarding for `to` on its pages in view (by page index), in the stage's flight
+ * `layer`; `wake` asks the glass for a frame while anything moves. `landed` is called once every
+ * page lies in its place: at once when nothing boarded for `to`.
+ */
+export function land(
+  to: Mode,
+  layer: HTMLElement | null,
+  pages: ReadonlyMap<number, Arrival>,
+  wake: () => void,
+  landed: () => void = () => undefined,
+): void {
+  if (to === 'read') makeAhead();
+  const b = boarding;
+  boarding = null;
+  if (b?.to !== to || layer === null) {
+    if (b !== null) letGo();
+    landed();
+    return;
+  }
+  const { local, view } = ground(layer);
+  const any = [...pages.values()][0]?.sheet;
+  const viewport = any?.closest<HTMLElement>('[data-reader-viewport], [data-pages-grid]');
+  const arrivals = to === 'read' && viewport ? backTo(viewport, b.focus) : pages;
+  if (reducedMotion() || b.seats.size === 0) {
+    if (viewport) void animateStyle(viewport, 'opacity', 0, 1, { spring: FADE });
+    landed();
+    return;
+  }
+  const flight = new Flight(b.speed, wake);
+  if (to === 'pages') intoGrid(b, arrivals, flight, layer, local, view);
+  else intoColumn(b, arrivals, flight, layer, local, view);
+  if (flight.clock !== undefined) aloft = { to, speed: b.speed, clock: flight.clock };
+  flight.fly(landed);
+  wake();
+}
+
+/** The pages come from the column to the grid's cells, each cell the page that moves. */
+function intoGrid(
+  b: Boarding,
+  pages: ReadonlyMap<number, Arrival>,
+  flight: Flight,
+  layer: HTMLElement,
+  local: (r: Box) => Box,
+  view: Box,
+): void {
+  const [anchor, read] = nearestTo(b.focus, b.seats) ?? [];
+  if (anchor === undefined || read === undefined) return;
+  const column = columnOf(anchor, local(read.rect), view);
+  // The nearest move, and lie over the farther ones; all boxes are read before anything is set.
+  const order = [...pages]
+    .map(([index, at]) => ({ index, at, own: local(boxOf(at.sheet)) }))
+    .map((p) => ({ ...p, rest: p.at.cell === undefined ? p.own : local(boxOf(p.at.cell)) }))
+    .sort((p, q) => Math.abs(p.index - b.focus) - Math.abs(q.index - b.focus));
+  order.forEach(({ index, at, own, rest }, nth) => {
+    const { cell, number, sheet } = at;
+    if (cell === undefined) return;
+    const seat = b.seats.get(index);
+    const from = seat === undefined ? column(index, own) : local(seat.rect);
+    if (seat === undefined && nth >= MOVERS) {
+      flight.fade(cell, 0, 1, NUMBERS.at, NUMBERS.for);
+      return;
+    }
+    cell.style.zIndex = String(-nth);
+    cell.setAttribute('data-moving', '');
+    flight.after(() => {
+      cell.style.removeProperty('z-index');
+      cell.removeAttribute('data-moving');
+    });
+    flight.move({ el: cell, rest, sheet: own }, from, own);
+    if (number) flight.fade(number, 0, 1, NUMBERS.at, NUMBERS.for);
+    if (seat === undefined || seat.pictures.length === 0) return;
+    const thumb = sheet.querySelector('canvas');
+    const picture = layOn(sheet, seat.pictures);
+    mark(picture, index, flight);
+    flight.cover(picture, thumb, () =>
+      flight.fade(picture, 1, 0, Math.max(0, DISSOLVE.at - flight.time), DISSOLVE.for),
+    );
+  });
+  // A page that was on screen and has no cell in view leaves by the side its cell is on.
+  for (const [index, seat] of b.seats) {
+    if (pages.has(index) || seat.pictures.length === 0) continue;
+    const from = local(seat.rect);
+    const picture = lay(seat.pictures, from, layer);
+    mark(picture, index, flight);
+    const to = aside(from, order[0]?.own ?? from, index, pages, view);
+    flight.move({ el: picture, rest: from, sheet: from }, from, to);
+    flight.after(() => picture.remove());
+  }
+}
+
+/** The pages come together in the column: the reader's own pages, and the grid's cells to theirs. */
+function intoColumn(
+  b: Boarding,
+  pages: ReadonlyMap<number, Arrival>,
+  flight: Flight,
+  layer: HTMLElement,
+  local: (r: Box) => Box,
+  view: Box,
+): void {
+  const own = new Map([...pages].map(([index, { sheet }]) => [index, local(boxOf(sheet))]));
+  const read = nearestTo(b.focus, own);
+  const column = read === undefined ? null : columnOf(...read, view);
+  // The cells left behind lie under the reader's pages, which have no ground of their own.
+  const under = document.createElement('div');
+  under.className = styles.under ?? '';
+  under.setAttribute('aria-hidden', 'true');
+  layer.parentElement?.prepend(under);
+  flight.after(() => {
+    under.remove();
+    letGo();
+  });
+  // The nearest are laid last, over the farther ones.
+  const order = [...b.seats].sort(([p], [q]) => Math.abs(q - b.focus) - Math.abs(p - b.focus));
+  order.forEach(([index, seat], nth) => {
+    if (seat.cell === undefined) return;
+    const { el, rest, sheet } = seat.cell;
+    const from = local(seat.rect);
+    quiet(el);
+    el.removeAttribute('aria-selected');
+    el.setAttribute('data-moving', '');
+    el.style.transform = '';
+    const number = el.querySelector<HTMLElement>(`.${styles.number}`);
+    if (number) flight.fade(number, 1, 0, 0, NUMBERS.gone);
+    under.append(el);
+    const page = pages.get(index)?.sheet;
+    if (page !== undefined) {
+      // The reader's page carries the thumbnail and the pictures over it; its cell, the number.
+      const thumb = el.querySelector('canvas');
+      mark(layOn(page, thumb === null ? seat.pictures : [thumb, ...seat.pictures]), index, flight);
+    } else mark(el, index, flight);
+    const near = order.length - nth <= MOVERS;
+    const place = own.get(index) ?? (near ? column?.(index, sheet) : undefined);
+    if (place === undefined) flight.fade(el, 1, 0, 0, REVEAL);
+    flight.move({ el, rest, sheet }, from, place ?? from);
+  });
+  const thumb = [...b.seats.values()][0]?.cell?.sheet;
+  for (const [index, { sheet }] of pages) {
+    const to = own.get(index);
+    if (to === undefined) continue;
+    const seat = b.seats.get(index);
+    const from =
+      seat === undefined ? aside(to, thumb ?? to, index, b.seats, view) : local(seat.rect);
+    // In the pictures' order, so that a page dissolving shows itself and not a page under it.
+    sheet.style.zIndex = String(MOVERS - Math.abs(index - b.focus));
+    flight.after(() => sheet.style.removeProperty('z-index'));
+    arrive(sheet, to, from, over.get(index), flight);
+  }
+}
+
+/** The reader's page `sheet` comes from `from` to its place `to` under `picture`, if it has one. */
+function arrive(
+  sheet: HTMLElement,
+  to: Box,
+  from: Box,
+  picture: HTMLElement | undefined,
+  flight: Flight,
+): void {
+  flight.move({ el: sheet, rest: to, sheet: to }, from, to);
+  if (picture === undefined) return;
+  // Hidden until it has pixels: it then shows at once, without its own fade (PageSheet).
+  const show = () => sheet.style.removeProperty('visibility');
+  sheet.style.visibility = 'hidden';
+  flight.after(show);
+  flight.cover(picture, sheet.querySelector('canvas'), () => {
+    show();
+    return flight.fade(picture, 1, 0, 0, REVEAL);
+  });
 }
 
 /** A sheet or page picked up from one screen to be laid down on the next (DSN-133). */
@@ -264,7 +783,8 @@ export function pickUp(el: HTMLElement | null | undefined, layer: HTMLElement | 
   const origin = boxOf(layer);
   const copy = document.createElement('div');
   copy.className = styles.flying ?? '';
-  copy.style.translate = `${rect.left - origin.left}px ${rect.top - origin.top}px`;
+  copy.style.left = `${rect.left - origin.left}px`;
+  copy.style.top = `${rect.top - origin.top}px`;
   copy.style.width = `${rect.width}px`;
   copy.style.height = `${rect.height}px`;
   copy.append(pixels);
@@ -283,8 +803,9 @@ export function pickUp(el: HTMLElement | null | undefined, layer: HTMLElement | 
 
 /**
  * Lays the sheet picked up down on `target`, or lets it fade where it is when it has no place
- * there; false when nothing was picked up. `other`: the target shows another page, so the copy
- * dissolves into it once it has landed.
+ * there; false when nothing was picked up. The target comes with it, under it, and shows as the
+ * picture dissolves: a page of the reader as soon as it has pixels, a sheet of the opening screen
+ * as it nearly lies down, more slowly when it shows an `other` page.
  */
 export function layDown(
   target: HTMLElement | null,
@@ -295,316 +816,29 @@ export function layDown(
   if (carried === null || layer === null) return false;
   const { rect, pixels, drop } = carried;
   drop();
-  const { local, started } = ground(layer, wake);
+  const { local } = ground(layer);
+  const flight = new Flight(0, wake);
+  const from = local(rect);
+  const picture = lay([pixels], from, layer);
+  const lying = { el: picture, rest: from, sheet: from };
   if (target === null) {
-    const copy = document.createElement('div');
-    const at = local(rect);
-    copy.className = styles.flying ?? '';
-    copy.style.translate = `${at.left}px ${at.top}px`;
-    copy.style.width = `${at.width}px`;
-    copy.style.height = `${at.height}px`;
-    copy.append(pixels);
-    layer.append(copy);
-    const fade = animateStyle(copy, 'opacity', 1, 0, { spring: FADE, keep: true });
-    started(fade);
-    void fade.finished.then(() => copy.remove());
-    return true;
-  }
-  const index = Number(target.dataset.pageIndex ?? -1);
-  fly(index, { rect, pixels, cell: null }, { sheet: target }, layer, local, 0, started, other);
-  return true;
-}
-
-/** Ends every flight at once: the copies go, the sheets show. */
-function stopAll(): void {
-  for (const stop of [...running]) stop();
-  running.clear();
-  flying.clear();
-}
-
-/** The boarding for the mode `to`, if pages boarded for it; taken once. */
-function take(to: Mode): Boarding | null {
-  const b = boarding;
-  boarding = null;
-  return b?.to === to ? b : null;
-}
-
-/** The flight layer's own measure, and a glass that is asked for a frame while anything moves. */
-function ground(layer: HTMLElement, wake: () => void) {
-  const origin = boxOf(layer);
-  const k = layer.offsetWidth > 0 ? origin.width / layer.offsetWidth : 1;
-  /** A client box in the layer's own px. */
-  const local = (r: Box): Box => ({
-    left: (r.left - origin.left) / k,
-    top: (r.top - origin.top) / k,
-    width: r.width / k,
-    height: r.height / k,
-  });
-  let moving = 0;
-  let frame = 0;
-  const tick = () => {
-    wake();
-    frame = moving > 0 ? requestAnimationFrame(tick) : 0;
-  };
-  const started = (motion: Motion | Motion<readonly number[]>) => {
-    moving += 1;
-    if (frame === 0) frame = requestAnimationFrame(tick);
-    void motion.finished.then(() => {
-      moving -= 1;
-    });
-  };
-  return { local, started, view: local(origin) };
-}
-
-/** A page of the arriving mode in view: its sheet, and in the grid its cell and number. */
-export interface Arrival {
-  readonly sheet: HTMLElement;
-  readonly cell?: HTMLElement | undefined;
-  readonly number?: HTMLElement | undefined;
-}
-
-/**
- * Lands the boarding for `to` on its pages in view (by page index), in the stage's flight
- * `layer`; `wake` asks the glass for a frame while anything moves. Does nothing when nothing
- * boarded for `to`.
- */
-export function land(
-  to: Mode,
-  layer: HTMLElement | null,
-  pages: ReadonlyMap<number, Arrival>,
-  wake: () => void,
-): void {
-  const b = take(to);
-  if (b === null || layer === null) return;
-  const { local, started, view } = ground(layer, wake);
-  const wait = (index: number) => STEP * Math.min(Math.abs(index - b.focus), STEPS);
-
-  // The grid's cells left behind gather under the page being read, under the pages that fly on.
-  const left = [...b.seats].filter(([, seat]) => seat.cell !== null);
-  const top = pages.get(b.focus)?.sheet;
-  const deck = top === undefined ? null : local(boxOf(top));
-  if (left.length > 0) leaveCells(left, pages, b.focus, deck, view, layer, local, started);
-  // Farthest first, so the page being read flies over the rest.
-  const order = [...b.seats.keys()].sort((a, c) => Math.abs(c - b.focus) - Math.abs(a - b.focus));
-  for (const index of order) {
-    const seat = b.seats.get(index);
-    const at = pages.get(index);
-    if (seat !== undefined && at !== undefined)
-      fly(index, seat, at, layer, local, wait(index), started);
-  }
-  // The arriving mode's other pages in view come from their own places in the reading column, or
-  // from under the page being read; without that page they appear where they stand.
-  const read = b.seats.get(b.focus);
-  const landing = pages.get(b.focus)?.sheet;
-  const from = read === undefined ? null : local(read.rect);
-  const others = [...pages].filter(([index, at]) => !b.seats.has(index) && at.cell !== undefined);
-  others.sort(([a], [c]) => Math.abs(a - b.focus) - Math.abs(c - b.focus) || a - c);
-  const step = way.endsWith('ticks') ? Math.min(TICK, DEAL / Math.max(1, others.length)) : 0;
-  others.forEach(([index, at], nth) => {
-    const { cell, sheet } = at;
-    if (cell === undefined) return;
-    if (from === null) {
-      const delay = wait(index);
-      started(animateStyle(cell, 'opacity', 0, 1, { spring: FADE, delay }));
-      started(animateStyle(sheet, 'transform', [0, 0, SHRUNK], [0, 0, 1], { spring: FADE, delay }));
-      return;
-    }
-    const own = local(boxOf(sheet));
-    const depth = Math.abs(index - b.focus);
-    let delay = nth * step;
-    let start: readonly number[];
-    if (way === 'place' || way === 'place-ticks') {
-      start = inColumn(own, from, index - b.focus, view);
-    } else if (way === 'deck' || landing === undefined) {
-      start = under(own, from);
-      if (depth > WHOLE) started(animateStyle(cell, 'opacity', 0, 1, { spring: FADE, delay }));
+    flight.move(lying, from, from);
+    flight.cover(picture, null, () => flight.fade(picture, 1, 0, 0, REVEAL));
+  } else {
+    const to = local(boxOf(target));
+    const index = target.dataset.pageIndex;
+    mark(picture, Number(index ?? -1), flight);
+    flight.move(lying, from, to);
+    if (index !== undefined) {
+      makeAhead();
+      arrive(target, to, from, picture, flight);
     } else {
-      // The deck has shrunk with the page on it: the rest are dealt from where it lands.
-      delay += SETTLE;
-      start = under(own, local(boxOf(landing)));
-      started(animateStyle(cell, 'opacity', 0, 1, { spring: spring(0.08), delay }));
-    }
-    cell.style.zIndex = String(-depth);
-    sheet.setAttribute('data-moving', '');
-    const move = animateStyle(sheet, 'transform', start, [0, 0, 1], { spring: FLY, delay });
-    started(move);
-    if (at.number) {
-      const after = delay + NUMBER;
-      started(animateStyle(at.number, 'opacity', 0, 1, { spring: FADE, delay: after }));
-    }
-    void move.finished.then(() => {
-      cell.style.removeProperty('z-index');
-      sheet.removeAttribute('data-moving');
-    });
-  });
-  wake();
-}
-
-/**
- * The grid's cells left behind gather under the page being read, which lands at `deck`, and fade
- * as one layer on the way; with no such page in view they fade where they stood. A cell whose
- * page flies on leaves only its number.
- */
-function leaveCells(
-  seats: readonly (readonly [number, Seat])[],
-  pages: ReadonlyMap<number, Arrival>,
-  focus: number,
-  deck: Box | null,
-  view: Box,
-  layer: HTMLElement,
-  local: (r: Box) => Box,
-  started: (motion: Motion | Motion<readonly number[]>) => void,
-): void {
-  const group = document.createElement('div');
-  group.className = styles.left ?? '';
-  if (deck !== null) group.setAttribute('data-gathering', '');
-  const leaving = seats.filter(([index]) => !pages.has(index)).length;
-  const step = way.endsWith('ticks') ? Math.min(TICK, DEAL / Math.max(1, leaving)) / 2 : 0;
-  // The page on top takes the deck with it from its own cell, when the deck was dealt from there.
-  const seat = seats.find(([index]) => index === focus)?.[1];
-  const home = way === 'deck-ticks' && seat !== undefined ? local(seat.rect) : deck;
-  const moves: Promise<unknown>[] = [];
-  for (const [index, { cell, rect: at }] of seats) {
-    if (cell === null) continue;
-    const { copy, rect } = cell;
-    const r = local(rect);
-    copy.style.transform = `translate(${r.left}px, ${r.top}px)`;
-    copy.style.transition = 'none';
-    const sheet = copy.querySelector<HTMLElement>(`.${styles.sheet}`);
-    group.append(copy);
-    if (sheet === null) continue;
-    if (pages.has(index)) sheet.style.visibility = 'hidden';
-    else if (deck !== null && home !== null) {
-      copy.removeAttribute('aria-selected');
-      const depth = Math.abs(index - focus);
-      copy.style.zIndex = String(-depth);
-      sheet.setAttribute('data-moving', '');
-      const to = way.startsWith('place')
-        ? inColumn(local(at), deck, index - focus, view)
-        : under(local(at), home);
-      // The farthest leave first, so the nearest are the last to be seen beside the page read.
-      const delay = Math.max(0, leaving - depth) * step;
-      const options = { spring: FLY, delay, keep: true } as const;
-      const move = animateStyle(sheet, 'transform', [0, 0, 1], to, options);
-      started(move);
-      moves.push(move.finished);
+      flight.move({ el: target, rest: to, sheet: to }, from, to);
+      flight.fade(target, 0, 1, HOME.at, 0.001);
+      const time = other ? HOME.other : HOME.for;
+      flight.cover(picture, null, () => flight.fade(picture, 1, 0, HOME.at, time));
     }
   }
-  layer.prepend(group);
-  // Pages that go back to the reading column leave the screen by themselves; the rest fade.
-  if (deck === null || !way.startsWith('place')) {
-    const delay = deck === null ? 0 : GATHER;
-    const fade = animateStyle(group, 'opacity', 1, 0, { spring: FADE, delay, keep: true });
-    started(fade);
-    moves.push(fade.finished);
-  }
-  const stop = () => {
-    running.delete(stop);
-    group.remove();
-  };
-  running.add(stop);
-  void Promise.allSettled(moves).then(stop);
-}
-
-/** One page's flight from its seat to its sheet; the sheet shows once the copy has landed. */
-function fly(
-  index: number,
-  seat: Seat,
-  at: Arrival,
-  layer: HTMLElement,
-  local: (r: Box) => Box,
-  delay: number,
-  started: (motion: Motion | Motion<readonly number[]>) => void,
-  other = false,
-): void {
-  const target = at.sheet;
-  if (seat.pixels === null) {
-    // Nothing to carry: the page appears where it lands, as the others do.
-    if (at.cell !== undefined)
-      started(animateStyle(at.cell, 'opacity', 0, 1, { spring: FADE, delay }));
-    return;
-  }
-  const from = local(seat.rect);
-  const to = local(boxOf(target));
-  const copy = document.createElement('div');
-  copy.className = styles.flying ?? '';
-  copy.setAttribute('data-flying', String(index));
-  copy.style.translate = `${from.left}px ${from.top}px`;
-  copy.style.width = `${from.width}px`;
-  copy.style.height = `${from.height}px`;
-  copy.append(seat.pixels);
-  layer.append(copy);
-  const unregister = registerCanvas(seat.pixels, 'page');
-  notePainted(seat.pixels);
-  flying.set(index, copy);
-  target.style.visibility = 'hidden';
-  // Hidden at once: the number's own opacity transition would fade it out where it stands, a
-  // lone number beside the page still on its way (DSN-129).
-  if (at.number) {
-    at.number.style.transition = 'none';
-    at.number.style.opacity = '0';
-  }
-
-  const options = { spring: FLY, delay, keep: true } as const;
-  const move = animateStyle(copy, 'translate', [from.left, from.top], [to.left, to.top], options);
-  started(move);
-  started(animateStyle(copy, 'width', from.width, to.width, options));
-  started(animateStyle(copy, 'height', from.height, to.height, options));
-
-  // The copy takes the sheet's own pixels as soon as they are sharper than its own, so the
-  // page sharpens in flight as it does in place, and lands showing what its sheet shows.
-  const own = target.querySelector('canvas');
-  const pixels = seat.pixels;
-  const sharpen = () => {
-    if (own === null || own.dataset.state === 'placeholder' || own.width <= pixels.width) return;
-    pixels.width = own.width;
-    pixels.height = own.height;
-    pixels.getContext('2d')?.drawImage(own, 0, 0);
-    notePainted(pixels);
-  };
-  sharpen();
-  const painted = () => !target.isConnected || own?.dataset.state !== 'placeholder';
-  let landed = false;
-  const observer = new MutationObserver(() => {
-    sharpen();
-    if (landed && painted()) stop();
-  });
-  if (own) observer.observe(own, { attributeFilter: ['data-state', 'data-bucket'] });
-  let timer = 0;
-  const stop = () => {
-    running.delete(stop);
-    observer.disconnect();
-    window.clearTimeout(timer);
-    target.style.removeProperty('visibility');
-    if (at.number) {
-      at.number.style.removeProperty('opacity');
-      at.number.style.removeProperty('transition');
-    }
-    unregister();
-    copy.remove();
-    if (flying.get(index) === copy) flying.delete(index);
-  };
-  running.add(stop);
-  void move.finished.then(() => {
-    if (!running.has(stop)) return;
-    target.style.removeProperty('visibility');
-    if (at.number) {
-      at.number.style.removeProperty('opacity');
-      at.number.style.removeProperty('transition');
-      started(animateStyle(at.number, 'opacity', 0, 1, { spring: FADE }));
-    }
-    if (other) {
-      const fade = animateStyle(copy, 'opacity', 1, 0, { spring: FADE, keep: true });
-      started(fade);
-      void fade.finished.then(stop);
-      return;
-    }
-    // The copy stays over the sheet until the sheet holds pixels of its own.
-    if (painted()) {
-      stop();
-      return;
-    }
-    landed = true;
-    timer = window.setTimeout(stop, WAIT_MS);
-  });
+  flight.fly(() => undefined);
+  return true;
 }

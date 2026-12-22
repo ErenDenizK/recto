@@ -2,7 +2,8 @@
  * One thumbnail's pixels: the engine's bitmap of the page at the grid's shared thumbnail bucket
  * (app-core `thumbnailRequest`), drawn into a canvas that fills the sheet. A cached bitmap at the
  * bucket is drawn at once, else the best cached scale stretched, then the render replaces it.
- * Unmounting aborts the request and empties the canvas; the engine's cache keeps the bitmap.
+ * Unmounting aborts the request and empties the canvas (once it has landed, when it flies on into
+ * the reader, `flight.ts`); the engine's cache keeps the bitmap.
  * The canvas registers with the reader's painted-canvas list, so the frame's glass refracts the
  * grid as it does the pages (GLS-29).
  *
@@ -13,20 +14,31 @@ import type { Rotation, SourceId } from '@pdf-editor/app-core/workspace';
 import { useEffect, useRef } from 'react';
 
 import { notePainted, registerCanvas } from '../reader/canvases';
+import { flownAway } from './flight';
 import styles from './pages.module.css';
 
 type DrawState = 'placeholder' | 'preview' | 'rendered' | 'error';
 
-function draw(canvas: HTMLCanvasElement, entry: CachedBitmap, state: DrawState): boolean {
+/** Draws `entry` at `bucket` at most: a page's reading bitmap is no thumbnail to carry about. */
+function draw(
+  canvas: HTMLCanvasElement,
+  entry: CachedBitmap,
+  bucket: number,
+  state: DrawState,
+): boolean {
   const { bitmap } = entry;
   // Closed by an eviction race: ask again.
   if (bitmap.width === 0) return false;
   try {
-    if (canvas.width !== bitmap.width) canvas.width = bitmap.width;
-    if (canvas.height !== bitmap.height) canvas.height = bitmap.height;
+    const scale = Math.min(1, bucket / entry.bucket);
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
     const context = canvas.getContext('2d');
     if (!context) return false;
-    context.drawImage(bitmap, 0, 0);
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(bitmap, 0, 0, width, height);
   } catch {
     return false;
   }
@@ -78,10 +90,14 @@ export function Thumb({ sourceId, index, rotation, bucket, priority }: ThumbProp
     if (!canvas) return;
     const unregister = registerCanvas(canvas, 'page');
     return () => {
-      unregister();
-      // Give the backing store back now rather than at garbage collection.
-      canvas.width = 0;
-      canvas.height = 0;
+      const clear = () => {
+        unregister();
+        // Give the backing store back now rather than at garbage collection.
+        canvas.width = 0;
+        canvas.height = 0;
+      };
+      // A page on its way back to the reader keeps its picture until it is there.
+      if (!flownAway(canvas, clear)) clear();
     };
   }, []);
 
@@ -106,10 +122,10 @@ export function Thumb({ sourceId, index, rotation, bucket, priority }: ThumbProp
       shown.current = page;
     }
     const hit = service.peek(sourceId, index, rotation, bucket);
-    if (hit && draw(canvas, hit, 'rendered')) return;
+    if (hit && draw(canvas, hit, bucket, 'rendered')) return;
     if (canvas.dataset.state === 'placeholder') {
       const preview = service.preview(sourceId, index, rotation, bucket);
-      if (preview) draw(canvas, preview, 'preview');
+      if (preview) draw(canvas, preview, bucket, 'preview');
     }
     const controller = new AbortController();
     let cancelled = false;
@@ -117,7 +133,7 @@ export function Thumb({ sourceId, index, rotation, bucket, priority }: ThumbProp
       .renderPage({ sourceId, index, rotation, bucket, priority, signal: controller.signal })
       .then((result) => {
         if (cancelled) return;
-        if (result.ok) draw(canvas, result.value, 'rendered');
+        if (result.ok) draw(canvas, result.value, bucket, 'rendered');
         else if (result.error.code !== 'aborted' && canvas.dataset.state === 'placeholder') {
           canvas.dataset.state = 'error';
         }

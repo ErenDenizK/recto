@@ -80,7 +80,7 @@ async function toPages(page: Page): Promise<void> {
     );
     return (
       stage?.inspect?.settled() === true &&
-      document.querySelector('[data-flight] > *, [data-leaving]') === null
+      document.querySelector('[data-flying], [data-leaving]') === null
     );
   });
 }
