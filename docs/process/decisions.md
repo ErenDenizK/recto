@@ -233,7 +233,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-110](decisions/design.md) | Save is the one button (Save/Saved); more menu: copy, language, appearance, forget, close; restore is silent | In force | 2026-12-11 |
 | [DSN-111](decisions/design.md) | Find grows out of the search control: field, previous, next, close in one row; quiet marks, the current ringed | In force | 2026-12-11 |
 | [DSN-112](decisions/design.md) | Image tool: outlined images, a box with eight handles, one bottom-band pill (Add image; Replace, Delete) | In force | 2026-12-11 |
-| [DSN-113](decisions/design.md) | Links in read mode only, invisible, Tab and Enter; Print one more-menu row and Mod+P; browser's dialog only | In force; Print's line while preparing by DSN-127 | 2026-12-11 |
+| [DSN-113](decisions/design.md) | Links in read mode only, invisible, Tab and Enter; Print one more-menu row and Mod+P; browser's dialog only | In force; Print's line while preparing by DSN-127, where a link lands by DSN-148 | 2026-12-11 |
 | [DSN-114](decisions/design.md) | Sign tool: a card to make a signature once, a tap to place the default, a corner-only box, one pill (Signatures; Delete) | In force; its row of ways changed by DSN-123 | 2026-12-11 |
 | [DSN-115](decisions/design.md) | Pen, highlighter, eraser: four inks and three widths or four tints in one pill; stylus draws, finger until one | In force | 2026-12-12 |
 | [DSN-116](decisions/design.md) | Select and text box: one marks layer, shared box, one pill each; boxes typed as the engine draws them; signatures marked | In force; its pill stands beside the selection (DSN-128) | 2026-12-12 |
@@ -262,6 +262,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-139](decisions/design.md) | A paragraph is laid out no wider than its column, as its wrapped neighbours show it | In force | 2026-12-22 |
 | [DSN-140](decisions/design.md) | The selection's puck can be held and slid to another choice; it chooses on release; one mechanism in the pieces | In force; its look corrected by DSN-143 | 2026-12-22 |
 | [DSN-143](decisions/design.md) | The selection's puck opens into a drop of clear glass, pressed, slid or sent; the piece keeps still | In force; the look is for the owner to confirm | 2026-12-22 |
+| [DSN-148](decisions/design.md) | Links land under the top bar; small things move by their middle; drags take a mark they are on; retyped text keeps style | In force | 2026-12-22 |
 
 ## Motion
 

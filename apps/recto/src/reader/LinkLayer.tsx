@@ -7,8 +7,8 @@
  *   pointer becomes a hand over it, and the keyboard reaches it with Tab, in reading order,
  *   wearing the app's focus ring. No tooltip, no preview, no underline of ours.
  * - **Inside the document** a press (or Enter) lands the reader on the target page, at the point
- *   the link names, through the view store's scroll request, as find does. The browser's history
- *   is not touched.
+ *   the link names, just under the top bar (DSN-148), through the view store's scroll request.
+ *   The browser's history is not touched.
  * - **On the web** a link is a real anchor opening a new tab with `noopener noreferrer`, so the
  *   browser shows its address and keeps its own ways (a middle press, copying the address).
  */
@@ -86,7 +86,7 @@ function SourceLinks({
         const go = () =>
           viewStore
             .getState()
-            .scrollToPage(target.pageId, target.reveal ? { reveal: target.reveal } : undefined);
+            .scrollToPage(target.pageId, target.at ? { at: target.at } : undefined);
         const number = doc.pages.findIndex((p) => p.id === target.pageId) + 1;
         return (
           <span

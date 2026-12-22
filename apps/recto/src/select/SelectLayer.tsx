@@ -10,9 +10,12 @@
  * - **A tap** selects the topmost mark under it, or, on empty paper, deselects. A press on a mark
  *   selects it and a drag moves it at once.
  * - **The lasso** (DSN-131). A drag that begins on empty paper draws a loop round marks and takes
- *   what it touches (`lassoed`), one as a tap would, several together. A finger draws it until a
- *   stylus has been seen and scrolls the pages from then on; two fingers always scroll and zoom.
- *   The text box tool has no lasso: a finger dragged there scrolls, as anywhere else.
+ *   what it touches (`lassoed`), one as a tap would, several together. Every pointer drags only a
+ *   mark it is on, within the mouse's 4 px of its line; a finger's wider reach is for its tap. A
+ *   loop drawn by mistake changes nothing, a mark dragged by mistake has moved (DSN-148). A finger
+ *   draws it until a stylus has been seen and scrolls the pages from then on; two fingers always
+ *   scroll and zoom. The text box tool has no lasso: a finger dragged there scrolls, as anywhere
+ *   else.
  * - **What is selected** is shown by `Selected`.
  */
 import {
@@ -35,14 +38,13 @@ import { markInput, watchPointers } from '../mark/marker';
 import type { PageOverlayProps } from '../reader/overlay';
 import { useStore } from '../reader/use-store';
 import { markKind, selectable } from './kinds';
-import { dropFollowing, followLasso, followScroll } from './lasso';
+import { dropFollowing, followLasso, followScroll, tapSlop } from './lasso';
 import { Selected } from './Selected';
 import { deselectMark, type MarkPlace, markStore, selectMark, selectMarks } from './state';
 
-/** Travel past which a press is a drag, not a tap, CSS px. */
-const TAP_SLOP = 4;
 /** How far from a mark a press still takes it, CSS px: a fingertip is wider than a mouse. */
 const REACH_PX = { mouse: 4, touch: 12 } as const;
+const reachOf = (pointer: string) => (pointer === 'mouse' ? 'mouse' : 'touch');
 
 export function SelectLayer(props: PageOverlayProps) {
   return <PageMarks {...props} lasso />;
@@ -111,15 +113,13 @@ export function PageMarks({
     const k = r && r.width > 0 ? box.width / r.width : 1;
     return { x: (clientX - (r?.left ?? 0)) * k, y: (clientY - (r?.top ?? 0)) * k };
   };
-  const hit = (at: { x: number; y: number }, pointer: string) => {
-    const reach = (pointer === 'mouse' ? REACH_PX.mouse : REACH_PX.touch) / frame.scale;
-    return markAt(marks, cssToUser(frame, at), reach);
-  };
+  const hit = (at: { x: number; y: number }, reach: keyof typeof REACH_PX) =>
+    markAt(marks, cssToUser(frame, at), REACH_PX[reach] / frame.scale);
 
   /** A press released where it began, wherever it is released (the box may be over it then). */
   const tapAt = (event: globalThis.PointerEvent) => {
     const at = toPage(event.clientX, event.clientY);
-    const mark = hit(at, event.pointerType);
+    const mark = hit(at, reachOf(event.pointerType));
     if (tool.tap?.(at, mark) === true) return;
     if (mark) selectMark(place, mark);
     else deselectMark();
@@ -146,7 +146,7 @@ export function PageMarks({
     // What is pressed moves at once: by the mouse, and by whatever may draw a lasso; else a
     // finger selects by a tap and scrolls.
     if (event.pointerType !== 'mouse' && !lasso) return;
-    const mark = hit(toPage(event.clientX, event.clientY), event.pointerType);
+    const mark = hit(toPage(event.clientX, event.clientY), 'mouse');
     if (!mark) {
       if (!lasso || surface.current?.parentElement == null) return;
       event.preventDefault();
@@ -185,7 +185,7 @@ export function PageMarks({
     const up = (e: globalThis.PointerEvent) => {
       if (e.pointerId !== start.id) return;
       stop();
-      if (Math.hypot(e.clientX - start.x, e.clientY - start.y) <= TAP_SLOP) tapAt(e);
+      if (Math.hypot(e.clientX - start.x, e.clientY - start.y) <= tapSlop(e)) tapAt(e);
     };
     const cancel = (e: globalThis.PointerEvent) => {
       if (e.pointerId === start.id) stop();
@@ -195,7 +195,7 @@ export function PageMarks({
   };
   const onMove = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'touch') return;
-    setHover(hit(toPage(event.clientX, event.clientY), event.pointerType)?.id ?? null);
+    setHover(hit(toPage(event.clientX, event.clientY), reachOf(event.pointerType))?.id ?? null);
   };
 
   return (
