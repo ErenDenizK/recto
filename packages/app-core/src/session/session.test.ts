@@ -28,6 +28,7 @@ import {
   registerEditPreparer,
   resetEditRunner,
   scheduleReconcile,
+  wakeDocument,
   whenIdle,
 } from '../annotations/edit-runner';
 import { getEngineService, getAssembler } from '../engine';
@@ -48,6 +49,7 @@ import {
   saveDocument,
   type WritableFileHandle,
 } from '../save/save';
+import { readyFile } from '../save/share';
 import { isInFile, resetSavedMarks, savedStore } from '../save/saved-marks';
 import { bootSaveTestEngine } from '../save/test-engine';
 import { documentFingerprint, recallPosition } from '../viewer/navigation';
@@ -841,6 +843,168 @@ describe('the session', { timeout: 40_000 }, () => {
       hold();
     }
     expect(await rawCounts()).toEqual({ manifests: 1, sources: 2 });
+  });
+
+  /** Leaves a note saying `text` on the first page of `doc`. */
+  async function note(doc: DocumentId, text: string): Promise<void> {
+    const page = model().workspace.documents[doc]?.pages[0];
+    if (page?.ref.kind !== 'source') throw new Error('no page');
+    await createAnnotations(
+      { source: page.ref.source, pageIndex: 0, pageId: page.id, position: 1 },
+      [
+        {
+          kind: 'text',
+          pageIndex: 0,
+          rect: { x: 400, y: 600, width: 20, height: 20 },
+          contents: text,
+          color: '#FFCC00',
+          opacity: 1,
+          icon: 'Comment',
+        },
+      ],
+    );
+  }
+  /** The notes on the first page of what is handed out for `doc`, or why nothing is. */
+  async function handedOut(doc: DocumentId): Promise<readonly string[] | string> {
+    const made = await readyFile(doc);
+    if (!made.ok) return made.code;
+    const service = getEngineService();
+    const opened = await service.open(made.ready.file);
+    if (!opened.ok) throw new Error(opened.error.message);
+    const notes = await (await service.editor()).listAnnotations(opened.value.id, 0);
+    await service.close(opened.value.id);
+    return notes.flatMap(({ kind, contents }) => (kind === 'text' ? [contents ?? ''] : []));
+  }
+  const asleep = (doc: DocumentId) => {
+    const shown = model().workspace.documents[doc];
+    if (shown === undefined) throw new Error('not there');
+    return documentSources(shown).every((source) => getEngineService().isAsleep(source));
+  };
+  /** The documents of the kept session `id`, and whether each has changes. */
+  async function kept(session: Session, id: string) {
+    const listed = (await session.list()).sessions.find(({ tabId }) => tabId === id);
+    return listed?.documents.map(({ title, changed }) => [title, changed]);
+  }
+
+  it('a quiet start opens the document in view; one shared unopened carries its changes', async () => {
+    const first = await load();
+    const [a, b] = (await openFixtures()) as [DocumentId, DocumentId];
+    await note(a, 'in a');
+    model().focusDocument(b);
+    await note(b, 'in b');
+    const second = await reload(first);
+    const open = vi.spyOn(await getEngineService().engine(), 'open');
+    expect(await second.restore(first.tabId, { quiet: true })).toMatchObject({
+      ok: true,
+      failed: [],
+      replayFailed: [],
+    });
+    expect(open).toHaveBeenCalledOnce();
+    expect([asleep(a), asleep(b)]).toEqual([true, false]);
+    expect([a, b].map((id) => isInFile(model().workspace, id))).toEqual([false, false]);
+    // Work on the open one leaves the other alone.
+    await note(b, 'more');
+    expect(asleep(a)).toBe(true);
+    // Straight from the opening screen, never shown.
+    model().focusDocument(null);
+    expect(await handedOut(a)).toEqual(['in a']);
+    expect(await handedOut(b)).toEqual(['in b', 'more']);
+  });
+
+  it('two changed documents, one of them never shown, keep their changes over two quiet starts', async () => {
+    const first = await load();
+    const [a, b] = (await openFixtures()) as [DocumentId, DocumentId];
+    await note(a, 'in a');
+    model().focusDocument(b);
+    await note(b, 'in b');
+    let session = first;
+    for (let time = 0; time < 2; time++) {
+      const before = session.tabId;
+      session = await reload(session);
+      await session.restore(before, { quiet: true });
+      expect([asleep(a), asleep(b)]).toEqual([true, false]);
+      viewStore.getState().setCurrentPage(time);
+      await session.flush();
+    }
+    expect(await wakeDocument(a)).toEqual({ ok: true });
+    model().focusDocument(a);
+    const source = documentSources(model().workspace.documents[a] as VirtualDocument)[0];
+    expect((await readAnnotations(source as SourceId, 0)).map((n) => n.contents)).toEqual(['in a']);
+    expect(await handedOut(a)).toEqual(['in a']);
+    expect(await handedOut(b)).toEqual(['in b']);
+  });
+
+  it('a replay that fails as a document is opened late is said, and its changes stay kept', async () => {
+    const first = await load();
+    const [a, b] = (await openFixtures()) as [DocumentId, DocumentId];
+    await note(a, 'in a');
+    model().focusDocument(b);
+    const second = await reload(first);
+    await second.restore(first.tabId, { quiet: true });
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const refuse = registerEditPreparer('annotation.create', () =>
+      Promise.reject(new Error('refused')),
+    );
+    try {
+      expect(await wakeDocument(a)).toEqual({ ok: false, code: 'not-replayed' });
+      // Nothing of it goes out without them, and it is not taken for saved.
+      expect(await handedOut(a)).toBe('edits-not-applied');
+      expect(isInFile(model().workspace, a)).toBe(false);
+    } finally {
+      refuse();
+      warned.mockRestore();
+    }
+    const third = await reload(second);
+    expect(await kept(third, second.tabId)).toContainEqual(['simple-text', true]);
+    await third.restore(second.tabId, { quiet: true });
+    expect(await handedOut(a)).toEqual(['in a']);
+  });
+
+  it('a quiet start asks for no password; one not given later leaves the changes kept', async () => {
+    const service = getEngineService();
+    const prompt = vi.fn(() => Promise.resolve<string | null>('user'));
+    service.setPasswordPrompt(prompt);
+    try {
+      const first = await load();
+      const { opened } = await model().openFiles([
+        await fixtureFile('encrypted-aes-256.pdf', 'locked.pdf'),
+      ]);
+      const locked = opened[0]?.documentId as DocumentId;
+      await note(locked, 'behind the lock');
+      const second = await reload(first);
+      prompt.mockClear();
+      expect(await second.restore(first.tabId, { quiet: true })).toMatchObject({
+        ok: true,
+        restored: [locked],
+        failed: [],
+        replayFailed: [],
+      });
+      expect(prompt).not.toHaveBeenCalled();
+      // It was in view, and waits on the opening screen now.
+      expect(model().workspace.activeDocument).toBeUndefined();
+      prompt.mockResolvedValue(null);
+      expect(await wakeDocument(locked)).toMatchObject({
+        ok: false,
+        code: 'not-opened',
+        error: { code: 'password-cancelled' },
+      });
+      expect(await handedOut(locked)).toBe('edits-not-applied');
+      expect(asleep(locked)).toBe(true);
+      const third = await reload(second);
+      expect(await kept(third, second.tabId)).toEqual([['locked', true]]);
+      await third.restore(second.tabId, { quiet: true });
+      // A wrong one is asked again.
+      prompt.mockClear();
+      prompt.mockResolvedValueOnce('wrong').mockResolvedValueOnce('user');
+      expect(await wakeDocument(locked)).toEqual({ ok: true });
+      expect(prompt.mock.calls).toEqual([
+        [{ fileName: 'locked.pdf', incorrect: false }],
+        [{ fileName: 'locked.pdf', incorrect: true }],
+      ]);
+      expect(await handedOut(locked)).toEqual(['behind the lock']);
+    } finally {
+      service.setPasswordPrompt(undefined);
+    }
   });
 
   it('restores only into an empty workspace, and a discard leaves nothing behind', async () => {

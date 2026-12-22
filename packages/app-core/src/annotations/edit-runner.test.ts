@@ -35,7 +35,10 @@ const text = (y: number, value: string): NewAnnotation => ({
 /** Annotations on page 1 of `source` as saved, as PDFium reads them. */
 async function savedCount(source: SourceId): Promise<number> {
   const service = getEngineService();
-  const saved = await runExclusive(() => service.saveSource(source));
+  const saved = await runExclusive(
+    () => service.saveSource(source),
+    () => [source],
+  );
   if (!saved.ok) throw new Error(saved.error.message);
   const opened = await service.open(new File([saved.value], 'out.pdf'));
   if (!opened.ok) throw new Error(opened.error.message);

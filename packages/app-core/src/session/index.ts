@@ -37,3 +37,5 @@ export {
 } from './storage';
 export { TAB_ID_KEY, TAB_LOCK_PREFIX } from './tabs';
 export { SNAPSHOT_DEBOUNCE_MS, SNAPSHOT_MAX_WAIT_MS, type WriterStatus } from './writer';
+/** Kept unopened by a quiet start, and opened as it is shown (DSN-150). */
+export { wakeDocument } from '../annotations/edit-runner';

@@ -22,6 +22,10 @@
  *   otherwise bring back a page that cannot render), and the failed names are returned. What is
  *   left of the session (`remainder`) holds only the documents that may open on another try,
  *   never one that came back; one whose bytes are gone can never come back and is not kept.
+ * - **A quiet start** (`quiet`, DSN-150): the phone opens only the document that was in view and
+ *   keeps the others asleep, with their edits in the history, until they are shown
+ *   (`wakeDocument`). A locked one never asks for its password by itself. What is asleep counts
+ *   neither as failed nor as replayed; no bytes of it leave before it is awake (`runExclusive`).
  * - **Beside open documents** (`join`, DSN-149): a session the person asks for while others are
  *   open joins them, as opening its files would: each of its documents is there as it was left,
  *   with its changes and without its undo steps. What is open is never replaced or changed: a
@@ -40,10 +44,12 @@ import {
   type SerializedHistoryV1,
   type SourceId,
   serializeHistoryTail,
+  type VirtualDocument,
   type Workspace,
 } from '@pdf-editor/document-model';
 
-import { appliedEditIds, scheduleReconcile, whenIdle } from '../annotations/edit-runner';
+import { holdsEdits, scheduleReconcile, whenIdle } from '../annotations/edit-runner';
+import { getEngineService } from '../engine';
 import { adoptFileFacts, captureState } from '../save/saved-marks';
 import { viewStore } from '../viewer/view-store';
 import { documentFingerprint, rememberPosition } from '../viewer/navigation';
@@ -184,6 +190,11 @@ export type RestoreFailureCode = 'not-empty' | 'damaged' | 'nothing-loaded' | 'a
 export interface RestoreOptions {
   /** Joins the open documents rather than wanting an empty workspace (see the module comment). */
   readonly join?: boolean;
+  /**
+   * Opens only the document that was in view, and keeps the others unopened until they are shown
+   * (DSN-150). It never asks for a password: with a locked one in view none is, and it waits.
+   */
+  readonly quiet?: boolean;
   /** Aborted when the person gives it up: nothing comes back, and it is kept as it was. */
   readonly signal?: AbortSignal;
 }
@@ -417,6 +428,25 @@ function joined(ws: Workspace, kept: Workspace): Workspace {
   };
 }
 
+/** Whether opening `doc` asks for a password. */
+const isLocked = (ws: Workspace, doc: VirtualDocument) =>
+  documentSources(doc).some((source) => ws.sources[source]?.flags.encrypted === true);
+
+/** The sources a quiet start opens: those of the document in view, unless it is locked. */
+function openAtOnce(ws: Workspace): readonly SourceId[] {
+  const shown = ws.activeDocument === undefined ? undefined : ws.documents[ws.activeDocument];
+  return shown === undefined || isLocked(ws, shown) ? [] : documentSources(shown);
+}
+
+/** `history` with no document in view where the one that was is locked. */
+function inView(history: History): History {
+  const { workspace: ws } = history.present;
+  const shown = ws.activeDocument === undefined ? undefined : ws.documents[ws.activeDocument];
+  if (shown === undefined || !isLocked(ws, shown)) return history;
+  const { activeDocument: _, ...rest } = ws;
+  return { ...history, present: { ...history.present, workspace: rest } };
+}
+
 /** Puts each document back on its page, and the active one in view. */
 function applyPlaces(ws: Workspace, manifest: SessionManifest): void {
   const state = captureState();
@@ -446,7 +476,7 @@ export async function restoreSession(
   storage: SessionStorage,
   manifest: SessionManifest,
   takeOver: (remainder: SessionManifest | undefined) => void,
-  { join = false, signal }: RestoreOptions = {},
+  { join = false, quiet = false, signal }: RestoreOptions = {},
 ): Promise<RestoreOutcome> {
   const taken = () => !join && workspaceStore.getState().workspace.documentOrder.length > 0;
   if (taken()) return { ok: false, code: 'not-empty', failed: [] };
@@ -476,7 +506,13 @@ export async function restoreSession(
     const missing = new Set(read.failed);
     const failed = read.failed;
     const unanswered = new Set<SourceId>();
-    if (read.files.length > 0) {
+    if (quiet) {
+      const kept = read.files.flatMap((file, i) => {
+        const id = read.ids[i];
+        return id === undefined ? [] : [[id, file] as const];
+      });
+      store.keepSources(kept, lease);
+    } else if (read.files.length > 0) {
       const { skipped } = await store.loadSources(read.files, lease, {
         sourceIds: read.ids,
         signal,
@@ -495,6 +531,12 @@ export async function restoreSession(
       else {
         failed.add(copy);
         if (unanswered.has(id)) unanswered.add(copy);
+      }
+    }
+    if (quiet) {
+      for (const source of openAtOnce(history.present.workspace)) {
+        const { ok } = await getEngineService().ensureOpen(source);
+        if (!ok) failed.add(source);
       }
     }
     // A mark being made lands on its own document before others come beside it.
@@ -525,6 +567,7 @@ export async function restoreSession(
     }
     const all = [...broken, ...dropped];
     const named = all.length > 0 ? { failed: all, lost: [...broken, ...lost] } : { failed: all };
+    if (quiet) restored = inView(restored);
     const ws = restored.present.workspace;
     if (ws.documentOrder.length === 0) return { ok: false, code: 'nothing-loaded', ...named };
     // A file opened while the sources loaded wins: a restore never merges.
@@ -549,7 +592,9 @@ export async function restoreSession(
   });
   // The restored edits, on the sources just reopened: the runner follows the history from here.
   let result = outcome;
-  if (outcome.ok && history.present.workspace.engineEdits.length > 0) {
+  // With nothing in view nothing is open, and the engine is not started.
+  const idle = quiet && workspaceStore.getState().workspace.activeDocument === undefined;
+  if (outcome.ok && !idle && history.present.workspace.engineEdits.length > 0) {
     try {
       await scheduleReconcile();
     } catch (error) {
@@ -560,16 +605,12 @@ export async function restoreSession(
   return result;
 }
 
-/** The documents of `ids` with a source whose engine does not hold the history's edits. */
+/** The documents of `ids` with an open source whose engine does not hold the history's edits. */
 function notReplayed(ids: readonly DocumentId[]): DocumentId[] {
-  const ws = workspaceStore.getState().workspace;
-  const behind = (source: SourceId) => {
-    const wanted = ws.engineEdits.filter((e) => e.source === source).map((e) => e.id);
-    const held = appliedEditIds(source);
-    return held.length !== wanted.length || held.some((id, i) => id !== wanted[i]);
-  };
+  const { documents } = workspaceStore.getState().workspace;
+  const behind = (source: SourceId) => !getEngineService().isAsleep(source) && !holdsEdits(source);
   return ids.filter((id) => {
-    const doc = ws.documents[id];
+    const doc = documents[id];
     return doc !== undefined && documentSources(doc).some(behind);
   });
 }

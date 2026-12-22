@@ -165,7 +165,10 @@ describe('through the engine', () => {
     expect(box).toMatchObject({ text: 'ğüşiöç İı', bundledFace: true, fontSize: 14 });
 
     const service = getEngineService();
-    const saved = await runExclusive(() => service.saveSource(source));
+    const saved = await runExclusive(
+      () => service.saveSource(source),
+      () => [source],
+    );
     if (!saved.ok) throw new Error(saved.error.message);
     const opened = await service.open(new File([saved.value], 'saved.pdf'));
     if (!opened.ok) throw new Error(opened.error.message);

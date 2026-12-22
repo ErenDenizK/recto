@@ -49,9 +49,9 @@ import type {
   VerificationResult,
 } from '@pdf-editor/engine';
 
-import { appliedEdits, runExclusive } from '../annotations/edit-runner';
+import { appliedEdits, EditsNotAppliedError, runExclusive } from '../annotations/edit-runner';
 import { type EngineService, getAssembler, getEngineService, toFailure } from '../engine';
-import { workspaceStore } from '../workspace/workspace-store';
+import { documentSources, workspaceStore } from '../workspace/workspace-store';
 import { asOpenedSource, captureState, type WorkspaceState } from './saved-marks';
 
 export type ExportPhase = 'reading' | 'assembling' | 'verifying';
@@ -133,9 +133,10 @@ export interface ExportDependencies {
   readonly appliedEdits: (source: SourceId) => readonly EngineEdit[];
   /**
    * Runs the export once queued engine edits have finished, with no edit able to run until it
-   * is done: the edit runner's `runExclusive`, for the same reason.
+   * is done: the edit runner's `runExclusive`, for the same reason. It refuses while a source
+   * the export reads does not hold its edits (DSN-150).
    */
-  readonly exclusive: <T>(task: () => Promise<T>) => Promise<T>;
+  readonly exclusive: <T>(task: () => Promise<T>, sources: () => readonly SourceId[]) => Promise<T>;
   /** The source whose own bytes are the document (`asOpenedSource`); without it, step 5 is off. */
   readonly asOpened?: (ws: Workspace, documentId: DocumentId) => SourceId | undefined;
 }
@@ -245,8 +246,13 @@ export async function prepareExport(
   deps: ExportDependencies,
 ): Promise<ExportResult> {
   try {
-    return await deps.exclusive(() => prepareExportNow(documentId, options, deps));
+    const sources = () => {
+      const doc = deps.workspace().documents[documentId];
+      return doc === undefined ? [] : documentSources(doc);
+    };
+    return await deps.exclusive(() => prepareExportNow(documentId, options, deps), sources);
   } catch (error) {
+    if (error instanceof EditsNotAppliedError) return failed('edits-not-applied', error.message);
     return failed('internal', toFailure(error).message);
   }
 }

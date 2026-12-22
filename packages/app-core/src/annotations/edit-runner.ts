@@ -53,10 +53,15 @@
  * app) and stamp images kept by id outside the log (the workspace store has no blob store yet:
  * an image travels inline as base64, PF-27).
  */
-import type { EngineEdit, SourceId, Workspace } from '@pdf-editor/document-model';
+import type { DocumentId, EngineEdit, SourceId, Workspace } from '@pdf-editor/document-model';
 import type { Annotation, PdfEditor } from '@pdf-editor/engine';
 
-import { type EngineService, getEngineService } from '../engine';
+import {
+  type EngineFailure,
+  type EngineResult,
+  type EngineService,
+  getEngineService,
+} from '../engine';
 import { documentSources, workspaceStore } from '../workspace/workspace-store';
 import { type RectFix, rotatedRectFix } from './engine-quirks';
 
@@ -419,6 +424,16 @@ function syncDirtySources(): void {
 }
 
 /**
+ * Whether `source` is kept unopened (DSN-150): nothing of it is in the engine, so nothing is
+ * behind. Its edits are replayed once it is opened, or as its document is shown.
+ */
+function waitsAsleep(ws: Workspace, source: SourceId): boolean {
+  if (!getEngineService().isAsleep(source)) return false;
+  const shown = ws.activeDocument === undefined ? undefined : ws.documents[ws.activeDocument];
+  return shown === undefined || !documentSources(shown).includes(source);
+}
+
+/**
  * Brings the engine to the workspace's edits (see the module comment). When the engine refuses
  * a step, `applied` records exactly what it did apply and the failure is reported; the next
  * action, history move or save tries again. Resolves to whether the engine now holds exactly
@@ -433,7 +448,7 @@ async function reconcileNow(ctx: EngineContext): Promise<boolean> {
   for (const source of new Set([...applied.keys(), ...target.keys()])) {
     // A source out of the workspace (its document closed) keeps its engine state: undo may
     // bring it back, and then nothing needs replaying.
-    if (ws.sources[source] === undefined) continue;
+    if (ws.sources[source] === undefined || waitsAsleep(ws, source)) continue;
     // A parked source (its document closed, PF-18) opens again from its original bytes.
     const reopened = await getEngineService().ensureOpen(source);
     if (!reopened.ok) {
@@ -668,15 +683,66 @@ export class EditsNotAppliedError extends Error {
   }
 }
 
+/** Opens those of `sources` that are kept asleep; the first failure, if any. */
+async function openAsleep(sources: readonly SourceId[]): Promise<EngineResult<void>> {
+  const service = getEngineService();
+  for (const source of sources) {
+    if (!service.isAsleep(source)) continue;
+    const opened = await service.ensureOpen(source);
+    if (!opened.ok) return opened;
+  }
+  return { ok: true, value: undefined };
+}
+
+/**
+ * Opens a document kept unopened since the start (DSN-150) and brings its edits back into the
+ * engine, before it is shown: `not-opened` (its password was not given, its bytes do not open) or
+ * `not-replayed` when that fails. Its edits stay in the history, and so on the device, either way.
+ */
+export async function wakeDocument(
+  id: DocumentId,
+): Promise<
+  | { readonly ok: true }
+  | { readonly ok: false; readonly code: 'not-opened'; readonly error: EngineFailure }
+  | { readonly ok: false; readonly code: 'not-replayed' }
+> {
+  const doc = workspaceStore.getState().workspace.documents[id];
+  const sources = doc === undefined ? [] : documentSources(doc);
+  if (!sources.some((source) => getEngineService().isAsleep(source))) return { ok: true };
+  const opened = await openAsleep(sources);
+  if (!opened.ok) return { ok: false, code: 'not-opened', error: opened.error };
+  try {
+    await scheduleReconcile();
+  } catch (error) {
+    console.warn('Replaying the kept edits failed', error);
+  }
+  return sources.every(holdsEdits) ? { ok: true } : { ok: false, code: 'not-replayed' };
+}
+
+/** Whether the engine holds exactly the edits the workspace has for `source`. */
+export function holdsEdits(source: SourceId): boolean {
+  const wanted = workspaceStore.getState().workspace.engineEdits.filter((e) => e.source === source);
+  const held = applied.get(source) ?? [];
+  return held.length === wanted.length && held.every((edit, i) => edit.id === wanted[i]?.id);
+}
+
 /**
  * Runs `task` with the engine in step with the workspace and no engine edit able to run
  * meanwhile: save reads and serializes sources inside it. Rejects with `EditsNotAppliedError`,
  * without running `task`, when the replay failed and the engine does not hold every edit of
  * the workspace. The replay is tried again on every call, so a passing failure heals.
+ *
+ * This is how bytes leave the app, so it is here that a document whose edits were not replayed
+ * cannot (DSN-150): `sources` names what the task takes bytes of, and each is opened and holds its
+ * edits before the task runs.
  */
-export function runExclusive<T>(task: () => Promise<T>): Promise<T> {
+export function runExclusive<T>(
+  task: () => Promise<T>,
+  sources: () => readonly SourceId[],
+): Promise<T> {
   return enqueue(async () => {
     const ctx = await engineContext();
+    if (!(await openAsleep(sources())).ok) throw new EditsNotAppliedError();
     // A history move while the replay ran leaves the engine behind without any failure: catch
     // up (bounded); a refused step fails at once.
     for (let attempt = 0; ; attempt++) {
@@ -685,6 +751,7 @@ export function runExclusive<T>(task: () => Promise<T>): Promise<T> {
       const moved = workspaceStore.getState().workspace.engineEdits !== edits;
       if (!moved || attempt >= 2) throw new EditsNotAppliedError();
     }
+    if (!sources().every(holdsEdits)) throw new EditsNotAppliedError();
     return task();
   });
 }
@@ -692,7 +759,7 @@ export function runExclusive<T>(task: () => Promise<T>): Promise<T> {
 function sameAsApplied(ws: Workspace): boolean {
   const target = historyEdits(ws);
   for (const source of new Set([...applied.keys(), ...target.keys()])) {
-    if (ws.sources[source] === undefined) continue;
+    if (ws.sources[source] === undefined || waitsAsleep(ws, source)) continue;
     const a = applied.get(source) ?? [];
     const b = target.get(source) ?? [];
     if (a.length !== b.length || a.some((edit, i) => edit.id !== b[i]?.id)) return false;
@@ -728,6 +795,9 @@ function watch(service: EngineService): void {
   watched.add(service);
   service.onSourceClosed(forgetSource);
   service.onSourceParked(forgetSource);
+  service.onSourceWoken(() => {
+    if (!sameAsApplied(workspaceStore.getState().workspace)) void scheduleReconcile();
+  });
   service.onWorkerEnded(() => {
     if (context?.service === service) context = null;
   });
