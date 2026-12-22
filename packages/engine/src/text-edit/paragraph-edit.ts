@@ -35,8 +35,11 @@
  *
  * A preview is drawn on every key, so it is the dry run without what a key need not wait for:
  * the preparation (1) is the one kept from the paragraph's opening while the page is the same
- * (`KeptPreparation`), and the comparison of the whole page's pixels (5) is left to the commit,
- * which always makes both itself. Together they were nine tenths of a preview's time.
+ * (`KeptPreparation`), and the comparison of the whole page's pixels (5) is left out. Together
+ * they were nine tenths of a preview's time. One paragraph is kept: another one opened measures
+ * the first again on its return, and so does the first character of a script the preparation did
+ * not measure (Greek, Cyrillic). The comparison is made in the pause after typing, by a dry run in
+ * `Turns`, and again by the commit, which also prepares anew.
  *
  * Moving and resizing (TXT-24, `ParagraphEdit.frame`): the plan is laid out in the paragraph's
  * own place (a new `measure` lays the whole paragraph out again), then `translatePlan` adds
@@ -827,22 +830,50 @@ export function renderArea(
   }
 }
 
-/** Pixels that differ between two full-page renderings outside `allowed` (user space). */
-function changedOutside(
-  raw: RawText,
-  pagePtr: number,
-  before: RgbaImage,
-  after: RgbaImage,
-  allowed: Rect,
-): number {
+/**
+ * How a dry run nobody waits for shares the engine: it lets go of it between its parts, and is
+ * told when they are too long to make a key or a page render wait for one.
+ */
+export interface Turns {
+  /** Lets whatever waits go first; rejects when the dry run is given up. */
+  readonly pause: () => Promise<void>;
+  /** A part took too long: the page is not compared. */
+  readonly heavy: boolean;
+}
+
+/** Rows of pixels rendered in one turn. */
+const STRIP_ROWS = 256;
+
+/** Rows of a page's pixels, from `y0` down. */
+interface Strip {
+  readonly y0: number;
+  readonly image: RgbaImage;
+}
+
+/** The page at the check's scale: whole, or in strips, each in a turn, until one is `heavy`. */
+async function* pageStrips(raw: RawText, pagePtr: number, turns?: Turns): AsyncGenerator<Strip> {
+  const g = geometryOf(raw, pagePtr);
+  const x1 = Math.round(g.displayWidth * PIXEL_SCALE);
+  const height = Math.max(1, Math.round(g.displayHeight * PIXEL_SCALE));
+  const rows = turns ? STRIP_ROWS : height;
+  await turns?.pause();
+  for (let y0 = 0; y0 < height && !turns?.heavy; y0 += rows) {
+    const pixels = { x0: 0, y0, x1, y1: Math.min(height, y0 + rows) };
+    yield { y0, image: renderArea(raw, pagePtr, PIXEL_SCALE, pixels) };
+    await turns?.pause();
+  }
+}
+
+/** Pixels that differ between two renderings of a strip outside `d` (the page's pixels). */
+function changedOutside(strip: Strip, after: RgbaImage, d: PixelArea): number {
+  const before = strip.image;
   if (before.width !== after.width || before.height !== after.height) {
     return before.width * before.height;
   }
-  const d = devicePixels(geometryOf(raw, pagePtr), allowed, PIXEL_SCALE);
   let changed = 0;
   const { width, height } = before;
   for (let y = 0; y < height; y++) {
-    const insideRow = y >= d.y0 && y < d.y1;
+    const insideRow = strip.y0 + y >= d.y0 && strip.y0 + y < d.y1;
     for (let x = 0; x < width; x++) {
       if (insideRow && x >= d.x0 && x < d.x1) continue;
       const i = (y * width + x) * 4;
@@ -1287,7 +1318,7 @@ interface Outcome {
   readonly clip?: Rect;
 }
 
-/** What an open paragraph's previews share: `prepareParagraph`'s answer, and what it holds for. */
+/** What an open paragraph's dry runs share: `prepareParagraph`'s answer, and what it holds for. */
 interface KeptPreparation {
   readonly ref: string;
   /** `pageState` of the page it was made on; another page state makes it void. */
@@ -1385,8 +1416,8 @@ export class ParagraphWriter {
     return prepared;
   }
 
-  /** The preparation for a preview: the one kept, when it holds for this page and this text. */
-  private async preparedForPreview(
+  /** The preparation for a dry run: the one kept, when it holds for this page and this text. */
+  private async preparedForDryRun(
     target: PageTarget,
     edit: ParagraphEdit,
   ): Promise<PreparedParagraph> {
@@ -1401,15 +1432,19 @@ export class ParagraphWriter {
     return this.prepareAndKeep(target, edit.ref, chars);
   }
 
-  /** The edit on a private copy of the page; `previewScale` also renders the paragraph area. */
+  /**
+   * The edit on a private copy of the page; `previewScale` renders the paragraph area in place of
+   * comparing the page's pixels, which is done in `turns` where they are given.
+   */
   async dryRun(
     access: RawAccess,
     pageIndex: number,
     edit: ParagraphEdit,
-    previewScale?: number,
+    { previewScale, turns }: { readonly previewScale?: number; readonly turns?: Turns } = {},
   ): Promise<Outcome> {
     const scratch = openScratch(access, pageIndex);
     try {
+      await turns?.pause();
       return await this.run(
         {
           access: scratch.access,
@@ -1420,6 +1455,7 @@ export class ParagraphWriter {
         edit,
         false,
         previewScale,
+        turns,
       );
     } finally {
       scratch.close();
@@ -1445,16 +1481,16 @@ export class ParagraphWriter {
     edit: ParagraphEdit,
     commit: boolean,
     previewScale?: number,
+    turns?: Turns,
   ): Promise<Outcome> {
     if (edit.ref.source !== target.source || edit.ref.pageIndex !== target.sourcePageIndex) {
       throw textEditError('stale-run', 'The paragraph belongs to another page');
     }
     const { access } = target;
     const raw = new RawText(access.module, access.memory);
-    const preview = previewScale !== undefined;
-    const prepared = preview
-      ? await this.preparedForPreview(target, edit)
-      : await prepareParagraph(target, edit.ref, edit.text, this.faces, this.cache);
+    const prepared = commit
+      ? await prepareParagraph(target, edit.ref, edit.text, this.faces, this.cache)
+      : await this.preparedForDryRun(target, edit);
     if (prepared.refusal) throw paragraphRefusalError(prepared.refusal);
     const { model, metrics } = prepared;
     if (edit.restyle) return { result: this.restyle(target, prepared, edit, commit) };
@@ -1547,7 +1583,9 @@ export class ParagraphWriter {
       const looks = new Map<string, ObjectLook>();
       for (const style of model.styles) looks.set(style.id, lookOf(raw, ptr(style.object)));
 
-      const before = preview ? undefined : renderArea(raw, pagePtr, PIXEL_SCALE);
+      const compare = previewScale === undefined;
+      const before: Strip[] = [];
+      if (compare) for await (const strip of pageStrips(raw, pagePtr, turns)) before.push(strip);
       const annotations = readAnnotations(raw, pagePtr);
 
       // Reused lines move.
@@ -1714,13 +1752,17 @@ export class ParagraphWriter {
       // Nothing may change outside the paragraph's old and new extent.
       const extent = unionRect([model.block.box, ...verification.boxes]);
       const allowed = expand(extent, PIXEL_MARGIN);
-      // Not a number where it was not looked at (a preview).
-      const changedPixelsOutside = before
-        ? changedOutside(raw, pagePtr, before, renderArea(raw, pagePtr, PIXEL_SCALE), allowed)
-        : Number.NaN;
+      let changedPixelsOutside = 0;
+      if (compare && !turns?.heavy) {
+        const inside = devicePixels(geometryOf(raw, pagePtr), allowed, PIXEL_SCALE);
+        let at = 0;
+        for await (const { image } of pageStrips(raw, pagePtr, turns)) {
+          changedPixelsOutside += changedOutside(before[at++] as Strip, image, inside);
+        }
+      }
       const report: ParagraphEditVerification = {
         ...verification.report,
-        changedPixelsOutside,
+        ...(compare && !turns?.heavy ? { changedPixelsOutside } : {}),
         objectsWritten: written.length,
         objectsMoved: plan.moved.size,
       };
