@@ -165,29 +165,30 @@
   color: var(--ink-2);
   box-shadow: none;
   transition:
-    background-color var(--pop-in) var(--ease),
-    color var(--pop-in) var(--ease),
+    background-color var(--pop-out) var(--ease),
     transform var(--dur-quick) var(--ease),
     filter var(--dur-quick) var(--ease);
 }
 .under {
   display: contents;
 }
+/* One word at a time: the one before goes, the fill with it, and then the new one comes, so two are
+   never read over each other, nor the dark one on the blue. */
 .word {
   display: grid;
   place-items: center;
-  --pop-from: 1;
 }
 .word > span,
 .word::after {
   grid-area: 1 / 1;
 }
 .word[data-was] > span {
-  animation: var(--pop-enter);
+  animation: arrive var(--pop-out) var(--ease) var(--pop-out) backwards;
 }
-/* The word before, read by nobody. */
+/* The word before, read by nobody: it stood on the fill, or stands on it now. */
 .word[data-was]::after {
   content: attr(data-was) / '';
+  color: var(--on-accent);
   opacity: 0;
   animation: word-out var(--pop-out) var(--ease);
 }

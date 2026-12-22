@@ -98,6 +98,11 @@
   gap: var(--gap-in);
   padding: var(--pad);
 }
+/* The ring inside the control's edge, as the field's: outside, it would lie on the body's own edge,
+   and be cut by it while the body moves. */
+.row button:focus-visible {
+  outline-offset: -2px;
+}
 .row[aria-hidden] {
   pointer-events: none;
 }

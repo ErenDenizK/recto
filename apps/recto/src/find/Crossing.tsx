@@ -9,7 +9,7 @@
  */
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 
-import { strip } from '../design/pieces/slide';
+import { leaveCopy } from '../app/leave';
 import { useGlassEntry, useStage } from '../design/pieces/stage';
 import { fromOmega, Spring, SPRINGS } from '../glass';
 import styles from './find.module.css';
@@ -114,33 +114,11 @@ function Row({ children }: { readonly children: ReactNode }) {
         { duration: IN_MS, delay: IN_AFTER_MS, easing: 'ease-out', fill: 'backwards' },
       );
     }
-    return () => leave(el);
+    return () => leaveCopy(el, OUT_MS);
   }, []);
   return (
     <div ref={ref} className={styles.row}>
       {children}
     </div>
   );
-}
-
-function leave(el: HTMLElement): void {
-  const body = el.parentElement;
-  if (!body?.isConnected) return;
-  const { opacity } = getComputedStyle(el);
-  const copy = el.cloneNode(true) as HTMLElement;
-  strip(copy);
-  const field = copy.querySelector('input');
-  // What was typed is the field's value, which a copy does not always take along.
-  if (field) field.value = el.querySelector('input')?.value ?? '';
-  copy.inert = true;
-  copy.setAttribute('aria-hidden', 'true');
-  body.append(copy);
-  copy
-    .animate(
-      { opacity: [opacity, '0'] },
-      { duration: OUT_MS, easing: 'ease-out', fill: 'forwards' },
-    )
-    .finished.catch(() => undefined)
-    .then(() => copy.remove())
-    .catch(() => undefined);
 }
