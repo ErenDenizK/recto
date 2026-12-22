@@ -52,7 +52,7 @@ import type {
 import { appliedEdits, runExclusive } from '../annotations/edit-runner';
 import { type EngineService, getAssembler, getEngineService, toFailure } from '../engine';
 import { workspaceStore } from '../workspace/workspace-store';
-import { asOpenedSource } from './saved-marks';
+import { asOpenedSource, captureState, type WorkspaceState } from './saved-marks';
 
 export type ExportPhase = 'reading' | 'assembling' | 'verifying';
 
@@ -105,6 +105,11 @@ export interface PreparedExport {
   readonly pageCount: number;
   /** The file's own bytes were handed out unchanged (step 5). */
   readonly asOpened: boolean;
+  /**
+   * The state the bytes were built from, for the saved mark: read once the edit queue let the
+   * export in, so not always the one the save was asked in (an undo may lie between them).
+   */
+  readonly state: WorkspaceState;
 }
 
 export interface ExportOptions {
@@ -253,12 +258,13 @@ async function prepareExportNow(
 ): Promise<ExportResult> {
   const { signal, onProgress } = options;
   const ws = deps.workspace();
+  const state: WorkspaceState = { workspace: ws, entryAt: captureState().entryAt };
   const doc = ws.documents[documentId];
   if (doc === undefined) return failed('closed', 'The document is not open');
   if (doc.pages.length === 0) return failed('no-pages', 'The document has no pages');
   try {
     const original = fileAsItIs(ws, documentId, deps);
-    if (original !== undefined) return await passThrough(ws, doc, original, options, deps);
+    if (original !== undefined) return await passThrough(state, doc, original, options, deps);
     const { annotationIdsOfEdits, finalizeContentEdits, finalizeTextEdits, planExport } =
       await import('@pdf-editor/engine');
     const plan = planExport(ws, documentId);
@@ -354,7 +360,12 @@ async function prepareExportNow(
     return await verified(
       assembled.bytes,
       expectation,
-      { report: assembled.report, sourceNotes: { securityRemoved, repaired }, asOpened: false },
+      {
+        report: assembled.report,
+        sourceNotes: { securityRemoved, repaired },
+        asOpened: false,
+        state,
+      },
       pageCount,
       options,
       deps,
@@ -369,7 +380,7 @@ async function prepareExportNow(
 async function verified(
   bytes: ArrayBuffer,
   expectation: VerificationExpectation,
-  facts: Pick<PreparedExport, 'report' | 'sourceNotes' | 'asOpened'>,
+  facts: Pick<PreparedExport, 'report' | 'sourceNotes' | 'asOpened' | 'state'>,
   pageCount: number,
   options: ExportOptions,
   deps: ExportDependencies,
@@ -436,12 +447,13 @@ const EMPTY_REPORT: ReconciliationReport = {
 
 /** Step 5: the file's own bytes, opened again like any save before they are offered. */
 async function passThrough(
-  ws: Workspace,
+  state: WorkspaceState,
   doc: VirtualDocument,
   source: SourceId,
   options: ExportOptions,
   deps: ExportDependencies,
 ): Promise<ExportResult> {
+  const ws = state.workspace;
   options.onProgress?.({ phase: 'reading', done: 0, total: 1 });
   const read = await deps.engine.sourceBytes(source);
   if (!read.ok) {
@@ -457,7 +469,12 @@ async function passThrough(
       pageSizes: expectation.pageSizes,
       ...(expectation.rotations ? { rotations: expectation.rotations } : {}),
     },
-    { report: EMPTY_REPORT, sourceNotes: { securityRemoved: [], repaired: [] }, asOpened: true },
+    {
+      report: EMPTY_REPORT,
+      sourceNotes: { securityRemoved: [], repaired: [] },
+      asOpened: true,
+      state,
+    },
     doc.pages.length,
     options,
     deps,

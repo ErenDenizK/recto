@@ -11,9 +11,10 @@
  *   document is, and the caller asks for it early where that is cheap; one that came too late
  *   answers `press`, and a fresh press hands it over at once.
  * - **The saved mark.** Handed over is in a file, exactly as a download is (`save.ts`):
- *   `markShared` takes the state captured before the file was made, so a later change stays new.
+ *   `markShared` takes the state the file was made of, so a later change stays new, and so does
+ *   one that was undone before the file was begun and is done again after it.
  */
-import type { DocumentId } from '@pdf-editor/document-model';
+import type { DocumentId, VirtualDocument } from '@pdf-editor/document-model';
 
 import { workspaceStore } from '../workspace/workspace-store';
 import {
@@ -73,13 +74,17 @@ export function sharesWithoutPassword(id: DocumentId): boolean {
 interface Kept {
   readonly id: DocumentId;
   readonly name: string;
-  readonly mark: SavedMark;
+  /** What it is asked for in, then what it was made of: the edit queue may lie between them. */
+  mark: SavedMark;
   readonly stop: AbortController;
   readonly result: Promise<ReadyResult>;
 }
 let kept: Kept | undefined;
 
-/** Lets go of the file made last, or stops making it: the document went off the screen. */
+/**
+ * Lets go of the file made last, or stops making it: the document went off the screen, or the
+ * file was handed over and its bytes are not wanted again (a phone's memory).
+ */
 export function dropReadyFile(): void {
   kept?.stop.abort();
   kept = undefined;
@@ -89,10 +94,25 @@ export function dropReadyFile(): void {
  * The file of document `id` as it is now: the one made last while it still is, else a new one.
  * Never rejects. `dropReadyFile` stops it, and it answers `aborted`.
  */
-export function readyFile(
+export async function readyFile(
   id: DocumentId,
   deps: Partial<ExportDependencies> = {},
 ): Promise<ReadyResult> {
+  const asked = captureState();
+  const result = await lastOrNew(id, deps);
+  const doc = asked.workspace.documents[id];
+  if (!result.ok || doc === undefined) return result;
+  const { state } = result.ready;
+  const written = state.workspace.documents[id];
+  const now = workspaceStore.getState().workspace;
+  // Undone while the file waited for the edit queue, and done again since: it lacks the change.
+  const lacks =
+    matchesMark(now, id, markOf(asked, doc)) &&
+    (written === undefined || !matchesMark(now, id, markOf(state, written)));
+  return lacks ? readyFile(id, deps) : result;
+}
+
+function lastOrNew(id: DocumentId, deps: Partial<ExportDependencies>): Promise<ReadyResult> {
   const state = captureState();
   const ws = state.workspace;
   const doc = ws.documents[id];
@@ -102,25 +122,27 @@ export function readyFile(
   dropReadyFile();
   const stop = new AbortController();
   const result = make(id, name, state, stop.signal, { ...defaultExportDependencies(), ...deps });
-  const own: Kept = {
-    id,
-    name,
-    mark: {
-      entryAt: state.entryAt,
-      document: doc,
-      edits: editSignature(ws, doc),
-      handleKept: false,
-    },
-    stop,
-    result,
-  };
+  const own: Kept = { id, name, mark: markOf(state, doc), stop, result };
   kept = own;
-  // One that failed is made again when it is asked for again.
-  void result.then(({ ok }) => {
-    if (!ok && kept === own) kept = undefined;
+  void result.then((made) => {
+    // One that failed is made again when it is asked for again.
+    if (!made.ok) {
+      if (kept === own) kept = undefined;
+      return;
+    }
+    const { state: madeOf } = made.ready;
+    const written = madeOf.workspace.documents[id];
+    if (written !== undefined) own.mark = markOf(madeOf, written);
   });
   return result;
 }
+
+const markOf = ({ workspace, entryAt }: WorkspaceState, document: VirtualDocument): SavedMark => ({
+  entryAt,
+  document,
+  edits: editSignature(workspace, document),
+  handleKept: false,
+});
 
 async function make(
   id: DocumentId,
@@ -129,12 +151,12 @@ async function make(
   signal: AbortSignal,
   deps: ExportDependencies,
 ): Promise<ReadyResult> {
-  const ready = (bytes: ArrayBuffer): ReadyResult =>
+  const ready = (bytes: ArrayBuffer, of = state): ReadyResult =>
     signal.aborted
       ? { ok: false, code: 'aborted' }
       : {
           ok: true,
-          ready: { documentId: id, state, file: new File([bytes], name, { type: PDF }) },
+          ready: { documentId: id, state: of, file: new File([bytes], name, { type: PDF }) },
         };
   const source = asOpenedSource(state.workspace, id);
   const own = async () => {
@@ -147,14 +169,15 @@ async function make(
   }
   const built = await prepareExport(id, { signal }, deps);
   if (signal.aborted) return { ok: false, code: 'aborted' };
-  if (built.ok) return ready(built.value.bytes);
+  if (built.ok) return ready(built.value.bytes, built.value.state);
   const bytes = await own();
   return bytes === undefined ? { ok: false, code: built.error.code } : ready(bytes);
 }
 
 /**
  * What came of the sheet: `shared`; `cancelled` by the person (no error); `press`, the press that
- * asked for it is too old and a fresh one is wanted; `refused`, this file does not go that way.
+ * asked for it is too old and a fresh one is wanted; `refused`, this file does not go that way,
+ * or the browser holds an earlier sheet to be open still (some never answer for one).
  */
 export type ShareOutcome = 'shared' | 'cancelled' | 'press' | 'refused';
 
@@ -175,8 +198,8 @@ export async function shareFile(
     return 'shared';
   } catch (error) {
     const name = error instanceof Error || error instanceof DOMException ? error.name : '';
-    // Closed by the person; or a sheet is open already.
-    if (name === 'AbortError' || name === 'InvalidStateError') return 'cancelled';
+    // Closed by the person.
+    if (name === 'AbortError') return 'cancelled';
     if (name !== 'NotAllowedError' || file.size > SHARE_LIMIT_BYTES) return 'refused';
     // With the press known to be fresh, it is the file that is not allowed.
     return active === true ? 'refused' : 'press';

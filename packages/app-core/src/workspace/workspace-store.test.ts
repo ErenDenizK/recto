@@ -242,6 +242,24 @@ describe('workspace store: an opening given up', () => {
   });
 });
 
+describe('workspace store: an opening given up as its file is ready', () => {
+  it('adds nothing', async () => {
+    const before = model().workspace;
+    const given = new AbortController();
+    const report = await model().openFiles([await fixtureFile('simple-text.pdf')], {
+      signal: given.signal,
+      ready: () => {
+        given.abort();
+        return Promise.resolve();
+      },
+    });
+    expect(report.opened).toEqual([]);
+    expect(report.skipped.map(({ error }) => error.code)).toEqual(['aborted']);
+    expect(model().workspace).toBe(before);
+    expect(model().files).toEqual({});
+  });
+});
+
 describe("the viewer's document reader", () => {
   it('reads the active document, its page sizes and its CropBoxes', async () => {
     const reader = workspaceDocumentReader();

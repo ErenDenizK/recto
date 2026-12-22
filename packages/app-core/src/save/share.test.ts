@@ -7,6 +7,7 @@
 import type { DocumentId } from '@pdf-editor/document-model';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { runExclusive } from '../annotations/edit-runner';
 import { getEngineService } from '../engine';
 import { fixtureFile } from '../workspace/test-engine';
 import { resetWorkspace, workspaceStore } from '../workspace/workspace-store';
@@ -126,6 +127,56 @@ describe('what is handed over', () => {
     expect((await readyFile(id)).ok).toBe(true);
   });
 
+  it('is of the state that was read: one undone before that stays unsaved when done again', async () => {
+    const id = await open('simple-text.pdf');
+    turnFirstPage(id);
+    // The edit queue is busy, and the change is undone before the file is begun.
+    let go: () => void = () => undefined;
+    const busy = new Promise<void>((free) => {
+      go = free;
+    });
+    const making = readyFile(id, {
+      exclusive: async (task) => {
+        await busy;
+        return runExclusive(task);
+      },
+    });
+    model().undo();
+    go();
+    const made = await making;
+    if (!made.ok) throw new Error(made.code);
+    markShared(made.ready);
+    expect(isInFile(model().workspace, id)).toBe(true);
+    model().redo();
+    expect(isInFile(model().workspace, id)).toBe(false);
+    // Asked for again it is another file, with the change.
+    const again = await getEngineService().open((await ready(id)).file);
+    if (!again.ok) throw new Error(again.error.message);
+    expect(again.value.document.pages[0]?.rotation).toBe(90);
+    await getEngineService().close(again.value.id);
+  });
+
+  it('is made again when what was undone meanwhile is back by the time it is there', async () => {
+    const id = await open('simple-text.pdf');
+    turnFirstPage(id);
+    let rounds = 0;
+    const making = readyFile(id, {
+      exclusive: async (task) => {
+        rounds += 1;
+        if (rounds > 1) return runExclusive(task);
+        model().undo();
+        const built = await runExclusive(task);
+        model().redo();
+        return built;
+      },
+    });
+    const made = await making;
+    if (!made.ok) throw new Error(made.code);
+    expect(rounds).toBe(2);
+    markShared(made.ready);
+    expect(isInFile(model().workspace, id)).toBe(true);
+  });
+
   it('stops when it is let go, and a closed document has none', async () => {
     const id = await open('simple-text.pdf');
     turnFirstPage(id);
@@ -168,6 +219,11 @@ describe('the sheet', () => {
     expect(await shareFile(file(), nav(true, new DOMException('', 'AbortError')))).toBe(
       'cancelled',
     );
+  });
+
+  it('is refused while the browser holds another one open, which may never end', async () => {
+    const busy = nav(true, new DOMException('', 'InvalidStateError'));
+    expect(await shareFile(file(), busy)).toBe('refused');
   });
 
   it('wants a fresh press when the last one is too old', async () => {

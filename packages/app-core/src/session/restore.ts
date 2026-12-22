@@ -22,6 +22,10 @@
  *   otherwise bring back a page that cannot render), and the failed names are returned. What is
  *   left of the session (`remainder`) holds only the documents that may open on another try,
  *   never one that came back; one whose bytes are gone can never come back and is not kept.
+ * - **Beside open documents** (`join`, DSN-149): a session the person asks for while others are
+ *   open joins them, as opening its files would: each of its documents is there as it was left,
+ *   with its changes and without its undo steps. What is open is never replaced or changed: a
+ *   source both have keeps the edits it has now. Without it a restore never merges.
  * - A history that is not sound in some entry (a fault of ours) costs what is not: the redo steps,
  *   else the undo steps too, else only the documents that cannot be read by themselves
  *   (`readHistory`); the others come back. It is damaged only when nothing of it can be read.
@@ -39,7 +43,7 @@ import {
   type Workspace,
 } from '@pdf-editor/document-model';
 
-import { appliedEditIds, scheduleReconcile } from '../annotations/edit-runner';
+import { appliedEditIds, scheduleReconcile, whenIdle } from '../annotations/edit-runner';
 import { adoptFileFacts, captureState } from '../save/saved-marks';
 import { viewStore } from '../viewer/view-store';
 import { documentFingerprint, rememberPosition } from '../viewer/navigation';
@@ -138,9 +142,17 @@ export async function listSessions(
 
 /**
  * Why a restore brought nothing back: `not-empty` (documents are open: a restore never merges),
- * `damaged` (the manifest cannot be read), `nothing-loaded` (no document's sources opened).
+ * `damaged` (the manifest cannot be read), `nothing-loaded` (no document's sources opened),
+ * `aborted` (given up while they opened).
  */
-export type RestoreFailureCode = 'not-empty' | 'damaged' | 'nothing-loaded';
+export type RestoreFailureCode = 'not-empty' | 'damaged' | 'nothing-loaded' | 'aborted';
+
+export interface RestoreOptions {
+  /** Joins the open documents rather than wanting an empty workspace (see the module comment). */
+  readonly join?: boolean;
+  /** Aborted when the person gives it up: nothing comes back, and it is kept as it was. */
+  readonly signal?: AbortSignal;
+}
 
 export type RestoreOutcome =
   | {
@@ -156,14 +168,17 @@ export type RestoreOutcome =
        * some of them, still changed and with their history, so nothing is lost.
        */
       readonly replayFailed: readonly DocumentId[];
-      /** Those of `failed` whose password was not given: kept as they are for another try. */
-      readonly locked?: readonly string[];
+      /**
+       * The titles of `failed` without the documents whose password was not given, which are
+       * kept as they are for another try.
+       */
+      readonly lost?: readonly string[];
     }
   | {
       readonly ok: false;
       readonly code: RestoreFailureCode;
       readonly failed: readonly string[];
-      readonly locked?: readonly string[];
+      readonly lost?: readonly string[];
     };
 
 /**
@@ -173,6 +188,8 @@ export type RestoreOutcome =
 async function readSources(
   storage: SessionStorage,
   sources: readonly SourceFacts[],
+  /** Sources an open document has already: they need no reading, and others may copy them. */
+  held: ReadonlySet<SourceId>,
 ): Promise<{
   files: File[];
   ids: SourceId[];
@@ -184,7 +201,9 @@ async function readSources(
   const copies = new Map<SourceId, SourceId>();
   const failed = new Set<SourceId>();
   const readAs = new Map<SourceId, SourceId>();
+  for (const facts of sources) if (held.has(facts.id)) readAs.set(bytesOf(facts), facts.id);
   for (const facts of sources) {
+    if (held.has(facts.id)) continue;
     const first = readAs.get(bytesOf(facts));
     if (first !== undefined) {
       if (failed.has(first)) failed.add(facts.id);
@@ -322,6 +341,29 @@ function readHistory(kept: SerializedHistoryV1): { history: History; broken: Doc
   return { history, broken };
 }
 
+/**
+ * `ws` with the documents of `kept` beside its own, the last one of `kept` that was shown in view.
+ * A source both have, and the edits of it, stay as `ws` has them.
+ */
+function joined(ws: Workspace, kept: Workspace): Workspace {
+  const added = kept.documentOrder.filter((id) => ws.documents[id] === undefined);
+  const documents = { ...ws.documents };
+  for (const id of added) {
+    const doc = kept.documents[id];
+    if (doc !== undefined) documents[id] = doc;
+  }
+  return {
+    ...ws,
+    sources: { ...kept.sources, ...ws.sources },
+    documents,
+    documentOrder: [...added, ...ws.documentOrder],
+    engineEdits: [
+      ...ws.engineEdits,
+      ...kept.engineEdits.filter((edit) => ws.sources[edit.source] === undefined),
+    ],
+  };
+}
+
 /** Puts each document back on its page, and the active one in view. */
 function applyPlaces(ws: Workspace, manifest: SessionManifest): void {
   const state = captureState();
@@ -351,10 +393,10 @@ export async function restoreSession(
   storage: SessionStorage,
   manifest: SessionManifest,
   takeOver: (remainder: SessionManifest | undefined) => void,
+  { join = false, signal }: RestoreOptions = {},
 ): Promise<RestoreOutcome> {
-  if (workspaceStore.getState().workspace.documentOrder.length > 0) {
-    return { ok: false, code: 'not-empty', failed: [] };
-  }
+  const taken = () => !join && workspaceStore.getState().workspace.documentOrder.length > 0;
+  if (taken()) return { ok: false, code: 'not-empty', failed: [] };
   let history: History;
   let broken: string[];
   try {
@@ -371,35 +413,43 @@ export async function restoreSession(
   }
   const store = workspaceStore.getState();
   const outcome = await store.withLease(async (lease): Promise<RestoreOutcome> => {
+    const there = () => new Set(Object.keys(workspaceStore.getState().files) as SourceId[]);
     const read = await readSources(
       storage,
       manifest.sources.filter((s) => needed.has(s.id)),
+      there(),
     );
     // Bytes gone for good: the documents that show them can never come back.
     const missing = new Set(read.failed);
     const failed = read.failed;
     const unanswered = new Set<SourceId>();
     if (read.files.length > 0) {
-      const { loaded, skipped } = await store.loadSources(read.files, lease, {
+      const { skipped } = await store.loadSources(read.files, lease, {
         sourceIds: read.ids,
+        signal,
       });
-      const opened = new Set(loaded.map((l) => l.source.id));
-      for (const id of read.ids) if (!opened.has(id)) failed.add(id);
       for (const { file, error } of skipped) {
         const id = read.ids[read.files.indexOf(file)];
         if (id !== undefined && error.code === 'password-cancelled') unanswered.add(id);
       }
-      for (const [copy, id] of read.copies) {
-        if (opened.has(id)) store.shareSource(id, copy, lease);
-        else {
-          failed.add(copy);
-          if (unanswered.has(id)) unanswered.add(copy);
-        }
+    }
+    const opened = there();
+    for (const { id } of manifest.sources) {
+      if (needed.has(id) && !read.copies.has(id) && !opened.has(id)) failed.add(id);
+    }
+    for (const [copy, id] of read.copies) {
+      if (opened.has(id)) store.shareSource(id, copy, lease);
+      else {
+        failed.add(copy);
+        if (unanswered.has(id)) unanswered.add(copy);
       }
     }
+    // A mark being made lands on its own document before others come beside it.
+    if (join) await whenIdle();
+    if (signal?.aborted === true) return { ok: false, code: 'aborted', failed: [] };
     let restored = history;
     let dropped: string[] = [];
-    let locked: string[] = [];
+    let lost: string[] = [];
     let remainder: SessionManifest | undefined;
     if (failed.size > 0) {
       const result = withoutFailed(history.present.workspace, failed);
@@ -411,30 +461,37 @@ export async function restoreSession(
         return doc !== undefined && !documentSources(doc).some((s) => missing.has(s));
       });
       remainder = remainderOf(manifest, history, retry);
-      locked = retry.flatMap((id) => {
+      lost = result.droppedIds.flatMap((id) => {
         const doc = history.present.workspace.documents[id];
-        const waits = doc !== undefined && documentSources(doc).some((s) => unanswered.has(s));
-        return waits ? [doc.title] : [];
+        const waits =
+          doc !== undefined &&
+          retry.includes(id) &&
+          documentSources(doc).some((s) => unanswered.has(s));
+        return doc === undefined || waits ? [] : [doc.title];
       });
     }
-    const waiting = locked.length > 0 ? { locked } : {};
+    const all = [...broken, ...dropped];
+    const named = all.length > 0 ? { failed: all, lost: [...broken, ...lost] } : { failed: all };
     const ws = restored.present.workspace;
-    if (ws.documentOrder.length === 0)
-      return { ok: false, code: 'nothing-loaded', failed: [...broken, ...dropped], ...waiting };
+    if (ws.documentOrder.length === 0) return { ok: false, code: 'nothing-loaded', ...named };
     // A file opened while the sources loaded wins: a restore never merges.
-    if (workspaceStore.getState().workspace.documentOrder.length > 0) {
-      return { ok: false, code: 'not-empty', failed: [] };
-    }
+    if (taken()) return { ok: false, code: 'not-empty', failed: [] };
+    const beside = workspaceStore.getState().workspace.documentOrder.length > 0;
     takeOver(remainder);
-    workspaceStore.getState().replaceHistory(restored);
+    if (beside) {
+      // As opening does (DSN-137): no undo step of any document, those of the others stay theirs.
+      store.focusDocument(null);
+      const names = ws.documentOrder.flatMap((id) => ws.documents[id]?.title ?? []);
+      store.applyOperation((open) => joined(open, ws), { kind: 'open', names });
+      store.focusDocument(ws.activeDocument ?? ws.documentOrder[0] ?? null);
+    } else workspaceStore.getState().replaceHistory(restored);
     applyPlaces(ws, manifest);
     return {
       ok: true,
       restored: ws.documentOrder,
-      failed: [...broken, ...dropped],
-      withHistory: failed.size === 0 && restored.past.length > 0,
+      ...named,
+      withHistory: !beside && failed.size === 0 && restored.past.length > 0,
       replayFailed: [],
-      ...waiting,
     };
   });
   // The restored edits, on the sources just reopened: the runner follows the history from here.
