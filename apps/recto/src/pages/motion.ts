@@ -12,6 +12,10 @@
  *   each other. Several go together. A copy whose page stays fades back into it.
  * - **Come.** A page from elsewhere (an undone delete, an insert) is turned in the reverse way, as
  *   the others make room. A copy fades in and slides to its place from the page it copies.
+ * - **Wrap.** A page that goes over to another row goes on along its own, out at the end, and comes
+ *   in from the other end of the next, as words do when a line is set anew: the rows are one long
+ *   strip, on which the pages keep their order, so none crosses another (DSN-151). A page taken
+ *   past the others, as when a reorder is undone, goes straight to its place under them.
  * - **Lift and land.** A dragged page lifts from its place into the preview under the pointer,
  *   and on the drop (or a cancel) the page comes down from the preview into its cell.
  *
@@ -239,6 +243,80 @@ export function comeIn(id: string, cell: HTMLElement, sheet: HTMLElement, starte
   void turnLeaf(id, sheet, 0, started).finished.then(end, end);
 }
 
+/** The still copies now going out at the end of a row, by page. */
+const wraps = new Map<string, HTMLElement>();
+
+/**
+ * Another document's page (`cell`), the same as one just taken off (`gone`), shows that one's
+ * picture until its own is drawn: it is simply there, with no white between.
+ */
+export function keepPicture(cell: HTMLElement, gone: HTMLElement): void {
+  const from = gone.querySelector('canvas');
+  const to = cell.querySelector('canvas');
+  if (!from || !to || from.width === 0) return;
+  to.width = from.width;
+  to.height = from.height;
+  to.getContext('2d')?.drawImage(from, 0, 0);
+  to.dataset.state = 'preview';
+}
+
+/** Where an element's transform draws it now. */
+function drawnAt(el: HTMLElement): { x: number; y: number } {
+  const { e, f } = new DOMMatrixReadOnly(getComputedStyle(el).transform);
+  return { x: e, y: f };
+}
+
+/**
+ * A page whose place `home` (table px) is now in another row: a still copy goes on from where the
+ * page is drawn, `by` px (left when negative), out at the grid's edge, while the cell comes in from
+ * the other edge, in step with the pages beside it. A page sent back on the way comes back from
+ * where that copy is. `scroll` is the grid's, before and now. Returns the copy.
+ */
+export function wrap(
+  id: string,
+  cell: HTMLElement,
+  home: { readonly x: number; readonly y: number },
+  by: number,
+  width: number,
+  scroll: { readonly was: number; readonly now: number },
+  layer: HTMLElement,
+): HTMLElement | undefined {
+  if (reducedMotion()) return undefined;
+  const at = drawnAt(cell);
+  const own = cell.offsetWidth;
+  const last = wraps.get(id);
+  const back = last && drawnAt(last);
+  last?.remove();
+  const { copy, end } = still(cell, { x: at.x, y: at.y - scroll.was }, layer);
+  wraps.set(id, copy);
+  copy.getBoundingClientRect();
+  copy.style.removeProperty('transition');
+  const out = by < 0 ? Math.min(at.x + by, -own) : Math.max(at.x + by, width);
+  copy.style.transform = `translate(${out}px, ${at.y - scroll.was}px)`;
+  const from =
+    back && Math.abs(back.y + scroll.now - home.y) < 1
+      ? back.x
+      : by < 0
+        ? Math.max(home.x - by, width)
+        : Math.min(home.x - by, -own);
+  slideFrom(cell, from - home.x, 0);
+  const done = () => {
+    end();
+    if (wraps.get(id) === copy) wraps.delete(id);
+  };
+  void Promise.all(copy.getAnimations().map((a) => a.finished)).then(done, done);
+  return copy;
+}
+
+/** A page taken past the others (a reorder undone) goes to its place under them. */
+export function passUnder(cell: HTMLElement): void {
+  const moves = cell.getAnimations();
+  if (moves.length === 0) return;
+  cell.style.zIndex = '-1';
+  const end = () => cell.style.removeProperty('z-index');
+  void Promise.all(moves.map((a) => a.finished)).then(end, end);
+}
+
 /** Holds a cell just sent to a new place until the `count` leaves turning now are out of its way. */
 export function waitForLeaves(cell: HTMLElement, count: number): void {
   const delay = count > 1 ? LEAF.closeSeveral : LEAF.close;
@@ -246,6 +324,37 @@ export function waitForLeaves(cell: HTMLElement, count: number): void {
     if (move instanceof CSSTransition && !Number(move.currentTime))
       move.effect?.updateTiming({ delay });
   }
+}
+
+/** A still copy of a cell, its pixels too, standing at `at` in `layer`; `end` takes it away. */
+function still(
+  cell: HTMLElement,
+  at: { readonly x: number; readonly y: number },
+  layer: HTMLElement,
+): { copy: HTMLElement; end: () => void } {
+  const copy = cell.cloneNode(true) as HTMLElement;
+  quiet(copy);
+  copy.inert = true;
+  copy.style.pointerEvents = 'none';
+  copy.style.transition = 'none';
+  copy.style.transform = `translate(${at.x}px, ${at.y}px)`;
+  const pixels = copyPixels(cell.querySelector('canvas'));
+  const blank = copy.querySelector('canvas');
+  let unregister: (() => void) | undefined;
+  if (pixels && blank) {
+    pixels.className = blank.className;
+    blank.replaceWith(pixels);
+    unregister = registerCanvas(pixels, 'page');
+    notePainted(pixels);
+  }
+  layer.append(copy);
+  return {
+    copy,
+    end: () => {
+      unregister?.();
+      copy.remove();
+    },
+  };
 }
 
 /**
@@ -261,26 +370,7 @@ export function leave(
   started: Started,
 ): void {
   if (into === null && reducedMotion()) return;
-  const copy = gone.cloneNode(true) as HTMLElement;
-  quiet(copy);
-  copy.inert = true;
-  copy.style.pointerEvents = 'none';
-  copy.style.transition = 'none';
-  copy.style.transform = `translate(${at.x}px, ${at.y}px)`;
-  const pixels = copyPixels(gone.querySelector('canvas'));
-  const blank = copy.querySelector('canvas');
-  let unregister: (() => void) | undefined;
-  if (pixels && blank) {
-    pixels.className = blank.className;
-    blank.replaceWith(pixels);
-    unregister = registerCanvas(pixels, 'page');
-    notePainted(pixels);
-  }
-  layer.append(copy);
-  const end = () => {
-    unregister?.();
-    copy.remove();
-  };
+  const { copy, end } = still(gone, at, layer);
   const sheet = copy.querySelector<HTMLElement>(`.${styles.sheet}`);
   if (into === null && sheet) {
     copy.removeAttribute('aria-selected');

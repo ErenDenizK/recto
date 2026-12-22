@@ -114,7 +114,9 @@ export function Thumb({ sourceId, index, rotation, bucket, priority }: ThumbProp
         was[0] === sourceId && Number(was[1]) === index && canvas.width > 0
           ? turnPixels(canvas, rotation - Number(was[2]))
           : false;
-      if (!turned) {
+      // Or it came with its picture: the page it was extracted from (`keepPicture`).
+      const kept = shown.current === '' && canvas.dataset.state === 'preview';
+      if (!turned && !kept) {
         canvas.width = 0;
         canvas.height = 0;
         canvas.dataset.state = 'placeholder';
