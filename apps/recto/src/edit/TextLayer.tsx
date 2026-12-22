@@ -16,6 +16,8 @@
  *   geometry; the text itself is the engine's dry run of the edit (`renderParagraphPreview`),
  *   drawn over the paragraph as it arrives, so it is the document's own font, size and colour,
  *   exactly what will be written. One dry run is in flight at a time; the latest text wins.
+ *   The caret, the selection and the box are those of the text drawn, so they never run ahead
+ *   of the letters: all move in the frame that brings the new text.
  *   Escape and the focus leaving commit once the preview shows the text as typed (at most
  *   `SETTLE_MAX_MS` later), so a question the commit asks (the text runs into what is below)
  *   stands beside what was typed, never beside the page's old text or an older dry run (lane
@@ -339,12 +341,23 @@ function ParagraphEditor({
   readonly toUser: ToUser;
 }) {
   const { session, settling, busy, source, index, pageIndex } = editor;
-  const { block, lines, state: model } = session;
+  const { block } = session;
   const field = useRef<HTMLTextAreaElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const composing = useRef(false);
   const dragging = useRef<number | null>(null);
-  const [clip, setClip] = useState<Rect | null>(null);
+  /** The text on the page: the session it is of, and where its preview lies (null: the page's). */
+  const [drawing, setDrawing] = useState<{
+    readonly session: ParagraphSession;
+    readonly clip: Rect | null;
+  }>({ session, clip: null });
+  // The caret or the selection moved in the text drawn: it moves at once, and from there it goes
+  // on when the next letter comes.
+  if (drawing.session !== session && drawing.session.laid === session.laid) {
+    setDrawing({ session, clip: drawing.clip });
+  }
+  const { clip } = drawing;
+  const { lines, state: model } = drawing.session;
   const view = useRef({ frame, dpr });
   useLayoutEffect(() => {
     view.current = { frame, dpr };
@@ -430,15 +443,17 @@ function ParagraphEditor({
       for (;;) {
         const open = editStore.getState().editor;
         if (open?.kind !== 'paragraph' || open.settling) break;
-        const laid = open.session.laid;
+        const next = open.session;
+        const { laid } = next;
         if (laid.edit === null) {
-          setClip(null);
+          setDrawing({ session: next, clip: null });
           drawn.current = laid;
           break;
         }
         if (drawn.current === laid) break;
-        const draft = paragraphDraft(open.session);
+        const draft = paragraphDraft(next);
         if (!draft) {
+          setDrawing(({ clip }) => ({ session: next, clip }));
           drawn.current = laid;
           break;
         }
@@ -458,12 +473,13 @@ function ParagraphEditor({
             el.getContext('2d')?.drawImage(preview.bitmap, 0, 0);
             // Laid in the same frame: left to React's own, a frame showed it stretched to the
             // box of the text before it.
-            flushSync(() => setClip(preview.clip));
+            flushSync(() => setDrawing({ session: next, clip: preview.clip }));
           }
           preview.bitmap.close();
         } catch {
           // A refused dry run (a character no font has): the verdict says why; the last
-          // preview stays.
+          // preview stays, and the caret goes on.
+          setDrawing(({ clip }) => ({ session: next, clip }));
         }
         drawn.current = laid;
       }
@@ -475,6 +491,24 @@ function ParagraphEditor({
       }
     }
   };
+  // Opened: a key's dry run made once and dropped, so that the first key typed finds the engine
+  // and the layout ready rather than starting them (it took twice as long as the next).
+  useEffect(() => {
+    const { frame: f, dpr: ratio } = view.current;
+    const letter = session.state.text.trimStart().charAt(0);
+    const typed = paragraphDraft(
+      updateParagraph(session, replaceRange(session.state, { start: 0, end: 0 }, letter)),
+    );
+    if (!typed) return;
+    void getEngineService()
+      .renderParagraphPreview(source, index, typed, f.scale * ratio)
+      .then(
+        ({ bitmap }) => bitmap.close(),
+        () => undefined,
+      );
+    // Once per editor, as it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const laid = session.laid;
   const scale = frame.scale * dpr;
   const drawnAt = useRef(scale);
@@ -500,7 +534,7 @@ function ParagraphEditor({
   }, [look]);
 
   const offsetAt = (clientX: number, clientY: number) =>
-    offsetAtPoint(lines, toTextSpace(block, toUser(clientX, clientY)));
+    offsetAtPoint(session.lines, toTextSpace(block, toUser(clientX, clientY)));
 
   const onInput = () => {
     const el = field.current;

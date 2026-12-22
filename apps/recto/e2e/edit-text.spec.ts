@@ -426,6 +426,57 @@ test('a dictionary entry keeps to its column in every frame typed, drawn pixel o
   }
 });
 
+test('the caret and the box move with the letters, never ahead of them', async ({ page }) => {
+  await openFixture(page);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('button', { name: /^Edit text: Test fixtures are small/ }).click();
+  await expect(page.locator('[data-edit-field]')).toBeFocused({ timeout: 20_000 });
+  await page.keyboard.press('Control+End');
+
+  await page.evaluate(() => {
+    const w = window as unknown as { __alone: string[]; __drawn: number };
+    w.__alone = [];
+    w.__drawn = 0;
+    const read = () => {
+      const caret = document.querySelector('[data-edit-caret]');
+      const box = document.querySelector<HTMLElement>('[data-edit-editor]');
+      return `${caret?.getAttribute('x1')} ${caret?.getAttribute('y1')} ${box?.style.cssText}`;
+    };
+    let was = read();
+    const preview = document.querySelector('[data-edit-preview]');
+    // One call holds all that a task changed: what moved without a new bitmap moved alone.
+    new MutationObserver((changes) => {
+      const drew = changes.some((c) => c.target === preview && c.attributeName === 'width');
+      if (drew) w.__drawn += 1;
+      // Committed: the caret goes, and the page itself shows the text.
+      if (!document.querySelector('[data-edit-editor]:not([data-settling])')) return;
+      const now = read();
+      if (now !== was && !drew) w.__alone.push(`${was} -> ${now}`);
+      was = now;
+    }).observe(document.querySelector('[data-edit-layer]') as Element, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+    });
+  });
+  // Faster than any dry run, over the end of the line and back to where it fits.
+  const over = ' and over the end of the line it stands on';
+  await page.keyboard.type(` typed${over}`);
+  for (const _ of over) await page.keyboard.press('Backspace');
+  // Leaving waits for the last letter to be drawn.
+  await page.keyboard.press('Escape');
+  await committed(page);
+  const { alone, drawn } = await page.evaluate(() => {
+    const w = window as unknown as { __alone: string[]; __drawn: number };
+    return { alone: w.__alone, drawn: w.__drawn };
+  });
+  expect(drawn).toBeGreaterThan(0);
+  expect(alone).toEqual([]);
+  await expect(
+    page.getByRole('button', { name: /^Edit text: Test fixtures are small/ }),
+  ).toBeVisible();
+});
+
 test('a press right after redo opens the paragraph, as redone, at once', async ({ page }) => {
   await openFixture(page);
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
