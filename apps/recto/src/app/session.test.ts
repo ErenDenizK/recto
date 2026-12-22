@@ -2,9 +2,10 @@
 // know: changes not shown again, documents not brought back, work from a newer build, unreadable
 // work (DSN-110).
 import type { SessionList, SessionRestoreOutcome } from '@pdf-editor/app-core/session';
+import type { DocumentId } from '@pdf-editor/app-core/workspace';
 import { expect, test } from 'vitest';
 
-import { restoreKept } from './session';
+import { bringBack, restoreKept, waitingWork } from './session';
 
 const kept = (tabId: string) => ({ tabId, savedAt: 1, previous: false, documents: [] });
 
@@ -41,6 +42,41 @@ test('names the documents that could not be brought back', async () => {
     name: 'Report, Notes',
     lost: ['Report', 'Notes'],
   });
+});
+
+test('one that waits for its password is no loss, also beside a lost one of its name', async () => {
+  const outcome = { ok: false, code: 'nothing-loaded', failed: ['Report', 'Report'] } as const;
+  const list = { sessions: [kept('a')], damaged: [], newer: [] };
+  expect(await restoreKept(fake(list, { ...outcome, lost: ['Report'] }).session)).toMatchObject({
+    lost: ['Report'],
+  });
+  expect(await restoreKept(fake(list, { ...outcome, lost: [] }).session)).toMatchObject({
+    lost: [],
+  });
+});
+
+test('every kept session with changes waits, however many, and is asked for itself', async () => {
+  const doc = (title: string, changed: boolean) => ({
+    id: title as DocumentId,
+    title,
+    pages: 1,
+    changed,
+  });
+  const { session, restored } = fake({
+    sessions: [
+      { ...kept('a'), documents: [doc('Read', false)] },
+      { ...kept('b'), documents: [doc('Report', true), doc('Plain', false)] },
+      { ...kept('c'), documents: [doc('Notes', true)] },
+    ],
+    damaged: [],
+    newer: [],
+  });
+  const work = await waitingWork(session);
+  expect(work).toEqual({ tabIds: ['b', 'c'], names: ['Report', 'Notes'] });
+  if (work === undefined) return;
+  await bringBack(session, work, new AbortController().signal);
+  expect(restored).toEqual(['b', 'c']);
+  expect(await waitingWork(fake({ sessions: [], damaged: [], newer: [] }).session)).toBeUndefined();
 });
 
 test('work from a newer build is said, unreadable work offered to discard', async () => {

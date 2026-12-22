@@ -22,7 +22,6 @@ import {
   loadRecents,
   pickPdfFiles,
   recentsStore,
-  removeRecent,
   reopenRecent,
 } from '@pdf-editor/app-core/files';
 import { isInFile, savedStore, watchSavedMarks } from '@pdf-editor/app-core/save';
@@ -42,13 +41,13 @@ import { flushSync } from 'react-dom';
 import { takeCover } from '../app/cover';
 import { type HomeFile, homeFiles, isSample } from '../app/home-files';
 import { useTheme, useWindowSize } from '../app/screen';
-import { appSession, launch } from '../app/session';
+import { appSession, bringBack, launch, type WaitingWork, waitingWork } from '../app/session';
 import { Sky } from '../design/ground';
 import { IconMore, IconSearch } from '../design/icons';
 import { LOOKS, SKY } from '../design/sky/looks';
 import { fetchEngineWhenIdle } from '../engine/boot';
 import { m } from '../i18n';
-import { type OpenFailure, openFiles, openTheSample } from '../reader/open';
+import { openFiles, openTheSample } from '../reader/open';
 import { useStore } from '../reader/use-store';
 import { useBack } from './back';
 import { BAR, Bar, barRest, type Form } from './bar/Bar';
@@ -65,6 +64,7 @@ import {
   passwordForm,
   type Remedy,
   shareForm,
+  waitingForm,
 } from './bar/trays';
 import { Home, type Pending } from './home/Home';
 import { IconDocuments, IconKeep, IconShare } from './icons';
@@ -119,6 +119,12 @@ export function Pocket() {
   // Until the launch has looked for kept work and the recent files are read, only the sky shows.
   const [launching, setLaunching] = useState(true);
   const [notice, setNotice] = useState<Notice | undefined>(undefined);
+  /** Changed work that waits for its password, until it is opened or closed (DSN-149). */
+  const [kept, setKept] = useState<WaitingWork | undefined>(undefined);
+  /** The device is full, and where that was closed last. */
+  const [full, setFull] = useState(false);
+  const [fullClosed, setFullClosed] = useState<string | undefined>(undefined);
+  if (!full && fullClosed !== undefined) setFullClosed(undefined);
   const [again, setAgain] = useState<HomeFile | undefined>(undefined);
   const [panel, setPanel] = useState<Panel>(undefined);
   const [folded, setFolded] = useState(false);
@@ -197,13 +203,18 @@ export function Pocket() {
     return () => window.clearTimeout(timer);
   }, [aim]);
 
-  useLaunch(setLaunching, setNotice);
+  useLaunch(setLaunching, setNotice, setKept, setFull);
 
   // --- Opening ---------------------------------------------------------------------------------
   /** Gives up the opening that runs. */
   const [running, setRunning] = useState<AbortController | undefined>(undefined);
+  /** What was on screen as it began; it is again when it is given up. */
+  const [from, setFrom] = useState<DocumentId | undefined>(undefined);
   const giveUp = () => {
     running?.abort();
+    // Open by now, but not on screen: it waits on the home page with the others.
+    const { workspace, focusDocument } = workspaceStore.getState();
+    if (workspace.activeDocument !== from) focusDocument(from ?? null);
     setOpened(undefined);
     setPending(undefined);
   };
@@ -211,6 +222,7 @@ export function Pocket() {
     running?.abort();
     const own = new AbortController();
     setRunning(own);
+    setFrom(workspaceStore.getState().workspace.activeDocument);
     setOpened(undefined);
     setNotice(undefined);
     setAgain(undefined);
@@ -221,17 +233,25 @@ export function Pocket() {
   };
   // It ends when the document it opened is there, which may be the one on screen already, or now
   // when there is none: a failure, a password not given.
-  const settle = (signal: AbortSignal, failure: OpenFailure | undefined) => {
+  const settle = (signal: AbortSignal, failure: Notice | undefined) => {
     if (signal.aborted) return;
     setNotice(failure);
     const id = workspaceStore.getState().workspace.activeDocument;
     if (failure !== undefined || id === undefined) setPending(undefined);
     else setOpened(id);
   };
-  const openChosen = async (chosen: readonly File[], control: Pending) => {
+  const openChosen = async (chosen: readonly File[], control: Pending, replaces?: string) => {
     if (chosen.length === 0) return;
     const signal = press(control);
-    settle(signal, await openFiles(chosen, signal));
+    settle(signal, await openFiles(chosen, signal, replaces));
+  };
+  const openKept = async (work: WaitingWork) => {
+    const signal = press('open');
+    setKept(undefined);
+    const session = await appSession();
+    const said = await bringBack(session, work, signal);
+    setKept(await waitingWork(session));
+    settle(signal, said);
   };
   // While a file is being chosen the engine starts, so its first page does not wait for that; it
   // never starts before (its worker is large, `engine/boot.ts`).
@@ -261,13 +281,10 @@ export function Pocket() {
   };
   const chooseAgain = (file: HomeFile) => {
     getEngineService().prewarm();
-    void pickPdfFiles(m.reader_file_type()).then(async (chosen) => {
-      await openChosen(chosen, { file: file.id });
-      // The file has changed since: it is one file, and one sheet.
-      const { entry } = file;
-      if (entry && chosen.some(({ name, size }) => name === entry.name && size !== entry.size)) {
-        await removeRecent(entry.id);
-      }
+    void pickPdfFiles(m.reader_file_type()).then((chosen) => {
+      // The file may have changed since: once it is open it is one file, and one sheet.
+      const same = chosen.length === 1 && chosen[0]?.name === file.entry?.name;
+      return openChosen(chosen, { file: file.id }, same ? file.entry?.id : undefined);
     });
   };
   /** Answers whether it is being opened: not while another is, or one is being left. */
@@ -373,12 +390,24 @@ export function Pocket() {
 
   // --- What is open, innermost last, and what the bar is ----------------------------------------
   const sharing = shareForm(share, doc?.title ?? '', slowly);
+  // A full device is said for as long as a change is only in memory: a press on its remedy does
+  // not settle it, and closed it comes back with the next screen. With nothing at stake, once.
+  const atStake = ws.documentOrder.some((id) => !isInFile(ws, id, marks));
+  const place = readingId ?? 'home';
+  const fullShown =
+    full &&
+    !launching &&
+    pending === undefined &&
+    (atStake ? fullClosed !== place : fullClosed === undefined);
+  const keptShown = kept !== undefined && !launching && !fullShown && pending === undefined;
   const open = (
     [
       reading && 'document',
       panel !== undefined && 'panel',
       panel === 'forget' && 'forget',
       again !== undefined && 'again',
+      keptShown && 'kept',
+      fullShown && 'full',
       sharing !== undefined && share.now?.kind !== 'saved' && 'share',
       notice !== undefined && 'notice',
       pending !== undefined && 'opening',
@@ -390,6 +419,8 @@ export function Pocket() {
     else if (name === 'panel') setPanel(undefined);
     else if (name === 'forget') setPanel('more');
     else if (name === 'again') setAgain(undefined);
+    else if (name === 'kept') setKept(undefined);
+    else if (name === 'full') setFullClosed(place);
     else if (name === 'notice') setNotice(undefined);
     else if (name === 'opening') giveUp();
     else if (name === 'share') share.close();
@@ -444,7 +475,8 @@ export function Pocket() {
               ? m.pocket_share()
               : m.pocket_share_save(),
         run: () => {
-          setNotice(undefined);
+          // Once nothing is at stake there is no more to say here.
+          setFullClosed('said');
           if (at === undefined) share.press();
           else openFile(at);
         },
@@ -485,6 +517,17 @@ export function Pocket() {
     if (pending !== undefined && slow === 'long') return longForm(giveUp);
     if (waiting && slow !== undefined) return openingForm();
     if (launching) return undefined;
+    if (fullShown) {
+      const said: Notice = { kind: 'session-full', changed: atStake };
+      return noticeForm(said, remedy(said), () => setFullClosed(place));
+    }
+    if (keptShown) {
+      return waitingForm(
+        kept.names,
+        () => void openKept(kept),
+        () => setKept(undefined),
+      );
+    }
     if (panel === 'forget') return forgetForm(forget, () => setPanel('more'));
     if (panel === 'more') {
       return {
@@ -671,6 +714,8 @@ export function Pocket() {
 function useLaunch(
   setLaunching: (launching: boolean) => void,
   setNotice: (notice: Notice) => void,
+  setKept: (work: WaitingWork | undefined) => void,
+  setFull: (full: boolean) => void,
 ): void {
   useEffect(() => {
     const recents = loadRecents();
@@ -678,22 +723,24 @@ function useLaunch(
     const unwatch = watchSavedMarks();
     let live = true;
     let stopFull: (() => void) | undefined;
-    void Promise.all([launch(), recents]).then(([said]) => {
+    const waiting = launch().then(async (said) => ({
+      said,
+      work: await waitingWork(await appSession()),
+    }));
+    void Promise.all([waiting, recents]).then(([{ said, work }]) => {
       if (!live) return;
       setLaunching(false);
-      // A password not given is no loss: the file waits on the home page.
+      setKept(work);
+      // A password not given is no loss: the file waits on the home page, and changes of it are
+      // said by themselves.
       if (said?.kind === 'session-failed' && said.lost.length === 0) return;
       if (said !== undefined) setNotice(said);
     });
     void appSession().then((session) => {
       if (!live) return;
-      stopFull = session.status.subscribe((now, was) => {
-        if (now.writeFailed === 'quota' && was.writeFailed !== 'quota') {
-          const { workspace } = workspaceStore.getState();
-          const changed = workspace.documentOrder.some((id) => !isInFile(workspace, id));
-          setNotice({ kind: 'session-full', changed });
-        }
-      });
+      const look = () => setFull(session.status.getState().writeFailed === 'quota');
+      look();
+      stopFull = session.status.subscribe(look);
     });
     const service = getEngineService();
     service.setPasswordPrompt(requestPassword);
@@ -703,7 +750,7 @@ function useLaunch(
       unwatch();
       service.setPasswordPrompt(undefined);
     };
-  }, [setLaunching, setNotice]);
+  }, [setLaunching, setNotice, setKept, setFull]);
 }
 
 /** The sky, one still picture of the browser's own; the phone's status bar takes its colour. */

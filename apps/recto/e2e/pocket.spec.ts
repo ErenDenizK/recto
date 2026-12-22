@@ -13,20 +13,26 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { sampleIsIssueSeven } from './issue-seven';
 import {
+  addBox,
   bar,
   broken,
   button,
   finger,
   FIXTURES,
+  forgetSession,
   form,
+  goSmall,
   keptAt,
+  keptCount,
   keyboard,
   noPicker,
   ON_PHONE,
   onPage,
   openChangedSample,
   openFixture,
+  openLarge,
   openSample,
+  passwordForm,
   PHONE,
   reader,
   still,
@@ -671,20 +677,111 @@ test('a locked file whose password is not given at the start waits on the home p
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
+test('changed work whose password was not given is offered until it is opened', async ({
+  page,
+}) => {
+  page.on('dialog', (dialog) => void dialog.accept());
+  await openLarge(page, 'encrypted-aes-256.pdf', undefined, 'user');
+  await addBox(page, 'kept');
+  await goSmall(page);
+  const password = page.getByLabel('Password', { exact: true });
+  await password.waitFor();
+  await button(page, 'Cancel').tap();
+  // Said at once, and closed for now.
+  await form(page, 'waiting').waitFor();
+  await still(page);
+  expect(await broken(page)).toEqual([]);
+  await expect(bar(page)).toContainText('encrypted-aes-256');
+  await button(page, 'Close').tap();
+  await form(page, 'home').waitFor();
+  await openFixture(page, 'simple-text.pdf');
+  await form(page, 'reading').waitFor();
+  const before = await keptAt(page);
+  await reader(page).evaluate((el) => el.scrollBy(0, 1200));
+  await expect.poll(() => keptAt(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(before);
+  await expect.poll(() => keptCount(page), { timeout: 10_000 }).toBe(2);
+  // Another document has the newest session now. The changed one is still offered.
+  await page.reload();
+  await form(page, 'waiting').waitFor();
+  await expect(password).toHaveCount(0);
+  await still(page);
+  await button(page, 'Open').tap();
+  await password.fill('user');
+  await passwordForm(page).getByRole('button', { name: 'Open' }).tap();
+  await expect(page.locator('header')).toContainText('encrypted-aes-256');
+  await expect(page.locator('header')).toContainText('Not saved');
+  await form(page, 'reading').waitFor();
+  // Both are there, in one session from here on.
+  await page.goBack();
+  await form(page, 'home').waitFor();
+  await expect(page.locator('[data-sheet]')).toHaveCount(2);
+  await expect.poll(() => keptCount(page), { timeout: 10_000 }).toBe(1);
+});
+
+test('an opening given up as its document comes leaves what was there', async ({ page }) => {
+  // The list of recent files is written after the document is there: here it never says it is done.
+  await page.addInitScript(() => {
+    const begin = Reflect.get(IDBDatabase.prototype, 'transaction') as (
+      ...args: unknown[]
+    ) => IDBTransaction;
+    Object.assign(IDBDatabase.prototype, {
+      transaction(this: IDBDatabase, ...args: unknown[]): IDBTransaction {
+        const tx = begin.apply(this, args);
+        if (this.name.includes('recents') && args[1] === 'readwrite') {
+          tx.addEventListener('complete', (event) => event.stopImmediatePropagation());
+        }
+        return tx;
+      },
+    });
+  });
+  await page.goto('./');
+  await openFixture(page, 'simple-text.pdf');
+  // The document is there, and its opening has not ended.
+  await expect.poll(() => keptCount(page), { timeout: 10_000 }).toBe(1);
+  await page.goBack();
+  await form(page, 'home').waitFor();
+  await still(page);
+  await expect(page.locator('[data-pocket]')).toHaveAttribute('data-pocket', 'home');
+  await expect(reader(page)).toHaveCount(0);
+});
+
+test('a file chosen again whose opening is given up keeps its place', async ({ page }) => {
+  await page.goto('./');
+  await openFixture(page, 'encrypted-aes-256.pdf');
+  await page.getByLabel('Password', { exact: true }).fill('user');
+  await button(page, 'Open').tap();
+  await form(page, 'reading').waitFor();
+  await expect.poll(() => keptAt(page), { timeout: 10_000 }).toBeGreaterThan(0);
+  await forgetSession(page);
+  await page.goto('./');
+  await page.locator('[data-sheet]').first().tap();
+  await form(page, 'again').waitFor();
+  await still(page);
+  const chooser = page.waitForEvent('filechooser');
+  await button(page, 'Choose file').tap();
+  // The file has changed since, and its password is not given.
+  const { readFileSync } = await import('node:fs');
+  const bytes = readFileSync(`${FIXTURES}encrypted-aes-256.pdf`);
+  await (await chooser).setFiles({
+    name: 'encrypted-aes-256.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.concat([bytes, Buffer.from('\n')]),
+  });
+  await page.getByLabel('Password', { exact: true }).waitFor();
+  await button(page, 'Cancel').tap();
+  await form(page, 'home').waitFor();
+  await still(page);
+  await expect(page.locator('[data-sheet]')).toHaveCount(1);
+  await expect(page.locator('[data-sheet]')).toContainText('encrypted-aes-256');
+});
+
 test('a file from an earlier visit is chosen again', async ({ page }) => {
   await page.goto('./');
   await openFixture(page, 'simple-text.pdf');
   await form(page, 'reading').waitFor();
   await expect.poll(() => keptAt(page), { timeout: 10_000 }).toBeGreaterThan(0);
   // The kept session is gone (the phone cleared it) and the list of files is not.
-  await page.goto('./sample/cover-en.webp');
-  await page.evaluate(
-    () =>
-      new Promise((done) => {
-        const gone = indexedDB.deleteDatabase('recto2:session:v1');
-        gone.onsuccess = gone.onerror = done;
-      }),
-  );
+  await forgetSession(page);
   await page.goto('./');
   await page.locator('[data-sheet]').first().tap();
   await form(page, 'again').waitFor();

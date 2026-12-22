@@ -7,6 +7,9 @@
  * - A press grows old while a file is made. Then the bar offers the ready file for a second one.
  * - What is asked before: a file with a password whose changes go out without it.
  * - Closing the sheet is no error and says nothing. A file the sheet does not take can be saved.
+ * - The bar never waits for the sheet's answer, which some browsers never give: Share can be
+ *   pressed again, and if the browser holds a sheet to be open still, the file can be saved.
+ * - Once handed over, the file made for it is let go: a phone has little memory to keep it in.
  */
 import {
   canShareFiles,
@@ -98,6 +101,7 @@ export function useShare(id: DocumentId | undefined, changed: boolean): Share {
       return;
     }
     markShared(ready);
+    dropReadyFile();
     setNow({ kind: 'saved' });
   };
   const send = async (ready: ReadyFile, second: boolean) => {
@@ -106,10 +110,18 @@ export function useShare(id: DocumentId | undefined, changed: boolean): Share {
       return;
     }
     const own = (run.current += 1);
+    setNow(undefined);
     const outcome = await shareFile(ready);
     // Sent is sent, whatever is on the screen by now.
     if (outcome === 'shared') markShared(ready);
-    if (run.current !== own) return;
+    if (run.current !== own) {
+      // Pressed twice: what the second one was refused for is over, the sheet was there.
+      if (outcome === 'shared' || outcome === 'cancelled') {
+        setNow((was) => (was?.kind === 'refused' && was.ready === ready ? undefined : was));
+      }
+      return;
+    }
+    if (outcome === 'shared') dropReadyFile();
     if (outcome === 'press' && !second) setNow({ kind: 'ready', ready });
     else if (outcome === 'press' || outcome === 'refused') setNow({ kind: 'refused', ready });
     else setNow(undefined);

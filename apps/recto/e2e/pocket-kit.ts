@@ -3,6 +3,8 @@
  * protocol, the bar's forms, and one set of rules every state keeps. No test waits on a page's
  * pixels, only on where things are.
  */
+import { readFileSync } from 'node:fs';
+
 import { type CDPSession, expect, type Page } from '@playwright/test';
 
 import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
@@ -34,6 +36,8 @@ export const reader = (page: Page) => page.locator('[data-reader-viewport]');
 export const bar = (page: Page) => page.locator('[data-pocket-bar]');
 export const form = (page: Page, name: string) =>
   page.locator(`[data-form="${name}"]:not([inert])`);
+/** The form that asks for a password, whichever file it is of. */
+export const passwordForm = (page: Page) => page.locator('[data-form^="password-"]:not([inert])');
 export const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name });
 export const onPage = (page: Page, index: number) =>
   expect(reader(page)).toHaveAttribute('data-current-page', String(index));
@@ -107,8 +111,13 @@ export async function keyboard(page: Page, height: number): Promise<void> {
   }, height);
 }
 
-/** When the documents were last written to this device; 0 while nothing is kept. */
-export function keptAt(page: Page): Promise<number> {
+interface Manifest {
+  readonly savedAt: number;
+  readonly history: { readonly edits: readonly unknown[] };
+}
+
+/** The sessions kept on this device. */
+function keptManifests(page: Page): Promise<Manifest[]> {
   return page.evaluate(async () => {
     const open = indexedDB.open('recto2:session:v1');
     await new Promise((resolve) => {
@@ -123,11 +132,28 @@ export function keptAt(page: Page): Promise<number> {
       all.onsuccess = all.onerror = resolve;
     });
     db.close();
-    return Math.max(
-      0,
-      ...all.result.map(({ text }) => (JSON.parse(text) as { savedAt: number }).savedAt),
-    );
+    return all.result.map(({ text }) => JSON.parse(text) as Manifest);
   });
+}
+
+/** When the documents were last written to this device; 0 while nothing is kept. */
+export async function keptAt(page: Page): Promise<number> {
+  return Math.max(0, ...(await keptManifests(page)).map(({ savedAt }) => savedAt));
+}
+
+/** How many sessions are kept on this device. */
+export const keptCount = async (page: Page): Promise<number> => (await keptManifests(page)).length;
+
+/** The kept sessions are gone, as when a phone clears them; the list of files is not. */
+export async function forgetSession(page: Page): Promise<void> {
+  await page.goto('./sample/cover-en.webp');
+  await page.evaluate(
+    () =>
+      new Promise((done) => {
+        const gone = indexedDB.deleteDatabase('recto2:session:v1');
+        gone.onsuccess = gone.onerror = done;
+      }),
+  );
 }
 
 /** What is wrong with what the screen shows now, by the rules every state keeps. */
@@ -214,4 +240,87 @@ export async function openChangedSample(page: Page): Promise<void> {
   await page.setViewportSize(PHONE);
   await page.reload();
   await expect(form(page, 'reading')).toBeVisible();
+}
+
+/** The large shell with `bytes` open in it as `name`: where a document is changed (PRD-45). */
+export async function openLarge(
+  page: Page,
+  name: string,
+  bytes: Buffer = readFileSync(FIXTURES + name),
+  password?: string,
+): Promise<void> {
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Open a PDF' }).waitFor();
+  await page.evaluate(
+    ({ name, data }) => {
+      const transfer = new DataTransfer();
+      const raw = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+      transfer.items.add(new File([raw], name, { type: 'application/pdf' }));
+      document.body.dispatchEvent(
+        new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }),
+      );
+    },
+    { name, data: bytes.toString('base64') },
+  );
+  if (password !== undefined) {
+    await page.getByLabel('Password', { exact: true }).fill(password);
+    await page.keyboard.press('Enter');
+  }
+  await expect(page.locator('[data-page-index="0"] canvas[data-layer="page"]')).toHaveAttribute(
+    'data-state',
+    'rendered',
+    { timeout: 30_000 },
+  );
+}
+
+const tool = (page: Page, name: string) =>
+  page.locator(`[data-piece="rail"] [data-tool="${name}"]`);
+
+/** A mark in the large shell: a text box saying `text`, low on the page. */
+export async function addBox(page: Page, text: string): Promise<void> {
+  if ((await page.locator('[data-piece="rail"]').count()) === 0) {
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  }
+  await tool(page, 'textbox').click();
+  await expect(tool(page, 'textbox')).toHaveAttribute('aria-pressed', 'true');
+  const box = await page.locator('[data-marks-layer="0"] [data-mark-surface]').boundingBox();
+  if (!box) throw new Error('no page');
+  // On what is seen of the page: it may be longer than the window.
+  await page.mouse.click(box.x + box.width * 0.3, Math.min(box.y + box.height * 0.6, 560));
+  await page.locator('[data-textbox-editor]').waitFor();
+  await page.keyboard.type(text);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-textbox-editor]')).toHaveCount(0, { timeout: 20_000 });
+}
+
+/** The texts of the boxes on page 1, read in the large shell. */
+export async function boxTexts(page: Page): Promise<(string | null)[]> {
+  if ((await page.locator('[data-piece="rail"]').count()) === 0) {
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  }
+  await tool(page, 'select').click();
+  const boxes = page.locator('[data-marks-layer="0"] [data-mark-target="textbox"]');
+  await expect(boxes.first()).toBeAttached({ timeout: 30_000 });
+  const texts: (string | null)[] = [];
+  for (const box of await boxes.all()) {
+    await box.focus();
+    await page.keyboard.press('Enter');
+    texts.push(await page.locator('[data-selection-box]').getAttribute('data-mark-text'));
+  }
+  return texts;
+}
+
+/** The phone's shell over the same browser profile, once all `changes` are on the device. */
+export async function goSmall(page: Page, changes = 1): Promise<void> {
+  await expect.poll(() => keptChanges(page), { timeout: 10_000 }).toBe(changes);
+  await page.setViewportSize(PHONE);
+  await page.reload();
+}
+
+/** How many engine edits the kept sessions hold in all. */
+export function keptChanges(page: Page): Promise<number> {
+  return keptManifests(page).then((all) =>
+    all.reduce((sum, { history }) => sum + history.edits.length, 0),
+  );
 }

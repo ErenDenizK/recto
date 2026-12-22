@@ -60,12 +60,17 @@ export async function openFiles(
   files: readonly File[],
   /** Aborted when the person gives the opening up. */
   signal?: AbortSignal,
+  /** The recent file they are opened for, which one that opens takes the place of. */
+  replaces?: string,
 ): Promise<OpenFailure | undefined> {
   const pdfs = filterPdfFiles(files);
   const [first] = files;
   if (pdfs.length === 0)
     return first === undefined ? undefined : { kind: 'not-pdf', name: first.name };
-  const report = await openDocuments(pdfs, { signal });
+  const report = await openDocuments(pdfs, {
+    signal,
+    ...(replaces === undefined ? {} : { replaces }),
+  });
   for (const skipped of report.skipped) {
     const file = pdfs.find((candidate) => candidate.name === skipped.name);
     const failure =

@@ -14,10 +14,15 @@ import {
   broken,
   button,
   FIXTURES,
+  forgetSession,
   form,
   noPicker,
   ON_PHONE,
+  addBox,
+  boxTexts,
+  goSmall,
   openChangedSample,
+  openLarge,
   openFixture,
   openSample,
   reader,
@@ -75,9 +80,7 @@ const shared = (page: Page) => page.getByRole('button', { name: 'Share', exact: 
 const NEW = 'Share, not saved yet';
 const holds = async (page: Page, state: string) => {
   await still(page);
-  // While a file is made the bar only says so; Back is the way out.
-  const wrong = (await broken(page)).filter((what) => what !== 'nothing in the bar');
-  expect(wrong, state).toEqual([]);
+  expect(await broken(page), state).toEqual([]);
 };
 
 test.beforeEach(({ page }) => noPicker(page));
@@ -159,8 +162,14 @@ test('a file that took too long waits for a second press', async ({ page }) => {
   await button(page, NEW).tap();
   await form(page, 'share-preparing').waitFor();
   await holds(page, 'preparing');
-  // Taken back with Back, and asked for again.
+  // Taken back, with Back and in the bar, and asked for again.
   await page.goBack();
+  await expect(form(page, 'reading')).toBeVisible();
+  await still(page);
+  await button(page, NEW).tap();
+  await form(page, 'share-preparing').waitFor();
+  await still(page);
+  await button(page, 'Cancel').tap();
   await expect(form(page, 'reading')).toBeVisible();
   await still(page);
   await button(page, NEW).tap();
@@ -219,6 +228,86 @@ test('a full device says what is at stake and sends the file from the bar', asyn
   await form(page, 'notice-session-full').waitFor();
   await holds(page, 'a full device');
   await expect(bar(page)).toContainText('Share the file so you do not lose them');
-  await form(page, 'notice-session-full').getByRole('button', { name: 'Share' }).tap();
+  // The sheet is closed again: the changes are still only in memory, and it is still said.
+  await answer(page, 'AbortError');
+  const share = form(page, 'notice-session-full').getByRole('button', { name: 'Share' });
+  await share.tap();
   await expect.poll(async () => (await given(page)).length).toBe(1);
+  await still(page);
+  await expect(form(page, 'notice-session-full')).toBeVisible();
+  // Closed, it comes back with the next screen.
+  await button(page, 'Close').tap();
+  await form(page, 'reading').waitFor();
+  await still(page);
+  await button(page, 'Documents').tap();
+  await form(page, 'notice-session-full').waitFor();
+  await still(page);
+  await button(page, 'Open the file').tap();
+  await form(page, 'notice-session-full').waitFor();
+  await answer(page, '');
+  await still(page);
+  await share.tap();
+  await expect.poll(async () => (await given(page)).length).toBe(2);
+  // Shared: nothing is at stake, and nothing more is said.
+  await form(page, 'reading').waitFor();
+  await still(page);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('a sheet that never answers leaves Share alive, and the file can be saved', async ({
+  page,
+}) => {
+  await putSheet(page);
+  await openChangedSample(page);
+  await page.evaluate(() => {
+    let open = false;
+    Navigator.prototype.share = () => {
+      if (open) return Promise.reject(new DOMException('', 'InvalidStateError'));
+      open = true;
+      return new Promise(() => undefined);
+    };
+  });
+  await still(page);
+  await button(page, NEW).tap();
+  await still(page);
+  await button(page, NEW).tap();
+  await form(page, 'share-refused').waitFor();
+  const download = page.waitForEvent('download');
+  await form(page, 'share-refused').getByRole('button', { name: 'Save' }).tap();
+  await download;
+  await expect(shared(page)).toBeVisible();
+});
+
+test('a mark and a text edit are in the file that is shared', async ({ page }) => {
+  await putSheet(page);
+  page.on('dialog', (dialog) => void dialog.accept());
+  await openLarge(page, 'markdown-source.pdf');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const body = page.getByRole('button', { name: /^Edit text: Working with PDF/ });
+  await expect(body).toBeVisible({ timeout: 30_000 });
+  await body.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-edit-field]')).toBeFocused({ timeout: 20_000 });
+  await page.keyboard.press('End');
+  // Short enough for its line: one that runs into the text below is asked about first.
+  for (const _ of 'Fixtures') await page.keyboard.press('Backspace');
+  await page.keyboard.type('Notes');
+  await page.keyboard.press('Escape');
+  const edited = page.getByRole('button', { name: 'Edit text: Working with PDF Notes' });
+  await expect(edited).toBeVisible({ timeout: 20_000 });
+  await addBox(page, 'a mark of mine');
+  await expect(page.locator('[data-selection-box]')).toBeVisible();
+  await goSmall(page, 2);
+  await form(page, 'reading').waitFor();
+  await still(page);
+  await button(page, NEW).tap();
+  await expect(shared(page)).toBeVisible();
+  const [sent] = await given(page);
+
+  // On a device that has nothing of it.
+  await forgetSession(page);
+  await openLarge(page, 'sent.pdf', Buffer.from(sent?.bytes ?? '', 'base64'));
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(edited).toBeVisible({ timeout: 30_000 });
+  expect(await boxTexts(page)).toEqual(['a mark of mine']);
 });

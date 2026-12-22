@@ -279,6 +279,7 @@
   "pocket_share_password": "Değişikliklerinizi içeren kopya parolasız açılır.",
   "pocket_share_save": "Kaydet",
   "pocket_saved": "Cihaza kaydedildi",
+  "pocket_waiting": "{name} için henüz kaydedilmemiş değişiklikler var.",
   "pocket_full_changed": "Bu cihazda yer kalmadı; değişiklikleriniz burada saklanamıyor. Kaybetmemek için dosyayı paylaşın.",
   "pocket_full": "Bu cihazda yer kalmadı. Açtığınız dosyalar burada saklanamıyor, onları yeniden seçmeniz gerekebilir.",
   "pocket_full_show": "Dosyayı aç"

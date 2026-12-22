@@ -8,7 +8,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import type { LaunchNotice } from '../../app/session';
 import { buildLine } from '../../build';
-import { IconFile } from '../../design/icons';
+import { IconClose, IconFile } from '../../design/icons';
 import { getLocale, m } from '../../i18n';
 import { IconForget, IconLanguage } from '../../menu/icons';
 import {
@@ -22,7 +22,7 @@ import type { OpenFailure } from '../../reader/open';
 import { IconDone } from '../icons';
 import type { Share } from '../share';
 import styles from './bar.module.css';
-import { Action, Said } from './controls';
+import { Action, Control, Said } from './controls';
 import type { Form } from './Bar';
 
 /** Something the bar has to say. */
@@ -83,6 +83,29 @@ export const noticeForm = (
   ),
 });
 
+/** Work kept here that did not come back (its password was not given) and is in no file. */
+export const waitingForm = (
+  names: readonly string[],
+  onOpen: () => void,
+  onClose: () => void,
+): Form => {
+  const text = m.pocket_waiting({ name: names.join(', ') });
+  return {
+    name: 'waiting',
+    label: text,
+    tray: true,
+    wide: true,
+    content: (
+      <Said text={text} alert>
+        <Action quiet onClick={onClose}>
+          {m.notice_close()}
+        </Action>
+        <Action onClick={onOpen}>{m.reader_password_open()}</Action>
+      </Said>
+    ),
+  };
+};
+
 export const againForm = (name: string, onChoose: () => void, onClose: () => void): Form => ({
   name: 'again',
   label: m.pocket_choose(),
@@ -114,18 +137,25 @@ export const forgetForm = (onForget: () => void, onClose: () => void): Form => (
 });
 
 /** The bar while a file takes its time: a page whose lines are being written. */
-const writingForm = (name: string, label: string): Form => ({
+const writingForm = (name: string, label: string, onCancel?: () => void): Form => ({
   name,
   label,
   content: (
-    <span className={styles.opening} data-item="">
-      <span className={styles.writing} aria-hidden="true">
-        <i />
-        <i />
-        <i />
+    <>
+      <span className={styles.opening} data-item="">
+        <span className={styles.writing} aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+        {label}
       </span>
-      {label}
-    </span>
+      {onCancel === undefined ? null : (
+        <Control label={m.reader_password_cancel()} onClick={onCancel}>
+          <IconClose />
+        </Control>
+      )}
+    </>
   ),
 });
 export const openingForm = (): Form => writingForm('opening', m.pocket_opening());
@@ -156,7 +186,7 @@ export function shareForm(share: Share, name: string, slow: boolean): Form | und
     case undefined:
       return undefined;
     case 'preparing':
-      return slow ? writingForm('share-preparing', m.pocket_preparing()) : undefined;
+      return slow ? writingForm('share-preparing', m.pocket_preparing(), share.close) : undefined;
     case 'password':
       return tray(now.kind, m.pocket_share_password(), go(act));
     case 'ready':
