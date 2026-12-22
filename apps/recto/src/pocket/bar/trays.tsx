@@ -1,0 +1,256 @@
+/**
+ * The forms of the bar in which it says or asks something (DSN-141): a password, what did not
+ * open and why, a file the phone does not give back by itself, the menu and its one question.
+ */
+import { answerPassword, type PasswordRequest } from '@pdf-editor/app-core/workspace';
+import { useEffect, useRef, useState } from 'react';
+
+import type { LaunchNotice } from '../../app/session';
+import { buildLine } from '../../build';
+import { IconFile } from '../../design/icons';
+import { getLocale, m } from '../../i18n';
+import { IconForget, IconLanguage } from '../../menu/icons';
+import {
+  type Appearance,
+  chooseLocale,
+  otherLocale,
+  setAppearance,
+  useAppearance,
+} from '../../menu/preferences';
+import type { OpenFailure } from '../../reader/open';
+import styles from './bar.module.css';
+import { Action, Said } from './controls';
+import type { Form } from './Bar';
+
+/** Something the bar has to say. */
+export type Notice =
+  | OpenFailure
+  | LaunchNotice
+  | { readonly kind: 'missing'; readonly name: string }
+  | { readonly kind: 'session-full' };
+
+function noticeText(notice: Notice): string {
+  switch (notice.kind) {
+    case 'broken':
+      return m.reader_failed_broken({ name: notice.name });
+    case 'not-pdf':
+      return m.reader_failed_not_pdf({ name: notice.name });
+    case 'sample':
+      return m.reader_failed_sample();
+    case 'engine':
+      return m.reader_failed_engine();
+    case 'missing':
+      return m.recent_missing({ name: notice.name });
+    case 'session-replay':
+      return m.session_replay_failed({ name: notice.name });
+    case 'session-failed':
+      return m.session_failed({ name: notice.name });
+    case 'session-newer':
+      return m.session_newer();
+    case 'session-damaged':
+      return m.session_damaged();
+    case 'session-full':
+      return m.session_full();
+  }
+}
+
+/** What a notice offers to do about it, where something can be done. */
+export interface Remedy {
+  readonly label: string;
+  readonly run: () => void;
+}
+
+export const noticeForm = (
+  notice: Notice,
+  remedy: Remedy | undefined,
+  onClose: () => void,
+): Form => ({
+  name: `notice-${notice.kind}`,
+  label: noticeText(notice),
+  tray: true,
+  wide: true,
+  content: (
+    <Said text={noticeText(notice)} alert>
+      <Action quiet={remedy !== undefined} onClick={onClose}>
+        {remedy === undefined ? m.pocket_ok() : m.notice_close()}
+      </Action>
+      {remedy === undefined ? null : <Action onClick={remedy.run}>{remedy.label}</Action>}
+    </Said>
+  ),
+});
+
+export const againForm = (name: string, onChoose: () => void, onClose: () => void): Form => ({
+  name: 'again',
+  label: m.pocket_choose(),
+  tray: true,
+  wide: true,
+  content: (
+    <Said text={m.pocket_again({ name })}>
+      <Action quiet onClick={onClose}>
+        {m.reader_password_cancel()}
+      </Action>
+      <Action onClick={onChoose}>{m.pocket_choose()}</Action>
+    </Said>
+  ),
+});
+
+export const forgetForm = (onForget: () => void, onClose: () => void): Form => ({
+  name: 'forget',
+  label: m.menu_forget_title(),
+  tray: true,
+  wide: true,
+  content: (
+    <Said title={m.menu_forget_title()} text={m.menu_forget_text()}>
+      <Action quiet onClick={onClose}>
+        {m.menu_forget_cancel()}
+      </Action>
+      <Action onClick={onForget}>{m.menu_forget_confirm()}</Action>
+    </Said>
+  ),
+});
+
+/** The bar while a file takes its time: a page whose lines are being written. */
+export const openingForm = (): Form => ({
+  name: 'opening',
+  label: m.pocket_opening(),
+  content: (
+    <span className={styles.opening} data-item="">
+      <span className={styles.writing} aria-hidden="true">
+        <i />
+        <i />
+        <i />
+      </span>
+      {m.pocket_opening()}
+    </span>
+  ),
+});
+
+export const passwordForm = (request: PasswordRequest, more: boolean, again: boolean): Form => ({
+  name: `password-${request.fileName}`,
+  label: m.reader_password_title(),
+  tray: true,
+  wide: true,
+  content: <Password request={request} more={more} again={again} />,
+});
+
+interface PasswordProps {
+  readonly request: PasswordRequest;
+  /** More files wait behind this one: it is skipped, not cancelled. */
+  readonly more: boolean;
+  /** Asked for a document the launch brings back (DSN-110). */
+  readonly again: boolean;
+}
+
+function Password({ request, more, again }: PasswordProps) {
+  const [password, setPassword] = useState('');
+  const field = useRef<HTMLInputElement>(null);
+  // Each wrong answer asks anew: the field is there to be typed over.
+  useEffect(() => {
+    field.current?.focus({ preventScroll: true });
+    field.current?.select();
+  }, [request.id]);
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        answerPassword(request.id, password);
+      }}
+    >
+      <Said
+        title={m.reader_password_title()}
+        text={
+          again
+            ? m.session_password({ name: request.fileName })
+            : m.reader_password_description({ name: request.fileName })
+        }
+      />
+      <div className={styles.fieldRow} data-item="">
+        <label className={styles.field} data-wrong={request.incorrect || undefined}>
+          <input
+            ref={field}
+            className={styles.input}
+            type="password"
+            autoComplete="off"
+            enterKeyHint="go"
+            placeholder={m.reader_password_label()}
+            aria-label={m.reader_password_label()}
+            aria-invalid={request.incorrect || undefined}
+            aria-describedby={request.incorrect ? 'password-error' : undefined}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+        </label>
+        {request.incorrect ? (
+          <p id="password-error" className={styles.error} role="alert">
+            {m.reader_password_incorrect()}
+          </p>
+        ) : null}
+      </div>
+      <div className={styles.answers}>
+        <Action quiet onClick={() => answerPassword(request.id, null)}>
+          {more ? m.reader_password_skip() : m.reader_password_cancel()}
+        </Action>
+        <Action type="submit">{m.reader_password_open()}</Action>
+      </div>
+    </form>
+  );
+}
+
+interface MenuProps {
+  /** Only beside the person's own files: with none the sample lies on the home page. */
+  readonly onSample: (() => void) | undefined;
+  readonly onForget: () => void;
+  /** Writes what is waiting before the page starts again in the other language. */
+  readonly beforeReload: () => Promise<unknown>;
+}
+
+const LOOKS: readonly Appearance[] = ['system', 'light', 'night'];
+
+export function Menu({ onSample, onForget, beforeReload }: MenuProps) {
+  const appearance = useAppearance();
+  const words = {
+    system: m.pocket_look_phone(),
+    light: m.pocket_look_day(),
+    night: m.pocket_look_night(),
+  };
+  return (
+    <>
+      <fieldset className={styles.choices} aria-label={m.pocket_look()} data-item="">
+        {LOOKS.map((look) => (
+          <button
+            key={look}
+            type="button"
+            className={styles.choice}
+            aria-pressed={look === appearance}
+            onClick={() => setAppearance(look)}
+          >
+            {words[look]}
+          </button>
+        ))}
+      </fieldset>
+      <button
+        type="button"
+        className={styles.row}
+        data-item=""
+        lang={otherLocale()}
+        onClick={() => void beforeReload().finally(() => chooseLocale(otherLocale()))}
+      >
+        <IconLanguage />
+        <span>{m.menu_other_language()}</span>
+      </button>
+      {onSample === undefined ? null : (
+        <button type="button" className={styles.row} data-item="" onClick={onSample}>
+          <IconFile />
+          <span>{m.home_sample()}</span>
+        </button>
+      )}
+      <button type="button" className={styles.row} data-item="" onClick={onForget}>
+        <IconForget />
+        <span>{m.menu_forget()}</span>
+      </button>
+      <p className={styles.build} data-item="">
+        {buildLine(getLocale())}
+      </p>
+    </>
+  );
+}

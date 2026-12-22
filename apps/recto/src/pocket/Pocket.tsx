@@ -1,0 +1,618 @@
+/**
+ * Recto's Pocket Edition: the interface made for a phone (DSN-141). It shows one thing at a time,
+ * the home page or the document, and one piece of glass, the bar, which takes the form of what
+ * can be done now (`bar/Bar.tsx`). Beneath, it is the same app: the same session, recent files,
+ * covers and open documents as on a larger screen, so a document whose changes were made there
+ * opens here with them, and what is kept here is found there.
+ *
+ * - **Opening** is said in the bar: a file that takes its time, one that asks for a password, one
+ *   that did not open and why. A document stays open when one goes home, as it was left; a file
+ *   opened from a phone's files cannot be read again without being chosen again, so closing it on
+ *   the way home would lose it.
+ * - **Back** closes the innermost thing that is open (`back.ts`).
+ * - Reading only, for now (PRD-45): there is no control for what this shell cannot do yet.
+ */
+import '../design/tokens.css';
+
+import { whenIdle } from '@pdf-editor/app-core/annotations';
+import { getEngineService } from '@pdf-editor/app-core/engine';
+import {
+  coversStore,
+  loadCovers,
+  loadRecents,
+  pickPdfFiles,
+  recentsStore,
+  removeRecent,
+  reopenRecent,
+} from '@pdf-editor/app-core/files';
+import { savedStore, watchSavedMarks } from '@pdf-editor/app-core/save';
+import { viewStore } from '@pdf-editor/app-core/viewer';
+import {
+  answerPassword,
+  type DocumentId,
+  documentSources,
+  passwordStore,
+  requestPassword,
+  workspaceStore,
+} from '@pdf-editor/app-core/workspace';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+
+import { takeCover } from '../app/cover';
+import { type HomeFile, homeFiles, isSample } from '../app/home-files';
+import { useTheme, useWindowSize } from '../app/screen';
+import { appSession, launch } from '../app/session';
+import { Sky } from '../design/ground';
+import { IconMore, IconSearch } from '../design/icons';
+import { LOOKS, SKY } from '../design/sky/looks';
+import { m } from '../i18n';
+import { type OpenFailure, openFiles, openTheSample } from '../reader/open';
+import { useStore } from '../reader/use-store';
+import { useBack } from './back';
+import { BAR, Bar, barRest, type Form } from './bar/Bar';
+import bar from './bar/bar.module.css';
+import { Action, Control, PageNumber } from './bar/controls';
+import {
+  againForm,
+  forgetForm,
+  Menu,
+  type Notice,
+  noticeForm,
+  openingForm,
+  passwordForm,
+  type Remedy,
+} from './bar/trays';
+import { Home, type Pending } from './home/Home';
+import { IconDocuments } from './icons';
+import { useEdges } from './keyboard';
+import { cross } from './crossing';
+import { goOut } from './motion';
+import styles from './pocket.module.css';
+import { Find } from './read/Find';
+import { Read, type ReadHandle } from './read/Read';
+import { Ruler } from './read/Ruler';
+import { type Slide, useSlide } from './read/slide';
+import { SmallPage } from './read/SmallPage';
+
+/** An opening shorter than this is not said: the pressed sheet is enough. */
+const SOON_MS = 350;
+/** A document's cover is taken this long after it came on screen. */
+const COVER_MS = 1200;
+/** The page asked for is the page shown until the reader is there. */
+const AIM_MS = 700;
+
+/** What the bar was asked to be; undefined, what the screen makes of it. */
+type Panel = 'more' | 'forget' | 'find' | 'ruler' | undefined;
+
+/** The cover of `id`, then of every other open document that has none (`app/home-files.ts`). */
+async function takeCovers(id: DocumentId): Promise<void> {
+  await takeCover(id);
+  const { workspace } = workspaceStore.getState();
+  const { entries } = recentsStore.getState();
+  for (const file of homeFiles(workspace, entries, savedStore.getState().marks)) {
+    if (file.open === undefined || file.locked) continue;
+    if (coversStore.getState().covers[file.id] === undefined) await takeCover(file.open);
+  }
+}
+
+export function Pocket() {
+  const theme = useTheme();
+  const edges = useEdges();
+  const ws = useStore(workspaceStore, (state) => state.workspace);
+  const openingCount = useStore(workspaceStore, (state) => state.opening);
+  const request = useStore(passwordStore, (state) => state.queue[0]);
+  const asked = useStore(passwordStore, (state) => state.queue.length);
+  const recents = useStore(recentsStore, (state) => state.entries);
+  const covers = useStore(coversStore, (state) => state.covers);
+  const marks = useStore(savedStore, (state) => state.marks);
+  const currentPage = useStore(viewStore, (state) => state.currentPage);
+
+  // Until the launch has looked for kept work and the recent files are read, only the sky shows.
+  const [launching, setLaunching] = useState(true);
+  const [notice, setNotice] = useState<Notice | undefined>(undefined);
+  const [again, setAgain] = useState<HomeFile | undefined>(undefined);
+  const [panel, setPanel] = useState<Panel>(undefined);
+  const [folded, setFolded] = useState(false);
+  const [pending, setPending] = useState<Pending | undefined>(undefined);
+  const [slow, setSlow] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [aim, setAim] = useState<number | undefined>(undefined);
+  const [ruled, setRuled] = useState<Slide | undefined>(undefined);
+
+  const doc =
+    launching || ws.activeDocument === undefined ? undefined : ws.documents[ws.activeDocument];
+  const reading = doc !== undefined && !leaving;
+  const files = homeFiles(ws, recents, marks);
+  // The list holds still under the pressed sheet until the document is there.
+  const [listed, setListed] = useState(files);
+  const shelf = pending === undefined && !reading ? files : listed;
+
+  // A new document is a new reading.
+  // On screen, and not only open: the home page stands until it has a page to show.
+  const [here, setHere] = useState(false);
+  const [shownDoc, setShownDoc] = useState(doc?.id);
+  if (shownDoc !== doc?.id) {
+    setShownDoc(doc?.id);
+    setHere(false);
+    setPanel(undefined);
+    setFolded(false);
+    setAim(undefined);
+    setLeaving(false);
+  }
+
+  const waiting = launching || pending !== undefined;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setTimeout(() => setSlow(true), SOON_MS);
+    return () => {
+      window.clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [waiting]);
+  useEffect(() => {
+    if (aim === undefined) return;
+    const timer = window.setTimeout(() => setAim(undefined), AIM_MS);
+    return () => window.clearTimeout(timer);
+  }, [aim]);
+
+  useLaunch(setLaunching, setNotice);
+
+  // --- Opening ---------------------------------------------------------------------------------
+  const press = (control: Pending) => {
+    setNotice(undefined);
+    setAgain(undefined);
+    setPanel(undefined);
+    setListed(files);
+    setPending(control);
+  };
+  // It ends when the document is there, or now when none is: a failure, a password not given.
+  const opened = (failure: OpenFailure | undefined) => {
+    setNotice(failure);
+    if (failure !== undefined || workspaceStore.getState().workspace.activeDocument === undefined) {
+      setPending(undefined);
+    }
+  };
+  const openChosen = async (chosen: readonly File[], control: Pending) => {
+    if (chosen.length === 0) return;
+    press(control);
+    opened(await openFiles(chosen));
+  };
+  // While a file is being chosen the engine starts, so its first page does not wait for that; it
+  // never starts before (its worker is large, `engine/boot.ts`).
+  const pick = () => {
+    getEngineService().prewarm();
+    setPanel(undefined);
+    void pickPdfFiles(m.reader_file_type()).then((chosen) => openChosen(chosen, 'open'));
+  };
+  const sample = () => {
+    if (pending !== undefined) return;
+    press('sample');
+    void openTheSample().then(opened);
+  };
+  // Straight from the press: the browser's permission prompt needs its activation.
+  const reopen = async (file: HomeFile) => {
+    if (file.entry === undefined) return;
+    const result = await reopenRecent(file.entry);
+    if (result.ok) {
+      opened(await openFiles([result.file]));
+      return;
+    }
+    setPending(undefined);
+    if (result.reason === 'missing') setNotice({ kind: 'missing', name: file.name });
+    // A phone's browser keeps no way back to a file: it is chosen again, with a press of its own.
+    else if (result.reason === 'no-handle') setAgain(file);
+  };
+  const chooseAgain = (file: HomeFile) => {
+    getEngineService().prewarm();
+    void pickPdfFiles(m.reader_file_type()).then(async (chosen) => {
+      await openChosen(chosen, { file: file.id });
+      // The file has changed since: it is one file, and one sheet.
+      const { entry } = file;
+      if (entry && chosen.some(({ name, size }) => name === entry.name && size !== entry.size)) {
+        await removeRecent(entry.id);
+      }
+    });
+  };
+  const openFile = (file: HomeFile) => {
+    if (pending !== undefined || leaving) return;
+    press({ file: file.id });
+    const id = file.open;
+    const shown = id === undefined ? undefined : ws.documents[id];
+    if (id === undefined || shown === undefined) {
+      void reopen(file);
+      return;
+    }
+    // One not shown for a while waits without the engine's copy of it (DSN-137).
+    const engine = getEngineService();
+    void Promise.all(documentSources(shown).map((source) => engine.ensureOpen(source))).then(() =>
+      workspaceStore.getState().focusDocument(id),
+    );
+  };
+
+  // --- Reading ---------------------------------------------------------------------------------
+  const layer = useRef<HTMLDivElement>(null);
+  const handle = useRef<ReadHandle | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const count = doc?.pages.length ?? 0;
+  const page = Math.min(aim ?? currentPage, Math.max(0, count - 1));
+  const barHeight = barRest(edges) + BAR;
+  const goTo = (to: number) => {
+    setAim(to);
+    const land = Math.max(10, edges.top);
+    handle.current?.show({
+      page: to,
+      x: 0.5,
+      y: 0,
+      times: 1,
+      // Page 1 is shown with the document's name over it: from the top.
+      at: { x: window.innerWidth / 2, y: to === 0 ? window.innerHeight : land },
+    });
+  };
+  const {
+    slide,
+    wasSlide,
+    handle: sliding,
+  } = useSlide(page, count, (to) => {
+    setFolded(false);
+    goTo(to);
+  });
+  const leave = () => {
+    if (doc === undefined || leaving) return;
+    setListed(files);
+    setPanel(undefined);
+    setLeaving(true);
+    void takeCover(doc.id);
+    const out =
+      here && layer.current ? goOut(layer.current, { transform: 'scale(.94)' }, 200) : undefined;
+    // Its last change is done before the history moves under it.
+    const gone = () =>
+      whenIdle().then(() => {
+        const { workspace, focusDocument } = workspaceStore.getState();
+        if (workspace.activeDocument === doc.id) focusDocument(null);
+      });
+    if (out) out.finished.then(gone, gone);
+    else void gone();
+  };
+  const showFind = () => {
+    // The phone brings its keyboard only for a field focused by the press itself.
+    flushSync(() => setPanel('find'));
+    field.current?.focus({ preventScroll: true });
+  };
+
+  const readingId = reading ? doc.id : undefined;
+  useEffect(() => {
+    if (readingId === undefined) return;
+    const timer = window.setTimeout(() => void takeCovers(readingId), COVER_MS);
+    return () => window.clearTimeout(timer);
+  }, [readingId]);
+
+  const home = useRef<HTMLElement>(null);
+  const crossed = useRef(false);
+  useLayoutEffect(() => {
+    if (launching || !home.current) return;
+    const first = !crossed.current;
+    crossed.current = true;
+    return cross(home.current, layer.current, reading, first, () => {
+      setHere(true);
+      setPending(undefined);
+    });
+  }, [reading, launching]);
+
+  // --- What is open, innermost last, and what the bar is ----------------------------------------
+  const open = (
+    [
+      reading && 'document',
+      panel !== undefined && 'panel',
+      panel === 'forget' && 'forget',
+      again !== undefined && 'again',
+      notice !== undefined && 'notice',
+      request !== undefined && 'password',
+    ] as const
+  ).filter((name) => name !== false);
+  const close = (name: (typeof open)[number] | undefined) => {
+    if (name === 'document') leave();
+    else if (name === 'panel') setPanel(undefined);
+    else if (name === 'forget') setPanel('more');
+    else if (name === 'again') setAgain(undefined);
+    else if (name === 'notice') setNotice(undefined);
+    else if (name === 'password' && request !== undefined) answerPassword(request.id, null);
+  };
+  useBack(
+    launching && request === undefined ? undefined : open.length,
+    // A longer step closes the lowest thing it went past, and all that lies over it.
+    (depth) => close(open[depth]),
+    () => {
+      const last = files.find((file) => file.open !== undefined);
+      if (last !== undefined) openFile(last);
+      return last !== undefined;
+    },
+  );
+  // A keyboard's Escape closes what lies over the page or the document, never the document.
+  const escape = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    escape.current = () => {
+      const last = open.at(-1);
+      if (last !== 'document') close(last);
+    };
+  });
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') escape.current();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
+
+  const remedy = (failure: Notice): Remedy | undefined => {
+    if (failure.kind === 'session-damaged') {
+      return {
+        label: m.session_discard(),
+        run: () => {
+          setNotice(undefined);
+          void appSession().then((session) =>
+            Promise.all(failure.tabIds.map((id) => session.discard(id))),
+          );
+        },
+      };
+    }
+    if (failure.kind === 'sample') return { label: m.notice_retry(), run: sample };
+    if (failure.kind !== 'engine') return undefined;
+    const { file } = failure;
+    return {
+      label: m.notice_retry(),
+      run: file === undefined ? sample : () => void openChosen([file], 'open'),
+    };
+  };
+  // Forgetting starts the page again: what is left is the first launch.
+  const forget = () => {
+    setPanel(undefined);
+    void Promise.all([appSession(), import('../menu/forget')])
+      .then(([session, { forgetAll }]) => forgetAll(session))
+      .finally(() => window.location.reload());
+  };
+
+  const numberWords = { number: page + 1, count };
+  const form = ((): Form | undefined => {
+    if (request !== undefined) {
+      return passwordForm(request, openingCount > 1 || asked > 1, launching);
+    }
+    if (notice !== undefined) return noticeForm(notice, remedy(notice), () => setNotice(undefined));
+    if (again !== undefined) {
+      return againForm(
+        again.name,
+        () => chooseAgain(again),
+        () => setAgain(undefined),
+      );
+    }
+    if (waiting && slow) return openingForm();
+    if (launching) return undefined;
+    if (panel === 'forget') return forgetForm(forget, () => setPanel('more'));
+    if (panel === 'more') {
+      return {
+        name: 'more',
+        label: m.pocket_menu(),
+        tray: true,
+        wide: true,
+        content: (
+          <Menu
+            onSample={files.length === 0 ? undefined : sample}
+            onForget={() => setPanel('forget')}
+            beforeReload={() => appSession().then((session) => session.flush())}
+          />
+        ),
+      };
+    }
+    if (!reading || !here) {
+      return {
+        name: 'home',
+        label: m.wordmark(),
+        content: (
+          <>
+            <Action onClick={pick}>{m.pocket_open()}</Action>
+            <Control label={m.pocket_menu()} onClick={() => setPanel('more')}>
+              <IconMore />
+            </Control>
+          </>
+        ),
+      };
+    }
+    if (panel === 'find') {
+      return {
+        name: 'find',
+        label: m.pocket_find(),
+        wide: true,
+        content: (
+          <Find
+            field={field}
+            handle={handle}
+            over={window.innerHeight - barHeight}
+            onClose={() => setPanel(undefined)}
+          />
+        ),
+      };
+    }
+    if (panel === 'ruler') {
+      return {
+        name: 'ruler',
+        label: m.pocket_ruler(),
+        wide: true,
+        content: (
+          <Ruler
+            page={page}
+            count={count}
+            onPage={goTo}
+            onSlide={setRuled}
+            onClose={() => setPanel(undefined)}
+          />
+        ),
+      };
+    }
+    const shown = (slide?.page ?? page) + 1;
+    if (folded) {
+      return {
+        name: 'folded',
+        label: doc.title,
+        content: (
+          <button
+            type="button"
+            className={bar.count}
+            data-item=""
+            aria-label={m.pocket_folded(numberWords)}
+            {...sliding}
+            onClick={() => {
+              if (!wasSlide()) setFolded(false);
+            }}
+          >
+            {shown} / {count}
+          </button>
+        ),
+      };
+    }
+    return {
+      name: 'reading',
+      label: doc.title,
+      content: (
+        <>
+          <Control label={m.pocket_documents()} onClick={leave}>
+            <IconDocuments />
+          </Control>
+          <Control label={m.pocket_find()} onClick={showFind}>
+            <IconSearch />
+          </Control>
+          <Control
+            label={m.pocket_page_button(numberWords)}
+            {...sliding}
+            onClick={() => {
+              if (!wasSlide()) setPanel('ruler');
+            }}
+          >
+            <PageNumber number={shown} />
+          </Control>
+        </>
+      ),
+    };
+  })();
+
+  const over = slide ?? (panel === 'ruler' ? ruled : undefined);
+  const covered = form?.tray === true;
+  return (
+    <div className={styles.app} data-theme={theme} data-pocket={reading ? 'reading' : 'home'}>
+      <Ground theme={theme} />
+      <div className={styles.veil} data-on={(reading && here) || undefined} />
+      {launching ? null : (
+        <Home
+          ref={home}
+          files={shelf}
+          covers={covers}
+          pending={pending}
+          sample={files.find(({ open }) => open !== undefined && isSample(ws, open))?.id}
+          inert={doc !== undefined || covered}
+          onFile={openFile}
+          onSample={sample}
+        />
+      )}
+      {doc === undefined ? null : (
+        <div ref={layer} className={styles.reading} inert={leaving || covered}>
+          <Read
+            key={doc.id}
+            name={doc.title}
+            pages={count}
+            page={page}
+            top={edges.top}
+            foot={barHeight}
+            onHandle={(next) => {
+              handle.current = next;
+            }}
+            onFold={(next) => {
+              if (panel === undefined && slide === undefined) setFolded(next);
+            }}
+            onTap={() => {
+              if (panel === 'ruler') setPanel(undefined);
+              else if (panel === undefined) setFolded(!folded);
+            }}
+          />
+        </div>
+      )}
+      {panel === 'more' ? (
+        <div className={styles.away} aria-hidden="true" onClick={() => setPanel(undefined)} />
+      ) : null}
+      {over === undefined ? null : (
+        <SmallPage page={over.page} count={count} x={over.x} above={barHeight} />
+      )}
+      {form === undefined ? null : <Bar form={form} />}
+      <p className={styles.status} role="status">
+        {waiting && slow && request === undefined ? m.pocket_opening() : ''}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * What is brought back or read as the page starts: the recent files with their covers, the kept
+ * session, and the questions the engine asks for a locked file.
+ */
+function useLaunch(
+  setLaunching: (launching: boolean) => void,
+  setNotice: (notice: Notice) => void,
+): void {
+  useEffect(() => {
+    const recents = loadRecents();
+    void loadCovers();
+    const unwatch = watchSavedMarks();
+    let live = true;
+    let stopFull: (() => void) | undefined;
+    void Promise.all([launch(), recents]).then(([said]) => {
+      if (!live) return;
+      setLaunching(false);
+      if (said !== undefined) setNotice(said);
+    });
+    void appSession().then((session) => {
+      if (!live) return;
+      stopFull = session.status.subscribe((now, was) => {
+        if (now.writeFailed === 'quota' && was.writeFailed !== 'quota') {
+          setNotice({ kind: 'session-full' });
+        }
+      });
+    });
+    const service = getEngineService();
+    service.setPasswordPrompt(requestPassword);
+    return () => {
+      live = false;
+      stopFull?.();
+      unwatch();
+      service.setPasswordPrompt(undefined);
+    };
+  }, [setLaunching, setNotice]);
+}
+
+/** The sky, one still picture of the browser's own; the phone's status bar takes its colour. */
+function Ground({ theme }: { readonly theme: 'day' | 'night' }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const sky = useRef<Sky | null>(null);
+  const { w, h } = useWindowSize();
+  useEffect(() => {
+    const own = new Sky(() => undefined);
+    sky.current = own;
+    return () => own.stop();
+  }, []);
+  useEffect(() => {
+    if (ref.current) sky.current?.lay(ref.current, theme, w, h, window.devicePixelRatio || 1);
+  }, [theme, w, h]);
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.shell = 'pocket';
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (!meta) {
+      meta = document.createElement('meta');
+      meta.name = 'theme-color';
+      document.head.append(meta);
+    }
+    meta.content = LOOKS[theme][SKY[theme]].rest[0] ?? '';
+    root.style.background = meta.content;
+    // Safari's own zoom of the whole page: the reader has its own.
+    const still = (event: Event) => event.preventDefault();
+    document.addEventListener('gesturestart', still);
+    return () => document.removeEventListener('gesturestart', still);
+  }, [theme]);
+  return <div ref={ref} className={styles.sky} aria-hidden="true" />;
+}

@@ -1,0 +1,203 @@
+/**
+ * The bar (DSN-141): the one piece of glass on the phone, at the bottom under the thumb. It is
+ * one body that changes its shape: what is asked for next is a form of it, never a second piece
+ * over it, so nothing can lie on anything else. Its width, its height and its place are one
+ * spring; the old form goes at once, and the new one's controls come up in it one after another.
+ *
+ * - **The body** is as large as its form, measured whenever that changes, so a longer number or a
+ *   line that says why makes room for itself. Its corners stay round while it grows, which a
+ *   scaled layer's would not; it is the one contained element that lays out each frame.
+ * - **The keyboard.** The body rests over the home indicator, or 8 over the keyboard.
+ * - **Focus** goes with it: when the form that had it leaves, the next one takes it, except a
+ *   field, which is focused by the press that asked for it (the phone's keyboard comes only so).
+ */
+import { animate, type Motion, spring } from '@pdf-editor/app-core/motion';
+import { type ReactNode, useCallback, useLayoutEffect, useRef } from 'react';
+
+import { useEdges } from '../keyboard';
+import { comeIn, SOFT } from '../motion';
+import styles from './bar.module.css';
+
+/** The bar's height while it is one row: a control of 48 and 4 round it. */
+export const BAR = 56;
+/** Under it, where the phone has no home indicator; and over the keyboard. */
+const REST = 12;
+const OVER_KEYBOARD = 8;
+/** A corner never rounder than this, however tall the bar grows. */
+const RADIUS = 30;
+
+const BODY = spring(0.3, 0.19);
+
+/** How far the bar's lower edge stands over the window's. */
+export const barRest = (edges: { readonly bottom: number; readonly keyboard: number }): number =>
+  edges.keyboard > 0 ? edges.keyboard + OVER_KEYBOARD : Math.max(REST, edges.bottom);
+
+/** What the bar is now. */
+export interface Form {
+  /** Tells one form from another: a new name is a new form. */
+  readonly name: string;
+  readonly label: string;
+  /** Taller than a row: it says or asks something, on a denser body. */
+  readonly tray?: boolean;
+  /** As wide as the screen lets it be. */
+  readonly wide?: boolean;
+  readonly content: ReactNode;
+}
+
+/** The body's width and height, and how far it stands from the window's lower edge. */
+type Shape = readonly [w: number, h: number, y: number];
+
+function lay(glass: HTMLElement, [w = 0, h = BAR, y = 0]: readonly number[]): void {
+  glass.style.width = `${w}px`;
+  glass.style.height = `${h}px`;
+  glass.style.borderRadius = `${Math.min(h / 2, RADIUS)}px`;
+  glass.style.transform = `translate3d(${-w / 2}px, ${y}px, 0)`;
+}
+
+/** The body on its one spring: it heads for a new shape with the speed it has. */
+class Body {
+  private motion: Motion<readonly number[]> | null = null;
+  private to: Shape = [0, 0, 0];
+
+  constructor(private readonly glass: HTMLElement) {}
+
+  head(to: Shape): void {
+    if (to.every((v, i) => v === this.to[i])) return;
+    this.to = to;
+    if (this.motion !== null) {
+      this.motion.retarget(to);
+      return;
+    }
+    // Its first form comes up from under the screen.
+    const from: Shape = [to[0], to[1], to[1] + BAR];
+    lay(this.glass, from);
+    this.motion = animate<readonly number[]>(from, to, {
+      spring: BODY,
+      onUpdate: (shape) => lay(this.glass, shape),
+    });
+  }
+
+  stop(): void {
+    this.motion?.stop();
+  }
+}
+
+export function Bar({ form }: { readonly form: Form }) {
+  const rest = -barRest(useEdges());
+  const ref = useRef<HTMLDivElement>(null);
+  const body = useRef<Body | null>(null);
+  const place = useRef({ w: 0, h: BAR, rest });
+  const head = useCallback(() => {
+    const { w, h, rest } = place.current;
+    body.current?.head([w, h, rest]);
+  }, []);
+  const onSize = useCallback(
+    (w: number, h: number) => {
+      place.current = { ...place.current, w, h };
+      head();
+    },
+    [head],
+  );
+  useLayoutEffect(() => {
+    const glass = ref.current;
+    if (!glass) return;
+    const own = new Body(glass);
+    body.current = own;
+    return () => {
+      own.stop();
+      body.current = null;
+    };
+  }, []);
+  // The form inside has been measured by now: children are laid out before their parent.
+  useLayoutEffect(() => {
+    place.current = { ...place.current, rest };
+    head();
+  }, [rest, head]);
+
+  return (
+    <div className={styles.host}>
+      <div
+        ref={ref}
+        className={styles.glass}
+        data-pocket-bar={form.name}
+        data-tray={form.tray === true ? '' : undefined}
+      >
+        <FormBody key={form.name} form={form} onSize={onSize} />
+      </div>
+    </div>
+  );
+}
+
+interface FormBodyProps {
+  readonly form: Form;
+  readonly onSize: (w: number, h: number) => void;
+}
+
+function FormBody({ form, onSize }: FormBodyProps) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  // Measured before the first paint and whenever its content asks for another size.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const w = Math.ceil(el.offsetWidth);
+      el.style.marginLeft = `${-w / 2}px`;
+      onSize(w, Math.ceil(el.offsetHeight));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [onSize]);
+
+  useLayoutEffect(() => (ref.current ? enter(ref.current) : undefined), []);
+
+  return (
+    <div
+      ref={ref}
+      className={styles.form}
+      data-form={form.name}
+      data-tray={form.tray === true ? '' : undefined}
+      data-wide={form.wide === true ? '' : undefined}
+      role={form.tray ? 'dialog' : 'toolbar'}
+      aria-label={form.label}
+      tabIndex={-1}
+    >
+      {form.content}
+    </div>
+  );
+}
+
+/**
+ * A form's way in; what it returns is its way out: a copy of it, which fades as the next form
+ * takes the body over.
+ */
+function enter(el: HTMLElement): (() => void) | undefined {
+  const glass = el.parentElement;
+  if (!glass) return undefined;
+  if (glass.childElementCount > 1) {
+    el.querySelectorAll('[data-item]').forEach((item, i) => {
+      comeIn(item, { opacity: 0, transform: 'translateY(6px) scale(.94)' }, SOFT, 40 + i * 14);
+    });
+    if (glass.dataset.focus !== undefined) el.focus({ preventScroll: true });
+  }
+  delete glass.dataset.focus;
+  return () => {
+    if (!glass.isConnected) return;
+    if (el.contains(document.activeElement)) glass.dataset.focus = '';
+    const copy = el.cloneNode(true) as HTMLElement;
+    copy.inert = true;
+    copy.setAttribute('aria-hidden', 'true');
+    copy.dataset.leaving = '';
+    const inputs = copy.querySelectorAll('input');
+    el.querySelectorAll('input').forEach((input, i) => {
+      // Never a password in the page's markup.
+      if (input.type !== 'password') inputs[i]?.setAttribute('value', input.value);
+    });
+    glass.append(copy);
+    const out = copy.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 90, fill: 'forwards' });
+    const gone = () => copy.remove();
+    out.finished.then(gone, gone);
+  };
+}

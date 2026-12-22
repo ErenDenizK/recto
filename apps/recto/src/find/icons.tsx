@@ -5,7 +5,7 @@
  */
 import type { ReactNode } from 'react';
 
-import { ICON, ICON_STROKE } from '../design';
+import { ICON, ICON_STROKE } from '../design/system';
 
 function Svg({ children }: { children: ReactNode }) {
   return (

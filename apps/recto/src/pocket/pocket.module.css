@@ -1,0 +1,109 @@
+/* The Pocket Edition's screen (DSN-141). The colours are the app's tokens; what is the phone's own
+   is the bar's nearly solid body, the marker's amber and the inks that stand on the sky. */
+:global(html[data-shell='pocket']),
+:global(html[data-shell='pocket'] body) {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+.app {
+  --bar: rgba(244, 248, 254, 0.74);
+  --bar-tray: rgba(244, 248, 254, 0.92);
+  --bar-rim: rgba(255, 255, 255, 0.85);
+  --bar-rim-2: rgba(255, 255, 255, 0.4);
+  --bar-shadow: 0 8px 28px -8px rgba(11, 26, 46, 0.34), 0 1px 3px rgba(11, 26, 46, 0.1);
+  --paper-shadow: 0 10px 26px -12px rgba(11, 26, 46, 0.42), 0 1px 2px rgba(11, 26, 46, 0.12);
+  --field: rgba(255, 255, 255, 0.78);
+  --veil: rgba(228, 238, 251, 0.86);
+  --on-sky: #33455c;
+  --hit: rgba(255, 196, 46, 0.5);
+  --hit-now: rgba(255, 150, 20, 0.62);
+  --red: #b3261e;
+
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--ground);
+  color: var(--ink);
+  font: 500 16px / 20px var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+.app[data-theme='night'] {
+  --bar: rgba(16, 33, 58, 0.86);
+  --bar-tray: rgba(16, 33, 58, 0.94);
+  --bar-rim: rgba(214, 229, 250, 0.3);
+  --bar-rim-2: rgba(214, 229, 250, 0.12);
+  --bar-shadow: 0 10px 30px -8px rgba(0, 0, 0, 0.7), 0 1px 3px rgba(0, 0, 0, 0.35);
+  --paper-shadow: 0 12px 30px -12px rgba(0, 0, 0, 0.75);
+  --field: rgba(230, 237, 247, 0.1);
+  --veil: rgba(9, 20, 37, 0.82);
+  --on-sky: #b9c7da;
+  --red: #ff8a80;
+}
+.app button {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.sky,
+.veil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.sky > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.sky > :global([data-sky]) {
+  animation: sky-in 480ms var(--ease) backwards;
+}
+@keyframes sky-in {
+  from {
+    opacity: 0;
+  }
+}
+/* While a document is read the sky steps back. */
+.veil {
+  background: var(--veil);
+  opacity: 0;
+  transition: opacity 300ms var(--ease);
+}
+.veil[data-on] {
+  opacity: 1;
+}
+.reading {
+  position: absolute;
+  inset: 0;
+}
+/* What lies behind an open menu takes the press that closes it. */
+.away {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+}
+.status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .veil,
+  .sky > :global([data-sky]) {
+    animation-duration: 120ms;
+    transition-duration: 120ms;
+  }
+}

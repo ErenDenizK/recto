@@ -1,12 +1,21 @@
-// The app's entry: sets the document's language, then renders the app.
+/**
+ * The app's entry: sets the document's language, then renders the shell this window needs. A
+ * phone has a shell of its own, the Pocket Edition (DSN-141): chosen here, once, by a coarse
+ * pointer and a shorter side under 600 px, so a phone turned on its side stays in it. Each shell
+ * is a chunk of its own and the other is never downloaded.
+ */
 import './main.css';
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { App } from './App';
-import { bootEngine } from './engine/boot';
+import { bootEngine, onPhone } from './engine/boot';
 import { getLocale } from './i18n';
+
+const shell =
+  onPhone() && window.location.hash !== '#system'
+    ? import('./pocket/Pocket').then((mod) => mod.Pocket)
+    : import('./App').then((mod) => mod.App);
 
 bootEngine();
 
@@ -17,8 +26,11 @@ if (!container) {
 
 document.documentElement.lang = getLocale();
 
-createRoot(container).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+const root = createRoot(container);
+void shell.then((Shell) => {
+  root.render(
+    <StrictMode>
+      <Shell />
+    </StrictMode>,
+  );
+});

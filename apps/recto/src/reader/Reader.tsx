@@ -31,6 +31,10 @@
  *   the core's jump (`jumpScroll`: eased near, faded through far, at once under reduced motion);
  *   a region to reveal is brought minimally between the insets (`revealScroll`). A wheel or a
  *   press takes the scroll back from a running jump.
+ * - **On a phone** (`phone`, DSN-141) the same column is laid otherwise: every page as wide as the
+ *   screen (`evenSizes`), a document always opened so, what the shell says above page 1 in place
+ *   of a frame's room (`head`), and no grid under a pinch. The shell moves it through a handle:
+ *   a double tap to the column of text, a found word to where the keyboard leaves it in sight.
  */
 import { RENDER_PRIORITY } from '@pdf-editor/app-core/engine';
 import { animate, attachPinch, attachWheelZoom, type Motion } from '@pdf-editor/app-core/motion';
@@ -68,7 +72,15 @@ import {
   workspaceDocumentReader,
   workspaceStore,
 } from '@pdf-editor/app-core/workspace';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { m } from '../i18n';
 import {
@@ -76,6 +88,7 @@ import {
   anchorAt,
   type Box,
   type ColumnLayout,
+  evenSizes,
   fitZooms,
   layoutColumn,
   mostVisiblePage,
@@ -84,9 +97,11 @@ import {
   type PageRange,
   pagesInBand,
   pointOf,
+  type Room,
   scrollToShow,
   startFit,
 } from './layout';
+import { holdLast, whenPainted } from './canvases';
 import { useFloorRoom } from './floor';
 import { LinkLayer } from './LinkLayer';
 import { PageOverlayHost, setPageOverlay, usePageOverlay } from './overlay';
@@ -105,7 +120,46 @@ const IDENTITY: LayerTransform = { x: 0, y: 0, scale: 1 };
 /** The layer's transform as CSS. */
 const transformCss = (t: LayerTransform) => `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
 
+/** A place in the document to bring to a point of the viewport. */
+export interface ReaderPlace {
+  readonly page: number;
+  /** Where on the page, as fractions of its size. */
+  readonly x: number;
+  readonly y: number;
+  /** Where in the viewport, CSS px. */
+  readonly at: Point;
+  /** How many times the page's width at rest; as it is now when left out. */
+  readonly times?: number | undefined;
+}
+
+/** What the phone's shell asks of its reader. */
+export interface ReaderHandle {
+  readonly viewport: HTMLElement;
+  /** Glides there when it is near; from further away it is there at once and fades in. */
+  readonly show: (place: ReaderPlace) => void;
+  /** The page under a point of the viewport, and where on it. */
+  readonly under: (at: Point) => { readonly page: number; readonly x: number; readonly y: number };
+  /** How many times the screen's width the pages are, or are on their way to; 1 at rest. */
+  readonly times: () => number;
+}
+
+/** How a phone lays the column (DSN-141). */
+export interface PhoneColumn {
+  readonly gap: number;
+  /** Room kept above a page the reader is taken to. */
+  readonly land: number;
+  /** Room below the last page: the bar's, and the keyboard's while it is up. */
+  readonly floor: number;
+  /** Pages mounted beyond the viewport, in its heights. */
+  readonly overscan: number;
+  /** Stands above page 1, in the `insetY` it is given, and scrolls away with it. */
+  readonly head: ReactNode;
+  readonly onReady: (handle: ReaderHandle | null) => void;
+}
+
 interface ReaderProps {
+  /** Laid for a phone. */
+  readonly phone?: PhoneColumn;
   /** Room above the first page and below the last, CSS px: `layout.ts`'s `PAD_Y` by default. */
   readonly insetY?: number;
   /** Whether the document's links are followed (the read mode). */
@@ -150,7 +204,7 @@ function frameOf(
 }
 
 /** The reader of the workspace's active document; nothing while no document is open. */
-export function Reader({ insetY = PAD_Y, links = false, onLaid }: ReaderProps) {
+export function Reader({ insetY = PAD_Y, links = false, onLaid, phone }: ReaderProps) {
   const ws = useStore(workspaceStore, (s) => s.workspace);
   // The viewer's overlays read the open document through app-core's reader.
   useEffect(() => {
@@ -159,7 +213,9 @@ export function Reader({ insetY = PAD_Y, links = false, onLaid }: ReaderProps) {
   useEffect(() => (links ? setPageOverlay((page) => <LinkLayer {...page} />) : undefined), [links]);
   const doc = activeDocument(ws);
   if (doc === undefined) return null;
-  return <DocumentColumn key={doc.id} ws={ws} doc={doc} insetY={insetY} onLaid={onLaid} />;
+  return (
+    <DocumentColumn key={doc.id} ws={ws} doc={doc} insetY={insetY} onLaid={onLaid} phone={phone} />
+  );
 }
 
 /** A point kept in place across a zoom change: a page anchor shown at a viewport position. */
@@ -173,6 +229,11 @@ interface Ranges {
   readonly visible: PageRange;
 }
 
+/** Times the screen's width within which the page counts as at rest. */
+const AT_REST = 1.02;
+/** A page jumped to is waited for this long before it shows, ms. */
+const JUMP_WAIT = 300;
+
 const NO_RANGES: Ranges = { mounted: { first: 0, last: -1 }, visible: { first: 0, last: -1 } };
 
 function DocumentColumn({
@@ -180,11 +241,13 @@ function DocumentColumn({
   doc,
   insetY,
   onLaid,
+  phone,
 }: {
   readonly ws: Workspace;
   readonly doc: VirtualDocument;
   readonly insetY: number;
   readonly onLaid: ((viewport: HTMLElement) => void) | undefined;
+  readonly phone: PhoneColumn | undefined;
 }) {
   const zoom = useStore(viewStore, (s) => s.zoom);
   const fitMode = useStore(viewStore, (s) => s.fitMode);
@@ -194,24 +257,58 @@ function DocumentColumn({
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [dpr, setDpr] = useState(() => window.devicePixelRatio || 1);
   const [ranges, setRanges] = useState<Ranges>(NO_RANGES);
-  const floor = useFloorRoom(viewportRef, insetY);
+  const floor = useFloorRoom(viewportRef, phone?.floor ?? insetY);
+  const gap = phone?.gap;
+  const onPhone = phone !== undefined;
+  const room = useMemo<Room | undefined>(
+    () => (gap === undefined ? undefined : { padX: 0, gap }),
+    [gap],
+  );
+  const land = phone?.land ?? insetY;
+  const overscan = phone?.overscan;
 
   const geometry = useMemo(() => doc.pages.map((page) => pageGeometry(ws, page)), [ws, doc]);
   const sizes = useMemo(() => geometry.map((page) => page.size), [geometry]);
-  const fits = fitZooms(sizes, size.width, size.height - (insetY - PAD_Y) - (floor - PAD_Y));
+  /** The sizes laid out: the pages' own, or all of one width on a phone. */
+  const laidSizes = useMemo(() => (onPhone ? evenSizes(sizes) : sizes), [sizes, onPhone]);
+  const fitted = fitZooms(
+    laidSizes,
+    size.width,
+    size.height - (insetY - PAD_Y) - (floor - PAD_Y),
+    room,
+  );
+  // A phone's page at rest is as wide as the screen, never smaller.
+  const fits = onPhone ? { width: fitted.width, page: fitted.width } : fitted;
   const shownZoom = fitMode === 'width' ? fits.width : fitMode === 'page' ? fits.page : zoom;
   const layout = useMemo(
-    () => insetColumn(layoutColumn(sizes, shownZoom, dpr, size.width), insetY, floor),
-    [sizes, shownZoom, dpr, size.width, insetY, floor],
+    () => insetColumn(layoutColumn(laidSizes, shownZoom, dpr, size.width, room), insetY, floor),
+    [laidSizes, shownZoom, dpr, size.width, room, insetY, floor],
   );
   const fingerprint = documentFingerprint(ws, doc);
   const overlaid = usePageOverlay();
 
   // What the event handlers and the zoom controller read: this render's values.
-  const live = useRef({ layout, sizes, size, dpr, shownZoom, fits, insetY, floor, geometry, doc });
+  const now = {
+    layout,
+    sizes: laidSizes,
+    size,
+    dpr,
+    shownZoom,
+    fits,
+    room,
+    insetY,
+    land,
+    floor,
+    overscan,
+    geometry,
+    doc,
+  };
+  const live = useRef(now);
   useLayoutEffect(() => {
-    live.current = { layout, sizes, size, dpr, shownZoom, fits, insetY, floor, geometry, doc };
+    live.current = now;
   });
+
+  const ready = useRef(phone?.onReady);
 
   /** The point a zoom change keeps in place; else the viewport's centre (`centre`). */
   const kept = useRef<KeptPoint | null>(null);
@@ -234,12 +331,12 @@ function DocumentColumn({
   /** Reads the scroll position: mounted and visible pages, the current page, the centre anchor. */
   const sync = useCallback(() => {
     const el = viewportRef.current;
-    const { layout: now, size: box } = live.current;
+    const { layout: now, size: box, overscan: beyond } = live.current;
     // Until the remembered page is back, the position is not the reader's.
     if (!el || now.boxes.length === 0 || box.width === 0 || restore.current !== null) return;
     const top = el.scrollTop;
     const height = el.clientHeight;
-    const mounted = mountedPages(now.boxes, top, height, cover.current);
+    const mounted = mountedPages(now.boxes, top, height, cover.current, beyond);
     const visible = pagesInBand(now.boxes, top, top + height);
     setRanges((was) =>
       was.mounted.first === mounted.first &&
@@ -351,9 +448,13 @@ function DocumentColumn({
     const remembered = fingerprint === undefined ? undefined : recallPosition(fingerprint);
     const zoomed = remembered?.zoom;
     const page = remembered?.page;
-    const fit =
-      zoomed === undefined ? startFit(sizes, viewportRef.current?.clientWidth ?? 0) : zoomed.fit;
-    const at = clampZoom(zoomed?.zoom ?? 1);
+    // On a phone always as wide as the screen: a zoom without its place on the page is no place.
+    const fit = onPhone
+      ? 'width'
+      : zoomed === undefined
+        ? startFit(sizes, viewportRef.current?.clientWidth ?? 0)
+        : zoomed.fit;
+    const at = clampZoom(onPhone ? 1 : (zoomed?.zoom ?? 1));
     viewStore.setState({ fitMode: fit, zoom: at });
     viewStore.getState().resetView();
     restore.current = { page: Math.min(page ?? 0, doc.pages.length - 1), fit, zoom: at };
@@ -379,7 +480,7 @@ function DocumentColumn({
     if (back !== null && fitMode === back.fit && (back.fit !== null || zoom === back.zoom)) {
       restore.current = null;
       const box = layout.boxes[back.page];
-      el.scrollTop = box === undefined ? 0 : box.top - insetY;
+      el.scrollTop = box === undefined || back.page === 0 ? 0 : box.top - land;
       el.scrollLeft = Math.max(0, (layout.width - el.clientWidth) / 2);
       applied.current = layout;
       sync();
@@ -496,10 +597,11 @@ function DocumentColumn({
           sizes: pages,
           dpr: ratio,
           size: box,
+          room: around,
           insetY: top,
           floor: bottom,
         } = live.current;
-        const next = insetColumn(layoutColumn(pages, to, ratio, box.width), top, bottom);
+        const next = insetColumn(layoutColumn(pages, to, ratio, box.width, around), top, bottom);
         const point = pointOf(next, anchorAt(now, p));
         const target = scrollToShow(next, point, toViewport(at), box);
         return { x: point.x - target.left + el.scrollLeft, y: point.y - target.top + el.scrollTop };
@@ -518,12 +620,17 @@ function DocumentColumn({
         }
         viewStore.setState({ zoom: next, fitMode: rest.fit });
       },
-      // No detent chip and no Pages grid in the reader yet: a pinch past fit page settles back.
+      // No detent chip and no Pages grid in the reader yet: a pinch past fit page settles back,
+      // on a phone on the controller's own spring.
       chip: () => undefined,
-      enterGrid: () => {
-        settleLayer();
-        sync();
-      },
+      ...(onPhone
+        ? {}
+        : {
+            enterGrid: () => {
+              settleLayer();
+              sync();
+            },
+          }),
     });
 
     // Two touches: the app's pinch, not the browser's pan or zoom.
@@ -578,6 +685,85 @@ function DocumentColumn({
     };
     const unstep = setZoomStepper(step);
 
+    // The phone's shell takes the reader somewhere: near, on the zoom's spring; from further away
+    // the pages would run past unread, so it is there and fades in.
+    let heading = 1;
+    let waiting = (): void => undefined;
+    const go = ({ page, x, y, at, times }: ReaderPlace) => {
+      controller.stop();
+      settleLayer();
+      cancelJump(el);
+      const { layout: laid, shownZoom: now, fits: fit } = live.current;
+      const { sizes: pages, dpr: ratio, room: around, insetY: head, floor: foot } = live.current;
+      const box = laid.boxes[page];
+      if (box === undefined) return;
+      const resting = times !== undefined && times < AT_REST;
+      const rest: ZoomRest = {
+        zoom: times === undefined ? now : resting ? fit.width : clampZoom(fit.width * times),
+        fit: resting ? 'width' : times === undefined ? viewStore.getState().fitMode : null,
+      };
+      const p = { x: box.left + x * box.width, y: box.top + y * box.height };
+      // Where the column will stand once there: it scrolls no further than its ends, so the glide
+      // heads for where they leave the point, not past it.
+      const then = insetColumn(
+        layoutColumn(pages, rest.zoom, ratio, el.clientWidth, around),
+        head,
+        foot,
+      );
+      const place = then.boxes[page] ?? box;
+      const end = (at: number, length: number, seen: number) =>
+        Math.min(Math.max(0, at), Math.max(0, length - seen));
+      const px = place.left + x * place.width;
+      const py = place.top + y * place.height;
+      const to = {
+        x: px - end(px - at.x, then.width, el.clientWidth) + el.scrollLeft,
+        y: py - end(py - at.y, then.height, el.clientHeight) + el.scrollTop,
+      };
+      const away = Math.abs(p.y - to.y) / Math.max(1, el.clientHeight);
+      if (away <= 1) {
+        heading = rest.zoom / fit.width;
+        controller.glideTo(rest, p, to);
+        if (glide.current === null && controller.busy) {
+          // The pages it passes are there before it moves.
+          cover.current = Math.min(cover.current, 1 / (1 + away));
+          sync();
+        }
+        return;
+      }
+      // What was on screen stays there until the page jumped to has something to show.
+      waiting();
+      const leaveLast = holdLast(el);
+      const point = { anchor: { page, x, y }, at };
+      if (Math.abs(rest.zoom - now) < 1e-9) show(laid, point);
+      else {
+        kept.current = point;
+        viewStore.setState({ zoom: rest.zoom, fitMode: rest.fit });
+      }
+      sync();
+      const stop = whenPainted(el, page, JUMP_WAIT, leaveLast);
+      waiting = () => {
+        stop();
+        leaveLast();
+      };
+    };
+    const told = ready.current;
+    told?.({
+      viewport: el,
+      show: go,
+      under: (at) => {
+        const p = { x: at.x + el.scrollLeft, y: at.y + el.scrollTop };
+        const { layout: laid } = live.current;
+        // Between two pages, the nearer one.
+        const { first } = pagesInBand(laid.boxes, p.y, p.y);
+        const box = laid.boxes[first];
+        const above = laid.boxes[first - 1];
+        const gone = above === undefined ? Infinity : p.y - above.top - above.height;
+        if (box === undefined || p.y >= box.top || gone >= box.top - p.y) return anchorAt(laid, p);
+        return { page: first - 1, x: (p.x - box.left) / box.width, y: 1 };
+      },
+      times: () => (controller.busy ? heading : live.current.shownZoom / live.current.fits.width),
+    });
+
     const detachPinch = attachPinch(el, {
       onStart: (origin) => controller.start(origin, touches.size >= 2),
       onChange: (scale, origin) => controller.change(scale, origin),
@@ -608,29 +794,28 @@ function DocumentColumn({
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKey);
       unstep();
+      told?.(null);
+      waiting();
       controller.stop(false);
       settleLayer();
     };
-  }, [sync, show, settleLayer]);
+  }, [sync, show, settleLayer, onPhone]);
 
   // Scroll requests (a find hit): landed with the core's jump; a wheel or a press takes over.
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
     const land = (request: ScrollRequest) => {
-      const {
-        layout: now,
-        insetY: inset,
-        floor: below,
-        geometry: pages,
-        doc: shown,
-      } = live.current;
+      const { layout: now, land: inset, floor: below, geometry: pages, doc: shown } = live.current;
       const i = shown.pages.findIndex((page) => page.id === request.pageId);
       const box = now.boxes[i];
       if (box === undefined) return;
       const from = jumpTarget(el) ?? { top: el.scrollTop, left: el.scrollLeft };
       const frame = request.reveal === undefined ? undefined : frameOf(shown, pages, i, box);
-      let to = { top: box.top - inset, left: from.left };
+      let to = {
+        top: i === 0 && request.reveal === undefined ? 0 : box.top - inset,
+        left: from.left,
+      };
       if (frame !== undefined && request.reveal !== undefined) {
         const r = userRectToCss(frame, request.reveal);
         to = revealScroll(
@@ -724,7 +909,8 @@ function DocumentColumn({
       tabIndex={0}
     >
       <div className={styles.sizer} style={{ width: layout.width, height: layout.height }}>
-        <div ref={layerRef} className={styles.layer}>
+        <div ref={layerRef} className={styles.layer} data-reader-layer="">
+          {phone?.head}
           {sheets}
         </div>
       </div>

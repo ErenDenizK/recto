@@ -20,7 +20,8 @@ import PdfiumWorker from '@pdf-editor/engine/pdfium.worker?worker';
 /** Under this on its shorter side, a window read with a finger is a phone's, in CSS px. */
 const PHONE = 600;
 
-function onPhone(): boolean {
+/** Whether this start is a phone's: it gets the shell made for one (main.tsx, DSN-141). */
+export function onPhone(): boolean {
   const { innerWidth, innerHeight } = window;
   return Math.min(innerWidth, innerHeight) < PHONE && matchMedia('(pointer: coarse)').matches;
 }
