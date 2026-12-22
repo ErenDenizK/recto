@@ -13,7 +13,7 @@
  * The optics are Liquid Glass UI's lens (glass-lens.tsx, and `main` in engine.ts, MIT; NOTICE.md):
  * the magnified middle, the bend at the rim, the split of colours, the inner shading, the rim's
  * light and the shadow. Ours: the bend reads outwards, so the piece's own edge is seen through the
- * drop; the body is clear and light; and landing, its fill pours out from the middle.
+ * drop; the body is clear and light; and landing, its fill pours out from round the icon.
  */
 import type { PageSource, GroundSource } from './renderer';
 import { floorBound, hexRgb } from './renderer';
@@ -36,6 +36,8 @@ export interface LensDrop {
   readonly shape: Shape;
   /** 0: the flat fill, 1: clear glass. */
   readonly clear: number;
+  /** It is turning flat for good: its fill comes, where in an opening drop it goes. */
+  readonly landing: boolean;
   /** How large it is of itself: a drop that appears grows from 0 to 1. */
   readonly size: number;
   /** The fill at rest: its size, CSS px, and its colour. */
@@ -54,6 +56,8 @@ export interface LensScene {
 
 /** The picture is finer than the screen by this much, so what the drop magnifies stays crisp. */
 export const LENS_FINE = 1.5;
+/** Landing, the fill reaches the rim when this much of the glass is left: the drop is then flat. */
+export const LENS_WHOLE = 0.3;
 
 /**
  * The drop's body over what it lies on, by day and by night: a tint towards its `top` and its
@@ -103,12 +107,14 @@ void main() { gl_Position = vec4(a, 0.0, 1.0); }`;
 const FRAGMENT = `#version 300 es
 precision highp float;
 uniform vec2 u_size, u_centre, u_half;
-uniform float u_k, u_unit, u_fine, u_clear, u_shadow;
+uniform float u_k, u_unit, u_fine, u_clear, u_shadow, u_landing;
 uniform vec3 u_fill, u_shade;
 // The light under its top edge, the shade inside its rim, the rim's line of light.
 uniform vec3 u_body;
 uniform sampler2D u_back, u_front;
 out vec4 o;
+// Round an icon: 22 px of the fill's 40, to its corners.
+const float ICON = 32.0, WHOLE = ${LENS_WHOLE};
 
 vec2 uv(vec2 d) { return clamp((u_centre + d * u_unit) / u_size, vec2(0.0005), vec2(0.9995)); }
 vec3 back(vec2 d, float lod) { return textureLod(u_back, uv(d), lod).rgb; }
@@ -180,10 +186,13 @@ void main() {
   glass += line * studio * u_body.z * c + pow(clamp(1.0 - normal.z, 0.0, 1.0), 6.0) * right * 0.02 * c;
   glass += vec3(1.0, 0.92, 0.86) * smoothstep(0.72, 0.98, 1.0 - h) * down * 0.08 * c;
 
-  // Landing, the fill pours out from the middle to the rim, and what lies on it turns to its ink
-  // where it is: an icon always stands on clear glass in one ink or on the fill in the other.
-  float reach = length(p) / max(u_half.x, u_half.y) * u_unit;
-  float poured = 1.0 - smoothstep(0.0, 0.1, reach - (1.0 - c) * 1.1 + 0.1);
+  // Opening, the fill drains into the middle; landing, it pours out to the rim, and what lies on it
+  // turns to its ink. It begins as wide as an icon, so that the icon it lands on stands whole on
+  // clear glass in one ink or on the fill in the other.
+  float rim = max(u_half.x, u_half.y) / u_unit;
+  float pour = u_landing > 0.0 ? mix(rim + 4.0, ICON, max(c - WHOLE, 0.0) / (1.0 - WHOLE))
+    : (1.0 - c) * 1.1 * rim;
+  float poured = (1.0 - smoothstep(pour - 4.0, pour, length(p))) * smoothstep(0.0, 0.1, 1.0 - c);
   glass = mix(glass, u_fill, poured);
   vec4 fg = texture(u_front, px / u_size) * poured;
   glass = fg.rgb + glass * (1.0 - fg.a);
@@ -376,6 +385,7 @@ export class Lens {
     gl.uniform1f(this.u('u_unit'), (drop.rest / 80) * drop.size);
     gl.uniform1f(this.u('u_fine'), Math.log2((fine * drop.rest) / 80 / 2.27));
     gl.uniform1f(this.u('u_clear'), drop.clear);
+    gl.uniform1f(this.u('u_landing'), drop.landing ? 1 : 0);
     gl.uniform1f(this.u('u_shadow'), look.shadow);
     gl.uniform3f(this.u('u_body'), look.crown, look.shade, look.rim);
     gl.uniform3f(this.u('u_fill'), ...hexRgb(drop.fill));

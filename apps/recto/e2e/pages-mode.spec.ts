@@ -6,7 +6,9 @@
  * dialog and by dropping a file on a gap), each undone and redone; and how the grid moves as it
  * changes (DSN-125): a dragged page lifts from its place and comes down from the preview, a
  * turned page turns on the spring and back, a copy takes off from its page and goes back into it,
- * and Escape goes back to the page the grid opened on.
+ * a deleted page is turned out like a leaf before the gap closes, and back in, no
+ * page crosses another on its way to the next row, an extract is simply there (DSN-151), and Escape
+ * goes back to the page the grid opened on.
  *
  * The engine opens the files; nothing here waits on its pixels. Pages are told apart by their
  * cells' page ids and their shapes, not by what is drawn. A motion is read against its own
@@ -394,8 +396,19 @@ test('dragging a page shows the bar, the pages beside it make way, and the drop 
   await expect.poll(() => order(page)).toEqual([ids[1], ids[2], ids[0], ...ids.slice(3)]);
   // Lifting selects nothing.
   await expect(selected(page)).toHaveCount(0);
-  await tool(page, 'Undo').click();
+  // Undone, it goes back past the two others under them (DSN-151).
+  await gridAtRest(page);
+  const under = await tool(page, 'Undo').evaluate(async (el: HTMLElement, id) => {
+    const cell = document.querySelector<HTMLElement>(`[data-page-id="${id}"]`);
+    el.click();
+    while (!cell?.getAnimations().length) await new Promise((r) => requestAnimationFrame(r));
+    return [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+      .filter((c) => getComputedStyle(c).zIndex === '-1')
+      .map((c) => c.dataset.pageId);
+  }, ids[0]);
+  expect(under).toEqual([ids[0]]);
   await expect.poll(() => order(page)).toEqual(ids);
+  await expect(cell(page, 1)).toHaveCSS('z-index', 'auto');
 });
 
 test('keys move, select, turn and open pages', async ({ page }) => {
@@ -452,7 +465,7 @@ test('extract copies the selection into a new file; undo brings the document bac
 }) => {
   await start(page);
   await toPages(page);
-  // The cells that travel: an extracted page comes from the page it copies (DSN-125).
+  // The cells that travel: none. It is another document, not a change of this one (DSN-151).
   await page.evaluate(() => {
     const slid = new Set<string>();
     (window as unknown as { slid: Set<string> }).slid = slid;
@@ -463,21 +476,23 @@ test('extract copies the selection into a new file; undo brings the document bac
   });
   await cell(page, 2).click();
   await cell(page, 3).click({ modifiers: ['Shift'] });
-  await button(page, 'Extract to a new file').click();
+  // The pictures of the first frame that shows the new document: there, not white.
+  const first = await button(page, 'Extract to a new file').evaluate(async (el: HTMLElement) => {
+    const cells = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    el.click();
+    while (cells().length !== 2) await new Promise((resolve) => requestAnimationFrame(resolve));
+    return cells().map((c) => c.querySelector('canvas')?.dataset.state);
+  });
+  expect(first).not.toContain('placeholder');
   await expect(page.locator('[data-title]')).toHaveText('Recto sample (extract)');
-  await expect.poll(() => pageCount(page)).toBe(2);
-  const copies = await order(page);
-  await expect
-    .poll(() =>
-      page.evaluate(
-        (ids) => ids.map((id) => (window as unknown as { slid: Set<string> }).slid.has(id)),
-        copies,
-      ),
-    )
-    .toEqual([true, true]);
+  expect(await pageCount(page)).toBe(2);
+  await gridAtRest(page);
   await tool(page, 'Undo').click();
   await expect(page.locator('[data-title]')).toHaveText('Recto sample');
   await expect.poll(() => pageCount(page)).toBe(8);
+  await gridAtRest(page);
+  expect(await page.evaluate(() => (window as unknown as { slid: Set<string> }).slid.size)).toBe(0);
+  await expect(page.locator('[data-gone] > *')).toHaveCount(0);
 });
 
 test('insert lands at the place shown: after the selection, or at a gap a file is dropped on', async ({
@@ -808,5 +823,145 @@ test('a copy takes off from its page and fades in; undone, it goes back into it'
   await expect(page.locator('[data-gone] > *')).toHaveCount(0);
   const leaving = await stopFrames(page);
   expect(leaving.some((f) => (f.boxes.first?.gone ?? 0) > 0)).toBe(true);
+  expect(await order(page)).toEqual(ids);
+});
+
+/** A moment of the grid's motion, on its animations' own clock. */
+interface Moment {
+  readonly t: number;
+  /** The leaf's width, and the left edge of the page after it, client px. */
+  readonly width: number;
+  readonly next: number;
+  /** The deepest that any two sheets lie over each other, px. */
+  readonly over: number;
+}
+
+/**
+ * Presses `action` and reads the grid at every 10 ms of its motion: the `leaf` (a selector), the
+ * page `after` it, and every sheet against every other. The animations are held and set to each
+ * time, so no frame's timing matters. Then lets them end.
+ */
+async function motionOf(
+  action: Locator,
+  leaf: string,
+  after: string,
+): Promise<{ moments: Moment[]; opaque: boolean; marks: number; copies: number }> {
+  return action.evaluate(
+    async (el: HTMLElement, { leaf, after }) => {
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      const find = () => document.querySelector<HTMLElement>(leaf);
+      el.click();
+      while (!find()?.getAnimations().length) await frame();
+      const sheet = find();
+      const next = document.querySelector(`[data-page-id="${after}"] [data-sheet]`);
+      const cell = sheet?.parentElement;
+      if (!sheet || !next || !cell) throw new Error('not shown');
+      const cells = [...document.querySelectorAll('[role="option"], [data-gone] > *')];
+      const sheets = cells.flatMap((c) => c.querySelector(':scope > div') ?? []);
+      const all = cells.flatMap((c) => c.getAnimations({ subtree: true }));
+      const moments: Moment[] = [];
+      let opaque = true;
+      for (const a of all) a.pause();
+      for (let t = 0; t <= 400; t += 10) {
+        for (const a of all) a.currentTime = t;
+        const boxes = sheets.map((s) => s.getBoundingClientRect());
+        let over = 0;
+        for (const [i, a] of boxes.entries())
+          for (const b of boxes.slice(i + 1))
+            over = Math.max(
+              over,
+              Math.min(
+                Math.min(a.right, b.right) - Math.max(a.left, b.left),
+                Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top),
+              ),
+            );
+        moments.push({
+          t,
+          width: sheet.getBoundingClientRect().width,
+          next: next.getBoundingClientRect().left,
+          over,
+        });
+        opaque &&=
+          getComputedStyle(sheet).opacity === '1' && getComputedStyle(cell).opacity === '1';
+      }
+      const marks = [...cell.children].filter(
+        (el) => el !== sheet && getComputedStyle(el).opacity !== '0',
+      ).length;
+      const copies = document.querySelectorAll('[data-gone] > *').length;
+      for (const a of all) a.finish();
+      return { moments, opaque, marks, copies };
+    },
+    { leaf, after },
+  );
+}
+
+test('a deleted page is turned out before the gap closes, and an undo turns it back in', async ({
+  page,
+}) => {
+  await start(page);
+  await toPages(page);
+  const ids = await order(page);
+  const [, second = '', third = ''] = ids;
+  await cell(page, 2).click();
+  await gridAtRest(page);
+  const place = await sheet(page, 2).boundingBox();
+  const width = place?.width ?? 0;
+
+  // The last page goes over to the first row as the gap closes.
+  expect(Number(await grid(page).getAttribute('data-columns'))).toBe(7);
+  const out = await motionOf(button(page, 'Delete'), '[data-gone] > * > div', third);
+  // Whole at first, on edge at the end, never faded, and its number and ring gone at once...
+  expect(out.moments[0]?.width).toBeCloseTo(width, 0);
+  expect(out.moments.at(-1)?.width).toBeLessThan(1);
+  expect(out.opaque).toBe(true);
+  expect(out.marks).toBe(0);
+  // (With it over the grid, the last page's copy going out of its row.)
+  expect(out.copies).toBe(2);
+  // ...and at no moment does a page lie on another, though they set off before the leaf is gone.
+  for (const m of out.moments) expect(m.over, `at ${m.t} ms`).toBeLessThan(1);
+  expect(out.moments.some((m) => m.width > 10 && m.next < (out.moments[0]?.next ?? 0) - 10)).toBe(
+    true,
+  );
+  await expect(page.locator('[data-gone] > *')).toHaveCount(0);
+  await gridAtRest(page);
+  expect(Math.abs(((await sheet(page, 2).boundingBox())?.x ?? 0) - (place?.x ?? 0))).toBeLessThan(
+    1,
+  );
+
+  // Back by the offer's Undo (DSN-146), the reverse way.
+  const undo = page.locator('[data-offer]').getByRole('button', { name: 'Undo' });
+  const back = await motionOf(undo, `[data-page-id="${second}"] [data-sheet]`, third);
+  expect(back.moments[0]?.width).toBeLessThan(1);
+  expect(back.moments.at(-1)?.width).toBeCloseTo(width, 0);
+  expect(back.opaque).toBe(true);
+  expect(back.copies).toBe(1);
+  for (const m of back.moments) expect(m.over, `at ${m.t} ms`).toBeLessThan(1);
+  await gridAtRest(page);
+  expect(await order(page)).toEqual(ids);
+  await expect(cell(page, 2).locator('span')).toHaveCSS('opacity', '1');
+});
+
+test('under reduced motion a deleted page is simply gone, and back at once', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await start(page);
+  await toPages(page);
+  const ids = await order(page);
+  await cell(page, 2).click();
+  /** What moved or was left over the grid just after `action`. */
+  const after = (action: Locator) =>
+    action.evaluate(async (el: HTMLElement) => {
+      const count = () => document.querySelector('[role="option"]')?.getAttribute('aria-setsize');
+      const before = count();
+      el.click();
+      while (count() === before) await new Promise((resolve) => requestAnimationFrame(resolve));
+      const cells = [...document.querySelectorAll('[role="option"]')];
+      return (
+        document.querySelectorAll('[data-gone] > *').length +
+        cells.flatMap((c) => c.getAnimations({ subtree: true })).length
+      );
+    });
+  expect(await after(button(page, 'Delete'))).toBe(0);
+  expect(await order(page)).toEqual(ids.filter((_, i) => i !== 1));
+  expect(await after(tool(page, 'Undo'))).toBe(0);
   expect(await order(page)).toEqual(ids);
 });
