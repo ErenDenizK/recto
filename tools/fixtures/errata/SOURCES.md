@@ -32,6 +32,10 @@ All are worked out by the code in `art/`; no picture was traced or copied.
 - Dorado: star places and magnitudes, Hipparcos catalogue (ESA 1997), rounded.
 - The strait's section: sills and depths rounded from the literature; its height is drawn about
   fifty times too large, as the page says.
+- The corrector's hand (`hand.ts`): an alphabet of pen strokes made for this sample, no font; each
+  letter has more than one form, and they join, drift and thin with speed as a pen's do.
+- The stamp, the eggs and their yolks: drawn here. The minutes are common kitchen practice for
+  a large, cold egg put into boiling water; no source was read for them.
 
 ## Faces
 
