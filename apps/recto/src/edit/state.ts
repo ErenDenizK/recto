@@ -117,6 +117,8 @@ editStore.subscribe(() => {
     typing = beginTyping(() => {
       const open = state.editor;
       if (open === null) return [];
+      // Found in a pause, or on leaving: it cannot be written as it stands.
+      if (open.ask?.kind === 'failed') return 'untold';
       if (open.kind === 'paragraph') return typedParagraph(open.session);
       const { check, session } = open;
       return typedRun(session, check?.text === session.text ? check.result : undefined);
