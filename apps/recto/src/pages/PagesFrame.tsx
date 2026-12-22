@@ -9,7 +9,8 @@
  * - **Undo, redo and insert**, at the bottom right where the page pill stands while reading:
  *   always there; the page pill turns into them as the mode opens, and back (DSN-119). Pointing at insert (or opening its file dialog) shows in the grid where the
  *   pages will land.
- * - **The line** that says why an action changed nothing, above them.
+ * - **The line** that says why an action changed nothing, above them; and the offer to undo a
+ *   deletion (DSN-146), where the selection bar stood, above it when pages are selected again.
  *
  * Every control's label is its name and its tooltip; the count capsule is as long as the
  * longest count it can show, so the bar keeps its size.
@@ -17,8 +18,10 @@
 import { pickPdfFiles } from '@pdf-editor/app-core/files';
 import { pageSelectionStore, selectAllOf, selectionSnapshot } from '@pdf-editor/app-core/pages';
 import { activeDocument, workspaceStore } from '@pdf-editor/app-core/workspace';
-import { useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
+import { OFFER_W, OfferLine } from '../app/Notices';
+import { offers } from '../app/offer';
 import styles from '../app/shell.module.css';
 import {
   type Arrival,
@@ -73,7 +76,13 @@ export function PagesFrame() {
   const history = useStore(workspaceStore, (st) => st.history);
   const pages = useStore(workspaceStore, (st) => activeDocument(st.workspace)?.pages.length ?? 0);
   const notice = usePagesUi((ui) => ui.notice);
+  const offer = useSyncExternalStore(offers.subscribe, offers.get);
   const [inserting, setInserting] = useState(false);
+  // The offer is this mode's: it goes with it. One message at a time: a reason takes its place.
+  useEffect(() => offers.end, []);
+  useEffect(() => {
+    if (notice !== undefined) offers.end();
+  }, [notice]);
 
   // Undo, redo and insert: at the bottom right, always there.
   const toolsW = runLength(s, TOOL_ITEMS);
@@ -94,6 +103,9 @@ export function PagesFrame() {
     w: barW,
     h: s.T,
   };
+
+  /** The widest offer in the middle would reach the tools, or the selection bar stands there. */
+  const raised = shown || s.W / 2 + OFFER_W / 2 + GAP_OUT > tools.x;
 
   const showPlace = () => {
     if (!inserting) pagesUi.set({ insertAt: act.insertPlace() });
@@ -199,6 +211,7 @@ export function PagesFrame() {
         </IconButton>
       </Piece>
 
+      {offer === undefined ? null : <OfferLine offer={offer} raised={raised} />}
       {notice === undefined ? null : (
         <div
           className={styles.line}

@@ -34,7 +34,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 const heading = (page: Page) => page.getByRole('button', { name: /^Edit text: Working with PDF/ });
-const saveButton = (page: Page) => page.getByRole('button', { name: /^Saved?$/ });
+const saveButton = (page: Page) => page.getByRole('button', { name: /^Sav(e|ed|ing)$/ });
 const firstPage = (page: Page) => page.locator('[data-page-index="0"] canvas[data-layer="page"]');
 
 /** Drops `bytes` on the window as `name`, as a drag from the desktop would. */
@@ -133,10 +133,10 @@ test('an edit comes back after a reload, and the saved file holds it', async ({ 
   await expect(heading(page)).toHaveAccessibleName('Edit text: Working with PDF Fixtures ok');
 });
 
-test('Save shows from the frame after the press that it works, until the save has ended', async ({
-  page,
-}) => {
-  // A save picker whose file takes as long as the test says: the write ends on `__finishSave()`.
+test('Save says what it does in one body, and only a slow save says Saving', async ({ page }) => {
+  // A save picker that takes as long as the test says (`__pick()`), and a file that does
+  // (`__finishSave()`); the page's clock stands still but for what the test runs.
+  await page.clock.install();
   await page.addInitScript(() => {
     const w = window as unknown as Record<string, unknown>;
     let bytes = new Uint8Array();
@@ -168,7 +168,10 @@ test('Save shows from the frame after the press that it works, until the save ha
         });
       },
     };
-    w.showSaveFilePicker = () => Promise.resolve(handle);
+    w.showSaveFilePicker = () =>
+      new Promise((resolve) => {
+        w.__pick = () => resolve(handle);
+      });
   });
   await page.goto('./');
   await page.getByRole('button', { name: 'Open the sample' }).waitFor();
@@ -179,51 +182,37 @@ test('Save shows from the frame after the press that it works, until the save ha
   await page.getByRole('button', { name: 'Rotate', exact: true }).click();
   await expect(saveButton(page)).toHaveText('Save');
 
-  // Each frame from the press: whether it has been pressed, and the button's state and look.
-  await page.evaluate(() => {
-    const w = window as unknown as { __frames: unknown[]; __sampling: boolean; __pressed: boolean };
-    w.__frames = [];
-    w.__sampling = true;
-    w.__pressed = false;
-    window.addEventListener('click', () => (w.__pressed = true), { capture: true, once: true });
-    const frame = () => {
-      const button = document.querySelector<HTMLElement>('[data-button]');
-      w.__frames.push({
-        pressed: w.__pressed,
-        text: button?.textContent ?? null,
-        busy: button?.getAttribute('aria-busy') === 'true',
-      });
-      if (w.__sampling) requestAnimationFrame(frame);
-    };
-    requestAnimationFrame(frame);
-  });
+  const ready = (name: string) =>
+    page.waitForFunction((n) => typeof (window as never)[n] === 'function', name);
+  const call = (name: string) => page.evaluate((n) => (window as never as Calls)[n]?.(), name);
+  type Calls = Record<string, (() => void) | undefined>;
+  const box = await saveButton(page).boundingBox();
+  // The one element it stays, so nothing is swapped under the eye or the focus.
+  const same = await saveButton(page).elementHandle();
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
   await saveButton(page).click();
-  await page.waitForFunction(
-    () => typeof (window as { __finishSave?: unknown }).__finishSave === 'function',
-  );
+  await expect(saveButton(page)).toHaveAttribute('aria-busy', 'true');
+  await ready('__pick');
+  // While the picker is open it asks and does not save, however long that takes.
+  await page.clock.runFor(5000);
+  await expect(saveButton(page)).toHaveText('Save');
+  await call('__pick');
+  await ready('__finishSave');
+  await page.clock.runFor(200);
+  await expect(saveButton(page)).toHaveText('Save');
+  await page.clock.runFor(200);
+  await expect(saveButton(page)).toHaveText('Saving');
+  await page.clock.resume();
   // It keeps its pressed look while the file is written: the transform and darkening of a press.
   await expect(saveButton(page)).toHaveAttribute('aria-busy', 'true');
-  const look = await saveButton(page).evaluate((el) => {
-    const style = getComputedStyle(el);
-    return { cursor: style.cursor, filter: style.filter };
-  });
-  expect(look.cursor).toBe('progress');
-  await expect
-    .poll(() => saveButton(page).evaluate((el) => getComputedStyle(el).filter))
-    .toBe('brightness(0.88)');
-  await page.evaluate(() => (window as unknown as { __finishSave: () => void }).__finishSave());
+  await expect(saveButton(page)).toHaveCSS('cursor', 'progress');
+  await expect(saveButton(page)).toHaveCSS('filter', 'brightness(0.88)');
+  await call('__finishSave');
   await expect(saveButton(page)).toHaveText('Saved');
-  const frames = await page.evaluate(() => {
-    const w = window as unknown as {
-      __frames: { pressed: boolean; text: string | null; busy: boolean }[];
-      __sampling: boolean;
-    };
-    w.__sampling = false;
-    return w.__frames.filter((f) => f.pressed);
-  });
-  // From the first frame after the press it is busy, and stays so until it reads Saved.
-  expect(frames[0]?.busy).toBe(true);
-  for (const f of frames.filter((f) => f.text === 'Save')) expect(f.busy).toBe(true);
+  await expect(saveButton(page)).toBeDisabled();
+  await expect(saveButton(page)).toHaveAccessibleName('Saved');
+  await expect.poll(() => saveButton(page).boundingBox()).toEqual(box);
+  expect(await saveButton(page).evaluate((el, was) => el === was, same)).toBe(true);
 });
 
 /** The page grid's page ids in order. */

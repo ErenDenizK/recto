@@ -225,6 +225,26 @@ describe('searching documents on the engine', () => {
     expect(state.hits).toHaveLength(1);
   });
 
+  it('looks again without the marks only when nothing matches as written', async () => {
+    const doc = documentOf(turkish);
+    const words = async (query: string) =>
+      Promise.all((await search(turkish, query)).hits.map((hit) => textUnder(doc, hit)));
+    // Nothing is written "gulleri" or "DEGIL": the words with their marks are found, whole.
+    expect(await words('gulleri')).toEqual(['gülleri']);
+    expect(await words('DEGIL')).toEqual(['değil']);
+    expect(searchStore.getState()).toMatchObject({ status: 'done', current: 0 });
+    // "ısparta" is there as typed, so "isparta", another word, is not shown beside it.
+    expect(await words('ısparta')).toEqual(['Isparta', 'ısparta']);
+    // An exact match on a later page leaves out the near ones found before it.
+    const lines = ['kiş', ...Array.from({ length: 80 }, () => '.'), 'kış'];
+    const pdf = await textToPdf(new TextEncoder().encode(lines.join('\n')));
+    const pages = await open(new File([pdf.slice().buffer], 'kis.pdf'));
+    expect(documentOf(pages).pages.length).toBeGreaterThan(1);
+    const exact = await search(pages, 'kış');
+    expect(exact.hits.map((hit) => hit.pageIndex)).toEqual([1]);
+    expect((await search(pages, 'kis')).hits.map((hit) => hit.pageIndex)).toEqual([0, 1]);
+  });
+
   it('finds words across a line break, as the old engine search did, but not a hyphenated word', async () => {
     const doc = documentOf(markdown);
     const { source } = sourceOf(doc, 0);

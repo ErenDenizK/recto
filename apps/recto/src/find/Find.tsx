@@ -14,10 +14,9 @@
  *   found, which makes it the chosen one (DSN-123), so the first step goes on to the next.
  * - **Stepping.** Enter and Shift+Enter in the field, the two controls, F3 and Shift+F3, Mod+G
  *   and Shift+Mod+G. The reader lands on each hit with the core's jump (`reader/Reader.tsx`).
- * - **Closing.** Escape anywhere in the piece, or its close control: its content fades out over
- *   `--pop-out` as every popup's does (DSN-123), then the piece shrinks back, the search is
- *   cleared, the marks go and focus goes back to where it was (the search control, when that
- *   opened it).
+ * - **Closing.** Escape anywhere in the piece, or its close control: the piece shrinks back as its
+ *   controls and find's row cross (`Crossing.tsx`, DSN-144), the search is cleared, the marks go
+ *   and focus goes back to where it was (the search control, when that opened it).
  * - **Content changes.** While find is open, an edit committed, undone or redone and a change of
  *   the document's pages search again (`useSearchAgain`), so no mark stands where the text was.
  */
@@ -39,7 +38,6 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -54,25 +52,6 @@ import { IconNext, IconPrevious } from './icons';
 
 /** Pause after typing before the query is searched. */
 const TYPING_DELAY_MS = 150;
-
-/**
- * Fades `el`'s content out over the tokens' `--pop-out` (DSN-123); its glass body is the
- * stage's, which shrinks once find has closed. Held at its end until cancelled.
- */
-function fadeOut(el: HTMLElement): Animation {
-  const style = getComputedStyle(el);
-  // A time token reads as written, in ms or s.
-  const time = style.getPropertyValue('--pop-out').trim();
-  const ms = Number.parseFloat(time) * (time.endsWith('ms') ? 1 : 1000);
-  return el.animate(
-    { opacity: 0 },
-    {
-      duration: Number.isFinite(ms) ? ms : 0,
-      easing: style.getPropertyValue('--ease').trim() || 'ease',
-      fill: 'forwards',
-    },
-  );
-}
 
 /** Mod (Ctrl, or Cmd on a Mac) with `key` and nothing but Shift. */
 const mod = (event: KeyboardEvent, key: string) =>
@@ -101,16 +80,8 @@ export function useFind({ inPages, toReading, onShow }: FindOptions): Find {
   /** Where focus was before find opened, and whether it goes back there as find closes. */
   const back = useRef<HTMLElement | null>(null);
   const returning = useRef(false);
-  /** The content's way out while find closes. */
-  const leaving = useRef<Animation | null>(null);
 
   const show = () => {
-    if (leaving.current) {
-      // Opened again on its way out: it stays.
-      leaving.current.cancel();
-      leaving.current = null;
-      returning.current = false;
-    }
     if (!open) {
       const active = document.activeElement;
       back.current = active instanceof HTMLElement ? active : null;
@@ -123,29 +94,9 @@ export function useFind({ inPages, toReading, onShow }: FindOptions): Find {
     }
   };
   const close = () => {
-    if (leaving.current) return;
     returning.current = true;
-    const piece = field.current?.closest<HTMLElement>('[data-piece]');
-    if (!piece) {
-      setOpen(false);
-      return;
-    }
-    const out = fadeOut(piece);
-    leaving.current = out;
-    out.finished.then(
-      () => {
-        if (leaving.current === out) setOpen(false);
-      },
-      () => undefined,
-    );
+    setOpen(false);
   };
-
-  // Closed: the piece's own content shows again as it shrinks back.
-  useLayoutEffect(() => {
-    if (open || !leaving.current) return;
-    leaving.current.cancel();
-    leaving.current = null;
-  }, [open]);
 
   // The pages mode closes find; focus stays where that mode puts it.
   if (open && inPages) setOpen(false);
@@ -284,14 +235,12 @@ function useSearchAgain(): void {
 }
 
 interface FindControlsProps {
-  /** The field's length (`findPlace`). */
-  readonly field: number;
   readonly fieldRef: RefObject<HTMLInputElement | null>;
   readonly onClose: () => void;
 }
 
 /** The open piece's content: the field with its count, previous, next and close. */
-export function FindControls({ field, fieldRef, onClose }: FindControlsProps) {
+export function FindControls({ fieldRef, onClose }: FindControlsProps) {
   const [text, setText] = useState(() => searchStore.getState().query);
   const status = useStore(searchStore, (s) => s.status);
   const count = useStore(searchStore, (s) => s.hits.length);
@@ -374,7 +323,7 @@ export function FindControls({ field, fieldRef, onClose }: FindControlsProps) {
 
   return (
     <>
-      <label className={styles.field} style={{ width: field }}>
+      <label className={`${styles.field} ${styles.fills}`}>
         <span className={styles.lead}>
           <IconSearch />
         </span>

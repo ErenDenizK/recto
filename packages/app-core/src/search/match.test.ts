@@ -2,7 +2,7 @@
 import type { Rect } from '@pdf-editor/document-model';
 import { describe, expect, it } from 'vitest';
 
-import { normalizeQuery, type PageRun, pageMatches } from './match';
+import { bareMatches, normalizeQuery, type PageRun, pageMatches } from './match';
 
 const ANY = { matchCase: false, wholeWord: false };
 
@@ -88,5 +88,32 @@ describe('pageMatches', () => {
     expect(pageMatches([run('text', 0)], '', ANY)).toEqual([]);
     expect(pageMatches([], 'text', ANY)).toEqual([]);
     expect(normalizeQuery('  \n ')).toBe('');
+  });
+});
+
+describe('matching without marks (Find, when nothing matches as written)', () => {
+  const ANY = { matchCase: false, wholeWord: false };
+  const bare = (text: string, query: string, options = ANY) => bareMatches(text, query, options);
+
+  it('finds a word whose marks were not typed, composed or decomposed, whole', () => {
+    expect(bare('Satürn', 'saturn')).toEqual([{ start: 0, end: 6 }]);
+    expect(bare('Satu\u0308rn', 'saturn')).toEqual([{ start: 0, end: 7 }]);
+    expect(bare('bir kış', 'KIS')).toEqual([{ start: 4, end: 7 }]);
+    expect(bare('kıs\u0327', 'kis')).toEqual([{ start: 0, end: 4 }]);
+    // A mark no letter is composed with goes too, and the match takes it along.
+    expect(bare('ax\u0301b', 'x')).toEqual([{ start: 1, end: 3 }]);
+  });
+
+  it('keeps exact case and whole words where they are asked for', () => {
+    expect(bare('Satürn satürn', 'saturn', { ...ANY, matchCase: true })).toEqual([
+      { start: 7, end: 13 },
+    ]);
+    expect(bare('gülleri gül', 'gul', { ...ANY, wholeWord: true })).toEqual([
+      { start: 8, end: 11 },
+    ]);
+  });
+
+  it('answers nothing for a mark alone', () => {
+    expect(bare('s\u0327', '\u0327')).toEqual([]);
   });
 });
