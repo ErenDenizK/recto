@@ -8,12 +8,16 @@
  * compact edition are not in this outcome).
  */
 import {
+  checkWorkspaceInvariants,
   deserializeHistoryTail,
   type DocumentId,
+  type PageId,
   rotatePages,
   serializeHistoryTail,
   setMetadata,
   type SourceId,
+  type VirtualDocument,
+  type Workspace,
 } from '@pdf-editor/document-model';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -27,6 +31,9 @@ import {
   whenIdle,
 } from '../annotations/edit-runner';
 import { getEngineService, getAssembler } from '../engine';
+import { openDocuments } from '../files/open-documents';
+import { rememberFileHandle } from '../files/open-files';
+import { clearRecents } from '../files/recents';
 import { STORAGE_PREFIX } from '../index';
 import {
   resetSave,
@@ -39,7 +46,7 @@ import { bootSaveTestEngine } from '../save/test-engine';
 import { documentFingerprint, recallPosition } from '../viewer/navigation';
 import { viewStore } from '../viewer/view-store';
 import { fixtureFile } from '../workspace/test-engine';
-import { resetWorkspace, workspaceStore } from '../workspace/workspace-store';
+import { documentSources, resetWorkspace, workspaceStore } from '../workspace/workspace-store';
 import { NewerFormatError, parseSessionManifest, parseSessionView, SESSION_FORMAT } from './format';
 import { openSession, type Session } from './session';
 import {
@@ -50,7 +57,8 @@ import {
   VIEWS_STORE,
 } from './storage';
 import { claimTabLock, claimThisTab, TAB_ID_KEY } from './tabs';
-import { listSessions } from './restore';
+import { listSessions, restoreSession } from './restore';
+import { buildSessionManifest } from './snapshot';
 
 const model = () => workspaceStore.getState();
 
@@ -147,6 +155,8 @@ function memoryHandle(name: string): WritableFileHandle & { bytes: Uint8Array<Ar
   };
   return handle;
 }
+
+const sound = (ws: Workspace) => expect(checkWorkspaceInvariants(ws)).toEqual([]);
 
 const replace = { confirmReplace: () => Promise.resolve(true), pickerDescription: 'PDF' };
 
@@ -298,6 +308,176 @@ describe('the session', { timeout: 40_000 }, () => {
     model().focusDocument(b);
     expect(model().undo()).toBe('Rotate 0');
     expect(model().undo()).toBeUndefined();
+  });
+
+  it('a document closed with an undone step costs the others nothing', async () => {
+    const first = await load();
+    const [a, b] = (await openFixtures()) as [DocumentId, DocumentId];
+    model().focusDocument(b);
+    rotate(b, 1);
+    model().focusDocument(a);
+    rotate(a, 1);
+    model().undo();
+    // From the opening screen, as the app closes one.
+    model().focusDocument(null);
+    model().closeDocument(a);
+    const second = await reload(first);
+    expect(await second.restore(first.tabId)).toMatchObject({
+      ok: true,
+      restored: [b],
+      failed: [],
+    });
+    expect(model().workspace.documents[b]?.pages[0]?.rotation).toBe(90);
+    expect(isInFile(model().workspace, b)).toBe(false);
+  });
+
+  it('keeps and brings back the good documents when one is broken', async () => {
+    const first = await load();
+    const [a, b] = (await openFixtures()) as [DocumentId, DocumentId];
+    model().focusDocument(b);
+    rotate(b, 1);
+    // A fault of ours: document a shows a source the workspace does not have.
+    const source = documentSources(model().workspace.documents[a] as VirtualDocument)[0];
+    const broken = (ws: Workspace): Workspace => {
+      const { [source as SourceId]: _gone, ...sources } = ws.sources;
+      return { ...ws, sources };
+    };
+    const { history } = model();
+    const present = { ...history.present, workspace: broken(history.present.workspace) };
+    const damaged = { ...history, present };
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    // The writer: a, which could not be read again, is not in it; b is.
+    const state = {
+      history: damaged,
+      files: model().files,
+      page: () => 0,
+      changed: () => true,
+      facts: () => ({ origin: null, writtenOver: false }),
+    };
+    const written = buildSessionManifest(state, 'tab', 1);
+    expect(written?.documents.map((d) => d.id)).toEqual([b]);
+    expect(() => deserializeHistoryTail(written?.history)).not.toThrow();
+
+    // The reader: a manifest that holds such a document all the same gives back the other.
+    await first.flush();
+    const opened = await openSessionStorage({ name: dbName });
+    if (!opened.ok) throw new Error('no storage');
+    const [record] = await opened.storage.manifests();
+    const kept = parseSessionManifest(record?.text);
+    const bad = { ...kept, history: serializeHistoryTail(damaged) };
+    await first.stop();
+    resetWorkspace();
+    expect(await restoreSession(opened.storage, bad, () => undefined)).toMatchObject({
+      ok: true,
+      restored: [b],
+      failed: ['simple-text'],
+    });
+    opened.storage.close();
+    expect(model().workspace.documents[b]?.pages[0]?.rotation).toBe(90);
+    sound(model().workspace);
+  });
+
+  it('an undone or old step that is broken costs only the steps from it on', async () => {
+    const first = await load();
+    const [a] = (await openFixtures()) as [DocumentId, DocumentId];
+    model().focusDocument(a);
+    rotate(a, 3);
+    model().undo();
+    await first.flush();
+    const opened = await openSessionStorage({ name: dbName });
+    if (!opened.ok) throw new Error('no storage');
+    const [record] = await opened.storage.manifests();
+    const kept = parseSessionManifest(record?.text);
+    const { entries } = kept.history;
+    const last = entries.length - 1;
+    const bad = {
+      ...kept,
+      history: {
+        ...kept.history,
+        entries: entries.map((e, i) => (i === last ? { ...e, sources: [] } : e)),
+      },
+    };
+    await first.stop();
+    resetWorkspace();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect(await restoreSession(opened.storage, bad, () => undefined)).toMatchObject({
+      ok: true,
+      failed: [],
+      withHistory: true,
+    });
+    opened.storage.close();
+    expect(model().redo()).toBeUndefined();
+    expect(model().undo()).toBe('Rotate 1');
+  });
+
+  it('pages moved to another document before theirs was closed leave a session that restores', async () => {
+    const first = await load();
+    const [a, b] = (await openFixtures()) as [DocumentId, DocumentId];
+    const pagesOf = (id: DocumentId) => model().workspace.documents[id]?.pages ?? [];
+    const turned = () => pagesOf(b).map((page) => page.rotation);
+    model().focusDocument(a);
+    model().movePages([pagesOf(b)[0]?.id as PageId], { document: a, index: 0 });
+    model().movePages([pagesOf(a)[1]?.id as PageId], { document: b, index: 0 });
+    model().undo();
+    model().focusDocument(null);
+    model().closeDocument(a);
+    model().focusDocument(b);
+    const was = turned();
+    const second = await reload(first);
+    expect(await second.restore(first.tabId)).toMatchObject({
+      ok: true,
+      restored: [b],
+      failed: [],
+    });
+    expect(turned()).toEqual(was);
+    sound(model().workspace);
+  });
+
+  it('Save writes into the document’s own file, also after a reload, and asks when it cannot tell', async () => {
+    // Two files of one name and one size, from two folders.
+    const bytes = await (await fixtureFile('simple-text.pdf')).arrayBuffer();
+    const kept = (lastModified: number) => {
+      const file = new File([bytes], 'form.pdf', { type: 'application/pdf', lastModified });
+      const handle = memoryHandle('form.pdf');
+      rememberFileHandle(file, handle);
+      return { file, handle };
+    };
+    const [one, two] = [kept(1000), kept(2000)];
+    const picked = memoryHandle('form (2).pdf');
+    const picker = vi.fn(() => Promise.resolve(picked));
+    vi.stubGlobal('showSaveFilePicker', picker);
+
+    const first = await load();
+    const a = (await openDocuments([one.file])).opened[0]?.documentId as DocumentId;
+    rotate(a, 1);
+    const b = (await openDocuments([two.file])).opened[0]?.documentId as DocumentId;
+    rotate(b, 1);
+    model().focusDocument(a);
+    expect(await saveDocument(a, replace)).toMatchObject({ kind: 'saved', route: 'in-place' });
+    expect(one.handle.bytes.length).toBeGreaterThan(0);
+    expect(two.handle.bytes).toHaveLength(0);
+    rotate(a, 1);
+
+    // After a reload only Recents holds a handle, the one of the file opened last: b's own, and
+    // not a's, which is asked where to go.
+    const second = await reload(first);
+    expect(await second.restore(first.tabId)).toMatchObject({ ok: true });
+    one.handle.bytes = new Uint8Array(0);
+    expect(await saveDocument(a, replace)).toMatchObject({ kind: 'saved', route: 'picker' });
+    expect(two.handle.bytes).toHaveLength(0);
+    expect(await saveDocument(b, replace)).toMatchObject({ kind: 'saved', route: 'in-place' });
+    expect(two.handle.bytes.length).toBeGreaterThan(0);
+    expect(one.handle.bytes).toHaveLength(0);
+    expect(picker).toHaveBeenCalledTimes(1);
+
+    // Saved elsewhere, it is the file it was opened from no longer.
+    rotate(a, 1);
+    const third = await reload(second);
+    expect(await third.restore(second.tabId)).toMatchObject({ ok: true });
+    expect(await saveDocument(a, replace)).toMatchObject({ kind: 'saved', route: 'picker' });
+    vi.unstubAllGlobals();
+    await clearRecents();
   });
 
   it('a page turned or another document shown rewrites only the view record', async () => {

@@ -49,6 +49,11 @@ export interface DocumentPlace {
   readonly origin: SourceId | null;
   /** Save wrote over that file, so it no longer holds the bytes kept here. */
   readonly writtenOver: boolean;
+  /**
+   * The opening in Recents that holds its file's handle (`savedStore`), none for a document in no
+   * file; one kept by an earlier build has none either, and its first Save asks where.
+   */
+  readonly opening?: string | undefined;
 }
 
 /** A source's file facts; its bytes are stored under its id. */
@@ -71,7 +76,7 @@ export interface SessionManifest {
 }
 
 /** What a view record keeps of one open document: the facts that change without the history. */
-export type ViewPlace = Pick<DocumentPlace, 'id' | 'page' | 'changed' | 'origin' | 'writtenOver'>;
+export type ViewPlace = Omit<DocumentPlace, 'title' | 'pages'>;
 
 /**
  * A tab's view record: written alone when only the view changed (a page turned, another
@@ -152,6 +157,7 @@ function readViewPlace(value: unknown, path: string): ViewPlace {
     changed: bool(o.changed, `${path}.changed`),
     origin: o.origin === null ? null : (id(o.origin, `${path}.origin`) as SourceId),
     writtenOver: bool(o.writtenOver, `${path}.writtenOver`),
+    opening: o.opening === undefined ? undefined : id(o.opening, `${path}.opening`),
   };
 }
 

@@ -8,15 +8,20 @@
  * opened a second time, so its unsaved work is what the person finds; and the first document of
  * the files opened is the one shown, with its own undo steps (`focusDocument`).
  *
- * Ported from the old app's `rememberOpened` (`commands/app-commands.ts`); the document's save
- * handle (`rememberDocumentHandle`) belongs to the save lane, which reads `fileHandleOf`.
+ * Each document keeps the handle of the file it was read from, for Save, and which opening of its
+ * Recents entry that was: after a reload the handle is found there, and only while the entry
+ * still holds that one (another file of the same name and size takes the entry over).
+ *
+ * Ported from the old app's `rememberOpened` (`commands/app-commands.ts`).
  */
 import type { DocumentId } from '@pdf-editor/document-model';
 
-import { originOf } from '../save/saved-marks';
+import { whenIdle } from '../annotations/edit-runner';
+import { isOtherFile, rememberDocumentHandle } from '../save/save';
+import { originOf, rememberOpening } from '../save/saved-marks';
 import { type OpenFilesReport, workspaceStore } from '../workspace/workspace-store';
 import { fileHandleOf } from './open-files';
-import { type RecentEntry, recentsStore, recordRecent } from './recents';
+import { openingOf, type RecentEntry, recentsStore, recordRecent } from './recents';
 import { isSampleFile } from './sample';
 
 /** The Recents entry each open document was recorded as, for its cover. */
@@ -38,17 +43,21 @@ export function recentOf(id: DocumentId): RecentEntry | undefined {
 }
 
 /** The open document that is `file` as it is on the disk now, if one is. */
-function openAs(file: File): DocumentId | undefined {
+async function openAs(file: File): Promise<DocumentId | undefined> {
   const { workspace: ws, files } = workspaceStore.getState();
-  return ws.documentOrder.find((id) => {
+  for (const id of ws.documentOrder) {
     const origin = originOf(ws, id);
     const facts = origin === undefined ? undefined : files[origin];
-    return (
+    if (
       facts?.name === file.name &&
       facts.size === file.size &&
-      facts.lastModified === file.lastModified
-    );
-  });
+      facts.lastModified === file.lastModified &&
+      !(await isOtherFile(id, fileHandleOf(file)))
+    ) {
+      return id;
+    }
+  }
+  return undefined;
 }
 
 export async function openDocuments(
@@ -58,16 +67,18 @@ export async function openDocuments(
     readonly replaces?: string;
   } = {},
 ): Promise<OpenFilesReport> {
-  const open = files.map((file) => ({ file, documentId: openAs(file) }));
-  // Matched to the files by name, in order.
+  const open = await Promise.all(
+    files.map(async (file) => ({ file, documentId: await openAs(file) })),
+  );
   const unused = open.flatMap(({ file, documentId }) => (documentId === undefined ? [file] : []));
-  const report = await workspaceStore.getState().openFiles([...unused]);
+  // A mark being made lands on its own document before another one is shown.
+  const report = await workspaceStore.getState().openFiles(unused, { ready: whenIdle });
+  if (report.opened.length === 0) await whenIdle();
   const records: Promise<unknown>[] = [];
-  for (const { name, documentId } of report.opened) {
-    const index = unused.findIndex((file) => file.name === name);
-    const [file] = unused.splice(index < 0 ? 0 : index, 1);
-    if (file === undefined || isSampleFile(file)) continue;
+  for (const { file, documentId } of report.opened) {
+    if (isSampleFile(file)) continue;
     const handle = fileHandleOf(file);
+    rememberDocumentHandle(documentId, handle);
     const { documents, sources } = workspaceStore.getState().workspace;
     const pages = documents[documentId]?.pages;
     const first = pages?.[0]?.ref;
@@ -81,12 +92,14 @@ export async function openDocuments(
         ...(handle === undefined ? {} : { handle }),
         ...(options.replaces === undefined ? {} : { replaces: options.replaces }),
       }).then((entry) => {
-        if (entry !== null) entryOf.set(documentId, entry.id);
+        if (entry === null) return;
+        entryOf.set(documentId, entry.id);
+        if (handle !== undefined) rememberOpening(documentId, openingOf(entry));
       }),
     );
   }
   const shown = open.flatMap(({ file, documentId }) =>
-    documentId === undefined ? [] : [{ name: file.name, documentId }],
+    documentId === undefined ? [] : [{ name: file.name, documentId, file }],
   );
   const opened = [...report.opened, ...shown];
   if (opened[0] !== undefined) workspaceStore.getState().focusDocument(opened[0].documentId);

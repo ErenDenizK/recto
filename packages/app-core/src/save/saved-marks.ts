@@ -19,7 +19,7 @@
  * The store also remembers each document's origin, the source it was opened from: only the
  * document that *is* the file has one, so Save writes over that file and never over the file
  * a split part or a combine took its pages from (`save.ts`). Whether Save wrote over the file
- * (`writtenOver`) and the origin travel with the document in the session snapshot
+ * (`writtenOver`), the opening its handle came with (`openings`) and the origin travel with the document in the session snapshot
  * (`fileFactsOf`, `adoptFileFacts`); the marks themselves are session memory.
  *
  * `watchSavedMarks` starts noting new documents; the app calls it once at start, before the
@@ -50,9 +50,18 @@ export interface SavedState {
   readonly marks: Readonly<Record<DocumentId, SavedMark>>;
   /** The source each document is the file of (see the module comment). */
   readonly origins: Readonly<Record<DocumentId, SourceId>>;
+  /**
+   * The opening in Recents (`openingOf`) that holds the handle of the file each document is in;
+   * none once it was saved into another one.
+   */
+  readonly openings: Readonly<Record<DocumentId, string>>;
 }
 
-export const savedStore = createStore<SavedState>()(() => ({ marks: {}, origins: {} }));
+export const savedStore = createStore<SavedState>()(() => ({
+  marks: {},
+  origins: {},
+  openings: {},
+}));
 
 /** A state of the workspace: the workspace and the `at` of its history entry. */
 export interface WorkspaceState {
@@ -84,12 +93,14 @@ export function isPristineDocument(ws: Workspace, doc: VirtualDocument): boolean
   return pagesAsOpened && !ws.engineEdits.some((edit) => edit.source === first.source);
 }
 
-/** The engine edits of a document's sources, by id, in order: what the file holds of them. */
+/**
+ * The engine edits of a document's sources, by id, in order: what the file holds of them. Source by
+ * source, as the order between two of them writes nothing and undo may change it (DSN-137).
+ */
 export function editSignature(ws: Workspace, doc: VirtualDocument): string {
-  const sources = new Set<string>(documentSources(doc));
-  if (sources.size === 0) return '';
-  return ws.engineEdits
-    .filter((edit) => sources.has(edit.source))
+  if (ws.engineEdits.length === 0) return '';
+  return documentSources(doc)
+    .flatMap((source) => ws.engineEdits.filter((edit) => edit.source === source))
     .map((edit) => edit.id)
     .join(',');
 }
@@ -208,17 +219,32 @@ export function markSaved(
   savedStore.setState((s) => ({ marks: { ...s.marks, [id]: mark } }));
 }
 
+/** Keeps which opening in Recents holds document `id`'s file handle; undefined for none. */
+export function rememberOpening(id: DocumentId, opening: string | undefined): void {
+  savedStore.setState((s) => {
+    const { [id]: _was, ...others } = s.openings;
+    return { openings: opening === undefined ? others : { ...others, [id]: opening } };
+  });
+}
+
 /** What the session snapshot keeps of a document's file (`session/format.ts`). */
 export interface FileFacts {
   /** The source it is the file of; null when it is no file's (a combine, a split part). */
   readonly origin: SourceId | null;
   /** Save wrote over its file, so the file no longer holds the opened bytes. */
   readonly writtenOver: boolean;
+  /** The opening in Recents that holds its file's handle (`SavedState.openings`). */
+  readonly opening?: string | undefined;
 }
 
 /** Document `id`'s file facts, for its snapshot. */
 export function fileFactsOf(id: DocumentId): FileFacts {
-  return { origin: savedStore.getState().origins[id] ?? null, writtenOver: writtenOver.has(id) };
+  const { origins, openings } = savedStore.getState();
+  return {
+    origin: origins[id] ?? null,
+    writtenOver: writtenOver.has(id),
+    opening: openings[id],
+  };
 }
 
 /**
@@ -237,6 +263,7 @@ export function adoptFileFacts(
   state: WorkspaceState = captureState(),
 ): void {
   seen.add(id);
+  rememberOpening(id, facts.opening);
   if (facts.writtenOver) writtenOver.add(id);
   else writtenOver.delete(id);
   if (changed || facts.origin === null) openedAs.delete(id);
@@ -312,5 +339,5 @@ export function resetSavedMarks(): void {
   seen.clear();
   writtenOver.clear();
   openedAs.clear();
-  savedStore.setState({ marks: {}, origins: {} });
+  savedStore.setState({ marks: {}, origins: {}, openings: {} });
 }

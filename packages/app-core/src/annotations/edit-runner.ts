@@ -496,9 +496,15 @@ export function scheduleReconcile(): Promise<void> {
   });
 }
 
-/** Resolves once every queued engine edit and replay has finished (tests, save). */
-export function whenIdle(): Promise<void> {
-  return queue.then(() => undefined);
+/**
+ * Resolves once every engine edit and replay has finished, those queued meanwhile too: what
+ * follows at once moves the history under none of them (opening and leaving a document, save).
+ */
+export async function whenIdle(): Promise<void> {
+  for (let last: unknown; last !== queue; ) {
+    last = queue;
+    await queue;
+  }
 }
 
 let committing = false;

@@ -12,7 +12,12 @@
  *
  * - A document's steps begin after the one that opened or made it: Undo changes a document, it
  *   never makes it disappear. Steps of documents no longer open are dropped, and their sources
- *   with them.
+ *   with them. One that made a document and was undone (Extract) is done again from the document
+ *   whose pages it took.
+ * - A mark is a step of its page's source, not of a document, so the marks belong to every document
+ *   that shows the source at any of its steps: also one whose pages came in by Insert, whether that
+ *   is undone now or the page deleted since. Two documents that show one source (pages extracted
+ *   from another) share its marks and their undo from the first one made here on.
  * - `joinHistory` puts everything into one line again, newest on top, for the session manifest:
  *   its tail of undo steps is shared, and the document on screen comes first in it.
  */
@@ -22,6 +27,7 @@ import type {
   History,
   HistoryEntry,
   SourceId,
+  VirtualDocument,
   Workspace,
 } from '@pdf-editor/document-model';
 
@@ -83,13 +89,70 @@ function keysOf({ before, after }: Step): string[] {
   ];
 }
 
-const sourcesShown = (ws: Workspace, id: DocumentId): SourceId[] => [
-  ...new Set(
-    (ws.documents[id]?.pages ?? []).flatMap((page) =>
-      page.ref.kind === 'source' ? [page.ref.source] : [],
-    ),
-  ),
-];
+/** What an undone step touches: one that makes a document also belongs where its pages are from. */
+function redoKeysOf(step: Step): string[] {
+  const { documents } = step.after.workspace;
+  const made = changedKeys(step.before.documents, documents).flatMap((id) => {
+    const doc = step.before.documents[id] === undefined ? documents[id] : undefined;
+    return doc === undefined ? [] : documentSources(doc);
+  });
+  return [...keysOf(step), ...made.map(editKey)];
+}
+
+/** Each document object's sources: entries share them, so each is read once. */
+const sourcesRead = new WeakMap<VirtualDocument, readonly SourceId[]>();
+
+/** Sources referenced by a document, in page order of first appearance. */
+export function documentSources(doc: VirtualDocument): readonly SourceId[] {
+  let sources = sourcesRead.get(doc);
+  if (sources === undefined) {
+    const seen = new Set<SourceId>();
+    for (const page of doc.pages) if (page.ref.kind === 'source') seen.add(page.ref.source);
+    sources = [...seen];
+    sourcesRead.set(doc, sources);
+  }
+  return sources;
+}
+
+const sourcesShown = (ws: Workspace, id: DocumentId): readonly SourceId[] => {
+  const doc = ws.documents[id];
+  return doc === undefined ? [] : documentSources(doc);
+};
+
+/** The sources each document shows now or shows at any of `steps`. */
+function sourcesByDocument(ws: Workspace, steps: readonly Step[]): Map<string, Set<SourceId>> {
+  const shown = new Map<string, Set<SourceId>>();
+  const add = (from: Workspace, id: DocumentId) => {
+    const sources = shown.get(id) ?? new Set();
+    for (const source of sourcesShown(from, id)) sources.add(source);
+    shown.set(id, sources);
+  };
+  for (const id of ws.documentOrder) add(ws, id);
+  for (const { before, after } of steps) {
+    // The documents a step leaves alone show what they show beside it.
+    for (const id of changedKeys(before.documents, after.workspace.documents)) {
+      add(before, id);
+      add(after.workspace, id);
+    }
+  }
+  return shown;
+}
+
+/**
+ * Whether going from `from` to `to` can be done on `target`: each document it changes is there to
+ * be changed, and each source it edits. A step of a document closed meanwhile cannot: it would
+ * bring the document back, without the sources that went with it.
+ */
+function applies(target: Workspace, from: Workspace, to: Workspace): boolean {
+  return (
+    changedKeys(from.documents, to.documents).every(
+      (id) => from.documents[id] === undefined || target.documents[id] !== undefined,
+    ) &&
+    [...editedSources(from.engineEdits, to.engineEdits)].every(
+      (id) => target.sources[id] !== undefined || from.sources[id] === undefined,
+    )
+  );
+}
 
 /** `target` with what changed from `from` to `to`: a step done, or (the other way) undone. */
 function carry(target: Workspace, from: Workspace, to: Workspace): Workspace {
@@ -116,6 +179,13 @@ function carry(target: Workspace, from: Workspace, to: Workspace): Workspace {
       Reflect.deleteProperty(sources, id);
     }
   }
+  // A source that went with a document closed since comes back with a page that shows it.
+  for (const id of changedKeys(from.documents, to.documents)) {
+    for (const source of sourcesShown(to, id)) {
+      const known = to.sources[source];
+      if (sources[source] === undefined && known !== undefined) sources[source] = known;
+    }
+  }
   const edited = editedSources(from.engineEdits, to.engineEdits);
   let { engineEdits } = target;
   if (edited.size > 0) {
@@ -127,7 +197,10 @@ function carry(target: Workspace, from: Workspace, to: Workspace): Workspace {
   if (engineEdits.some((edit) => sources[edit.source] === undefined)) {
     engineEdits = engineEdits.filter((edit) => sources[edit.source] !== undefined);
   }
-  const active = target.activeDocument;
+  // Extract shows the document it makes, also when it is done again.
+  const shown = to.activeDocument;
+  const makes = shown !== undefined && from.documents[shown] === undefined;
+  const active = makes ? shown : target.activeDocument;
   return {
     sources,
     documents,
@@ -144,15 +217,51 @@ const showsSource = (ref: { readonly kind: string; readonly source?: unknown }, 
  * What belongs to document `id`: itself and its sources' edits, and, step by step, whatever a step
  * of its own also touched (a document it gave pages to).
  */
-function familyOf(id: DocumentId, ws: Workspace, keys: readonly (readonly string[])[]) {
-  const family = new Set([docKey(id), ...sourcesShown(ws, id).map(editKey)]);
+function familyOf(
+  id: DocumentId,
+  sources: ReadonlyMap<string, ReadonlySet<SourceId>>,
+  keys: readonly (readonly string[])[],
+) {
+  const family = new Set<string>();
+  const add = (key: string) => {
+    family.add(key);
+    if (!key.startsWith('d:')) return;
+    for (const source of sources.get(key.slice(2)) ?? []) family.add(editKey(source));
+  };
+  add(docKey(id));
   for (let before = 0; before < family.size; ) {
     before = family.size;
-    for (const touched of keys) {
-      if (touched.some((key) => family.has(key))) for (const key of touched) family.add(key);
-    }
+    for (const touched of keys) if (touched.some((key) => family.has(key))) touched.forEach(add);
   }
   return family;
+}
+
+/**
+ * `steps` laid under `ws`, the last of them the one that made it: the entries before it, and the
+ * step's own (what `ws` is named after); `base` names the state before the first of them.
+ */
+function laidUnder(ws: Workspace, steps: readonly Step[], base: HistoryEntry) {
+  const entries: HistoryEntry[] = [];
+  let at = ws;
+  let newest: HistoryEntry | undefined;
+  for (const step of [...steps].reverse()) {
+    if (!applies(at, step.after.workspace, step.before)) continue;
+    newest ??= step.after;
+    if (entries[0] !== undefined) entries[0] = { ...step.after, workspace: entries[0].workspace };
+    at = carry(at, step.after.workspace, step.before);
+    entries.unshift({ ...base, workspace: at });
+  }
+  return { entries, newest: newest ?? base };
+}
+
+/** `steps` laid after `ws`, the first of them next. */
+function laidAfter(ws: Workspace, steps: readonly Step[]): HistoryEntry[] {
+  let at = ws;
+  return steps.flatMap((step) => {
+    if (!applies(at, step.before, step.after.workspace)) return [];
+    at = carry(at, step.before, step.after.workspace);
+    return [{ ...step.after, workspace: at }];
+  });
 }
 
 /**
@@ -170,61 +279,65 @@ export function ownHistory(
   const past = [...aside.past, ...stepsOf([...history.past, history.present])];
   const future = [...stepsOf([history.present, ...history.future]), ...aside.future];
   const pastKeys = past.map(keysOf);
-  const futureKeys = future.map(keysOf);
+  const futureKeys = future.map(redoKeysOf);
+  const sources = sourcesByDocument(workspace, [...past, ...future]);
   const family =
-    id === undefined ? new Set<string>() : familyOf(id, workspace, [...pastKeys, ...futureKeys]);
+    id === undefined ? new Set<string>() : familyOf(id, sources, [...pastKeys, ...futureKeys]);
   const own = (keys: readonly string[]) => keys.some((key) => family.has(key));
-  // The step that opened or made the document: its history begins after it.
-  const made =
+  // The step that opened or made the document: its history begins after it, and after the marks
+  // made before that in another one that shows the same source.
+  const first =
     id === undefined
-      ? -1
+      ? 0
       : past.findLastIndex(
           ({ before, after }) =>
             before.documents[id] === undefined && after.workspace.documents[id] !== undefined,
-        );
-
-  /** Whether a step still changes something of a document that is open and not shown here. */
-  const shownBy = new Set(
-    workspace.documentOrder.flatMap((doc) => sourcesShown(workspace, doc).map(editKey)),
-  );
-  const waits = (step: Step, keys: readonly string[]) =>
-    keys.some((key) =>
-      key.startsWith('d:')
-        ? workspace.documents[key.slice(2) as DocumentId] !== undefined &&
-          step.before.documents[key.slice(2) as DocumentId] !== undefined
-        : shownBy.has(key),
-    );
-
-  const mine = past.filter((_, i) => i > made && own(pastKeys[i] ?? []));
-  const next = future.filter((_, i) => own(futureKeys[i] ?? []));
-  const base = past[made]?.after ?? history.past[0] ?? history.present;
-
-  const entries: HistoryEntry[] = [];
-  let ws = workspace;
-  for (let i = mine.length - 1; i >= 0; i--) {
-    const step = mine[i] as Step;
-    ws = carry(ws, step.after.workspace, step.before);
-    entries.unshift({ ...(mine[i - 1]?.after ?? base), workspace: ws });
-  }
-  ws = workspace;
-  const redo = next.map((step): HistoryEntry => {
-    ws = carry(ws, step.before, step.after.workspace);
-    return { ...step.after, workspace: ws };
+        ) + 1;
+  const begins = past.findIndex((step, i) => {
+    const keys = pastKeys[i] ?? [];
+    const madeIn = step.after.meta?.documentId;
+    const elsewhere = keys.every((key) => key.startsWith('s:')) && madeIn !== undefined;
+    return i >= first && own(keys) && !(elsewhere && madeIn !== id);
   });
+  const isMine = (i: number) => begins >= 0 && i >= begins && own(pastKeys[i] ?? []);
+
+  /** The open documents, and those an undone step that is kept would make again. */
+  const there = new Set<DocumentId>(workspace.documentOrder);
+  /** Whether a step not shown here still changes something of one of them. */
+  const waits = (step: Step, keys: readonly string[]) =>
+    keys.some((key) => {
+      if (key.startsWith('s:')) {
+        const source = key.slice(2) as SourceId;
+        return [...there].some((doc) => sources.get(doc)?.has(source));
+      }
+      const doc = key.slice(2) as DocumentId;
+      return there.has(doc) && step.before.documents[doc] !== undefined;
+    });
+
+  const base = past[first - 1]?.after ?? history.past[0] ?? history.present;
+  const undo = laidUnder(
+    workspace,
+    past.filter((_, i) => isMine(i)),
+    base,
+  );
   return {
     history: {
-      past: entries,
-      present: { ...(mine.at(-1)?.after ?? base), workspace },
-      future: redo,
+      past: undo.entries,
+      present: { ...undo.newest, workspace },
+      future: laidAfter(
+        workspace,
+        future.filter((_, i) => own(futureKeys[i] ?? [])),
+      ),
     },
     aside: {
-      past: past.filter((step, i) => {
-        const keys = pastKeys[i] ?? [];
-        return !(i > made && own(keys)) && waits(step, keys);
-      }),
+      past: past.filter((step, i) => !isMine(i) && waits(step, pastKeys[i] ?? [])),
       future: future.filter((step, i) => {
         const keys = futureKeys[i] ?? [];
-        return !own(keys) && waits(step, keys);
+        if (own(keys) || !waits(step, keys)) return false;
+        for (const id of step.after.workspace.documentOrder) {
+          if (step.before.documents[id] === undefined) there.add(id);
+        }
+        return true;
       }),
     },
   };
@@ -240,25 +353,28 @@ export function joinHistory(history: History, aside: Aside, limit: number): Hist
   const after = aside.future.slice(0, Math.max(0, limit - history.future.length));
   if (taken.length === 0 && after.length === 0) return history;
   const oldest = history.past[0] ?? history.present;
-  const past: HistoryEntry[] = [];
-  let ws = oldest.workspace;
-  for (let i = taken.length - 1; i >= 0; i--) {
-    const step = taken[i] as Step;
-    ws = carry(ws, step.after.workspace, step.before);
-    past.unshift({ ...(taken[i - 1]?.after ?? oldest), workspace: ws });
-  }
-  ws = (history.future.at(-1) ?? history.present).workspace;
-  const future = after.map((step): HistoryEntry => {
-    ws = carry(ws, step.before, step.after.workspace);
-    return { ...step.after, workspace: ws };
-  });
+  const { entries: past, newest } = laidUnder(oldest.workspace, taken, oldest);
+  const future = laidAfter((history.future.at(-1) ?? history.present).workspace, after);
   // An entry carries the name of the step that made it: the oldest was made by the last of these.
-  const joined = { ...(taken.at(-1)?.after ?? oldest), workspace: oldest.workspace };
+  const joined = { ...newest, workspace: oldest.workspace };
   const [, ...newer] = history.past;
   return {
     past: history.past.length === 0 ? past : [...past, joined, ...newer],
     present: history.past.length === 0 ? joined : history.present,
     future: [...history.future, ...future],
+  };
+}
+
+/**
+ * The history without its undone steps, which wait aside: for a step that is not the shown
+ * document's (another file opened) and would otherwise end them.
+ */
+export function redoAside(history: History, aside: Aside): { history: History; aside: Aside } {
+  if (history.future.length === 0) return { history, aside };
+  const undone = stepsOf([history.present, ...history.future]);
+  return {
+    history: { ...history, future: [] },
+    aside: { past: aside.past, future: [...undone, ...aside.future] },
   };
 }
 

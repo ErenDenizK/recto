@@ -9,12 +9,14 @@ import {
   type DocumentId,
   type EngineEdit,
   type History,
+  type PageId,
   rotatePages,
   type SourceId,
 } from '@pdf-editor/document-model';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { getEngineService } from '../engine';
+import { extractPages, insertPdfPages } from '../pages/operations';
 import { joinHistory, NO_ASIDE, ownHistory } from './own-history';
 import { bootTestEngine, fixtureFile } from './test-engine';
 import { documentSources, resetWorkspace, workspaceStore } from './workspace-store';
@@ -168,6 +170,82 @@ describe('undo with several documents', () => {
       0, 0, 0,
     ]);
     expect(again.aside.future).toHaveLength(1);
+  });
+});
+
+/** The pages of another file put before `id`'s first one, as Insert from file does. */
+async function insert(id: DocumentId): Promise<SourceId> {
+  const at = { document: id, index: 0 };
+  const done = await insertPdfPages([await fixtureFile('simple-text.pdf', 'in.pdf')], at);
+  if (!done.ok) throw new Error(done.code);
+  return documentSources(doc(id))[0] as SourceId;
+}
+
+describe('what a document’s steps hold on to', () => {
+  it('a document closed with undone steps takes them along', async () => {
+    const [a, b] = (await open('a.pdf', 'b.pdf')) as [DocumentId, DocumentId];
+    model().focusDocument(a);
+    turn(a, 0);
+    model().undo();
+    model().focusDocument(null);
+    model().closeDocument(a);
+    expect(model().aside).toEqual(NO_ASIDE);
+    const kept = joinHistory(model().history, model().aside, 20);
+    sound(kept);
+    expect(kept.present.workspace.documentOrder).toEqual([b]);
+  });
+
+  it('an undone step is there again after another file was opened beside it', async () => {
+    const [a] = (await open('a.pdf')) as [DocumentId];
+    model().focusDocument(a);
+    turn(a, 0);
+    model().undo();
+    const [b] = (await open('b.pdf')) as [DocumentId];
+    model().focusDocument(b);
+    expect(model().redo()).toBeUndefined();
+    model().focusDocument(a);
+    expect(model().redo()).toBe('turn 0');
+    sound(model().history);
+  });
+
+  it('the marks of an inserted page are its document’s, undone, deleted or not', async () => {
+    const [a] = (await open('a.pdf')) as [DocumentId];
+    model().focusDocument(a);
+    await insert(a);
+    const made = edit(a);
+    model().undo();
+    model().undo();
+    model().focusDocument(null);
+    model().focusDocument(a);
+    model().redo();
+    expect(model().redo()).toBe('mark');
+    expect(editsOf(a)).toEqual([made]);
+
+    model().deletePages([doc(a).pages[0]?.id as PageId]);
+    model().focusDocument(null);
+    model().focusDocument(a);
+    expect(model().undo()).toBe('delete:1');
+    expect(editsOf(a)).toEqual([made]);
+    expect(model().undo()).toBe('mark');
+    expect(editsOf(a)).toEqual([]);
+    sound(model().history);
+  });
+
+  it('an undone Extract can be done again after the opening screen', async () => {
+    const [a] = (await open('a.pdf')) as [DocumentId];
+    model().focusDocument(a);
+    const page = doc(a).pages[0]?.id as PageId;
+    expect(extractPages([page], { title: 'part', keep: true }).ok).toBe(true);
+    model().undo();
+    expect(model().workspace.activeDocument).toBe(a);
+    model().focusDocument(null);
+    model().focusDocument(a);
+    expect(model().redo()).toBe('extract:1');
+    const part = model().workspace.documentOrder.find((id) => id !== a);
+    expect(model().workspace.activeDocument).toBe(part);
+    // Done, it is no step of the document it was taken from: Undo there never closes the other.
+    model().focusDocument(a);
+    expect(model().undo()).toBeUndefined();
   });
 });
 
