@@ -412,6 +412,9 @@ function pointsBounds(points: readonly { x: number; y: number }[], pad: number):
   };
 }
 
+/** Clear space kept round an ink's paths, past the half stroke PDFium adds (points). */
+const INK_RECT_MARGIN = 1;
+
 /**
  * The /Rect written for an annotation. Box kinds use `rect` as given. Kinds whose geometry
  * lives elsewhere (quads, ink paths, vertices) get the smallest rect that encloses both the
@@ -430,8 +433,9 @@ export function effectiveRect(a: NewAnnotation): Rect {
       geometry = unionRect(a.quads);
       break;
     case 'ink':
-      geometry = pointsBounds(a.paths.flat(), a.strokeWidth / 2);
-      break;
+      // PDFium widens /Rect by half the stroke each time it draws an ink's appearance, so the rect
+      // is taken from the paths alone: given back as it was listed, it grew with every write.
+      return pointsBounds(a.paths.flat(), INK_RECT_MARGIN) ?? a.rect;
     case 'line':
     case 'polygon':
     case 'polyline': {
