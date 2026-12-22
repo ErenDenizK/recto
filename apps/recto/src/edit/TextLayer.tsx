@@ -23,6 +23,10 @@
  *   stands beside what was typed, never beside the page's old text or an older dry run (lane
  *   Q2: the first dry run of a paragraph took half a second, and the question came at once).
  *   Up, Down, Home and End move by the laid-out lines, not the field's.
+ *   A preview does not look at the rest of the page, so in the pause after typing the engine
+ *   checks once whether the text can be written, given up at the next key, and the piece says it
+ *   when not (`checkParagraph`): nobody writes on and hears it only on leaving. A page too heavy
+ *   for that is asked about once per editor, and then says it only on leaving.
  * - **Line editor.** A line outside paragraphs is typed in place in a field on paper; the
  *   engine checks the line a moment after typing stops (fallback face, refusal) and on leaving.
  * - **Leaving.** Escape, the focus leaving (a press outside), or Enter in a line commits
@@ -30,6 +34,7 @@
  */
 import { getEngineService } from '@pdf-editor/app-core/engine';
 import {
+  checkParagraph,
   checkRun,
   moveLineEdge,
   moveTo,
@@ -81,6 +86,7 @@ import {
   editStore,
   leaveRefused,
   noteCheck,
+  noteParagraphCheck,
   openAt,
   openParagraph,
   openRun,
@@ -98,6 +104,8 @@ type Rect = ParagraphBlock['box'];
 
 /** Pause after the last key before the engine checks a line (the old editor's 300 ms). */
 const CHECK_DELAY_MS = 300;
+/** Pause after the last key before the engine checks a paragraph against its whole page. */
+const PAGE_CHECK_DELAY_MS = 500;
 /**
  * A committed editor waits at most this long for the page to paint the change, and a commit at
  * most this long for the preview of the text as typed.
@@ -436,6 +444,8 @@ function ParagraphEditor({
       for (const done of [...all]) done();
     };
   }, []);
+  /** The practice key below, given up when a real one comes or the editor goes. */
+  const practice = useRef<AbortController | null>(null);
   const pump = async () => {
     if (running.current) return;
     running.current = true;
@@ -458,6 +468,7 @@ function ParagraphEditor({
           break;
         }
         const { frame: f, dpr: ratio } = view.current;
+        practice.current?.abort();
         try {
           const preview = await getEngineService().renderParagraphPreview(
             source,
@@ -492,20 +503,27 @@ function ParagraphEditor({
     }
   };
   // Opened: a key's dry run made once and dropped, so that the first key typed finds the engine
-  // and the layout ready rather than starting them (it took twice as long as the next).
+  // and the layout ready rather than starting them (it took twice as long as the next). Nobody
+  // waits for it, so it goes behind the page renders that wait.
   useEffect(() => {
     const { frame: f, dpr: ratio } = view.current;
-    const letter = session.state.text.trimStart().charAt(0);
+    const [letter = ''] = Array.from(session.state.text.trimStart());
     const typed = paragraphDraft(
       updateParagraph(session, replaceRange(session.state, { start: 0, end: 0 }, letter)),
     );
     if (!typed) return;
+    const given = new AbortController();
+    practice.current = given;
     void getEngineService()
-      .renderParagraphPreview(source, index, typed, f.scale * ratio)
+      .renderParagraphPreview(source, index, typed, f.scale * ratio, {
+        signal: given.signal,
+        priority: 'normal',
+      })
       .then(
         ({ bitmap }) => bitmap.close(),
         () => undefined,
       );
+    return () => given.abort();
     // Once per editor, as it opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -532,6 +550,30 @@ function ParagraphEditor({
     void pump();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [look]);
+  // The pause after typing: whether the text as typed can be written, behind its preview. The
+  // next key, or leaving, gives it up.
+  const tooHeavy = useRef(false);
+  useEffect(() => {
+    if (laid.edit === null || settling || busy || tooHeavy.current) return;
+    const given = new AbortController();
+    const { signal } = given;
+    const check = async () => {
+      await ready();
+      if (signal.aborted) return;
+      const found = await checkParagraph(textPages(), session, signal);
+      if (found === 'unchecked') tooHeavy.current = true;
+      else if (found !== 'writable' && !signal.aborted) noteParagraphCheck(session, found);
+    };
+    const timer = window.setTimeout(() => {
+      check().catch(() => undefined);
+    }, PAGE_CHECK_DELAY_MS);
+    return () => {
+      window.clearTimeout(timer);
+      given.abort();
+    };
+    // Once per layout and style: the caret moving in the text changes nothing of it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [laid, look, settling, busy]);
 
   const offsetAt = (clientX: number, clientY: number) =>
     offsetAtPoint(session.lines, toTextSpace(block, toUser(clientX, clientY)));
