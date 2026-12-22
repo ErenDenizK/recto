@@ -193,6 +193,8 @@ interface StageProps {
   backdrop?: ReactNode;
   /** What lies behind the pages: the flat `--ground` (the default) or the drawn sky. */
   ground?: Ground;
+  /** A document is open: the sky steps back behind it (`--sky-veil`, DSN-138). */
+  calm?: boolean;
   /** The pieces, over the glass. */
   children?: ReactNode;
   /** `data-stage` on the element, for tests and the system page. */
@@ -207,6 +209,7 @@ export function Stage({
   height,
   backdrop,
   ground = 'flat',
+  calm = false,
   children,
   name,
   label,
@@ -329,9 +332,9 @@ export function Stage({
   }, [loop]);
 
   useLayoutEffect(() => {
-    // A new theme or glass mode changes the tokens the tone is read from.
+    // A new theme, glass mode or veil changes the tokens the tone is read from.
     loop.view(stageRef.current, scale);
-  }, [loop, scale, theme, mode]);
+  }, [loop, scale, theme, mode, calm]);
 
   useEffect(() => {
     const el: (HTMLDivElement & { inspect?: StageInspect }) | null = stageRef.current;
@@ -379,6 +382,7 @@ export function Stage({
         data-theme={theme}
         data-glass={mode}
         data-size={size}
+        data-calm={calm || undefined}
         role="region"
         aria-label={label}
         style={{

@@ -24,7 +24,10 @@ export const EDGE = 16;
  */
 export const OPTICAL_GLASS_INSET = 0;
 export const HAIR = 1;
-export const ICON = 20;
+export const ICON = 22;
+/** An icon's line as shown, px, and in the units of its 24-unit grid (DSN-138). */
+export const ICON_LINE = 2;
+export const ICON_STROKE = (ICON_LINE * 24) / ICON;
 export const SWATCH = 24;
 export const MENU_W = 240;
 /** The opening screen's card and the cards of the reader's states (DSN-102, DSN-105). */

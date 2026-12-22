@@ -1,13 +1,11 @@
 /**
  * The pages mode's icons, drawn as `design/icons` draws its own (a 24-unit grid shown in a 20 px
- * box, a 1.75 px outline, round ends; decorative, the control carries the label). They live here
+ * box, a 2 px outline, round ends; decorative, the control carries the label). They live here
  * until the design foundation takes them in.
  */
 import type { ReactNode } from 'react';
 
-import { ICON } from '../design';
-
-const STROKE = (1.75 * 24) / ICON;
+import { ICON, ICON_STROKE } from '../design';
 
 function Svg({ children }: { children: ReactNode }) {
   return (
@@ -17,7 +15,7 @@ function Svg({ children }: { children: ReactNode }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={STROKE}
+      strokeWidth={ICON_STROKE}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"

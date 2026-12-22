@@ -122,7 +122,7 @@
   transition: none;
 }
 .cell[aria-selected='true'] .number {
-  color: var(--puck-ink);
+  color: var(--accent-ink);
 }
 
 /* Where dragged or inserted pages land: 2 px in the gutter, as tall as the pages. */

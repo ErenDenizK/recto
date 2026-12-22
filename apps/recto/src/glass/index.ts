@@ -112,6 +112,7 @@ export function readTone(el: Element): Tone {
   const s = getComputedStyle(el);
   return {
     ground: str(s, '--ground'),
+    veil: el.hasAttribute('data-calm') ? num(s, '--sky-veil') : 0,
     label: str(s, '--ink'),
     label2: str(s, '--ink-2'),
     labelOff: str(s, '--ink-off'),

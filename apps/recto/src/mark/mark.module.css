@@ -49,11 +49,15 @@
   );
   box-shadow: 0 0 0 1px var(--swatch-ring);
 }
+/* The chosen colour stands on the selection fill inside a white ring, so a blue is told from it. */
+[aria-pressed='true'] > .swatch {
+  box-shadow: 0 0 0 2px var(--puck-ink);
+}
 
 /* An eraser size: its circle, hollow, as the cursor draws it. */
 .ringDot {
   box-sizing: border-box;
-  border: 1.75px solid currentColor;
+  border: 2px solid currentColor;
   border-radius: 50%;
 }
 

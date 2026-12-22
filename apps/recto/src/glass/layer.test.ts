@@ -9,6 +9,7 @@ import { shapeOf } from './shapes';
 
 const TONE: Tone = {
   ground: '#dbe9fb',
+  veil: 0,
   label: '#0b1a2e',
   label2: '#44566e',
   labelOff: '#727c8d',

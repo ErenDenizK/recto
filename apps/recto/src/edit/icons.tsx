@@ -1,13 +1,11 @@
 /**
  * The edit rail's icons the design foundation does not have yet (edit text in place, images,
- * signing, the check that marks the default signature, and the shapes tool's four kinds), drawn as `design/icons` draws: a 24-unit grid shown at 20 px, a 1.75 px stroke,
+ * signing, the check that marks the default signature, and the shapes tool's four kinds), drawn as `design/icons` draws: a 24-unit grid shown at 22 px, a 2 px stroke,
  * outline only. To be folded into `design/icons` by its lane.
  */
 import type { ReactNode } from 'react';
 
-import { ICON } from '../design';
-
-const STROKE = (1.75 * 24) / ICON;
+import { ICON, ICON_STROKE } from '../design';
 
 function Svg({ children }: { children: ReactNode }) {
   return (
@@ -17,7 +15,7 @@ function Svg({ children }: { children: ReactNode }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={STROKE}
+      strokeWidth={ICON_STROKE}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -92,7 +90,7 @@ export const IconEraseStroke = () => (
     <path
       d="M1.6 18c1.3-4.3 2.8-6.6 5.2-7.6M17.2 13.6c2.4-1 3.9-3.3 5.2-7.6"
       strokeDasharray="0.1 3.5"
-      strokeWidth={STROKE * 1.25}
+      strokeWidth={ICON_STROKE * 1.25}
     />
     <circle cx="12" cy="12" r="4.75" />
   </Svg>

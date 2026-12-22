@@ -1,13 +1,11 @@
 /**
  * The more menu's icons the design foundation does not have yet (a copy, the language, the
- * appearances, forgetting), drawn as `design/icons` draws: a 24-unit grid shown at 20 px, a
- * 1.75 px stroke, outline only. To be folded into `design/icons` by its lane.
+ * appearances, forgetting), drawn as `design/icons` draws: a 24-unit grid shown at 22 px, a
+ * 2 px stroke, outline only. To be folded into `design/icons` by its lane.
  */
 import type { ReactNode } from 'react';
 
-import { ICON } from '../design';
-
-const STROKE = (1.75 * 24) / ICON;
+import { ICON, ICON_STROKE } from '../design';
 
 function Svg({ children }: { children: ReactNode }) {
   return (
@@ -17,7 +15,7 @@ function Svg({ children }: { children: ReactNode }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={STROKE}
+      strokeWidth={ICON_STROKE}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"

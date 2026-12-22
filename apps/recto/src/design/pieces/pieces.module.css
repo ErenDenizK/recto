@@ -47,6 +47,19 @@
 .ground {
   pointer-events: none;
 }
+/* While a document is open the sky steps back towards the plain ground, so the page is what the
+   eye rests on; the glass reads the same share (`--sky-veil`, DSN-138). */
+.ground::after {
+  position: absolute;
+  inset: 0;
+  background: var(--ground);
+  opacity: 0;
+  transition: opacity 480ms var(--ease);
+  content: '';
+}
+.stage[data-calm] .ground::after {
+  opacity: var(--sky-veil);
+}
 .ground > canvas {
   position: absolute;
   inset: 0;
@@ -346,7 +359,7 @@
   border-radius: calc(var(--tip-h) / 2);
   background: var(--tip-bg);
   color: var(--tip-ink);
-  font: 500 15px / var(--tip-h) var(--font-ui);
+  font: 500 16px / var(--tip-h) var(--font-ui);
   white-space: nowrap;
   transform-origin: var(--transform-origin);
   animation: var(--pop-enter);

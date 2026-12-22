@@ -424,7 +424,7 @@
   place-items: center;
   border: 2px dashed var(--accent-mid);
   border-radius: calc(var(--T) / 2);
-  color: var(--puck-ink);
+  color: var(--accent-ink);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--dur) var(--ease);

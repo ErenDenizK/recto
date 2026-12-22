@@ -255,6 +255,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-135](decisions/design.md) | In a narrow window the mode pill has a row of its own | In force | 2026-12-22 |
 | [DSN-133](decisions/design.md) | The opening screen is sheets of paper: covers of recent files; a sheet grows into its document and back | In force | 2026-12-22 |
 | [DSN-131](decisions/design.md) | Eraser modes and sizes; select tool is a lasso; shapes grabbed by their line, sized by corners; 24 px paints | In force | 2026-12-22 |
+| [DSN-138](decisions/design.md) | Legible first: accent selection with a white icon, type 16 and 14, icons 22 with a 2 px line, the sky steps back behind a document | In force | 2026-12-22 |
 
 ## Motion
 

@@ -32,6 +32,8 @@ export interface GlassShape extends Shape {
 export interface Tone {
   /** Ground between pages (the stage's background). */
   readonly ground: string;
+  /** How far a drawn ground steps back towards `ground` (0: not at all, DSN-138). */
+  readonly veil: number;
   /** Label inks on the glass, and a disabled label's: the floor keeps 4.5:1 and 3:1 (GLS-31). */
   readonly label: string;
   readonly label2: string;

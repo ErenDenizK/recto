@@ -563,6 +563,7 @@ export function Shell() {
         width={w}
         height={h}
         ground="sky"
+        calm={doc !== undefined}
         backdrop={
           launching ? null : (
             <div className={styles.scene} data-phase={scene}>

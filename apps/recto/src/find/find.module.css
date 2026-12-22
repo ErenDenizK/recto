@@ -72,7 +72,7 @@
 /*
  * The marks: the mid blue, the same by day and night (the paper is white in both), at 30 % over
  * each match, so the text under it reads on white paper and the mark shows on a dark page. The
- * current match is fuller and ringed, so it differs by shape and not by colour alone.
+ * current match is told by its ring alone: a fuller fill darkened the word it found (DSN-138).
  */
 .marks {
   position: absolute;
@@ -86,7 +86,7 @@
   background: color-mix(in srgb, var(--accent-mid) 30%, transparent);
 }
 .mark[data-current] {
-  background: color-mix(in srgb, var(--accent-mid) 45%, transparent);
+  background: color-mix(in srgb, var(--accent-mid) 30%, transparent);
   outline: 2px solid var(--accent-mid);
   outline-offset: 1px;
 }

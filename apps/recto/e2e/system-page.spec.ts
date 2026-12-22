@@ -159,7 +159,7 @@ function measure(): Row[] {
     same.every((v) => near(v, T)),
   );
 
-  // 2. Every control: C by C, radius C/2; icons 20 centred; swatches 24; width samples.
+  // 2. Every control: C by C, radius C/2; icons 22 centred; swatches 24; width samples.
   const ctls = [...stageEl.querySelectorAll('[data-piece] [data-control]')].filter(vis);
   const bad = ctls.filter((c) => {
     const r = R(c);
@@ -200,25 +200,25 @@ function measure(): Row[] {
   const icons = ctls
     .map((c) => [c, c.querySelector('svg[data-icon]')] as const)
     .filter((pair): pair is readonly [HTMLElement, SVGSVGElement] => pair[1] !== null);
-  const inset = (C - 20) / 2;
+  const inset = (C - 22) / 2;
   const badI = icons.filter(([c, i]) => {
     const cr = R(c);
     const ir = R(i);
     return (
-      !near(ir.w, 20) || !near(ir.h, 20) || !near(ir.x - cr.x, inset) || !near(ir.y - cr.y, inset)
+      !near(ir.w, 22) || !near(ir.h, 22) || !near(ir.x - cr.x, inset) || !near(ir.y - cr.y, inset)
     );
   });
   add(
-    `icons: 20 box, centred in C (n=${icons.length})`,
-    `20, inset ${inset}`,
-    badI.length ? `${badI.length} off` : `all 20, inset ${inset}`,
+    `icons: 22 box, centred in C (n=${icons.length})`,
+    `22, inset ${inset}`,
+    badI.length ? `${badI.length} off` : `all 22, inset ${inset}`,
     badI.length === 0 && icons.length > 0,
   );
   const firstIcon = icons[0]?.[1];
   const strokePx = firstIcon
-    ? (Number.parseFloat(getComputedStyle(firstIcon).strokeWidth) * 20) / 24
+    ? (Number.parseFloat(getComputedStyle(firstIcon).strokeWidth) * 22) / 24
     : 0;
-  add('icon stroke (rendered)', '1.75 px', `${f(strokePx)} px`, near(strokePx, 1.75));
+  add('icon stroke (rendered)', '2 px', `${f(strokePx)} px`, near(strokePx, 2));
   if (pieces.flyout) {
     const dots = [...pieces.flyout.querySelectorAll('[data-swatch]')];
     add(
@@ -229,10 +229,10 @@ function measure(): Row[] {
     );
     const lns = [...pieces.flyout.querySelectorAll('[data-width-sample]')];
     add(
-      'width samples: 20 long, 2/4/7 thick',
-      '20×2 20×4 20×7',
+      'width samples: 22 long, 2/4/7 thick',
+      '22×2 22×4 22×7',
       lns.map((d) => `${f(R(d).w)}×${f(R(d).h)}`).join(' '),
-      lns.length === 3 && lns.every((d, i) => near(R(d).w, 20) && near(R(d).h, [2, 4, 7][i] ?? 0)),
+      lns.length === 3 && lns.every((d, i) => near(R(d).w, 22) && near(R(d).h, [2, 4, 7][i] ?? 0)),
     );
   }
 
@@ -429,12 +429,12 @@ function measure(): Row[] {
     const name = menuEl.querySelector('[data-row] span');
     const ns = name ? getComputedStyle(name) : null;
     add(
-      'menu text: 15/20, 500',
-      '15/20 500',
+      'menu text: 16/20, 500',
+      '16/20 500',
       ns
         ? `${Number.parseFloat(ns.fontSize)}/${Number.parseFloat(ns.lineHeight)} ${ns.fontWeight}`
         : '-',
-      ns?.fontSize === '15px' && ns.lineHeight === '20px' && ns.fontWeight === '500',
+      ns?.fontSize === '16px' && ns.lineHeight === '20px' && ns.fontWeight === '500',
     );
   }
 
@@ -446,10 +446,10 @@ function measure(): Row[] {
   ] as const) {
     const ts = getComputedStyle(one(sel));
     add(
-      `${label} text: Funnel Sans 15/20 500`,
-      '15/20 500',
+      `${label} text: Funnel Sans 16/20 500`,
+      '16/20 500',
       `${Number.parseFloat(ts.fontSize)}/${Number.parseFloat(ts.lineHeight)} ${ts.fontWeight}`,
-      ts.fontSize === '15px' &&
+      ts.fontSize === '16px' &&
         ts.lineHeight === '20px' &&
         ts.fontWeight === '500' &&
         ts.fontFamily.includes('Funnel Sans'),
@@ -471,7 +471,7 @@ function measure(): Row[] {
     num.fontVariantNumeric,
     num.fontVariantNumeric.includes('tabular-nums'),
   );
-  const faces = ['500 15px "Funnel Sans"', '600 24px "Funnel Display"'];
+  const faces = ['500 16px "Funnel Sans"', '600 24px "Funnel Display"'];
   add(
     'faces loaded (self-hosted)',
     faces.join(', '),
@@ -655,6 +655,35 @@ test('the legibility floor holds over the darkest page and white paper', async (
       const v = (n: string) => s.getPropertyValue(n).trim();
       return { ink: v('--ink'), ink2: v('--ink-2'), off: v('--ink-off'), solid: v('--solid') };
     });
+    // The selected control: its ink against its fill, its fill against the ground (DSN-138).
+    const chosen = await stage.evaluate((el) => {
+      const s = getComputedStyle(el);
+      const lum = (n: string) => {
+        const code = s.getPropertyValue(n).trim().slice(1);
+        // The build writes #ffffff as #fff.
+        const hex = Number.parseInt(code.length === 3 ? code.replace(/./g, '$&$&') : code, 16);
+        const lin = [16, 8, 0].map((at) => {
+          const v = ((hex >> at) & 255) / 255;
+          return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * (lin[0] ?? 0) + 0.7152 * (lin[1] ?? 0) + 0.0722 * (lin[2] ?? 0);
+      };
+      const ratio = (a: string, b: string) =>
+        (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+      return {
+        ink: ratio('--puck-ink', '--puck'),
+        fill: ratio('--puck', '--glass-floor'),
+        words: ratio('--accent-ink', '--ground'),
+      };
+    });
+    rows.push([`${theme}: selected ink on its fill`, '≥ 4.5', f(chosen.ink), chosen.ink >= 4.5]);
+    rows.push([`${theme}: selected fill on the glass`, '≥ 3', f(chosen.fill), chosen.fill >= 3]);
+    rows.push([
+      `${theme}: accent words on the ground`,
+      '≥ 4.5',
+      f(chosen.words),
+      chosen.words >= 4.5,
+    ]);
     for (const name of ['floor-dark', 'floor-white']) {
       const piece = stage.locator(`[data-piece="${name}"]`);
       await piece.scrollIntoViewIfNeeded();

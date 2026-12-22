@@ -267,7 +267,7 @@ function measureFrame(): Row[] {
     );
   }
 
-  // Controls: C by C, circles; selection fills circles of C on their control; icons 20 centred.
+  // Controls: C by C, circles; selection fills circles of C on their control; icons 22 centred.
   const ctls = [...stageEl.querySelectorAll('[data-piece] [data-control]')].filter(vis);
   const bad = ctls.filter((c) => {
     const r = R(c);
@@ -296,7 +296,7 @@ function measureFrame(): Row[] {
     offP.length ? `${offP.length} off` : `all ${C}`,
     offP.length === 0 && pucks.length > 0,
   );
-  const inset = (C - 20) / 2;
+  const inset = (C - 22) / 2;
   const icons = ctls
     .map((c) => [c, c.querySelector('svg[data-icon]')] as const)
     .filter((pair): pair is readonly [HTMLElement, SVGSVGElement] => pair[1] !== null);
@@ -304,13 +304,13 @@ function measureFrame(): Row[] {
     const cr = R(c);
     const ir = R(i);
     return (
-      !near(ir.w, 20) || !near(ir.h, 20) || !near(ir.x - cr.x, inset) || !near(ir.y - cr.y, inset)
+      !near(ir.w, 22) || !near(ir.h, 22) || !near(ir.x - cr.x, inset) || !near(ir.y - cr.y, inset)
     );
   });
   add(
-    `icons: 20 box, centred in C (n=${icons.length})`,
-    `20, inset ${inset}`,
-    badI.length ? `${badI.length} off` : `all 20, inset ${inset}`,
+    `icons: 22 box, centred in C (n=${icons.length})`,
+    `22, inset ${inset}`,
+    badI.length ? `${badI.length} off` : `all 22, inset ${inset}`,
     badI.length === 0 && icons.length > 0,
   );
 
