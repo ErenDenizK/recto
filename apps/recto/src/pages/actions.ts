@@ -23,6 +23,7 @@ import {
 } from '@pdf-editor/app-core/pages';
 import { activeDocument, type PageId, workspaceStore } from '@pdf-editor/app-core/workspace';
 
+import { offers } from '../app/offer';
 import { m } from '../i18n';
 import { type Place, pagesUi } from './ui';
 
@@ -43,10 +44,38 @@ export function rotate(): void {
   rotatePages(targets(), 90);
 }
 
-/** Deletes the pages; a document keeps one page, and the line says so. */
+/**
+ * Deletes the pages, and for a moment offers the way back, this very step's undo (DSN-146). A
+ * document keeps one page, and the line says so.
+ */
 export function remove(): void {
+  const pagesNow = () => activeDocument(model().workspace)?.pages.length ?? 0;
+  const before = pagesNow();
   const result = deletePages(targets());
-  if (!result.ok && result.code === 'every-page') pagesUi.set({ notice: { kind: 'every-page' } });
+  if (!result.ok) {
+    if (result.code === 'every-page') pagesUi.set({ notice: { kind: 'every-page' } });
+    return;
+  }
+  const count = before - pagesNow();
+  const made = model().history.present;
+  // Anything done, undone or shown since: Undo would take back something else, so it goes.
+  const stop = workspaceStore.subscribe(({ history }) => {
+    if (history.present !== made) offers.end();
+  });
+  offers.make({
+    text: count === 1 ? m.offer_pages_one() : m.offer_pages({ count }),
+    undo: () => {
+      stop();
+      undo();
+      // The line went with the focus in it: it goes to the grid's own place for it.
+      requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLElement>('[role="option"][tabindex="0"]')
+          ?.focus({ preventScroll: true }),
+      );
+    },
+    end: stop,
+  });
 }
 
 /** Each page copied right after itself; the copies are selected. */

@@ -47,12 +47,15 @@
  */
 import { getEngineService } from '@pdf-editor/app-core/engine';
 import {
+  beginRemoval,
   coversStore,
   dragHasFiles,
   filesFromDataTransfer,
+  finishRemovals,
   loadRecents,
   pickPdfFiles,
   recentsStore,
+  removedStore,
   removeRecent,
   reopenRecent,
 } from '@pdf-editor/app-core/files';
@@ -72,7 +75,15 @@ import {
   requestPassword,
   workspaceStore,
 } from '@pdf-editor/app-core/workspace';
-import { type ReactNode, use, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  use,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 import {
   barEnd,
@@ -94,7 +105,8 @@ import { PrintLine } from '../print/PrintLine';
 import { Reader, readerCanvases } from '../reader';
 import { type OpenFailure, openFiles, openTheSample } from '../reader/open';
 import { useStore } from '../reader/use-store';
-import { type Notice, NoticeLine, PasswordCard, QuestionCard } from './Notices';
+import { type Notice, NoticeLine, OFFER_W, OfferLine, PasswordCard, QuestionCard } from './Notices';
+import { offers } from './offer';
 import { takeCover } from './cover';
 import { type HomeFile, homeFiles, isSample } from './home-files';
 import { noticeTop, Opening, type Pending } from './Opening';
@@ -121,6 +133,11 @@ async function takeCovers(id: DocumentId): Promise<void> {
     if (coversStore.getState().covers[file.id] === undefined) await takeCover(file.open);
   }
 }
+/** The sheet of file `id` on the opening screen. */
+const sheetOf = (id: string) =>
+  document.querySelector<HTMLElement>(`[data-entry="${CSS.escape(id)}"]`);
+/** Narrower than this, an offer in the middle would reach the lines in the bottom corners. */
+const OFFER_ROOM = OFFER_W + 2 * 240;
 /** The opening screen has no glass over its sheets to wake. */
 const noWake = () => undefined;
 
@@ -170,7 +187,14 @@ export function Shell() {
   const [launching, setLaunching] = useState(true);
   const [question, setQuestion] = useState<Question | undefined>(undefined);
   const [saving, setSaving] = useState<'saving' | 'writing' | undefined>();
-  const files = homeFiles(ws, recents, marks);
+  // What is being taken off the opening screen is out of sight while the way back is offered.
+  const removed = useStore(removedStore, (state) => state);
+  const offer = useSyncExternalStore(offers.subscribe, offers.get);
+  const files = homeFiles(
+    { ...ws, documentOrder: ws.documentOrder.filter((id) => id !== removed.document) },
+    recents.filter(({ id }) => id !== removed.entry),
+    marks,
+  );
   // The control whose file is being opened, and the files as they were listed when it was
   // pressed: the list holds still under the pressed sheet until the screen has gone (DSN-126).
   const [pending, setPending] = useState<Pending | undefined>(undefined);
@@ -178,6 +202,8 @@ export function Shell() {
   const [listedCovers, setListedCovers] = useState(coversStore.getState().covers);
   const covers = useStore(coversStore, (state) => state.covers);
   const press = (control: Pending) => {
+    // The offer is the opening screen's: a document coming in ends it before its own undo begins.
+    offers.end();
     setPending(control);
     setListed(files);
     setListedCovers(covers);
@@ -387,15 +413,27 @@ export function Shell() {
     () => Promise.resolve(back()),
   );
   // From the opening screen: an open document closes, a file that is not open leaves the list.
-  const remove = (file: HomeFile) => {
-    const { open } = file;
-    if (open === undefined) void removeRecent(file.id);
-    else {
-      void mayClose(open).then((yes) => {
-        if (yes) workspaceStore.getState().closeDocument(open);
-      });
-    }
+  // Either can be put back as it was for a moment (DSN-146).
+  const remove = async (file: HomeFile) => {
+    const { open, name } = file;
+    if (open !== undefined && !(await mayClose(open))) return;
+    setNotice(undefined);
+    // Before the next one begins: an offer that ends clears what it held.
+    offers.end();
+    const removal = beginRemoval(open === undefined ? { entry: file.id } : { document: open });
+    offers.make({
+      text: open === undefined ? m.offer_removed({ name }) : m.offer_closed({ name }),
+      undo: () => {
+        removal.putBack();
+        // The sheet that came back takes the focus.
+        requestAnimationFrame(() => sheetOf(file.id)?.focus({ preventScroll: true }));
+      },
+      end: removal.finish,
+    });
   };
+  useEffect(() => {
+    if (notice !== undefined) offers.end();
+  }, [notice]);
   // Tries the same open again, without the person choosing it again: the file the engine failed
   // on, or the sample.
   const retry = (failure: Notice) => {
@@ -445,6 +483,7 @@ export function Shell() {
   // Forgetting reloads the page: what is left is the first launch.
   const forget = () => {
     setQuestion(undefined);
+    offers.end();
     void Promise.all([appSession(), import('../menu/forget')])
       .then(([session, { forgetAll }]) => forgetAll(session))
       .finally(() => window.location.reload());
@@ -492,7 +531,9 @@ export function Shell() {
     // fails for it.
     let live = true;
     let stopFull: (() => void) | undefined;
-    void launch().then((said) => {
+    // So does what a closed tab was still removing: it is finished before anything shows.
+    void launch().then(async (said) => {
+      await finishRemovals();
       if (!live) return;
       setLaunching(false);
       if (said !== undefined) setNotice(said);
@@ -522,9 +563,10 @@ export function Shell() {
     setNotice(undefined);
     void list.then(openChosen);
   };
-  const live = useRef({ pick, save, print, notice, drop: dropped });
+  const offered = offer !== undefined && shown === 'opening';
+  const live = useRef({ pick, save, print, notice, drop: dropped, offered });
   useEffect(() => {
-    live.current = { pick, save, print, notice, drop: dropped };
+    live.current = { pick, save, print, notice, drop: dropped, offered };
   });
   useEffect(() => {
     let depth = 0;
@@ -563,6 +605,15 @@ export function Shell() {
         // Never the browser's print of the app: with no document it does nothing.
         event.preventDefault();
         live.current.print();
+      } else if (
+        mod(event, 'z') &&
+        !event.shiftKey &&
+        live.current.offered &&
+        !(event.target instanceof HTMLInputElement)
+      ) {
+        // On the opening screen: the way back for the keys, which could not reach the line in time.
+        event.preventDefault();
+        offers.undo();
       } else if (event.key === 'Escape' && live.current.notice !== undefined) {
         setNotice(undefined);
       }
@@ -665,7 +716,7 @@ export function Shell() {
         onOpen={pick}
         onSample={sample}
         onFile={openFile}
-        onRemove={remove}
+        onRemove={(file) => void remove(file)}
         onBack={back}
       />
     ) : shown === 'frame' && doc !== undefined ? (
@@ -721,13 +772,15 @@ export function Shell() {
             again={launching}
           />
         ) : (
-          (asking ?? line ?? <PrintLine />)
+          (asking ??
+          line ??
+          (offered ? <OfferLine offer={offer} raised={s.W < OFFER_ROOM} /> : <PrintLine />))
         )}
         <div className={styles.drop} data-dropping={dragging || undefined} aria-hidden="true">
           <span>{m.drop_release()}</span>
         </div>
         <p className={styles.status} role="status">
-          {opening > 0 && request === undefined ? m.reader_opening() : ''}
+          {opening > 0 && request === undefined ? m.reader_opening() : (offer?.text ?? '')}
         </p>
       </Stage>
     </div>

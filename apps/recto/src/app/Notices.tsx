@@ -9,14 +9,35 @@
  * while reading. Each is announced
  * (`role="alert"`, the form by its title) and reachable from the keyboard.
  */
+import {
+  animateStyle,
+  reducedMotion,
+  rubberBand,
+  stopStyle,
+  type VelocityTracker,
+  velocityTracker,
+} from '@pdf-editor/app-core/motion';
 import type { PasswordRequest } from '@pdf-editor/app-core/workspace';
 import { answerPassword } from '@pdf-editor/app-core/workspace';
 
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { Button, CARD_W, EDGE, IconClose, IconInfo, IconLock, snap, useStage } from '../design';
+import {
+  Button,
+  CARD_W,
+  EDGE,
+  GAP_OUT,
+  IconClose,
+  IconInfo,
+  IconLock,
+  snap,
+  useStage,
+} from '../design';
+import { fromOmega } from '../glass';
 import { m } from '../i18n';
 import type { OpenFailure } from '../reader/open';
+import { leaveCopy } from './leave';
+import { type Offer, offers } from './offer';
 import type { LaunchNotice } from './session';
 import styles from './shell.module.css';
 
@@ -103,6 +124,135 @@ export function NoticeLine({ notice, top, action, onDismiss }: NoticeLineProps) 
       </button>
     </div>
   );
+}
+
+/** In on omega 16 and zeta 0.6: over by a hundredth or two of its size, once. */
+const ARRIVES = fromOmega({ omega: 16, zeta: 0.6 });
+/** Back after a push that did not go far enough, without going over. */
+const RETURNS = fromOmega({ omega: 24, zeta: 1 });
+/** As wide as an offer gets. */
+export const OFFER_W = 560;
+const OUT_MS = 150;
+/** A swipe takes it down past the edge in this long. */
+const SWIPED_MS = 300;
+/** A push that goes this fast lets go of it before half its height, px per second. */
+const FLICK = 110;
+/** A finger that moved less than this pressed a button, px. */
+const SLOP = 6;
+
+/**
+ * The offer to undo (DSN-146): the line's paper, as wide as its words, 16 above the bottom edge
+ * (`raised`: above the piece that stands there). It arrives, and goes where it stands. A finger can
+ * push it down to be rid of it; the close button does the same.
+ */
+export function OfferLine({ offer, raised }: { readonly offer: Offer; readonly raised: boolean }) {
+  const { sys: s } = useStage();
+  const line = useRef<HTMLDivElement>(null);
+  const swiped = useRef(false);
+  useLayoutEffect(() => {
+    const el = line.current;
+    if (!el) return;
+    if (!reducedMotion()) {
+      animateStyle(el, 'transform', [0, 0, 0.8], [0, 0, 1], { spring: ARRIVES });
+    }
+    const stop = pushDown(el, () => {
+      swiped.current = true;
+      offers.end();
+    });
+    return () => {
+      stop();
+      if (!swiped.current) leaveCopy(el, OUT_MS);
+    };
+  }, []);
+  return (
+    <div
+      ref={line}
+      className={`${styles.line} ${styles.offer}`}
+      data-offer=""
+      style={{
+        bottom: raised ? EDGE + s.T + GAP_OUT : EDGE,
+        maxWidth: OFFER_W,
+        minHeight: s.T,
+      }}
+      onPointerEnter={() => offers.hold('pointer')}
+      onPointerLeave={() => offers.free('pointer')}
+      onFocus={() => offers.hold('focus')}
+      onBlur={() => offers.free('focus')}
+    >
+      <p className={styles.lineText}>{offer.text}</p>
+      <button type="button" className={styles.lineAction} onClick={offers.undo}>
+        {m.undo()}
+      </button>
+      <button
+        type="button"
+        className={styles.dismiss}
+        aria-label={m.notice_close()}
+        onClick={offers.end}
+      >
+        <IconClose />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Lets a finger push `el` down: it follows the finger, and gives a little when pulled up. Let go
+ * past half its height, or in a flick, it goes on down past the edge and `away` is called;
+ * otherwise it comes back.
+ */
+function pushDown(el: HTMLElement, away: () => void): () => void {
+  let grip: { id: number; y: number; taken: boolean; track: VelocityTracker } | undefined;
+  const at = (dy: number) => (dy > 0 ? dy : rubberBand(dy, el.offsetHeight));
+  const down = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse' || grip !== undefined) return;
+    grip = { id: e.pointerId, y: e.clientY, taken: false, track: velocityTracker() };
+    grip.track.add(e.timeStamp, 0, e.clientY);
+  };
+  const move = (e: PointerEvent) => {
+    if (grip?.id !== e.pointerId) return;
+    const dy = e.clientY - grip.y;
+    if (!grip.taken) {
+      if (Math.abs(dy) < SLOP) return;
+      grip.taken = true;
+      stopStyle(el, 'transform');
+      el.setPointerCapture(e.pointerId);
+    }
+    grip.track.add(e.timeStamp, 0, e.clientY);
+    el.style.transform = `translate(0px, ${at(dy)}px)`;
+  };
+  const up = (e: PointerEvent) => {
+    if (grip?.id !== e.pointerId) return;
+    const { y, taken, track } = grip;
+    grip = undefined;
+    if (!taken) return;
+    const dy = e.clientY - y;
+    const gone =
+      e.type === 'pointerup' &&
+      dy > 0 &&
+      (dy > el.offsetHeight / 2 || track.velocity(e.timeStamp).y >= FLICK);
+    if (!gone) {
+      animateStyle(el, 'transform', [0, at(dy), 1], [0, 0, 1], { spring: RETURNS });
+      return;
+    }
+    const past = dy + window.innerHeight - el.getBoundingClientRect().top + EDGE;
+    const calm = reducedMotion();
+    el.animate(
+      calm
+        ? { opacity: [1, 0] }
+        : { transform: [`translate(0px, ${dy}px)`, `translate(0px, ${past}px)`] },
+      { duration: calm ? OUT_MS : SWIPED_MS, easing: 'ease-out', fill: 'forwards' },
+    ).finished.then(away, away);
+  };
+  const listening = [
+    ['pointerdown', down],
+    ['pointermove', move],
+    ['pointerup', up],
+    ['pointercancel', up],
+  ] as const;
+  for (const [type, heard] of listening) el.addEventListener(type, heard);
+  return () => {
+    for (const [type, heard] of listening) el.removeEventListener(type, heard);
+  };
 }
 
 /**
