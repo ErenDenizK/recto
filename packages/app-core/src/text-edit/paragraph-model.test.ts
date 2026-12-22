@@ -15,6 +15,7 @@ import { ADVANCE, LEADING, LEFT, monoStyle, paragraph, TOP } from './paragraph-f
 import {
   caretAt,
   caretLines,
+  columnRight,
   deleteBackward,
   deleteForward,
   fromTextSpace,
@@ -379,6 +380,43 @@ describe('layout and caret geometry', () => {
     let ms = round();
     for (let r = 1; r < 3 && ms >= 4; r++) ms = Math.min(ms, round());
     expect(ms).toBeLessThan(4);
+  });
+});
+
+describe('columnRight', () => {
+  /** A block of `chars` characters a line, the engine's estimate of its right edge `wrap`. */
+  const set = (chars: number, wrap: number, lines = 2): ParagraphBlock => {
+    const line = 'x'.repeat(chars);
+    const { block } = paragraph(
+      Array.from({ length: lines }, () => line),
+      { width: chars * ADVANCE },
+    );
+    return { ...block, wrapRight: wrap };
+  };
+
+  it('holds a paragraph to where the wrapped ones of its column were wrapped', () => {
+    const mine = set(20, 400);
+    const column = [mine, set(24, 240), set(22, 230), set(18, 420, 1)];
+    expect(columnRight(mine, column, 400)).toBe(230);
+    // Never short of a line the column has.
+    const long = set(30, 500);
+    expect(columnRight(mine, [...column, long], 400)).toBe(LEFT + 30 * ADVANCE);
+    // Nor wider than the engine's own edge.
+    expect(columnRight(mine, [...column, long], 220)).toBe(220);
+  });
+
+  it('takes nothing from another column, another size or a line that never wrapped', () => {
+    const mine = set(20, 400);
+    const narrow = set(4, 100);
+    const beside = { ...narrow, measure: { left: LEFT + 200, right: LEFT + 224 } };
+    const larger = { ...narrow, size: narrow.size * 2 };
+    const centred: ParagraphBlock = { ...narrow, align: 'center' };
+    const turned = { ...narrow, direction: { x: 0, y: 1 } };
+    const single = set(4, 100, 1);
+    const blocks = [mine, beside, larger, centred, turned, single];
+    expect(columnRight(mine, blocks, 400)).toBe(400);
+    // A centred paragraph keeps its own measure.
+    expect(columnRight({ ...mine, align: 'center' }, [mine, set(18, 200)], 400)).toBe(400);
   });
 });
 
