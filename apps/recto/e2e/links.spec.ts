@@ -24,9 +24,9 @@ test.use({
 /**
  * Two Letter pages and a third twice as tall; on the first, top to bottom: a link to page 3 at
  * 200 pt from its bottom (/XYZ: off screen were the page's top shown), a web link, and a
- * `javascript:` link.
+ * `javascript:` link. `dest` sends the first link elsewhere.
  */
-function linksPdf(): string {
+function linksPdf(dest = '5 0 R /XYZ 0 200 null'): string {
   const text = (lines: [number, string][]) =>
     `BT /F1 18 Tf ${lines.map(([y, s]) => `1 0 0 1 72 ${y} Tm (${s}) Tj`).join(' ')} ET`;
   const link = (y: number, action: string) =>
@@ -40,7 +40,7 @@ function linksPdf(): string {
     page(9, '/Annots [6 0 R 7 0 R 8 0 R] '),
     page(10),
     page(11, '', 1584),
-    link(700, '/Dest [5 0 R /XYZ 0 200 null]'),
+    link(700, `/Dest [${dest}]`),
     link(660, `/A << /S /URI /URI (${WEB}) >>`),
     link(620, '/A << /S /URI /URI (javascript:alert\\(1\\)) >>'),
     stream(
@@ -78,7 +78,7 @@ const toPage3 = (page: Page) => page.getByRole('link', { name: 'Go to page 3' })
 const toWeb = (page: Page) => page.getByRole('link', { name: WEB });
 
 /** Opens the hand-made document by a drop and waits for its first page's links. */
-async function openLinks(page: Page): Promise<void> {
+async function openLinks(page: Page, dest?: string): Promise<void> {
   await page.goto('./');
   await page.getByRole('button', { name: 'Open the sample' }).waitFor();
   await page.evaluate((pdf) => {
@@ -87,7 +87,7 @@ async function openLinks(page: Page): Promise<void> {
     document.body.dispatchEvent(
       new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }),
     );
-  }, linksPdf());
+  }, linksPdf(dest));
   await expect(links(page)).toHaveCount(2);
 }
 
@@ -111,6 +111,47 @@ test('a link inside the document lands on its page, at the point it names', asyn
     .toBe(true);
   // The browser's history is not touched.
   expect(await page.evaluate(() => history.length)).toBe(before);
+});
+
+/** Where the sheet of page `index` begins below the reader's top edge, CSS px. */
+async function sheetTop(page: Page, index: number): Promise<number> {
+  const sheet = await page.locator(`[data-page-index="${index}"]`).boundingBox();
+  const view = await viewport(page).boundingBox();
+  if (!sheet || !view) return Number.NaN;
+  return Math.round(sheet.y - view.y);
+}
+
+const LANDINGS = [
+  // The top edge itself, a line near it (a heading's), no place, and one in the page's middle.
+  { name: 'the page’s top', dest: '4 0 R /XYZ null 792 null', page: 1, below: 0 },
+  { name: 'near the page’s top', dest: '4 0 R /XYZ 72 720 null', page: 1, below: 0 },
+  { name: 'the whole page', dest: '4 0 R /Fit', page: 1, below: 0 },
+  // 400 of 1584 pt down at 100 %, 8 px kept above it.
+  { name: 'a place on the page', dest: '5 0 R /XYZ 0 1184 null', page: 2, below: 533 - 8 },
+];
+
+test.describe('lands just under the top bar (DSN-148)', () => {
+  for (const { name, dest, page: index, below } of LANDINGS) {
+    test(`a link to ${name}, by mouse`, async ({ page }) => {
+      await openLinks(page, dest);
+      // Where a page's top stands when one goes to it: the first page's, as the document opens.
+      const rest = await sheetTop(page, 0);
+      await page.getByRole('link', { name: `Go to page ${index + 1}` }).click();
+      await expect.poll(() => sheetTop(page, index)).toBe(rest - below);
+    });
+  }
+
+  test.describe('on a tablet', () => {
+    test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true });
+    for (const { name, dest, page: index, below } of LANDINGS) {
+      test(`a link to ${name}, by finger`, async ({ page }) => {
+        await openLinks(page, dest);
+        const rest = await sheetTop(page, 0);
+        await page.getByRole('link', { name: `Go to page ${index + 1}` }).tap();
+        await expect.poll(() => sheetTop(page, index)).toBe(rest - below);
+      });
+    }
+  });
 });
 
 test('the keyboard reaches the links in reading order and Enter follows one', async ({ page }) => {

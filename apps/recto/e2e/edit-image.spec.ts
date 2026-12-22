@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs';
 import { type CDPSession, expect, type Locator, type Page, test } from '@playwright/test';
 
 import { sampleIsIssueSeven } from './issue-seven';
+import { rawPdf } from './raw-pdf';
 
 import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
 
@@ -438,21 +439,6 @@ function sharedFormPdf(): Buffer {
   ]);
 }
 
-/** A PDF of `objects` (numbered from 1, the first the catalog), with its cross-reference table. */
-function rawPdf(objects: readonly string[]): Buffer {
-  let out = '%PDF-1.7\n';
-  const offsets: number[] = [];
-  objects.forEach((body, i) => {
-    offsets.push(out.length);
-    out += `${i + 1} 0 obj\n${body}\nendobj\n`;
-  });
-  const xref = out.length;
-  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  for (const at of offsets) out += `${String(at).padStart(10, '0')} 00000 n \n`;
-  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  return Buffer.from(out, 'latin1');
-}
-
 /** Opens the overlap page (or `name`, made of `bytes`) and turns `tool` on. */
 async function overlapTool(
   page: Page,
@@ -782,5 +768,38 @@ test.describe('on a tablet', () => {
       .poll(async () => (await rectOf(page))[1], { timeout: 20_000 })
       .toBeLessThan((start[1] ?? 0) - 20);
     expect(await viewport.evaluate((el) => el.scrollTop)).toBe(top);
+  });
+
+  test('a finger moves a small image by its middle and sizes it from outside it', async ({
+    page,
+  }) => {
+    await imageTool(page);
+    const cdp = await page.context().newCDPSession(page);
+    for (const [name, side] of [
+      ['tiny.png', 24],
+      ['small.png', 72],
+      ['wide.png', 150],
+    ] as const) {
+      await pick(page, 'Add image', { name, buffer: await png(page, side, side, '#ff0000') });
+      await expect(selection(page)).toBeVisible({ timeout: 20_000 });
+      const box = await selection(page).boundingBox();
+      if (!box) throw new Error('No image');
+      expect(box.width).toBeLessThan(100);
+      const start = await rectOf(page);
+      const [, y = 0, width = 0] = start;
+      const k = box.width / width;
+      // Half-way from its middle to its edge, where a fingertip lands.
+      const at = await centreOf(selection(page));
+      await touch(cdp, { x: at.x, y: at.y + box.height / 4 }, 40);
+      await expectRect(page, [start[0] ?? 0, y - 40 / k, width, width]);
+      // A corner's area takes a finger still, and sizes it.
+      const se = await centreOf(selection(page).locator('[data-handle="se"]'));
+      await touch(cdp, se, 30);
+      await expect
+        .poll(async () => (await rectOf(page))[2], { timeout: 20_000 })
+        .toBeGreaterThan(width + 5);
+      await choices(page).filter({ hasText: 'Delete' }).click();
+      await expect(selection(page)).toHaveCount(0);
+    }
   });
 });

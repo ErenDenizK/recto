@@ -47,12 +47,15 @@
  */
 import { getEngineService } from '@pdf-editor/app-core/engine';
 import {
+  beginRemoval,
   coversStore,
   dragHasFiles,
   filesFromDataTransfer,
+  finishRemovals,
   loadRecents,
   pickPdfFiles,
   recentsStore,
+  removedStore,
   removeRecent,
   reopenRecent,
 } from '@pdf-editor/app-core/files';
@@ -68,11 +71,20 @@ import { viewStore } from '@pdf-editor/app-core/viewer';
 import {
   type DocumentId,
   documentSources,
+  type PasswordRequest,
   passwordStore,
   requestPassword,
   workspaceStore,
 } from '@pdf-editor/app-core/workspace';
-import { type ReactNode, use, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  use,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 import {
   barEnd,
@@ -94,7 +106,8 @@ import { PrintLine } from '../print/PrintLine';
 import { Reader, readerCanvases } from '../reader';
 import { type OpenFailure, openFiles, openTheSample } from '../reader/open';
 import { useStore } from '../reader/use-store';
-import { type Notice, NoticeLine, PasswordCard, QuestionCard } from './Notices';
+import { type Notice, NoticeLine, OFFER_W, OfferLine, PasswordCard, QuestionCard } from './Notices';
+import { offers } from './offer';
 import { takeCover } from './cover';
 import { type HomeFile, homeFiles, isSample } from './home-files';
 import { noticeTop, Opening, type Pending } from './Opening';
@@ -109,6 +122,8 @@ const fonts = fontsReady();
 
 /** A document's cover is taken this long after it came on screen. */
 const COVER_MS = 1200;
+/** A save that is done sooner says nothing on the way (DSN-145). */
+const SAYS_SAVING_MS = 300;
 /** The cover of `id`, then of every other open document that has none (`home-files.ts`). */
 async function takeCovers(id: DocumentId): Promise<void> {
   await takeCover(id);
@@ -119,6 +134,11 @@ async function takeCovers(id: DocumentId): Promise<void> {
     if (coversStore.getState().covers[file.id] === undefined) await takeCover(file.open);
   }
 }
+/** The sheet of file `id` on the opening screen. */
+const sheetOf = (id: string) =>
+  document.querySelector<HTMLElement>(`[data-entry="${CSS.escape(id)}"]`);
+/** Narrower than this, an offer in the middle would reach the lines in the bottom corners. */
+const OFFER_ROOM = OFFER_W + 2 * 240;
 /** The opening screen has no glass over its sheets to wake. */
 const noWake = () => undefined;
 
@@ -160,6 +180,8 @@ export function Shell() {
   const opening = useStore(workspaceStore, (state) => state.opening);
   const request = useStore(passwordStore, (state) => state.queue[0]);
   const asked = useStore(passwordStore, (state) => state.queue.length);
+  // The card stays while its password is tried: a wrong one is asked again on the same card.
+  const [card, setCard] = useState<{ readonly key: number; readonly request: PasswordRequest }>();
   const recents = useStore(recentsStore, (state) => state.entries);
   const marks = useStore(savedStore, (state) => state.marks);
   const appearance = useAppearance();
@@ -167,8 +189,23 @@ export function Shell() {
   // Until the launch has looked for kept work, the opening screen waits (DSN-110).
   const [launching, setLaunching] = useState(true);
   const [question, setQuestion] = useState<Question | undefined>(undefined);
-  const [saving, setSaving] = useState(false);
-  const files = homeFiles(ws, recents, marks);
+  const [saving, setSaving] = useState<'saving' | 'writing' | undefined>();
+  if (request !== undefined && request !== card?.request) {
+    const same = request.incorrect && request.fileName === card?.request.fileName;
+    setCard({ key: same ? card.key : request.id, request });
+  } else if (request === undefined && card !== undefined && opening === 0 && !launching) {
+    setCard(undefined);
+  }
+  /** A question stands in front of the page: what is behind stands still, out of reach. */
+  const covered = card !== undefined || question !== undefined;
+  // What is being taken off the opening screen is out of sight while the way back is offered.
+  const removed = useStore(removedStore, (state) => state);
+  const offer = useSyncExternalStore(offers.subscribe, offers.get);
+  const files = homeFiles(
+    { ...ws, documentOrder: ws.documentOrder.filter((id) => id !== removed.document) },
+    recents.filter(({ id }) => id !== removed.entry),
+    marks,
+  );
   // The control whose file is being opened, and the files as they were listed when it was
   // pressed: the list holds still under the pressed sheet until the screen has gone (DSN-126).
   const [pending, setPending] = useState<Pending | undefined>(undefined);
@@ -176,6 +213,8 @@ export function Shell() {
   const [listedCovers, setListedCovers] = useState(coversStore.getState().covers);
   const covers = useStore(coversStore, (state) => state.covers);
   const press = (control: Pending) => {
+    // The offer is the opening screen's: a document coming in ends it before its own undo begins.
+    offers.end();
     setPending(control);
     setListed(files);
     setListedCovers(covers);
@@ -385,15 +424,28 @@ export function Shell() {
     () => Promise.resolve(back()),
   );
   // From the opening screen: an open document closes, a file that is not open leaves the list.
-  const remove = (file: HomeFile) => {
-    const { open } = file;
-    if (open === undefined) void removeRecent(file.id);
-    else {
-      void mayClose(open).then((yes) => {
-        if (yes) workspaceStore.getState().closeDocument(open);
-      });
-    }
+  // Either can be put back as it was for a moment (DSN-146).
+  const remove = async (file: HomeFile) => {
+    const { open, name } = file;
+    if (open !== undefined && !(await mayClose(open))) return;
+    setNotice(undefined);
+    // Before the next one begins: an offer that ends clears what it held.
+    offers.end();
+    const removal = beginRemoval(open === undefined ? { entry: file.id } : { document: open });
+    offers.make({
+      text: open === undefined ? m.offer_removed({ name }) : m.offer_closed({ name }),
+      undo: () => {
+        removal.putBack();
+        // The sheet that came back takes the focus.
+        requestAnimationFrame(() => sheetOf(file.id)?.focus({ preventScroll: true }));
+      },
+      end: removal.finish,
+    });
   };
+  // One message at a time.
+  useEffect(() => {
+    if (notice !== undefined || covered) offers.end();
+  }, [notice, covered]);
   // Tries the same open again, without the person choosing it again: the file the engine failed
   // on, or the sample.
   const retry = (failure: Notice) => {
@@ -411,11 +463,12 @@ export function Shell() {
     });
   };
   const save = () => {
-    if (doc === undefined || saving || isInFile(ws, doc.id)) return;
+    if (doc === undefined || saving !== undefined || isInFile(ws, doc.id)) return;
     setNotice(undefined);
-    setSaving(true);
-    void saveDocument(doc.id, {
-      confirmReplace: (name) =>
+    setSaving('saving');
+    let clock: ReturnType<typeof setTimeout> | undefined;
+    const questions = {
+      confirmReplace: (name: string) =>
         new Promise<boolean>((resolve) =>
           setQuestion({
             kind: 'replace',
@@ -427,14 +480,22 @@ export function Shell() {
           }),
         ),
       pickerDescription: m.reader_file_type(),
+    };
+    void saveDocument(doc.id, questions, {
+      // The first word of it comes once every question is answered: what was asked is no wait.
+      onProgress: () => {
+        clock ??= setTimeout(() => setSaving('writing'), SAYS_SAVING_MS);
+      },
     }).then((outcome) => {
-      setSaving(false);
+      clearTimeout(clock);
+      setSaving(undefined);
       if (outcome.kind === 'failed') setNotice({ kind: 'save', name: outcome.name });
     });
   };
   // Forgetting reloads the page: what is left is the first launch.
   const forget = () => {
     setQuestion(undefined);
+    offers.end();
     void Promise.all([appSession(), import('../menu/forget')])
       .then(([session, { forgetAll }]) => forgetAll(session))
       .finally(() => window.location.reload());
@@ -482,7 +543,9 @@ export function Shell() {
     // fails for it.
     let live = true;
     let stopFull: (() => void) | undefined;
-    void launch().then((said) => {
+    // So does what a closed tab was still removing: it is finished before anything shows.
+    void launch().then(async (said) => {
+      await finishRemovals().catch(() => undefined);
       if (!live) return;
       setLaunching(false);
       if (said !== undefined) setNotice(said);
@@ -512,9 +575,10 @@ export function Shell() {
     setNotice(undefined);
     void list.then(openChosen);
   };
-  const live = useRef({ pick, save, print, notice, drop: dropped });
+  const offered = offer !== undefined && shown === 'opening';
+  const live = useRef({ pick, save, print, notice, drop: dropped, offered });
   useEffect(() => {
-    live.current = { pick, save, print, notice, drop: dropped };
+    live.current = { pick, save, print, notice, drop: dropped, offered };
   });
   useEffect(() => {
     let depth = 0;
@@ -553,6 +617,15 @@ export function Shell() {
         // Never the browser's print of the app: with no document it does nothing.
         event.preventDefault();
         live.current.print();
+      } else if (
+        mod(event, 'z') &&
+        !event.shiftKey &&
+        live.current.offered &&
+        !(event.target instanceof HTMLInputElement)
+      ) {
+        // On the opening screen: the way back for the keys, which could not reach the line in time.
+        event.preventDefault();
+        offers.undo();
       } else if (event.key === 'Escape' && live.current.notice !== undefined) {
         setNotice(undefined);
       }
@@ -644,7 +717,7 @@ export function Shell() {
       <Opening
         files={shelved}
         sampleOpen={shelved.some(({ open }) => open !== undefined && isSample(ws, open))}
-        covered={request !== undefined || question !== undefined}
+        covered={covered}
         noticed={notice !== undefined}
         covers={held}
         returned={returned}
@@ -665,7 +738,7 @@ export function Shell() {
         pageCount={doc.pages.length}
         mode={mode}
         onMode={changeMode}
-        save={saving ? 'saving' : isInFile(ws, doc.id, marks) ? 'saved' : 'changed'}
+        save={saving ?? (isInFile(ws, doc.id, marks) ? 'saved' : 'changed')}
         onSave={save}
         onHome={() => void leave(false)}
         menuRows={menuRows}
@@ -687,7 +760,7 @@ export function Shell() {
         calm={doc !== undefined}
         backdrop={
           launching ? null : (
-            <div className={styles.scene} data-phase={scene}>
+            <div className={styles.scene} data-phase={scene} inert={covered || undefined}>
               {scene === 'waiting' || doc === undefined ? null : mode === 'pages' ? (
                 <PagesLayer insetY={insetY} onRead={() => changeMode('read')} />
               ) : (
@@ -699,25 +772,34 @@ export function Shell() {
         }
       >
         {shown === null ? null : (
-          <Screen key={shown} phase={phase} onLeft={left} onArrived={() => setPhase(undefined)}>
+          <Screen
+            key={shown}
+            phase={phase}
+            covered={covered}
+            onLeft={left}
+            onArrived={() => setPhase(undefined)}
+          >
             {screen}
           </Screen>
         )}
-        {request !== undefined ? (
+        {card !== undefined ? (
           <PasswordCard
-            key={request.id}
-            request={request}
+            key={card.key}
+            request={card.request}
             waiting={opening > 1 || asked > 1}
             again={launching}
+            onSkip={() => setCard(undefined)}
           />
         ) : (
-          (asking ?? line ?? <PrintLine />)
+          (asking ??
+          line ??
+          (offered ? <OfferLine offer={offer} raised={s.W < OFFER_ROOM} /> : <PrintLine />))
         )}
         <div className={styles.drop} data-dropping={dragging || undefined} aria-hidden="true">
           <span>{m.drop_release()}</span>
         </div>
         <p className={styles.status} role="status">
-          {opening > 0 && request === undefined ? m.reader_opening() : ''}
+          {opening > 0 && request === undefined ? m.reader_opening() : (offer?.text ?? '')}
         </p>
       </Stage>
     </div>
@@ -733,11 +815,14 @@ export function Shell() {
  */
 function Screen({
   phase,
+  covered,
   onLeft,
   onArrived,
   children,
 }: {
   readonly phase: Phase | undefined;
+  /** Behind a question (DSN-147). */
+  readonly covered: boolean;
   readonly onLeft: () => void;
   readonly onArrived: () => void;
   readonly children: ReactNode;
@@ -772,7 +857,7 @@ function Screen({
       ref={ref}
       className={styles.screen}
       data-phase={phase}
-      inert={phase === 'leaving' || undefined}
+      inert={phase === 'leaving' || covered || undefined}
     >
       {children}
     </div>

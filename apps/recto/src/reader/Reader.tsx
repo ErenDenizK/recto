@@ -29,8 +29,9 @@
  *   before they are painted: the frame lands the pages flying in from the pages mode (DSN-119).
  * - **Landing.** A scroll request of the view store (a find hit, DSN-111; a link) is landed with
  *   the core's jump (`jumpScroll`: eased near, faded through far, at once under reduced motion);
- *   a region to reveal is brought minimally between the insets (`revealScroll`). A wheel or a
- *   press takes the scroll back from a running jump.
+ *   a region to reveal is brought minimally between the insets (`revealScroll`), a link's point
+ *   is put just under the top bar (`pointTop`, DSN-148). A wheel or a press takes the scroll
+ *   back from a running jump.
  */
 import { RENDER_PRIORITY } from '@pdf-editor/app-core/engine';
 import { animate, attachPinch, attachWheelZoom, type Motion } from '@pdf-editor/app-core/motion';
@@ -84,6 +85,7 @@ import {
   type PageRange,
   pagesInBand,
   pointOf,
+  pointTop,
   scrollToShow,
   startFit,
 } from './layout';
@@ -629,11 +631,13 @@ function DocumentColumn({
       const box = now.boxes[i];
       if (box === undefined) return;
       const from = jumpTarget(el) ?? { top: el.scrollTop, left: el.scrollLeft };
-      const frame = request.reveal === undefined ? undefined : frameOf(shown, pages, i, box);
+      const { at } = request;
+      const region = at === undefined ? request.reveal : { ...at, width: 0, height: 0 };
+      const frame = region === undefined ? undefined : frameOf(shown, pages, i, box);
       let to = { top: box.top - inset, left: from.left };
-      if (frame !== undefined && request.reveal !== undefined) {
-        const r = userRectToCss(frame, request.reveal);
-        to = revealScroll(
+      if (frame !== undefined && region !== undefined) {
+        const r = userRectToCss(frame, region);
+        const seen = revealScroll(
           { top: box.top + r.top, left: box.left + r.left, width: r.width, height: r.height },
           {
             scrollTop: from.top,
@@ -644,6 +648,8 @@ function DocumentColumn({
             visibleHeight: el.clientHeight - inset - below,
           },
         );
+        to =
+          at === undefined ? seen : { ...to, top: to.top + pointTop(r.top, box), left: seen.left };
       }
       if (request.motion === 'instant') {
         cancelJump(el);

@@ -40,7 +40,7 @@ export {
   swellScale,
 } from './shapes';
 export { BUD, FROST, HOVER, LIGHT, MENU, OPTICS, POP, SPRINGS } from './look';
-export { Lens, LENS_FINE, type LensDrop, type LensRow, type LensScene } from './lens';
+export { Lens, LENS_FINE, LENS_WHOLE, type LensDrop, type LensRow, type LensScene } from './lens';
 export { PointerLight } from './pointer';
 export { SHADOW_REACH } from './shader';
 export { Fade, fromOmega, Pop, Spring, type SpringSpec } from './springs';

@@ -31,6 +31,7 @@
 import { createStore } from 'zustand/vanilla';
 
 import { STORAGE_PREFIX } from '../index';
+import { removeKey } from '../viewer/safe-storage';
 import { clearCovers, dropCovers, pruneCovers } from './covers';
 
 export const RECENTS_DB_NAME = `${STORAGE_PREFIX}recents:v1`;
@@ -39,6 +40,8 @@ const RECENTS_STORE = 'entries';
 const HANDLES_STORE = 'handles';
 /** At most this many entries are kept: as many as the opening screen is made to hold (DSN-137). */
 export const RECENTS_LIMIT = 60;
+/** What is being taken off the opening screen (`removals.ts`): it goes with the list. */
+export const REMOVALS_KEY = `${STORAGE_PREFIX}removals:v1`;
 const MAX_NAME_LENGTH = 1024;
 
 /**
@@ -580,6 +583,7 @@ export async function removeRecent(id: string): Promise<void> {
  */
 export async function clearRecents(): Promise<boolean> {
   clears += 1;
+  removeKey(REMOVALS_KEY);
   recentsStore.setState({ entries: [], access: {}, clearFailed: false });
   const covers = clearCovers().then(
     () => true,

@@ -9,7 +9,7 @@
  */
 import { PDFDocument, PDFName, PDFString } from '@cantoo/pdf-lib';
 import type { EngineEdit, Rect, SourceId } from '@pdf-editor/document-model';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
 import taggedUrl from '../../../../test/fixtures/tagged.pdf?url';
 import latexUrl from '../../../../test/fixtures/text-edit-corpus/latex-justified.pdf?url';
@@ -463,6 +463,249 @@ describe('the preview over the page it was made for', () => {
     expect(seen.left).toBeCloseTo(0, 9);
     expect(seen.wrong).toBe(0);
     for (const size of seen.size) expect(Math.abs(size)).toBeLessThan(1e-6);
+  });
+});
+
+describe('the previews of an open paragraph', () => {
+  const TWO =
+    'BT /F1 11 Tf 14 TL 40 160 Td (Quay, jolly fog) Tj T* (gypsy jig) Tj ET BT /F1 18 Tf 40 80 Td (Under it) Tj ET';
+
+  /** A preview's pixels, and the same area of the page as it is now. */
+  async function drawn(id: SourceId, edit: ParagraphEdit) {
+    const { bitmap, clip, width, height } = await h.editor.renderParagraphPreview(id, 0, edit, 2);
+    const ctx = new OffscreenCanvas(width, height).getContext('2d');
+    if (!ctx) throw new Error('no 2d context');
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    return {
+      preview: ctx.getImageData(0, 0, width, height).data,
+      page: async () => {
+        const all = await pixels(id);
+        const whole = new OffscreenCanvas(all.width, all.height).getContext('2d');
+        if (!whole) throw new Error('no 2d context');
+        whole.putImageData(all, 0, 0);
+        const top = all.height - Math.round((clip.y + clip.height) * 2);
+        return whole.getImageData(Math.round(clip.x * 2), top, width, height).data;
+      },
+    };
+  }
+
+  test('one key loads the page once and draws the paragraph alone', async () => {
+    const id = await h.open(await rawPdf({ content: TWO }));
+    const [block] = await blocksOf(id);
+    if (!block) throw new Error('no paragraph');
+    await h.editor.analyzeParagraphLayout(block.ref);
+    const load = vi.spyOn(h.host.module, 'FPDF_LoadPage');
+    const render = vi.spyOn(h.host.module, 'FPDF_RenderPageBitmap');
+    try {
+      // Letters the paragraph has, and one it has not.
+      for (const word of ['jig', 'jigs', 'Wig']) {
+        load.mockClear();
+        render.mockClear();
+        await drawn(id, replace(block, 'jig', word));
+        expect([load.mock.calls.length, render.mock.calls.length]).toEqual([1, 1]);
+      }
+    } finally {
+      load.mockRestore();
+      render.mockRestore();
+    }
+    await h.adapter.close(id);
+  });
+
+  test('a later key is drawn as it will be committed', async () => {
+    const id = await h.open(await rawPdf({ content: TWO }));
+    const [block] = await blocksOf(id);
+    if (!block) throw new Error('no paragraph');
+    await h.editor.analyzeParagraphLayout(block.ref);
+    await drawn(id, replace(block, 'jig', 'w'));
+    // A letter in the font, and one only a substitute has.
+    const edit = replace(block, 'jig', 'wжg');
+    const { preview, page } = await drawn(id, edit);
+    await h.editor.applyParagraphEdit(id, 0, edit, { commit: true });
+    expect(await page()).toEqual(preview);
+    await h.adapter.close(id);
+  });
+
+  /** Changes the page through PDFium itself: `change` gets the module and the page. */
+  const onPage = (id: SourceId, change: (m: Harness['host']['module'], page: number) => void) =>
+    h.host.withRawAccess(id, (access) => {
+      const page = access.doc.acquirePage(0);
+      change(access.module, page.pagePtr);
+      page.release();
+      access.dropPageCache(0);
+    });
+  const same = (block: ParagraphBlock) => ({
+    ref: block.ref,
+    text: block.text,
+    caretSpan: { start: 0, end: 0 },
+  });
+  /** Each changes one thing the preparation was made with; `below` is the other paragraph. */
+  const changes: Record<
+    string,
+    (id: SourceId, block: ParagraphBlock, below: ParagraphBlock) => Promise<unknown>
+  > = {
+    'its colour': (id, block) => {
+      const red = { ...same(block), restyle: { fill: [200, 0, 0] as const } };
+      return h.editor.applyParagraphEdit(id, 0, red, { commit: true });
+    },
+    'the place of the text below': (id, _, below) => {
+      const moved = { ...same(below), frame: { dx: 0, dy: -20 } };
+      return h.editor.applyParagraphEdit(id, 0, moved, { commit: true });
+    },
+    // Letters of the same width, height and place.
+    'the letters of the text below': (id, _, below) =>
+      h.editor.applyParagraphEdit(id, 0, replace(below, 'Under', 'Undre'), { commit: true }),
+    'the page box': (id) => onPage(id, (m, page) => m.FPDFPage_SetMediaBox(page, 0, 0, 400, 180)),
+    'the rotation': (id) => onPage(id, (m, page) => m.FPDFPage_SetRotation(page, 2)),
+  };
+  test.each(Object.keys(changes))('nothing kept outlives a change of %s', async (what) => {
+    const id = await h.open(await rawPdf({ content: TWO }));
+    const [block, below] = await blocksOf(id);
+    if (!block || !below) throw new Error('no paragraph');
+    await h.editor.analyzeParagraphLayout(block.ref);
+    const measured = vi.spyOn(h.host.module, 'FPDFText_SetCharcodes');
+    try {
+      await drawn(id, replace(block, 'jig', 'jigs'));
+      const warm = measured.mock.calls.length;
+      await changes[what]?.(id, block, below);
+      const [now] = await blocksOf(id);
+      if (!now) throw new Error('no paragraph');
+      measured.mockClear();
+      const edit = replace(now, 'jig', 'jigs');
+      const { preview, page } = await drawn(id, edit);
+      expect(measured.mock.calls.length).toBeGreaterThan(warm);
+      await h.editor.applyParagraphEdit(id, 0, edit, { commit: true });
+      // The adapter draws the page in the box and the rotation it was opened with.
+      if (what !== 'the page box' && what !== 'the rotation') expect(await page()).toEqual(preview);
+    } finally {
+      measured.mockRestore();
+    }
+    await h.adapter.close(id);
+  });
+
+  // Letters drawn with a wide line: their ink reaches far outside their glyph boxes.
+  const HEAVY = TWO.replace('BT', 'BT 1 Tr 12 w');
+
+  test('what the page cannot take is drawn, and refused by the check and by the commit', async () => {
+    const id = await h.open(await rawPdf({ content: HEAVY }));
+    const saved = await h.adapter.save(id);
+    const [block] = await blocksOf(id);
+    if (!block) throw new Error('no paragraph');
+    const edit = replace(block, 'gypsy jig', '');
+    const { bitmap, result } = await h.editor.renderParagraphPreview(id, 0, edit, 2);
+    bitmap.close();
+    // Not looked at, and said so.
+    expect(result.verification).not.toHaveProperty('changedPixelsOutside');
+    for (const commit of [false, true]) {
+      const error = await rejection(h.editor.applyParagraphEdit(id, 0, edit, { commit }));
+      expect(textEditFailureReason(error)).toBe('verification-failed');
+      expect((error as Error).message).toMatch(/pixels changed outside/);
+    }
+    expect(sameBytes(await h.adapter.save(id), saved)).toBe(true);
+    await h.adapter.close(id);
+  });
+
+  test('a page render goes ahead of the rest of a check that runs', async () => {
+    const id = await h.open(await rawPdf({ size: [300, 900], content: TWO }));
+    const [block] = await blocksOf(id);
+    if (!block) throw new Error('no paragraph');
+    const order: string[] = [];
+    const edit = replace(block, 'jig', 'jigs');
+    const draw = h.host.module.FPDF_RenderPageBitmap;
+    const render = vi.spyOn(h.host.module, 'FPDF_RenderPageBitmap');
+    try {
+      let page: Promise<unknown> | undefined;
+      render.mockImplementationOnce((...strip) => {
+        page = h.adapter.renderPage(id, 0, { scale: 1 }).then(({ bitmap }) => {
+          bitmap.close();
+          order.push('page');
+        });
+        return draw(...strip);
+      });
+      const options = { commit: false, background: true };
+      const { verification } = await h.editor.applyParagraphEdit(id, 0, edit, options);
+      order.push('check');
+      await page;
+      expect(order).toEqual(['page', 'check']);
+      expect(verification.changedPixelsOutside).toBe(0);
+    } finally {
+      render.mockRestore();
+    }
+    await h.adapter.close(id);
+  });
+
+  test('a page too heavy to compare in short turns is not compared, and not waited for', async () => {
+    const id = await h.open(await rawPdf({ size: [300, 900], content: TWO }));
+    const [block] = await blocksOf(id);
+    if (!block) throw new Error('no paragraph');
+    const edit = replace(block, 'jig', 'jigs');
+    const draw = h.host.module.FPDF_RenderPageBitmap;
+    const render = vi.spyOn(h.host.module, 'FPDF_RenderPageBitmap');
+    try {
+      // The engine is busy with one strip for longer than a key may wait.
+      render.mockImplementation((...strip) => {
+        const began = performance.now();
+        while (performance.now() - began < 300);
+        return draw(...strip);
+      });
+      const options = { commit: false, background: true };
+      const { verification } = await h.editor.applyParagraphEdit(id, 0, edit, options);
+      expect(verification).not.toHaveProperty('changedPixelsOutside');
+      expect(render.mock.calls.length).toBe(1);
+      // The commit compares it all the same.
+      const written = await h.editor.applyParagraphEdit(id, 0, edit, { commit: true });
+      expect(written.verification.changedPixelsOutside).toBe(0);
+    } finally {
+      render.mockRestore();
+    }
+    await h.adapter.close(id);
+  });
+
+  test('a check that runs is given up between two strips of the page', async () => {
+    const id = await h.open(await rawPdf({ size: [300, 900], content: TWO }));
+    const [block] = await blocksOf(id);
+    if (!block) throw new Error('no paragraph');
+    const edit = replace(block, 'jig', 'jigs');
+    const key = new AbortController();
+    const draw = h.host.module.FPDF_RenderPageBitmap;
+    const render = vi.spyOn(h.host.module, 'FPDF_RenderPageBitmap');
+    try {
+      const options = { commit: false, background: true, signal: key.signal };
+      const whole = await h.editor.applyParagraphEdit(id, 0, edit, options);
+      expect(whole.verification.changedPixelsOutside).toBe(0);
+      const strips = render.mock.calls.length;
+      render.mockClear();
+      // The key comes while the first strip is drawn.
+      render.mockImplementationOnce((...strip) => {
+        key.abort();
+        return draw(...strip);
+      });
+      const error = await rejection(h.editor.applyParagraphEdit(id, 0, edit, options));
+      expect((error as Error).name).toBe('AbortError');
+      expect(strips).toBeGreaterThan(2);
+      expect(render.mock.calls.length).toBe(1);
+    } finally {
+      render.mockRestore();
+    }
+    // The next letter is drawn as ever.
+    await drawn(id, edit);
+    await h.adapter.close(id);
+  });
+
+  test('goes ahead of the page renders that wait', async () => {
+    const id = await h.open(await rawPdf({ content: TWO }));
+    const [block] = await blocksOf(id);
+    if (!block) throw new Error('no paragraph');
+    const order: string[] = [];
+    const renders = [1, 2, 3].map(async (scale) => {
+      (await h.adapter.renderPage(id, 0, { scale })).bitmap.close();
+      order.push('page');
+    });
+    const key = drawn(id, replace(block, 'jig', 'jigs')).then(() => order.push('key'));
+    await Promise.all([...renders, key]);
+    // Behind the one that runs, at most.
+    expect(order.indexOf('key')).toBeLessThanOrEqual(1);
+    await h.adapter.close(id);
   });
 });
 

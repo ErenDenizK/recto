@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import { expect, type Page, test } from '@playwright/test';
 
 import { sampleIsIssueSeven } from './issue-seven';
+import { rawPdf } from './raw-pdf';
 
 import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
 
@@ -32,8 +33,11 @@ const heading = (page: Page) => page.getByRole('button', { name: /^Edit text: Wo
 const rail = (page: Page) => page.locator('[data-piece="rail"]');
 const editor = (page: Page) => page.locator('[data-edit-editor]');
 
-/** Opens the fixture by a drop, as a drag from the desktop would, and waits for its first page. */
-async function openFixture(page: Page): Promise<void> {
+/**
+ * Opens the fixture (or `bytes`) by a drop, as a drag from the desktop would, and waits for its
+ * first page.
+ */
+async function openFixture(page: Page, bytes: Buffer = readFileSync(FIXTURE)): Promise<void> {
   await page.goto('./');
   await page.getByRole('button', { name: 'Open the sample' }).waitFor();
   await page.evaluate((data) => {
@@ -43,7 +47,7 @@ async function openFixture(page: Page): Promise<void> {
     document.body.dispatchEvent(
       new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }),
     );
-  }, readFileSync(FIXTURE).toString('base64'));
+  }, bytes.toString('base64'));
   await expect(page.locator('[data-page-index="0"] canvas[data-layer="page"]')).toHaveAttribute(
     'data-state',
     'rendered',
@@ -426,6 +430,79 @@ test('a dictionary entry keeps to its column in every frame typed, drawn pixel o
   }
 });
 
+test('the caret and the box move with the letters, never ahead of them', async ({ page }) => {
+  await openFixture(page);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('button', { name: /^Edit text: Test fixtures are small/ }).click();
+  await expect(page.locator('[data-edit-field]')).toBeFocused({ timeout: 20_000 });
+  await page.keyboard.press('Control+End');
+  // Drawn, so the caret is at the end. A space there leaves it at the line's visible end.
+  await page.keyboard.type(' ');
+  await expect(page.locator('[data-edit-preview]')).toBeVisible({ timeout: 20_000 });
+
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      __alone: string[];
+      __stayed: string[];
+      __drawn: number;
+      __letters: boolean;
+    };
+    w.__alone = [];
+    w.__stayed = [];
+    w.__drawn = 0;
+    w.__letters = true;
+    const read = () => {
+      const caret = document.querySelector('[data-edit-caret]');
+      const box = document.querySelector<HTMLElement>('[data-edit-editor]');
+      return `${caret?.getAttribute('x1')} ${caret?.getAttribute('y1')} ${box?.style.cssText}`;
+    };
+    let was = read();
+    const preview = document.querySelector('[data-edit-preview]');
+    // One call holds all that a task changed: what moved without a new bitmap moved alone.
+    new MutationObserver((changes) => {
+      const drew = changes.some((c) => c.target === preview && c.attributeName === 'width');
+      if (drew) w.__drawn += 1;
+      // Committed: the caret goes, and the page itself shows the text.
+      if (!document.querySelector('[data-edit-editor]:not([data-settling])')) return;
+      const now = read();
+      if (now !== was && !drew) w.__alone.push(`${was} -> ${now}`);
+      // A letter drawn with the caret where it was.
+      if (now === was && drew && w.__letters) w.__stayed.push(now);
+      was = now;
+    }).observe(document.querySelector('[data-edit-layer]') as Element, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+    });
+  });
+  // Each letter waited for, so that every one is drawn.
+  const drawings = () => page.evaluate(() => (window as unknown as { __drawn: number }).__drawn);
+  for (const [i, letter] of ['t', 'y', 'p', 'e', 'd'].entries()) {
+    await page.keyboard.type(letter);
+    await expect.poll(drawings).toBeGreaterThan(i);
+  }
+  await page.evaluate(() => {
+    (window as unknown as { __letters: boolean }).__letters = false;
+  });
+  // Then faster than any dry run, over the end of the line and back to where it fits.
+  const over = ' and over the end of the line it stands on';
+  await page.keyboard.type(over);
+  for (const _ of over) await page.keyboard.press('Backspace');
+  // Leaving waits for the last letter to be drawn.
+  await page.keyboard.press('Escape');
+  await committed(page);
+  const { alone, stayed, drawn } = await page.evaluate(() => {
+    const w = window as unknown as { __alone: string[]; __stayed: string[]; __drawn: number };
+    return { alone: w.__alone, stayed: w.__stayed, drawn: w.__drawn };
+  });
+  expect(drawn).toBeGreaterThan(5);
+  expect(alone).toEqual([]);
+  expect(stayed).toEqual([]);
+  await expect(
+    page.getByRole('button', { name: /^Edit text: Test fixtures are small/ }),
+  ).toBeVisible();
+});
+
 test('a press right after redo opens the paragraph, as redone, at once', async ({ page }) => {
   await openFixture(page);
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
@@ -503,6 +580,78 @@ test('the keyboard opens a paragraph, and text no font has is refused in one lin
   await committed(page);
   await expect(body).toHaveAccessibleName(/^Edit text: Test fixtures are small/);
   await expect(page.locator('[data-edit-note]')).toHaveCount(0);
+});
+
+/**
+ * A Letter page whose one paragraph is drawn with so wide a line that its ink reaches far past
+ * its letters: the engine draws any change of it, and refuses to write one, since what the change
+ * takes away lies outside the paragraph.
+ */
+function heavyPdf(): Buffer {
+  const content =
+    'BT 1 Tr 12 w /F1 24 Tf 30 TL 100 600 Td (Quay and jolly fog) Tj T* (gypsy jig) Tj ET';
+  return rawPdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R ' +
+      '/Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ]);
+}
+
+test('what cannot be written is said in the pause after typing, and stays whatever is pressed', async ({
+  page,
+}) => {
+  await holdableEngine(page);
+  await openFixture(page, heavyPdf());
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('button', { name: /^Edit text: Quay and jolly fog/ }).click();
+  const field = page.locator('[data-edit-field]');
+  const note = page.locator('[data-edit-note]');
+  const refusal = 'The change could not be written. Your text is still here.';
+  await expect(field).toBeFocused({ timeout: 20_000 });
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Fo');
+  // Said with the caret still in the text.
+  await expect(note).toHaveText(refusal, { timeout: 20_000 });
+  await expect(field).toBeFocused();
+
+  // The next key takes it back, until the engine has looked again.
+  await page.evaluate(() => void ((window as unknown as { __hold: boolean }).__hold = true));
+  await page.keyboard.type('g');
+  await expect(note).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as { __release: () => void }).__release());
+  await expect(note).toHaveText(refusal, { timeout: 20_000 });
+
+  // Every way out tries to write it, is refused, and leaves the words where they are.
+  await page.evaluate(() => {
+    const w = window as unknown as { __tried: number };
+    w.__tried = 0;
+    new MutationObserver((changes) => {
+      for (const { oldValue } of changes) if (oldValue !== null) w.__tried += 1;
+    }).observe(document.querySelector('[data-edit-field]') as Element, {
+      attributes: true,
+      attributeFilter: ['aria-busy'],
+      attributeOldValue: true,
+    });
+  });
+  const ways: readonly (() => Promise<void>)[] = [
+    () => page.keyboard.press('Escape'),
+    () => page.mouse.click(720, 700),
+    () => rail(page).locator('[data-tool="image"]').click(),
+    () => page.getByRole('button', { name: 'Read', exact: true }).click(),
+    () => page.getByRole('button', { name: 'recto: Home', exact: true }).click(),
+  ];
+  for (const [i, leave] of ways.entries()) {
+    await leave();
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __tried: number }).__tried))
+      .toBeGreaterThan(i);
+    await expect(field).toHaveValue('Fog');
+    await expect(note).toHaveText(refusal);
+  }
+  await expect(page.locator('[data-edit-preview]')).toBeVisible();
 });
 
 test('what was typed shows while the question of running over stands', async ({ page }) => {
