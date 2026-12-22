@@ -156,6 +156,14 @@
   pointer-events: none;
 }
 
+/* The pictures under pages settling in their places (motion.ts). */
+.under {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
 /* The dragged page under the pointer, over the grid and under the glass. Placed by `translate`
    as the pointer moves; its lift from the page's place is a `transform` from the top left. */
 .preview {
