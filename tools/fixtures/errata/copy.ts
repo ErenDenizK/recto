@@ -24,6 +24,8 @@ export interface Copy {
   readonly outline: readonly string[];
   readonly cover: {
     readonly title: readonly string[];
+    /** The proof's stamp: its small line and its large one. */
+    readonly stamp: readonly [string, string];
     readonly line: readonly string[];
     readonly list: readonly (readonly [year: string, line: string, page: string])[];
   };
@@ -97,10 +99,19 @@ export interface Copy {
     readonly scale: string;
     readonly foot: string;
   };
+  /** The leaf of a cookery book that was bound in. */
+  readonly stray: {
+    readonly chapter: string;
+    readonly head: readonly string[];
+    readonly body: readonly string[];
+    readonly minutes: readonly (readonly [minutes: string, says: string])[];
+    readonly minute: string;
+  };
   readonly slip: {
     readonly head: string;
     readonly deck: string;
     readonly columns: readonly [string, string, string];
+    readonly done: string;
     readonly rows: readonly Correction[];
     readonly yours: string;
     readonly marks: string;
@@ -124,10 +135,12 @@ const en: Copy = {
     '5  Dord means density',
     '4  The head goes on the tail',
     '6  There is an island here',
+    '112  Eggs, boiled',
     '7  Errata',
   ],
   cover: {
     title: ['Erata'],
+    stamp: ['CORRECTOR’S COPY', 'PROOF'],
     line: ['Five famous mistakes,', 'left as they were made'],
     list: [
       ['1610', 'Saturn has ears', '2'],
@@ -345,10 +358,26 @@ const en: Copy = {
     scale: '100 km',
     foot: 'For land, read water, and plenty of it. The island is only ink.',
   },
+  stray: {
+    chapter: 'Breakfast',
+    head: ['Eggs,', 'boiled'],
+    body: [
+      'Straight from the refrigerator into water that is already boiling. Count from there. Then into cold water, or they go on cooking.',
+      'The minutes are for a large egg at the seaside. On a mountain water boils cooler, and an egg wants longer.',
+    ],
+    minutes: [
+      ['5', 'runs'],
+      ['7', 'like jam'],
+      ['9', 'just set'],
+      ['12', 'hard'],
+    ],
+    minute: 'Minutes',
+  },
   slip: {
     head: 'Errata',
     deck: 'The slip that printers used to tuck into a book when it was too late to mend it.',
     columns: ['Page', 'For', 'Read'],
+    done: 'Done',
     rows: [
       ['Cover', 'Erata', 'Errata'],
       ['Cover', 'a shell that winds to the left', 'one that winds to the right, as below'],
@@ -394,10 +423,12 @@ const tr: Copy = {
     '5  “Dord” yoğunluk demektir',
     '4  Baş, kuyruğun ucundadır',
     '6  Burada bir ada var',
+    '112  Haşlanmış yumurta',
     '7  Yanlış doğru cetveli',
   ],
   cover: {
     title: ['Yalnış', 'Doğru Cetveli'],
+    stamp: ['DÜZELTİ NÜSHASI', 'PROVA'],
     line: ['Beş ünlü yanlış,', 'yapıldıkları gibi'],
     list: [
       ['1610', 'Satürn’ün kulakları var', '2'],
@@ -610,10 +641,26 @@ const tr: Copy = {
     scale: '100 km',
     foot: '“Kara” yerine “su” okunacak, hem de bol su. Ada yalnızca mürekkep.',
   },
+  stray: {
+    chapter: 'Kahvaltı',
+    head: ['Haşlanmış', 'yumurta'],
+    body: [
+      'Buzdolabından çıkar çıkmaz kaynayan suya. Süre o anda başlar. Sonra soğuk suya, yoksa içten içe pişmeyi sürdürür.',
+      'Süreler deniz kıyısında, iri bir yumurta içindir. Dağda su daha düşük sıcaklıkta kaynar, yumurta daha uzun ister.',
+    ],
+    minutes: [
+      ['5', 'rafadan'],
+      ['7', 'kayısı'],
+      ['9', 'toparlanmış'],
+      ['12', 'katı'],
+    ],
+    minute: 'Dakika',
+  },
   slip: {
     head: 'Yanlış Doğru Cetveli',
     deck: 'Matbaacının, iş işten geçtikten sonra kitabın arasına koyduğu kâğıt.',
     columns: ['Sayfa', 'Yanlış', 'Doğru'],
+    done: 'Oldu',
     rows: [
       ['Kapak', 'Yalnış', 'Yanlış'],
       ['Kapak', 'sola dolanan kabuk', 'sağa dolanan, aşağıdaki gibi'],

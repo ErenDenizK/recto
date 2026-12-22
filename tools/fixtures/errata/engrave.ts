@@ -41,7 +41,7 @@ export function chance(seed: number): () => number {
 const at = <T>(list: ArrayLike<T>, i: number): T => list[i] as T;
 
 /** Douglas–Peucker on points that carry a width: `tolerance` pt off the line, or off the width. */
-function thin(points: readonly number[][], tolerance: number): number[][] {
+export function thin(points: readonly number[][], tolerance: number): number[][] {
   const n = points.length;
   if (n < 3) return [...points];
   const keep = new Uint8Array(n);
