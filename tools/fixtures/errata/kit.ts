@@ -11,12 +11,20 @@ import {
   type PDFDocument,
   type PDFFont,
   type PDFImage,
+  PDFHexString,
   PDFName,
   type PDFPage,
   type PDFRef,
 } from '@cantoo/pdf-lib';
+import {
+  encodeInkWidths,
+  inkOutlineBounds,
+  inkOutlineOps,
+} from '../../../packages/engine/src/annotations/ink-outline.ts';
 import { REPO_ROOT } from '../lib/common.ts';
+import type { PathCommand } from '../lib/raster.ts';
 import type { Plate, Pt } from './engrave.ts';
+import type { Stroke } from './hand.ts';
 
 export const W = 595.28;
 export const H = 841.89;
@@ -52,6 +60,7 @@ const FACE_IDS = Object.keys(FACE_FILES) as FaceId[];
 interface Glyph {
   readonly id: number;
   readonly advanceWidth: number;
+  readonly path: { readonly commands: readonly PathCommand[] };
 }
 interface Shaped {
   readonly glyphs: readonly Glyph[];
@@ -330,6 +339,69 @@ export class Sheet {
       F: 4,
       BS: { W: width, S: 'S' },
       InkList: strokes.map((s) => s.flatMap(([x, y]) => [r2(x), r2(H - y)])),
+      AP: { N: ctx.register(form) },
+    });
+  }
+
+  /**
+   * One note of the corrector's: an ink annotation as the app's pen writes it, its pressure in the
+   * outline and kept beside the line (`ink-outline.ts`), so the app takes it for its own.
+   */
+  pen(strokes: readonly Stroke[], color: Rgb, nib: number): void {
+    const ctx = this.doc.context;
+    const r2 = (v: number) => Math.round(v * 100) / 100;
+    const paths = strokes.map((s) => s.points.map(([x, y]) => ({ x: r2(x), y: r2(H - y) })));
+    const widths = strokes.map((s) => s.widths.map(r2));
+    const c = color.map((v) => Math.round(v * 1000) / 1000);
+    const b = inkOutlineBounds(paths, widths);
+    const rect = [b.x, b.y, b.x + b.width, b.y + b.height].map(r2);
+    const outline = paths.map((path, i) => inkOutlineOps(path, widths[i] ?? [])).join('\n');
+    const form = ctx.flateStream(`q\n${c.join(' ')} rg\n${outline}\nf\nQ`, {
+      Type: 'XObject',
+      Subtype: 'Form',
+      BBox: rect,
+      Resources: {},
+    });
+    this.annotate({
+      Type: 'Annot',
+      Subtype: 'Ink',
+      Rect: rect,
+      C: c,
+      F: 4,
+      BS: { W: nib, S: 'S' },
+      InkList: paths.map((path) => path.flatMap((p) => [p.x, p.y])),
+      PdfEditorInkWidths: PDFHexString.fromText(encodeInkWidths(widths)),
+      AP: { N: ctx.register(form) },
+    });
+  }
+
+  /** Text marked with a highlighter. */
+  highlight(color: Rgb, x: number, y: number, w: number, h: number): void {
+    const ctx = this.doc.context;
+    const [x0, y0, x1, y1] = [x, H - y - h, x + w, H - y].map((v) => Math.round(v * 100) / 100) as [
+      number,
+      number,
+      number,
+      number,
+    ];
+    const c = color.map((v) => Math.round(v * 1000) / 1000);
+    const form = ctx.flateStream(
+      `/G gs ${c.join(' ')} rg ${x0} ${y0} ${n2(x1 - x0)} ${n2(y1 - y0)} re f`,
+      {
+        Type: 'XObject',
+        Subtype: 'Form',
+        BBox: [x0, y0, x1, y1],
+        Resources: { ExtGState: { G: { Type: 'ExtGState', BM: 'Multiply' } } },
+        Group: { S: 'Transparency' },
+      },
+    );
+    this.annotate({
+      Type: 'Annot',
+      Subtype: 'Highlight',
+      Rect: [x0, y0, x1, y1],
+      C: c,
+      F: 4,
+      QuadPoints: [x0, y1, x1, y1, x0, y0, x1, y0],
       AP: { N: ctx.register(form) },
     });
   }

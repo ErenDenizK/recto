@@ -1,9 +1,8 @@
 /**
- * The app's sample (DSN-136): "Errata / Yanlış Doğru Cetveli", seven A4 pages on five famous
- * mistakes, each page printed with its mistake still in it. What a person can do with a page is
- * what the page is about: a letter missing on the cover, a planet without its ring, an arrow not
- * drawn, a skull at the wrong end, a word that does not exist, an island that is only ink, a page
- * bound out of order, a slip to sign.
+ * The app's sample (DSN-136): "Errata / Yanlış Doğru Cetveli", five famous mistakes on A4, each
+ * page printed with its mistake still in it, and marked by the proofreader who had it first: his
+ * red pen (`marks.ts`, in the hand of `hand.ts`) asks for the correction and leaves it undone. The
+ * marks are the app's own ink, one annotation a note, so each is taken away when it is dealt with.
  *
  *   pnpm --filter @pdf-editor/fixtures-tool errata           # (re)write apps/recto/public/sample
  *   pnpm --filter @pdf-editor/fixtures-tool errata --check   # rebuild in memory, compare
@@ -14,11 +13,19 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type PDFDocument, PDFHexString, PDFName, type PDFPage } from '@cantoo/pdf-lib';
+import {
+  type PDFDocument,
+  PDFHexString,
+  type PDFImage,
+  PDFName,
+  type PDFPage,
+  degrees,
+} from '@cantoo/pdf-lib';
 import { newDoc, save } from '../lib/build.ts';
 import { REPO_ROOT, withDeterministicRandom } from '../lib/common.ts';
 import { coral, depthAt, islandShore, onCoral } from './art/coral.ts';
 import { dorado, dormer, dory, doric } from './art/cuts.ts';
+import { type Yolk, halfEgg, wholeEgg } from './art/egg.ts';
 import { curve, skeleton } from './art/fossil.ts';
 import { circle, field, globeCut, saturn } from './art/saturn.ts';
 import { arrow, meeting, section, sectionAt } from './art/section.ts';
@@ -45,14 +52,42 @@ import {
   span,
   writeStructure,
 } from './kit.ts';
+import { type Stroke, draw } from './hand.ts';
+import {
+  MARKER,
+  NIB,
+  type Note,
+  PEN,
+  coralMarks,
+  coverMarks,
+  dordMarks,
+  fossilMarks,
+  saturnMarks,
+  slipMarks,
+  straitMarks,
+  strayMarks,
+} from './marks.ts';
 import { SKULL, skullPicture } from './skull.ts';
+import { STAMP, stampPicture } from './stamp.ts';
 
 export const LOCALES: readonly Locale[] = ['en', 'tr'];
 export const SAMPLE_DIR = join(REPO_ROOT, 'apps', 'recto', 'public', 'sample');
 /** Each file is fetched when it is first opened, and kept for offline use. */
-export const MAX_BYTES = 1536 * 1024;
-/** As they are bound: page 5 stands before page 4, and the slip at the end says so. */
-export const PAGES = ['cover', 'saturn', 'strait', 'dord', 'fossil', 'coral', 'slip'] as const;
+export const MAX_BYTES = 1700 * 1024;
+/**
+ * As they are bound: page 5 before page 4, page 6 upside down, and before the slip a leaf that
+ * belongs to another book. The slip knows of the first alone; the pen has found them all.
+ */
+export const PAGES = [
+  'cover',
+  'saturn',
+  'strait',
+  'dord',
+  'fossil',
+  'coral',
+  'stray',
+  'slip',
+] as const;
 export type PageId = (typeof PAGES)[number];
 const FOLIO: Record<PageId, string> = {
   cover: '',
@@ -61,6 +96,7 @@ const FOLIO: Record<PageId, string> = {
   fossil: '4',
   dord: '5',
   coral: '6',
+  stray: '112',
   slip: '7',
 };
 
@@ -71,6 +107,9 @@ const NOTE: Style = { face: 'sans', size: 7.6, leading: 10.4, color: SOFT };
 const LABEL: Style = { face: 'sansBold', size: 7.6, leading: 10.4, color: INK };
 const CELL: Style = { face: 'sans', size: 8.4, leading: 12.6, color: INK };
 
+const mark = (s: Sheet, notes: readonly Note[]): void => {
+  for (const note of notes) s.pen(note, PEN, NIB);
+};
 const ink = (p: Plate, c: Rgb): Plate => p.color(c[0], c[1], c[2]);
 
 /** The year at the head of a page, and at its foot the correction and the page's number. */
@@ -86,10 +125,11 @@ function footer(s: Sheet, c: Copy, id: PageId, foot: string): void {
   s.text({ ...HEAD, size: 17 }, RIGHT, 809, FOLIO[id], 'right');
 }
 
+const headSize = (s: Sheet, value: string): number =>
+  Math.min(HEAD.size, Math.floor((HEAD.size * 2 * (RIGHT - LEFT + 2)) / s.width(HEAD, value)) / 2);
 /** A headline on one line, made smaller where the words need it. */
 function headline(s: Sheet, y: number, value: string, color: Rgb = INK): void {
-  const w = s.width(HEAD, value);
-  const size = Math.min(HEAD.size, Math.floor((HEAD.size * 2 * (RIGHT - LEFT + 2)) / w) / 2);
+  const size = headSize(s, value);
   s.block(() => s.text({ ...HEAD, size, color }, LEFT - 2, y, value), 'H2');
 }
 
@@ -116,8 +156,24 @@ function table(
 }
 
 const COVER = hex('#D9A441');
+const STAMP_INK = hex('#223A8C');
+/** The page a number in a list stands for. */
+const ON: Record<string, PageId> = {
+  '2': 'saturn',
+  '3': 'strait',
+  '4': 'fossil',
+  '5': 'dord',
+  '5, 4': 'dord',
+  '6': 'coral',
+};
 
-function cover(s: Sheet, c: Copy, locale: Locale): void {
+function cover(
+  s: Sheet,
+  c: Copy,
+  locale: Locale,
+  proof: PDFImage,
+  pageOf: (id: PageId) => PDFPage,
+): void {
   s.fill(COVER, 0, 0, W, H);
   const drawn = shell({
     x: 290,
@@ -141,57 +197,33 @@ function cover(s: Sheet, c: Copy, locale: Locale): void {
   const [title = '', rest] = c.cover.title;
   s.block(() => s.text(big, x0, y0, title), 'H1');
   if (rest) s.text({ ...HEAD, size: 58 }, LEFT - 2, y0 + 72, rest);
-  // The corrector has been here, once.
-  if (locale === 'en') {
-    const gap = x0 + s.width(big, 'Er');
-    s.ink(
-      [
-        curveOf([
-          [gap - 14, y0 + 30],
-          [gap - 5, y0 + 17],
-          [gap + 1, y0 + 6],
-          [gap + 7, y0 + 18],
-          [gap + 16, y0 + 31],
-        ]),
-        curveOf([
-          [gap - 11, y0 - 125],
-          [gap - 8, y0 - 112],
-          [gap - 9, y0 - 92],
-        ]),
-        curveOf([
-          [gap - 9, y0 - 104],
-          [gap - 3, y0 - 118],
-          [gap + 6, y0 - 125],
-          [gap + 14, y0 - 121],
-        ]),
+  // The proof's stamp, and what the corrector wrote under it.
+  const sx = 424;
+  const sy = locale === 'en' ? 182 : 236;
+  s.picture(proof, sx, sy, STAMP.width, STAMP.height);
+  const [one, two, three] = ['Ya', 'Yal', 'Yaln'].map((t) => x0 + s.width(big, t)) as [
+    number,
+    number,
+    number,
+  ];
+  mark(
+    s,
+    coverMarks(locale, {
+      caret: [x0 + s.width(big, 'Er'), y0],
+      swap: [
+        [one - 5, y0 + 5],
+        [one - 2, y0 + 19],
+        [mix(one, two, 0.55), y0 + 23],
+        [two - 1, y0 + 8],
+        [two + 1, y0 - 40],
+        [two + 3, y0 - 84],
+        [mix(two, three, 0.45), y0 - 101],
+        [three - 4, y0 - 92],
+        [three + 2, y0 - 74],
       ],
-      hex('#C4200F'),
-      5.2,
-    );
-  } else {
-    const [a, l, n] = ['Ya', 'Yal', 'Yaln'].map((t) => x0 + s.width(big, t)) as [
-      number,
-      number,
-      number,
-    ];
-    s.ink(
-      [
-        curveOf([
-          [a - 5, y0 + 5],
-          [a - 2, y0 + 19],
-          [mix(a, l, 0.55), y0 + 23],
-          [l - 1, y0 + 8],
-          [l + 1, y0 - 40],
-          [l + 3, y0 - 84],
-          [mix(l, n, 0.45), y0 - 101],
-          [n - 4, y0 - 92],
-          [n + 2, y0 - 74],
-        ]),
-      ],
-      hex('#C4200F'),
-      5.2,
-    );
-  }
+      stamp: [sx + 6, sy + 97],
+    }),
+  );
   const list = 712;
   s.block(() =>
     c.cover.line.forEach((l, i) =>
@@ -205,6 +237,7 @@ function cover(s: Sheet, c: Copy, locale: Locale): void {
     s.text({ ...CELL, face: 'sansBold' }, x, y + 12, year);
     s.text({ ...CELL, face: 'sans' }, x + 34, y + 12, line);
     s.text(CELL, RIGHT, y + 12, page, 'right');
+    s.link(x, y, RIGHT - x, 17.4, pageOf(ON[page] ?? 'cover'));
     y += 17.4;
   }
   s.rule(INK, col(7), y, RIGHT - col(7), 0.5);
@@ -220,7 +253,7 @@ function curveOf(points: readonly Pt[]): Pt[] {
 const NIGHT = hex('#0F1826');
 const CREAM = hex('#FAEFD6');
 
-function saturnPage(s: Sheet, c: Copy): void {
+function saturnPage(s: Sheet, c: Copy, locale: Locale): void {
   const t = c.saturn;
   const low = 428;
   s.fill(NIGHT, 0, 0, W, low);
@@ -329,18 +362,19 @@ function saturnPage(s: Sheet, c: Copy): void {
   s.text(NOTE, col(9), 778, t.tableNote);
   table(s, col(9), 674, span(4), t.table, t.rows);
   footer(s, c, 'saturn', t.foot);
+  mark(s, saturnMarks(locale, [at(5), y]));
 }
 
 const SEA_INK = hex('#0E212B');
 const SEA_BLUE = hex('#1D4A5C');
 
-function straitPage(s: Sheet, c: Copy): void {
+function straitPage(s: Sheet, c: Copy, locale: Locale): void {
   const t = c.strait;
   const p = new Plate();
   p.tolerance = 0.17;
   strait(p);
   // The water's way, as anyone can see it.
-  ink(p, RED);
+  ink(p, SEA_INK);
   const way = curve([
     [352, 26],
     [326, 82],
@@ -407,7 +441,7 @@ function straitPage(s: Sheet, c: Copy): void {
   const q = new Plate();
   q.tolerance = 0.03;
   section(q, b);
-  ink(q, RED);
+  ink(q, SEA_INK);
   for (const [a, z] of [
     [0.96, 0.8],
     [0.72, 0.56],
@@ -433,6 +467,7 @@ function straitPage(s: Sheet, c: Copy): void {
   s.text(NOTE, sectionAt(b, 0.1, 0)[0], sectionAt(b, 0, 34)[1] + 25, t.sill, 'center');
   s.text(NOTE, RIGHT, 783, t.caption, 'right');
   footer(s, c, 'strait', t.foot);
+  mark(s, straitMarks(locale));
 }
 
 /** Names on the map: a dot at the place, the word on a small ground of its own. */
@@ -465,7 +500,7 @@ export const FOSSIL_INKS = { bone: hex('#FCF6E8'), line: hex('#211A14') };
 /** Both ends of the spine: the skull's joint stands here, the same height and way. */
 const TAIL_END: Pt = [146, 756];
 
-function fossilPage(s: Sheet, c: Copy, skullImage: Awaited<ReturnType<typeof skullPicture>>): void {
+function fossilPage(s: Sheet, c: Copy, skullImage: PDFImage, locale: Locale): void {
   const t = c.fossil;
   s.fill(STONE, 0, 0, W, H);
   const p = new Plate();
@@ -521,22 +556,21 @@ function fossilPage(s: Sheet, c: Copy, skullImage: Awaited<ReturnType<typeof sku
     y += 20;
   }
   s.plate(q);
-  s.picture(
-    skullImage,
-    TAIL_END[0] - SKULL.joint[0],
-    TAIL_END[1] - SKULL.joint[1],
-    SKULL.width,
-    SKULL.height,
-  );
+  // The skull, where Cope put it and somewhat smaller than it was.
+  const small = 0.8;
+  const end: Pt = [TAIL_END[0] - SKULL.joint[0] * small, TAIL_END[1] - SKULL.joint[1] * small];
+  s.picture(skullImage, ...end, SKULL.width * small, SKULL.height * small);
+  const seen: Pt = [end[0], end[1] + SKULL.air * small];
+  mark(s, fossilMarks(locale, [seen, [326, 740]], [x, y - 3]));
 }
 
-function dordPage(s: Sheet, c: Copy): void {
+function dordPage(s: Sheet, c: Copy, locale: Locale): void {
   const t = c.dord;
   furniture(s, c, 'dord', t.year, t.foot);
   headline(s, 82, t.head);
   const [first = '', second = ''] = t.body;
   s.set(BODY, col(1), 112, span(4), first);
-  s.set(BODY, col(5), 112, span(4), second);
+  const under = s.set(BODY, col(5), 112, span(4), second);
   // The slip, and what a later editor thought of it.
   const x = col(9);
   s.fill(hex('#F3EBD8'), x, 101, span(4), 66);
@@ -626,8 +660,10 @@ function dordPage(s: Sheet, c: Copy): void {
       }
       at += h + 15;
     }
-    return at + 2.6 - y0;
+    // Room under the word that is none, for the pen.
+    return at + 2.6 + (e.word === 'dord' ? 15 : 0) - y0;
   };
+  let at: readonly [number, number, number] = [0, 0, 0];
   // Three columns as even as whole entries allow.
   const heights = t.entries.map((e) => entry(e, 0, 0, false));
   const total = heights.reduce((a, b) => a + b, 0);
@@ -640,6 +676,7 @@ function dordPage(s: Sheet, c: Copy): void {
       k++;
       y = top + 38;
     }
+    if (e.word === 'dord') at = [xs[k] ?? 0, y, s.width(word, 'dord')];
     s.block(() => void entry(e, xs[k] ?? 0, y, true));
     y += h;
     done += h;
@@ -648,11 +685,17 @@ function dordPage(s: Sheet, c: Copy): void {
   });
   s.plate(cuts);
   for (const note of notes) note();
+  // Marked once with the yellow pen; the word stands in more places than this one.
+  const size = headSize(s, t.head);
+  const [before, from] = locale === 'en' ? ['', 'Dord'] : ['“', 'Dord'];
+  const hx = LEFT - 2 + s.width({ ...HEAD, size }, before);
+  s.highlight(MARKER, hx - 3, 82 - size * 0.76, s.width({ ...HEAD, size }, from) + 6, size * 0.86);
+  mark(s, dordMarks(locale, { word: at, under }));
 }
 
 const CHART = hex('#0C2A40');
 
-function coralPage(s: Sheet, c: Copy): void {
+function coralPage(s: Sheet, c: Copy, locale: Locale): void {
   const t = c.coral;
   const p = new Plate();
   p.tolerance = 0.17;
@@ -801,6 +844,9 @@ function coralPage(s: Sheet, c: Copy): void {
         if (x > r - 20 || y > d - 14) continue;
         if (x > bx - 16 && y < by + bh + 10) continue;
         if (Math.abs(x - 312) < 40 && Math.abs(y - 426) < 34) continue;
+        // Nor where the pen has written, on the leaf as it is and as it is bound.
+        if (x > 340 && Math.abs(y - 432) < 22) continue;
+        if (x > 58 && x < 392 && y > 684) continue;
         if (
           named.some(([nx, ny, nw]) => x > nx - 14 && x < nx + nw + 12 && y > ny - 16 && y < ny + 9)
         )
@@ -859,7 +905,8 @@ function coralPage(s: Sheet, c: Copy): void {
         [b - 0.8, yy - 0.8],
       ]);
   }
-  s.ink([shore, ...hatch], hex('#8E1B4C'), 1.5);
+  s.ink([shore, ...hatch], hex('#5B1A5E'), 1.5);
+  mark(s, coralMarks(locale, [312, 428]));
 }
 /** The place on Earth of a point of the chart. */
 function placeOf(x: number, y: number): [number, number] {
@@ -875,9 +922,49 @@ function placeOf(x: number, y: number): [number, number] {
   return [lon, (low + high) / 2];
 }
 
+const MINT = hex('#B9CFBE');
+const EGG = {
+  skin: [0.93, 0.76, 0.59],
+  line: [0.17, 0.1, 0.09],
+} as const;
+const YOLKS: readonly Yolk[] = [
+  { rim: [0.98, 0.72, 0.2], middle: [0.93, 0.48, 0.05], loose: 0.88 },
+  { rim: [0.98, 0.76, 0.27], middle: [0.94, 0.53, 0.09], loose: 0.72 },
+  { rim: [0.98, 0.8, 0.36], middle: [0.95, 0.62, 0.17], loose: 0.4 },
+  { rim: [0.98, 0.85, 0.48], middle: [1, 1, 1], loose: 0 },
+];
+
+/** Page 112 of a cookery book: another hand set it, in another face, on another paper. */
+function strayPage(s: Sheet, c: Copy, locale: Locale): void {
+  const t = c.stray;
+  s.fill(MINT, 0, 0, W, H);
+  const tall: Style = { face: 'sansBold', size: 74, leading: 70, color: INK };
+  s.text({ ...LABEL, size: 9 }, LEFT, 38, t.chapter);
+  s.block(
+    () => t.head.forEach((line, i) => s.text(tall, LEFT - 5, 108 + i * tall.leading, line)),
+    'H2',
+  );
+  const p = new Plate();
+  p.tolerance = 0.07;
+  wholeEgg(p, 398, 366, 128, EGG.skin, EGG.line);
+  const step = (RIGHT - LEFT) / 4;
+  const middle = (i: number) => LEFT + step * (i + 0.5);
+  YOLKS.forEach((yolk, i) => halfEgg(p, middle(i), 628, 50, yolk, EGG.line));
+  s.plate(p);
+  const plain: Style = { face: 'sans', size: 10.6, leading: 14.6, color: INK };
+  s.set(plain, LEFT, 300, span(4) + 14, t.body, 8);
+  t.minutes.forEach(([n, says], i) => {
+    s.text({ ...tall, size: 34 }, middle(i), 724, n, 'center');
+    s.text({ ...plain, size: 10 }, middle(i), 740, says, 'center');
+  });
+  s.text({ ...LABEL, size: 9 }, LEFT, 566, t.minute);
+  s.text({ ...LABEL, size: 9 }, RIGHT, 809, FOLIO.stray, 'right');
+  mark(s, strayMarks(locale));
+}
+
 const SLIP = hex('#F2C6B4');
 
-function slipPage(s: Sheet, c: Copy, pageOf: (id: PageId) => PDFPage): void {
+function slipPage(s: Sheet, c: Copy, locale: Locale, pageOf: (id: PageId) => PDFPage): void {
   const t = c.slip;
   s.fill(SLIP, 0, 0, W, H);
   s.text({ ...NOTE, face: 'italic', size: 9, color: INK }, RIGHT, 35, c.running, 'right');
@@ -890,35 +977,43 @@ function slipPage(s: Sheet, c: Copy, pageOf: (id: PageId) => PDFPage): void {
   s.text(LABEL, LEFT, top, a);
   s.text(LABEL, x2, top, b);
   s.text(LABEL, x3, top, d);
+  s.text(LABEL, RIGHT, top, t.done, 'right');
+  const [box, tall] = [14, 24.4];
   s.rule(INK, LEFT, top + 6, RIGHT - LEFT, 1);
   const row: Style = { ...BODY, size: 11.4, leading: 14 };
-  const goes: Record<string, PageId> = {
-    '2': 'saturn',
-    '3': 'strait',
-    '4': 'fossil',
-    '5': 'dord',
-    '5, 4': 'dord',
-    '6': 'coral',
-  };
   let y = top + 6;
   for (const [page, wrong, right] of t.rows) {
-    s.text({ ...CELL, size: 9 }, LEFT, y + 15.6, page);
-    s.text({ ...row, face: 'italic' }, x2, y + 15.6, wrong);
-    s.text(row, x3, y + 15.6, right);
-    s.link(LEFT, y, RIGHT - LEFT, 22.6, pageOf(goes[page] ?? 'cover'));
-    y += 22.6;
+    s.text({ ...CELL, size: 9 }, LEFT, y + 16.4, page);
+    s.text({ ...row, face: 'italic' }, x2, y + 16.4, wrong);
+    s.text(row, x3, y + 16.4, right);
+    // A box to tick by hand, beside what is linked.
+    const [bx, by] = [RIGHT - box - 0.5, y + (tall - box) / 2];
+    s.path(
+      INK,
+      [
+        [bx, by],
+        [bx + box, by],
+        [bx + box, by + box],
+        [bx, by + box],
+        [bx, by],
+      ],
+      0.6,
+    );
+    s.link(LEFT, y, RIGHT - LEFT - 28, tall, pageOf(ON[page] ?? 'cover'));
+    y += tall;
     s.rule(INK, LEFT, y, RIGHT - LEFT, 0.35);
   }
   // The line that is left open.
-  s.text({ ...row, face: 'italic', color: RED }, x2, y + 15.6, t.yours);
-  y += 50;
+  s.text({ ...row, face: 'italic' }, x2, y + 15.6, t.yours);
+  y += 44;
   s.rule(INK, LEFT, y, RIGHT - LEFT, 0.35);
 
-  const my = y + 32;
+  const my = y + 28;
   s.text(LABEL, LEFT, my, t.marks);
+  // Each sign is a pen's own mark; the second row has slid one place along.
+  signs(LEFT, my + 12).forEach((sign) => s.pen(sign, INK, 1.6));
   const p = new Plate();
-  p.tolerance = 0.03;
-  signs(p, LEFT, my + 12);
+  p.tolerance = 0.06;
   // The shell as it grows.
   const sh = shell({
     x: 481,
@@ -956,22 +1051,34 @@ function slipPage(s: Sheet, c: Copy, pageOf: (id: PageId) => PDFPage): void {
   s.set(fine, LEFT, 752, span(5) + 8, t.colophon[0] ?? '');
   s.set(fine, col(7) - 4, 752, span(5) + 20, t.colophon[1] ?? '');
   s.text({ ...HEAD, size: 17 }, RIGHT, 809, FOLIO.slip, 'right');
+  mark(
+    s,
+    slipMarks(locale, {
+      tick: [RIGHT - box / 2 - 0.5, top + 6 + tall * 1.5],
+      signs: [
+        [LEFT + SIGN - 8, my + 72],
+        [LEFT + SIGN * 5 - 14, my + 114],
+      ],
+      line: [LEFT + 17, sy - 13],
+    }),
+  );
 }
 
 const SIGN = 58;
 /** The corrector's signs, as a pen makes them. */
-function signs(p: Plate, x0: number, y0: number): void {
+function signs(x0: number, y0: number): Stroke[][] {
+  const made: Stroke[][] = [];
   const pen = (i: number, strokes: readonly (readonly Pt[])[]) => {
-    const [x, y] = [x0 + (i % 4) * SIGN, y0 + Math.floor(i / 4) * 62];
-    ink(p, RED).swell(
-      strokes.map((k) => {
-        const line = curveOf(k.map(([a, b]): Pt => [x + a, y + b]));
-        return line.map((q, n) => [
-          q[0],
-          q[1],
-          0.9 + 0.9 * Math.sin((Math.PI * (n + 1)) / (line.length + 1)),
-        ]);
-      }),
+    const row = Math.floor(i / 4);
+    const [x, y] = [x0 + ((i % 4) + row) * SIGN, y0 + row * 62];
+    made.push(
+      strokes.map((k) =>
+        draw(
+          k.map(([a, b]): Pt => [x + a, y + b]),
+          1.6,
+          0.15,
+        ),
+      ),
     );
   };
   pen(0, [
@@ -1089,6 +1196,7 @@ function signs(p: Plate, x0: number, y0: number): void {
       [a + 0.2, 28.6],
     ]),
   ]);
+  return made;
 }
 
 function writeOutline(doc: PDFDocument, titles: readonly string[]): void {
@@ -1142,13 +1250,16 @@ export function buildErrata(locale: Locale): Promise<Uint8Array> {
       sheets.set(id, s);
     };
     const skull = await skullPicture(doc);
-    set('cover', (s) => cover(s, copy, locale));
-    set('saturn', (s) => saturnPage(s, copy));
-    set('strait', (s) => straitPage(s, copy));
-    set('fossil', (s) => fossilPage(s, copy, skull));
-    set('dord', (s) => dordPage(s, copy));
-    set('coral', (s) => coralPage(s, copy));
-    set('slip', (s) => slipPage(s, copy, pageOf));
+    const proof = await stampPicture(doc, faces, copy.cover.stamp, STAMP_INK);
+    set('cover', (s) => cover(s, copy, locale, proof, pageOf));
+    set('saturn', (s) => saturnPage(s, copy, locale));
+    set('strait', (s) => straitPage(s, copy, locale));
+    set('fossil', (s) => fossilPage(s, copy, skull, locale));
+    set('dord', (s) => dordPage(s, copy, locale));
+    set('coral', (s) => coralPage(s, copy, locale));
+    set('stray', (s) => strayPage(s, copy, locale));
+    set('slip', (s) => slipPage(s, copy, locale, pageOf));
+    pageOf('coral').setRotation(degrees(180));
     writeStructure(
       doc,
       PAGES.map((id) => sheets.get(id) as Sheet),
