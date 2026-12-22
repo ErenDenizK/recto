@@ -262,6 +262,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-139](decisions/design.md) | A paragraph is laid out no wider than its column, as its wrapped neighbours show it | In force | 2026-12-22 |
 | [DSN-140](decisions/design.md) | The selection's puck can be held and slid to another choice; it chooses on release; one mechanism in the pieces | In force; the feel is for the owner to confirm | 2026-12-22 |
 | [DSN-144](decisions/design.md) | Find is never empty as it opens or closes; a word typed without its marks is found when it stands nowhere as typed | In force | 2026-12-22 |
+| [DSN-145](decisions/design.md) | Save is one body for Save, Saving and Saved, which it says only of a slow save | In force | 2026-12-22 |
 
 ## Motion
 

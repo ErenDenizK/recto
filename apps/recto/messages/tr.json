@@ -113,6 +113,7 @@
   "notice_retry": "Tekrar dene",
   "notice_close": "Kapat",
   "save": "Kaydet",
+  "save_running": "Kaydediliyor",
   "save_done": "Kaydedildi",
   "save_failed": "{name} kaydedilemedi. Tekrar deneyin.",
   "print_failed": "{name} yazdırılamadı. Tekrar deneyin.",

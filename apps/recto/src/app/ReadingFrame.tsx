@@ -21,8 +21,9 @@
  * not, which is the one place the unsaved state shows. When everything is in the file it gives
  * up its fill and reads as a state: "Saved" on a glass piece of the same place and size, like
  * the page pill's readout, its button disabled; a disabled solid button read as a broken one.
- * It is as wide as the longer word, so nothing beside it moves between the two. Pressed, it keeps
- * its pressed look until the save has ended (DSN-126).
+ * It is as wide as the longer of the two, so nothing beside it moves. Pressed, it keeps its pressed
+ * look until the save has ended (DSN-126), and a save that takes its time says "Saving": the words
+ * cross in the one body, whose fill goes as the file has everything (DSN-145).
  * The more menu beside it holds Save a copy, the other language, the other appearances, Forget
  * everything and Close document (`menu/rows.tsx`).
  */
@@ -128,8 +129,11 @@ interface ReadingFrameProps {
    */
   readonly mode: FrameMode;
   readonly onMode: (mode: FrameMode) => void;
-  /** `changed`: the file lacks changes; `saving`: a save runs; `saved`: all is in the file. */
-  readonly save: 'changed' | 'saving' | 'saved';
+  /**
+   * `changed`: the file lacks changes; `saving`: Save was pressed, and may still ask something;
+   * `writing`: the file has been written for long enough to say so; `saved`: all is in the file.
+   */
+  readonly save: 'changed' | 'saving' | 'writing' | 'saved';
   readonly onSave: () => void;
   /** The wordmark's press: to the opening screen, the document staying open (DSN-137). */
   readonly onHome: () => void;
@@ -175,9 +179,10 @@ export function ReadingFrame({
     pagePill: pillItems,
     buttonW: buttonLength(Math.max(textWidth(m.save()), textWidth(m.save_done()))),
   });
-  // "Saved": one capsule filling the button's place inside the piece's padding.
-  const savedLen = f.button.w - 2 * PAD;
-  const savedItems: Item[] = [{ kind: 'cap', len: savedLen }];
+  const savedItems: Item[] = [{ kind: 'cap', len: f.button.w - 2 * PAD }];
+  const saving = save === 'saving' || save === 'writing';
+  const saveWord =
+    save === 'saved' ? m.save_done() : save === 'writing' ? m.save_running() : m.save();
 
   // The brand piece: the wordmark's capsule, the divider, and the name's capsule, as long as
   // the name or as `brandRoom` leaves it.
@@ -268,30 +273,26 @@ export function ReadingFrame({
         </Crossing>
       </Piece>
 
+      {/* Under the button once its fill has nothing to say: the glass it then lies on. */}
       {save === 'saved' ? (
-        <Piece name="saved" label={m.save_done()} rect={f.button} items={savedItems}>
-          <button
-            type="button"
-            className={`${pieceStyles.cap} ${styles.saved}`}
-            data-cap=""
-            style={{ width: savedLen }}
-            disabled
-          >
-            {m.save_done()}
-          </button>
-        </Piece>
-      ) : (
-        <Button
-          className={styles.placed}
-          style={{ left: f.button.x, top: f.button.y, width: f.button.w }}
-          // While it saves it keeps its pressed look; a second press does nothing.
-          aria-disabled={save === 'saving' || undefined}
-          aria-busy={save === 'saving' || undefined}
-          onClick={save === 'changed' ? onSave : undefined}
-        >
-          {m.save()}
-        </Button>
-      )}
+        <div className={styles.under} aria-hidden="true">
+          <Piece name="saved" label={saveWord} rect={f.button} items={savedItems}>
+            {null}
+          </Piece>
+        </div>
+      ) : null}
+      <Button
+        className={`${styles.placed} ${styles.save}`}
+        style={{ left: f.button.x, top: f.button.y, width: f.button.w }}
+        data-saved={save === 'saved' || undefined}
+        disabled={save === 'saved'}
+        // While it saves it keeps its pressed look; a second press does nothing.
+        aria-disabled={saving || undefined}
+        aria-busy={saving || undefined}
+        onClick={save === 'changed' ? onSave : undefined}
+      >
+        <Word word={saveWord} />
+      </Button>
 
       {mode === 'pages' ? (
         <PagesFrame />
@@ -308,5 +309,16 @@ export function ReadingFrame({
         </>
       ) : null}
     </>
+  );
+}
+
+/** A button's word: another one crosses with the one before it, which only the eye sees go. */
+function Word({ word }: { readonly word: string }) {
+  const [words, setWords] = useState<{ now: string; was?: string }>({ now: word });
+  if (words.now !== word) setWords({ now: word, was: words.now });
+  return (
+    <span key={word} className={styles.word} data-was={words.was}>
+      <span>{word}</span>
+    </span>
   );
 }

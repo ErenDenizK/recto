@@ -151,10 +151,50 @@
   filter: brightness(0.88);
   cursor: progress;
 }
-/* "Saved" in Save's place: a state on glass, in the secondary ink the page pill's "/ 8" has. */
-.saved:is(button) {
+/* Save, one body for its three words (DSN-145). They stand in its middle: "Kaydediliyor" is longer
+   than the two its width is made for, and takes a little of the air at its sides. */
+.save {
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+/* Saved: the fill goes and what is left is a state on glass, in the secondary ink the page pill's
+   "/ 8" has. Back to Save it is solid at once, for the glass under it is gone. */
+.save[data-saved][data-button] {
+  background: transparent;
   color: var(--ink-2);
-  cursor: default;
+  box-shadow: none;
+  transition:
+    background-color var(--pop-in) var(--ease),
+    color var(--pop-in) var(--ease),
+    transform var(--dur-quick) var(--ease),
+    filter var(--dur-quick) var(--ease);
+}
+.under {
+  display: contents;
+}
+.word {
+  display: grid;
+  place-items: center;
+  --pop-from: 1;
+}
+.word > span,
+.word::after {
+  grid-area: 1 / 1;
+}
+.word[data-was] > span {
+  animation: var(--pop-enter);
+}
+/* The word before, read by nobody. */
+.word[data-was]::after {
+  content: attr(data-was) / '';
+  opacity: 0;
+  animation: word-out var(--pop-out) var(--ease);
+}
+@keyframes word-out {
+  from {
+    opacity: 1;
+  }
 }
 
 /* Cards: the opening card and the password card. */

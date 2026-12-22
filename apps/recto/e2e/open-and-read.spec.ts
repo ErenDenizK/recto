@@ -182,8 +182,8 @@ function measureFrame(): Row[] {
   const mode = P.mode as Box;
   const cluster = P.cluster as Box;
   const pill = P.pill as Box;
-  // Save, solid while there is something to save; "Saved" is a glass piece in its place.
-  const solid = stageEl.querySelector<HTMLElement>('[data-button]');
+  // Save, solid while there is something to save; saved, it lies on a glass piece in its place.
+  const solid = stageEl.querySelector<HTMLElement>('[data-button]:not([data-saved])');
   const button = solid ?? pieces.saved ?? one('[data-button]');
   const exp = R(button);
   const brandEl = one('[data-piece="brand"]');

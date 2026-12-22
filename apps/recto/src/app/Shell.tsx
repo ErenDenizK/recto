@@ -109,6 +109,8 @@ const fonts = fontsReady();
 
 /** A document's cover is taken this long after it came on screen. */
 const COVER_MS = 1200;
+/** A save that is done sooner says nothing on the way (DSN-145). */
+const SAYS_SAVING_MS = 300;
 /** The cover of `id`, then of every other open document that has none (`home-files.ts`). */
 async function takeCovers(id: DocumentId): Promise<void> {
   await takeCover(id);
@@ -167,7 +169,7 @@ export function Shell() {
   // Until the launch has looked for kept work, the opening screen waits (DSN-110).
   const [launching, setLaunching] = useState(true);
   const [question, setQuestion] = useState<Question | undefined>(undefined);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState<'saving' | 'writing' | undefined>();
   const files = homeFiles(ws, recents, marks);
   // The control whose file is being opened, and the files as they were listed when it was
   // pressed: the list holds still under the pressed sheet until the screen has gone (DSN-126).
@@ -411,11 +413,12 @@ export function Shell() {
     });
   };
   const save = () => {
-    if (doc === undefined || saving || isInFile(ws, doc.id)) return;
+    if (doc === undefined || saving !== undefined || isInFile(ws, doc.id)) return;
     setNotice(undefined);
-    setSaving(true);
-    void saveDocument(doc.id, {
-      confirmReplace: (name) =>
+    setSaving('saving');
+    let clock: ReturnType<typeof setTimeout> | undefined;
+    const questions = {
+      confirmReplace: (name: string) =>
         new Promise<boolean>((resolve) =>
           setQuestion({
             kind: 'replace',
@@ -427,8 +430,15 @@ export function Shell() {
           }),
         ),
       pickerDescription: m.reader_file_type(),
+    };
+    void saveDocument(doc.id, questions, {
+      // The first word of it comes once every question is answered: what was asked is no wait.
+      onProgress: () => {
+        clock ??= setTimeout(() => setSaving('writing'), SAYS_SAVING_MS);
+      },
     }).then((outcome) => {
-      setSaving(false);
+      clearTimeout(clock);
+      setSaving(undefined);
       if (outcome.kind === 'failed') setNotice({ kind: 'save', name: outcome.name });
     });
   };
@@ -665,7 +675,7 @@ export function Shell() {
         pageCount={doc.pages.length}
         mode={mode}
         onMode={changeMode}
-        save={saving ? 'saving' : isInFile(ws, doc.id, marks) ? 'saved' : 'changed'}
+        save={saving ?? (isInFile(ws, doc.id, marks) ? 'saved' : 'changed')}
         onSave={save}
         onHome={() => void leave(false)}
         menuRows={menuRows}

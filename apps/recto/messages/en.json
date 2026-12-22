@@ -113,6 +113,7 @@
   "notice_retry": "Try again",
   "notice_close": "Close",
   "save": "Save",
+  "save_running": "Saving",
   "save_done": "Saved",
   "save_failed": "{name} could not be saved. Try again.",
   "print_failed": "{name} could not be printed. Try again.",
