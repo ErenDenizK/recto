@@ -1,10 +1,13 @@
 /**
- * Films the acts in the running app: `film.ts <act|all> <en|tr> <light|night>`. The app runs
+ * Films the app: `film.ts <act|all|take|take:beat,beat> <en|tr> <light|night>`. The app runs
  * several times slower than life and each picture is stamped with its own clock, so the film
  * plays at natural speed. It is kept without loss in `films/`; `cut.ts` makes everything of it.
- * `BRAND_DRY=1` only does the act and keeps its first and last picture.
+ * `BRAND_DRY=1` only does the act and keeps its first and last picture; `BRAND_KEEP=1` keeps
+ * every picture in `frames/`.
  */
 import { rmSync, writeFileSync } from 'node:fs';
+
+import type { Page } from '@playwright/test';
 
 import { type ActName, acts } from './acts.ts';
 import { ffmpeg, Hand, Recorder } from './hand.ts';
@@ -19,71 +22,78 @@ import {
   settled,
   type Theme,
 } from './lib.ts';
+import { begin, SIZE, take } from './take.ts';
 
 const dry = Boolean(process.env.BRAND_DRY);
 const slow = dry ? 1 : Number(process.env.BRAND_SLOW ?? 8);
 const asked = process.argv[2] ?? 'all';
 const locale = (process.argv[3] ?? 'en') as Locale;
 const theme = (process.argv[4] ?? 'light') as Theme;
-const names = (asked === 'all' ? Object.keys(acts) : asked.split(',')) as ActName[];
 
-const stop = await serve();
-const browser = await launch();
-for (const name of names) {
-  const act = acts[name];
-  const id = `${name}-${locale}-${theme}`;
-  // The view is set at full speed; only the filming is slow.
+async function open(size: { width: number; height: number }): Promise<Page> {
   const page = await openApp(browser, {
     locale,
     theme,
-    width: 900,
-    height: 900,
+    ...size,
     scale: dry ? 1 : 2,
     pointer: true,
     slow,
   });
   await openSample(page, locale);
-  const hand = new Hand(page);
-  await act.before(hand, locale);
-  await hand.move(act.rest);
+  return page;
+}
+
+/** Films what the hand does from here on, as `films/<id>.mkv`. */
+async function film(id: string, hand: Hand, act: (hand: Hand) => Promise<void>): Promise<void> {
+  const { page } = hand;
   await pause(dry ? 1200 : 2500);
   await settled(page);
   if (dry) {
     await page.screenshot({ path: out('dry', `${id}-0.png`) });
-    await act.act(hand, locale);
+    await act(hand);
     await pause(1500);
     await page.screenshot({ path: out('dry', `${id}-1.png`) });
-  } else {
-    const recorder = await Recorder.start(page, out('frames', id));
-    const filmed = new Hand(page, recorder);
-    filmed.at = hand.at;
-    await act.act(filmed, locale);
-    const { list, seconds, gap } = recorder.finish();
-    ffmpeg(
-      '-f',
-      'concat',
-      '-safe',
-      '0',
-      '-i',
-      list,
-      '-vf',
-      'fps=30',
-      '-c:v',
-      'libx264rgb',
-      '-qp',
-      '0',
-      '-preset',
-      'veryfast',
-      out('films', `${id}.mkv`),
-    );
-    writeFileSync(out('films', `${id}.mkv.txt`), String(seconds));
-    rmSync(recorder.dir, { recursive: true });
-    console.log(
-      id,
-      `${seconds.toFixed(1)} s, ${recorder.shots.length} pictures, longest gap ${gap}`,
-    );
+    return;
   }
-  await page.context().close();
+  const recorder = await Recorder.start(page, out('frames', id));
+  const filmed = new Hand(page, recorder);
+  filmed.at = hand.at;
+  filmed.pace = hand.pace;
+  await act(filmed);
+  hand.at = filmed.at;
+  const { list, seconds, gap } = recorder.finish();
+  const lossless = ['-c:v', 'libx264rgb', '-qp', '0', '-preset', 'veryfast'];
+  ffmpeg(
+    ...['-f', 'concat', '-safe', '0', '-i', list, '-vf', 'fps=30', ...lossless],
+    out('films', `${id}.mkv`),
+  );
+  writeFileSync(out('films', `${id}.mkv.txt`), String(seconds));
+  if (!process.env.BRAND_KEEP) rmSync(recorder.dir, { recursive: true });
+  console.log(id, `${seconds.toFixed(1)} s, ${recorder.shots.length} pictures, longest gap ${gap}`);
+}
+
+const stop = await serve();
+const browser = await launch();
+// The view is set at full speed; only the filming is slow.
+if (asked.startsWith('take')) {
+  const beats = asked.split(':')[1]?.split(',');
+  const hand = new Hand(await open(SIZE));
+  await begin(hand, locale);
+  for (const beat of take) {
+    if (beats && !beats.includes(beat.name)) continue;
+    await beat.before(hand, locale);
+    await film(`take-${beat.name}-${locale}-${theme}`, hand, (h) => beat.act(h, locale));
+  }
+} else {
+  const names = (asked === 'all' ? Object.keys(acts) : asked.split(',')) as ActName[];
+  for (const name of names) {
+    const act = acts[name];
+    const hand = new Hand(await open({ width: 900, height: 900 }));
+    await act.before(hand, locale);
+    await hand.move(act.rest);
+    await film(`${name}-${locale}-${theme}`, hand, (h) => act.act(h, locale));
+    await hand.page.context().close();
+  }
 }
 await browser.close();
 stop();

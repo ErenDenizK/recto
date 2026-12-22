@@ -401,7 +401,7 @@
           tr: ["5. sayfa|4’ten [önce]|{sonra} gelir", "Bu yanlış bizim.", "Sayfalar"],
         },
       ];
-      const APP = "https://erendenizk.github.io/recto/";
+      const APP = "https://erendenizk.github.io/recto/next/";
       const stroke =
         '<svg viewBox="0 0 100 20" preserveAspectRatio="none"><path d="M0 12C18 7 34 11 52 9S84 5 100 8"/></svg>';
       const lines = (text) =>
@@ -456,10 +456,15 @@
 
       /* The films: beside the page, or inside it (the one-file build), then unpacked when wanted. */
       const unpacked = new Map();
+      // VP9 where it plays; H.264 for the browsers without it (older Safari and iPads).
+      const kind =
+        document.createElement("video").canPlayType('video/webm; codecs="vp9"') === "probably"
+          ? "webm"
+          : "mp4";
       function source(id) {
         const name = `${id}-${html.lang}-${html.dataset.theme === "night" ? "night" : "light"}`;
         const packed = document.getElementById(`film-${name}`);
-        if (!packed) return `films/${name}.webm`;
+        if (!packed) return `films/${name}.${kind}`;
         if (!unpacked.has(name)) {
           const bytes = Uint8Array.from(atob(packed.textContent.trim()), (c) => c.charCodeAt(0));
           unpacked.set(name, URL.createObjectURL(new Blob([bytes], { type: "video/webm" })));

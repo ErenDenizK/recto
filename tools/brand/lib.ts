@@ -93,6 +93,8 @@ export async function openApp(browser: Browser, look: Look): Promise<Page> {
   });
   const page = await context.newPage();
   page.on('dialog', (dialog) => void dialog.accept());
+  // Where a file is saved is asked by the browser, in a window of its own.
+  await page.addInitScript(() => Reflect.deleteProperty(window, 'showSaveFilePicker'));
   if (look.pointer) await withPointer(page);
   if (look.slow && look.slow !== 1) await slowDown(page, look.slow);
   await page.goto(URL_APP);
@@ -178,21 +180,25 @@ export async function onPage(page: Page, [index, x, y]: Place): Promise<Point> {
   return { x: box.x + x * k, y: box.y + y * k };
 }
 
-/** Zooms in by `notches` of the wheel and scrolls until `place` stands at `at`, drawn sharp. */
+/** Zooms in by `notches` of the wheel (out, below nought) and scrolls until `place` stands at `at`, drawn sharp. */
 export async function frame(page: Page, place: Place, at: Point, notches: number): Promise<void> {
   const [index, x, y] = place;
   // The middle of the window, clear of the pieces, takes the wheel.
-  await page.mouse.move(450, 450);
+  const { width, height } = page.viewportSize() ?? { width: 900, height: 900 };
+  await page.mouse.move(width / 2, height / 2);
   await page.keyboard.down('Control');
-  for (let left = notches; left > 0; left--) {
-    await page.mouse.wheel(0, -100);
+  for (let left = Math.abs(notches); left > 0; left--) {
+    await page.mouse.wheel(0, notches > 0 ? -100 : 100);
     await pause(250);
   }
   await page.keyboard.up('Control');
   await pause(1500);
   // Pages far from the window are not in the document yet.
   for (let i = 0; i < 60 && (await sheet(page, index).count()) === 0; i++) {
-    await page.locator('[data-reader-viewport]').evaluate((view) => view.scrollBy(0, 500));
+    await page.locator('[data-reader-viewport]').evaluate((view, index) => {
+      const first = view.querySelector<HTMLElement>('[data-page-index]')?.dataset.pageIndex;
+      view.scrollBy(0, Number(first) > index ? -500 : 500);
+    }, index);
     await pause(150);
   }
   // Until it holds still there: a zoom that lands late scrolls once more.

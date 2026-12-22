@@ -12,42 +12,31 @@ import { OUT, out, ROOT } from './lib.ts';
 const mb = (file: string) => `${(statSync(file).size / 1e6).toFixed(2)} MB`;
 const films = join(OUT, 'films');
 
+const BT709 = [
+  ['-vf', 'scale=1600:-2:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p'],
+  ['-colorspace', 'bt709'],
+  ['-color_primaries', 'bt709'],
+  ['-color_trc', 'bt709'],
+  ['-color_range', 'tv'],
+].flat();
+/** VP9 where it plays, H.264 beside it for the browsers without it. */
+const CODECS = {
+  webm: '-c:v libvpx-vp9 -crf 37 -b:v 0 -row-mt 1 -cpu-used 2 -g 600'.split(' '),
+  mp4: '-c:v libx264 -crf 21 -preset slow -movflags +faststart'.split(' '),
+} as const;
+
 function stage(): void {
   const names = readdirSync(films)
     .filter((f) => f.endsWith('.mkv'))
     .map((f) => f.slice(0, -4));
   for (const name of names) {
-    const webm = out('out/stage/films', `${name}.webm`);
-    if (existsSync(webm) && statSync(webm).mtimeMs > statSync(join(films, `${name}.mkv`)).mtimeMs)
-      continue;
-    ffmpeg(
-      '-i',
-      join(films, `${name}.mkv`),
-      '-vf',
-      'scale=1600:-1:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p',
-      '-colorspace',
-      'bt709',
-      '-color_primaries',
-      'bt709',
-      '-color_trc',
-      'bt709',
-      '-color_range',
-      'tv',
-      '-c:v',
-      'libvpx-vp9',
-      '-crf',
-      '37',
-      '-b:v',
-      '0',
-      '-row-mt',
-      '1',
-      '-cpu-used',
-      '2',
-      '-g',
-      '600',
-      webm,
-    );
-    console.log(name, mb(webm));
+    for (const [kind, codec] of Object.entries(CODECS)) {
+      const file = out('out/stage/films', `${name}.${kind}`);
+      const film = join(films, `${name}.mkv`);
+      if (existsSync(file) && statSync(file).mtimeMs > statSync(film).mtimeMs) continue;
+      ffmpeg('-i', film, ...BT709, ...codec, file);
+      console.log(name, kind, mb(file));
+    }
   }
   const b64 = (file: string) => readFileSync(file).toString('base64');
   const face = (family: string, file: string, more: string) =>

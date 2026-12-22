@@ -120,6 +120,8 @@ export class Recorder {
 
 export class Hand {
   at: Point = { x: 0, y: 0 };
+  /** How long it takes over a way, a press and a letter: 1 is unhurried. */
+  pace = 1;
   readonly page: Page;
   readonly recorder: Recorder | undefined;
   private held = false;
@@ -133,8 +135,12 @@ export class Hand {
   /** Runs `step` with the share of `ms` gone by, taking a picture after each, until it is over. */
   private async during(ms: number, step: (share: number) => Promise<void>): Promise<void> {
     if (!this.recorder) {
-      await step(1);
-      return new Promise((r) => setTimeout(r, ms / 2));
+      // A drag is only seen as one when it passes through somewhere.
+      for (const share of [0.3, 0.7, 1]) {
+        await step(share);
+        await new Promise((r) => setTimeout(r, ms / 4));
+      }
+      return;
     }
     const from = await this.now();
     for (let share = 0; share < 1; ) {
@@ -188,7 +194,7 @@ export class Hand {
       const side = Math.sin(k * Math.PI) * bow;
       return { x: at.x + dx * k - dy * side, y: at.y + dy * k + dx * side };
     });
-    await this.follow(points, ms ?? 320 + far * 0.75);
+    await this.follow(points, ms ?? (320 + far * 0.75) * this.pace);
   }
 
   async moveTo(what: Locator, ms?: number): Promise<void> {
@@ -207,16 +213,16 @@ export class Hand {
   }
   async click(what?: Locator | Point): Promise<void> {
     if (what) await ('x' in what ? this.move(what) : this.moveTo(what));
-    await this.hold(90);
+    await this.hold(90 * this.pace);
     await this.down();
-    await this.hold(70);
+    await this.hold(70 * this.pace);
     await this.up();
   }
 
   async type(text: string): Promise<void> {
     for (const [i, letter] of text.split('').entries()) {
       await this.page.keyboard.type(letter);
-      await this.hold(95 + ((i * 37) % 60));
+      await this.hold((95 + ((i * 37) % 60)) * this.pace);
     }
   }
 }
