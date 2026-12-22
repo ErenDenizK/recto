@@ -351,6 +351,7 @@ describe('replace-all on the real engine', () => {
     const controller = new AbortController();
     // The engine as the core sees it, aborting once the first edit has landed.
     const engine: TextEditEngine = {
+      ensureOpen: (source) => service.ensureOpen(source),
       textEditor: () => service.textEditor(),
       editor: () => service.editor(),
       paragraphLayout: () => service.paragraphLayout(),

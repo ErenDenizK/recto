@@ -61,6 +61,7 @@ export function sourcesOf(
         name: info?.name ?? source?.name ?? 'document.pdf',
         size: info?.size ?? source?.byteLength ?? 0,
         lastModified: info?.lastModified ?? 0,
+        bytes: info?.bytes,
       });
     }
   }

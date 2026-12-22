@@ -141,11 +141,13 @@ export function isInFile(
 
 /**
  * The source document `doc` is the file of: `doc` is a pristine copy of it and no other
- * document shows it. A split part, an extract or a combine is never the file.
+ * document shows it. A split part, an extract or a combine is never the file: nor is an extract of
+ * every page of one, which shows a second source of that file (`ownSources`).
  */
 function fileSource(ws: Workspace, doc: VirtualDocument): SourceId | undefined {
   const first = doc.pages[0]?.ref;
   if (first?.kind !== 'source' || !isPristineDocument(ws, doc)) return undefined;
+  if (workspaceStore.getState().files[first.source]?.bytes !== undefined) return undefined;
   for (const other of ws.documentOrder) {
     if (other === doc.id) continue;
     const shown = ws.documents[other];

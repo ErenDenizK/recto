@@ -1170,19 +1170,21 @@ describe('which tab lists which session', () => {
   });
 });
 
-describe('the format a paragraph style change raised (PF-33)', () => {
+describe('the format a paragraph style change (PF-33) and shared bytes (DSN-137) raised', () => {
   const header = { tabId: 'tab', savedAt: 1, history: {}, documents: [], sources: [] };
 
-  it('is 2: a manifest of format 1 reads as before, one of 3 is newer', () => {
-    expect(SESSION_FORMAT).toBe(2);
-    expect(parseSessionManifest({ ...header, format: 1 })).toMatchObject({
-      format: 2,
-      tabId: 'tab',
-    });
-    expect(parseSessionManifest({ ...header, format: 2 })).toMatchObject({ format: 2 });
-    expect(() => parseSessionManifest({ ...header, format: 3 })).toThrow(NewerFormatError);
+  it('is 3: a manifest of format 1 or 2 reads as before, one of 4 is newer', () => {
+    expect(SESSION_FORMAT).toBe(3);
+    for (const format of [1, 2, 3]) {
+      expect(parseSessionManifest({ ...header, format })).toMatchObject({
+        format: 3,
+        tabId: 'tab',
+      });
+    }
+    expect(() => parseSessionManifest({ ...header, format: 4 })).toThrow(NewerFormatError);
     const view = { savedAt: 1, active: null, documents: [] };
-    expect(parseSessionView(JSON.stringify({ ...view, format: 1 }))).toMatchObject({ format: 2 });
-    expect(parseSessionView(JSON.stringify({ ...view, format: 2 }))).toMatchObject({ format: 2 });
+    for (const format of [1, 2, 3]) {
+      expect(parseSessionView(JSON.stringify({ ...view, format }))).toMatchObject({ format: 3 });
+    }
   });
 });

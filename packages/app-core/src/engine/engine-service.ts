@@ -791,6 +791,23 @@ export class EngineService {
     return ok(undefined);
   }
 
+  /**
+   * Makes `copy` a second source of the file `source` was opened from (an extracted document,
+   * DSN-137): the kept bytes are the same object, never a copy. It starts parked, so PDFium opens
+   * a document of its own for it on first use; the two change apart, and each closes alone.
+   */
+  shareSource(source: SourceId, copy: SourceId): void {
+    const bytes = this.retained.get(source);
+    if (bytes === undefined) return;
+    this.userSources.add(copy);
+    this.retained.set(copy, bytes);
+    this.cropBoxes.set(copy, this.cropBoxes.get(source) ?? []);
+    this.shapes.set(copy, this.shapes.get(source) ?? []);
+    const password = this.passwords.get(source);
+    if (password !== undefined) this.passwords.set(copy, password);
+    this.parked.add(copy);
+  }
+
   /** The password a source was opened with, if one was needed (kept in memory only). */
   sourcePassword(sourceId: SourceId): string | undefined {
     return this.passwords.get(sourceId);

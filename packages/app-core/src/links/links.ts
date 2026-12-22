@@ -107,8 +107,10 @@ export function pageLinks(source: SourceId, index: number): Promise<readonly Lin
   const key = `${source}:${index}`;
   const known = kept.get(key);
   if (known !== undefined) return known;
+  // It may be opening again: a document just extracted, or not looked at for a while (DSN-137).
   const read = service
-    .editor()
+    .ensureOpen(source)
+    .then(() => service.editor())
     .then((editor) => editor.listAnnotations(source, index))
     .then((annotations) => annotations.filter((a): a is LinkAnnotation => a.kind === 'link'));
   read.catch(() => kept.delete(key));

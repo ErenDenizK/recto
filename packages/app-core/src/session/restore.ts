@@ -45,6 +45,7 @@ import { viewStore } from '../viewer/view-store';
 import { documentFingerprint, rememberPosition } from '../viewer/navigation';
 import { documentSources, workspaceStore } from '../workspace/workspace-store';
 import {
+  bytesOf,
   NewerFormatError,
   parseSessionManifest,
   parseSessionView,
@@ -158,16 +159,33 @@ export type RestoreOutcome =
     }
   | { readonly ok: false; readonly code: RestoreFailureCode; readonly failed: readonly string[] };
 
-/** Reads the kept sources into files the engine can open (missing ones fail). */
+/**
+ * Reads the kept sources into files the engine can open (missing ones fail). Of several over the
+ * same bytes one is read, and the others are `copies` of it: they open and fail with it.
+ */
 async function readSources(
   storage: SessionStorage,
   sources: readonly SourceFacts[],
-): Promise<{ files: File[]; ids: SourceId[]; failed: Set<SourceId> }> {
+): Promise<{
+  files: File[];
+  ids: SourceId[];
+  copies: Map<SourceId, SourceId>;
+  failed: Set<SourceId>;
+}> {
   const files: File[] = [];
   const ids: SourceId[] = [];
+  const copies = new Map<SourceId, SourceId>();
   const failed = new Set<SourceId>();
+  const readAs = new Map<SourceId, SourceId>();
   for (const facts of sources) {
-    const stored = await storage.readSource(facts.id).catch(() => undefined);
+    const first = readAs.get(bytesOf(facts));
+    if (first !== undefined) {
+      if (failed.has(first)) failed.add(facts.id);
+      else copies.set(facts.id, first);
+      continue;
+    }
+    readAs.set(bytesOf(facts), facts.id);
+    const stored = await storage.readSource(bytesOf(facts)).catch(() => undefined);
     if (stored === undefined) {
       failed.add(facts.id);
       continue;
@@ -177,7 +195,7 @@ async function readSources(
     );
     ids.push(facts.id);
   }
-  return { files, ids, failed };
+  return { files, ids, copies, failed };
 }
 
 /** The workspace without the documents that show a failed source. */
@@ -357,6 +375,10 @@ export async function restoreSession(
       const { loaded } = await store.loadSources(read.files, lease, { sourceIds: read.ids });
       const opened = new Set(loaded.map((l) => l.source.id));
       for (const id of read.ids) if (!opened.has(id)) failed.add(id);
+      for (const [copy, id] of read.copies) {
+        if (opened.has(id)) store.shareSource(id, copy, lease);
+        else failed.add(copy);
+      }
     }
     let restored = history;
     let dropped: string[] = [];
