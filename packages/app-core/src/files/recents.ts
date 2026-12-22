@@ -629,9 +629,19 @@ async function handleOf(entry: RecentEntry): Promise<RecentFileHandle | undefine
 /**
  * The entry's handle without reading its file (Save in place, ADR-0032 §2.1): the one this
  * session holds, else the stored one, read now. Only from a press; never on Chromium 153.
+ * Another tab may have opened a file of the same name and size since this tab read its list, and
+ * put its handle in the entry: so the stored entry is read after the handle, and must still be at
+ * this opening. Otherwise there is no telling whose handle it is, and none is given.
  */
-export function recentHandle(entry: RecentEntry): Promise<RecentFileHandle | undefined> {
-  return handleOf(entry);
+export async function recentHandle(entry: RecentEntry): Promise<RecentFileHandle | undefined> {
+  const handle = await handleOf(entry);
+  if (handle === undefined || handle === entry.handle) return handle;
+  try {
+    const stored = (await store().list()).map(parseRecentEntry);
+    return stored.some((e) => e !== null && openingOf(e) === openingOf(entry)) ? handle : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
