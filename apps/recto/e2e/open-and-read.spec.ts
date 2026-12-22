@@ -440,7 +440,6 @@ function measureOpening(): Row[] {
   const stageEl = document.querySelector<HTMLElement>('[data-stage="app"]');
   if (!stageEl) throw new Error('no app stage');
   const cs = getComputedStyle(stageEl);
-  const C = Number.parseFloat(cs.getPropertyValue('--C'));
   const T = Number.parseFloat(cs.getPropertyValue('--T'));
   const st = stageEl.getBoundingClientRect();
   const rows: Row[] = [];
@@ -501,23 +500,22 @@ function measureOpening(): Row[] {
     `${f(brand.x)}, ${f(brand.y)}, ${f(brand.h)}`,
     near(brand.x, 16) && near(brand.y, 16) && near(brand.h, T),
   );
-  // With recents the card is CARD_W wide; with the sample alone, as wide as its row (whole u).
-  const recents = stageEl.querySelectorAll('[data-row="recent"]').length;
-  const sampleName = stageEl.querySelector('[data-row="sample"] span');
-  const whole = !sampleName || sampleName.scrollWidth <= sampleName.clientWidth;
+  // The sheets (DSN-133): paper of one height on one line, 36 apart, centred on the stage.
   add(
-    recents > 0 ? 'card: 560 wide, centred' : 'card: as wide as the sample row, centred',
-    recents > 0 ? `560, ${W / 2}` : `< 560, on u, name whole, ${W / 2}`,
-    `${f(card.w)}, ${f(card.x + card.w / 2)}`,
-    (recents > 0 ? near(card.w, 560) : card.w < 560 && near(card.w % 4, 0) && whole) &&
-      near(card.x + card.w / 2, W / 2, 0.5),
+    'sheets: centred on the stage',
+    `${W / 2}`,
+    f(card.x + card.w / 2),
+    near(card.x + card.w / 2, W / 2, 1),
   );
-  const rows2 = [...stageEl.querySelectorAll('[data-card] [data-row]')].map(R);
+  const papers = [...stageEl.querySelectorAll('[data-card] [data-paper]')].map(R);
+  const apart = papers.slice(1).map((r, i) => r.x - (papers[i]?.r ?? 0));
   add(
-    `card rows: C tall, 4 in from the sides (n=${rows2.length})`,
-    `${C}, 4`,
-    [...new Set(rows2.map((r) => `${f(r.h)}, ${f(r.x - card.x)}`))].join(' / '),
-    rows2.length > 0 && rows2.every((r) => near(r.h, C) && near(r.x - card.x, 4)),
+    `sheets: one line, one height, 36 apart (n=${papers.length})`,
+    '36',
+    apart.map(f).join(' / '),
+    papers.length > 1 &&
+      papers.every((r) => near(r.y, card.y) && near(r.h, papers[0]?.h ?? 0)) &&
+      apart.every((gap) => near(gap, 36)),
   );
   return rows;
 }
@@ -678,12 +676,17 @@ test('closing returns to the opening screen, the file in Recents; it reopens whe
 
   await page.locator('[data-piece="cluster"] [aria-haspopup="menu"]').click();
   await page.getByRole('menuitem', { name: 'Close document' }).click();
-  // Back from a close, the main action holds the focus the document held.
-  await expect(page.getByRole('button', { name: 'Open a PDF' })).toBeFocused();
+  // Back from a close, the document's sheet holds the focus the document held, and shows its
+  // first page.
+  await expect(page.locator('[data-row="recent"]')).toBeFocused();
+  await expect
+    .poll(() =>
+      page
+        .locator('[data-row="recent"] img')
+        .evaluate((el) => (el as HTMLImageElement).naturalWidth),
+    )
+    .toBeGreaterThan(0);
   await expect(page.getByRole('heading', { name: 'Recent files' })).toBeVisible();
-  expect(await page.locator('[data-card]').evaluate((el) => el.getBoundingClientRect().width)).toBe(
-    560,
-  );
   const recent = page.locator('[data-row="recent"]');
   await expect(recent).toHaveCount(1);
   await expect(recent).toContainText('Long report');
@@ -793,6 +796,13 @@ test('damaged, foreign and locked files show dressed states, reachable from the 
   await page.keyboard.press('Enter');
   await sharp(page);
   await expect(form).toHaveCount(0);
+
+  // Its first page does not lie open on the opening screen: the sheet has no cover (DSN-133).
+  await page.locator('[data-piece="cluster"] [aria-haspopup="menu"]').click();
+  await page.getByRole('menuitem', { name: 'Close document' }).click();
+  const recent = page.locator('[data-row="recent"]').filter({ hasText: 'locked' });
+  await expect(recent.locator('[data-paper] svg')).toBeVisible();
+  await expect(recent.locator('[data-paper] img')).toHaveCount(0);
 });
 
 test('a window narrower than the page at 100 % starts at fit width', async ({ page }) => {
@@ -969,11 +979,13 @@ test.describe('in Turkish', () => {
 
 test('Tab goes through the controls in visual order; Mod+O opens the picker', async ({ page }) => {
   await start(page);
-  // The opening screen: the top right from left to right, then the card from top to bottom.
+  // The opening screen: the top right from left to right, then the sheets.
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'More' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Open a PDF' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('[data-row="blank"]')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Open the sample' })).toBeFocused();
 
@@ -1304,11 +1316,12 @@ test.describe('arriving, leaving and zooming (DSN-126)', () => {
       expect(Math.abs((f.wordmark?.y ?? 0) - (word?.y ?? 0))).toBeLessThanOrEqual(0.5);
       expect(f.wordmark?.o).toBe(1);
     }
-    // The first page waits as quiet paper and fades in with its first bitmap.
+    // The first page waits as quiet paper, and fades in with its first bitmap unless the sheet
+    // pressed is still on its way over it (DSN-133).
     const laid = pages.find((a) => a.i === 0 && a.quiet !== undefined);
     if (laid) expect(laid.quiet).toBeLessThanOrEqual(0.5);
     const painted = pages.find((a) => a.i === 0 && a.fading !== undefined);
-    expect(painted?.fading).toBe(true);
+    expect(painted?.fading === true || painted?.hidden === true).toBe(true);
   });
 
   test('pages that arrive while scrolling fast fade in as they are painted', async ({ page }) => {
@@ -1332,6 +1345,44 @@ test.describe('arriving, leaving and zooming (DSN-126)', () => {
     expect(painted.length).toBeGreaterThan(2);
     for (const a of painted)
       expect(a.fading === true || a.hidden === true, `page ${a.i}`).toBe(true);
+  });
+
+  test('a pressed sheet grows into the page, and the page goes back to its sheet (DSN-133)', async ({
+    page,
+  }) => {
+    await start(page);
+    // The boxes a copy of a sheet passes through, in either screen's flight layer.
+    await page.evaluate(() => {
+      const w = window as unknown as { __flown: number[] };
+      w.__flown = [];
+      const look = () => {
+        const copy = document.querySelector('[data-landing] > *, [data-flight] > *');
+        if (copy) w.__flown.push(copy.getBoundingClientRect().width);
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    const flown = () =>
+      page.evaluate(() => (window as unknown as { __flown: number[] }).__flown.splice(0));
+    const sample = page.locator('[data-row="sample"] [data-paper]');
+    const small = (await sample.boundingBox())?.width ?? 0;
+    await page.getByRole('button', { name: 'Open the sample' }).click();
+    await sharp(page);
+    await still(page);
+    const up = await flown();
+    expect(Math.abs((up[0] ?? 0) - small)).toBeLessThan(8);
+    expect(Math.max(...up)).toBeGreaterThan(small * 1.5);
+    await expect(page.locator('[data-flight] > *')).toHaveCount(0);
+
+    await page.locator('[data-piece="cluster"] [aria-haspopup="menu"]').click();
+    await page.getByRole('menuitem', { name: 'Close document' }).click();
+    await expect(page.getByRole('button', { name: 'Open the sample' })).toBeFocused();
+    await still(page);
+    const down = await flown();
+    expect(down[0] ?? 0).toBeGreaterThan(small * 1.5);
+    expect(Math.abs((down.at(-1) ?? 0) - small)).toBeLessThan(8);
+    await expect(page.locator('[data-landing] > *')).toHaveCount(0);
+    await expect(sample).toBeVisible();
   });
 
   test('a file chosen, dropped or reopened keeps its control pressed until it is open', async ({

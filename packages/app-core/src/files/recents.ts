@@ -472,7 +472,7 @@ export function loadRecents(): Promise<void> {
         for (const id of stale) await target.remove(id);
       });
     }
-    void pruneCovers(merged.map((entry) => entry.id));
+    void pruneCovers(() => recentsStore.getState().entries.map((entry) => entry.id));
     await probeAccess(merged);
   })();
   return loading;

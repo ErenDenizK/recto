@@ -74,8 +74,17 @@ describe('covers', () => {
     await putCover('stray', cover());
     await recordRecent({ name: 'a.pdf', size: 1 });
     await removeRecent(other.id);
-    await pruneCovers(recentsStore.getState().entries.map((e) => e.id));
+    await pruneCovers(() => recentsStore.getState().entries.map((e) => e.id));
     expect(await stored()).toEqual([]);
+  });
+
+  it('the prune at the start spares a file opened while it ran', async () => {
+    let entries: string[] = [];
+    const prune = pruneCovers(() => entries);
+    entries = ['new'];
+    await putCover('new', cover());
+    await prune;
+    expect(await stored()).toEqual(['new']);
   });
 
   it('a clear of Recents clears them, and a cover on its way is not written after it', async () => {

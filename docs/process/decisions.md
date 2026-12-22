@@ -248,6 +248,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-126](decisions/design.md) | Open, close, zoom as one motion: press held, screens fade over, pages fade in drawn, readout per frame | In force | 2026-12-18 |
 | [DSN-128](decisions/design.md) | Selection pill stands beside the selection; undo carries a mark; pressed paragraph looks pressed; shapes kept on page | In force | 2026-12-19 |
 | [DSN-129](decisions/design.md) | Glass and content move as one: menu scales open, edge pieces show glass with icons; strokes draw no glass | In force | 2026-12-19 |
+| [DSN-133](decisions/design.md) | The opening screen is sheets of paper: covers of recent files; a sheet grows into its document and back | In force | 2026-12-22 |
 | [DSN-131](decisions/design.md) | Eraser modes and sizes; select tool is a lasso; shapes grabbed by their line, sized by corners; 24 px paints | In force | 2026-12-22 |
 
 ## Motion

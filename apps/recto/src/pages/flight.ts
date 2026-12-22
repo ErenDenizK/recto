@@ -227,6 +227,94 @@ export function board(from: Mode): void {
     boarding = { to: from === 'read' ? 'pages' : 'read', focus: focusOf(from), seats };
 }
 
+/** A sheet or page picked up from one screen to be laid down on the next (DSN-133). */
+interface Carried {
+  readonly rect: Box;
+  readonly pixels: HTMLCanvasElement;
+  readonly drop: () => void;
+}
+let carried: Carried | null = null;
+/** A carried sheet nothing took is let go after this long. */
+const CARRY_MS = 2500;
+
+/** What `el` shows: its canvas's pixels, or its picture's. */
+function pixelsOf(el: HTMLElement): HTMLCanvasElement | null {
+  const image = el.querySelector('img');
+  if (image === null) return copyPixels(el.querySelector('canvas'));
+  if (!image.complete || image.naturalWidth === 0) return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  canvas.getContext('2d')?.drawImage(image, 0, 0);
+  return canvas;
+}
+
+/**
+ * Picks up the sheet `el` as its screen leaves: a copy lies where it was, in the flight layer,
+ * until `layDown` flies it to its place on the screen that comes. The sheet of the opening screen
+ * grows into the document's page this way, and the page goes back to its sheet as the document
+ * closes. Nothing is picked up under reduced motion, or from a sheet with nothing on it yet.
+ */
+export function pickUp(el: HTMLElement | null | undefined, layer: HTMLElement | null): void {
+  carried?.drop();
+  if (!el || layer === null || reducedMotion()) return;
+  const pixels = pixelsOf(el);
+  if (pixels === null) return;
+  const rect = boxOf(el);
+  const origin = boxOf(layer);
+  const copy = document.createElement('div');
+  copy.className = styles.flying ?? '';
+  copy.style.translate = `${rect.left - origin.left}px ${rect.top - origin.top}px`;
+  copy.style.width = `${rect.width}px`;
+  copy.style.height = `${rect.height}px`;
+  copy.append(pixels);
+  layer.append(copy);
+  const timer = window.setTimeout(() => carried?.drop(), CARRY_MS);
+  carried = {
+    rect,
+    pixels,
+    drop: () => {
+      window.clearTimeout(timer);
+      copy.remove();
+      carried = null;
+    },
+  };
+}
+
+/**
+ * Lays the sheet picked up down on `target`, or lets it fade where it is when it has no place
+ * there; false when nothing was picked up. `other`: the target shows another page, so the copy
+ * dissolves into it once it has landed.
+ */
+export function layDown(
+  target: HTMLElement | null,
+  layer: HTMLElement | null,
+  wake: () => void,
+  other = false,
+): boolean {
+  if (carried === null || layer === null) return false;
+  const { rect, pixels, drop } = carried;
+  drop();
+  const { local, started } = ground(layer, wake);
+  if (target === null) {
+    const copy = document.createElement('div');
+    const at = local(rect);
+    copy.className = styles.flying ?? '';
+    copy.style.translate = `${at.left}px ${at.top}px`;
+    copy.style.width = `${at.width}px`;
+    copy.style.height = `${at.height}px`;
+    copy.append(pixels);
+    layer.append(copy);
+    const fade = animateStyle(copy, 'opacity', 1, 0, { spring: FADE, keep: true });
+    started(fade);
+    void fade.finished.then(() => copy.remove());
+    return true;
+  }
+  const index = Number(target.dataset.pageIndex ?? -1);
+  fly(index, { rect, pixels, cell: null }, { sheet: target }, layer, local, 0, started, other);
+  return true;
+}
+
 /** Ends every flight at once: the copies go, the sheets show. */
 function stopAll(): void {
   for (const stop of [...running]) stop();
@@ -239,6 +327,33 @@ function take(to: Mode): Boarding | null {
   const b = boarding;
   boarding = null;
   return b?.to === to ? b : null;
+}
+
+/** The flight layer's own measure, and a glass that is asked for a frame while anything moves. */
+function ground(layer: HTMLElement, wake: () => void) {
+  const origin = boxOf(layer);
+  const k = layer.offsetWidth > 0 ? origin.width / layer.offsetWidth : 1;
+  /** A client box in the layer's own px. */
+  const local = (r: Box): Box => ({
+    left: (r.left - origin.left) / k,
+    top: (r.top - origin.top) / k,
+    width: r.width / k,
+    height: r.height / k,
+  });
+  let moving = 0;
+  let frame = 0;
+  const tick = () => {
+    wake();
+    frame = moving > 0 ? requestAnimationFrame(tick) : 0;
+  };
+  const started = (motion: Motion | Motion<readonly number[]>) => {
+    moving += 1;
+    if (frame === 0) frame = requestAnimationFrame(tick);
+    void motion.finished.then(() => {
+      moving -= 1;
+    });
+  };
+  return { local, started, view: local(origin) };
 }
 
 /** A page of the arriving mode in view: its sheet, and in the grid its cell and number. */
@@ -261,37 +376,14 @@ export function land(
 ): void {
   const b = take(to);
   if (b === null || layer === null) return;
-  const origin = layer.getBoundingClientRect();
-  const k = layer.offsetWidth > 0 ? origin.width / layer.offsetWidth : 1;
-  /** A client box in the layer's own px. */
-  const local = (r: Box): Box => ({
-    left: (r.left - origin.left) / k,
-    top: (r.top - origin.top) / k,
-    width: r.width / k,
-    height: r.height / k,
-  });
+  const { local, started, view } = ground(layer, wake);
   const wait = (index: number) => STEP * Math.min(Math.abs(index - b.focus), STEPS);
-
-  // The glass is asked for a frame while anything here moves.
-  let moving = 0;
-  let frame = 0;
-  const tick = () => {
-    wake();
-    frame = moving > 0 ? requestAnimationFrame(tick) : 0;
-  };
-  const started = (motion: Motion | Motion<readonly number[]>) => {
-    moving += 1;
-    if (frame === 0) frame = requestAnimationFrame(tick);
-    void motion.finished.then(() => {
-      moving -= 1;
-    });
-  };
 
   // The grid's cells left behind gather under the page being read, under the pages that fly on.
   const left = [...b.seats].filter(([, seat]) => seat.cell !== null);
   const top = pages.get(b.focus)?.sheet;
   const deck = top === undefined ? null : local(boxOf(top));
-  if (left.length > 0) leaveCells(left, pages, b.focus, deck, local(origin), layer, local, started);
+  if (left.length > 0) leaveCells(left, pages, b.focus, deck, view, layer, local, started);
   // Farthest first, so the page being read flies over the rest.
   const order = [...b.seats.keys()].sort((a, c) => Math.abs(c - b.focus) - Math.abs(a - b.focus));
   for (const index of order) {
@@ -322,7 +414,7 @@ export function land(
     let delay = nth * step;
     let start: readonly number[];
     if (way === 'place' || way === 'place-ticks') {
-      start = inColumn(own, from, index - b.focus, local(origin));
+      start = inColumn(own, from, index - b.focus, view);
     } else if (way === 'deck' || landing === undefined) {
       start = under(own, from);
       if (depth > WHOLE) started(animateStyle(cell, 'opacity', 0, 1, { spring: FADE, delay }));
@@ -423,6 +515,7 @@ function fly(
   local: (r: Box) => Box,
   delay: number,
   started: (motion: Motion | Motion<readonly number[]>) => void,
+  other = false,
 ): void {
   const target = at.sheet;
   if (seat.pixels === null) {
@@ -470,8 +563,7 @@ function fly(
     notePainted(pixels);
   };
   sharpen();
-  const painted = () =>
-    !target.isConnected || (own !== null && own.dataset.state !== 'placeholder');
+  const painted = () => !target.isConnected || own?.dataset.state !== 'placeholder';
   let landed = false;
   const observer = new MutationObserver(() => {
     sharpen();
@@ -500,6 +592,12 @@ function fly(
       at.number.style.removeProperty('opacity');
       at.number.style.removeProperty('transition');
       started(animateStyle(at.number, 'opacity', 0, 1, { spring: FADE }));
+    }
+    if (other) {
+      const fade = animateStyle(copy, 'opacity', 1, 0, { spring: FADE, keep: true });
+      started(fade);
+      void fade.finished.then(stop);
+      return;
     }
     // The copy stays over the sheet until the sheet holds pixels of its own.
     if (painted()) {

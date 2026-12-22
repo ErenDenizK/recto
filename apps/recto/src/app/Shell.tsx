@@ -41,13 +41,16 @@
  */
 import { getEngineService } from '@pdf-editor/app-core/engine';
 import {
+  coversStore,
   dragHasFiles,
   filesFromDataTransfer,
   loadRecents,
   pickPdfFiles,
   type RecentEntry,
+  recentOf,
   recentsStore,
   reopenRecent,
+  SAMPLE_TITLES,
 } from '@pdf-editor/app-core/files';
 import {
   isInFile,
@@ -56,6 +59,7 @@ import {
   savedStore,
   watchSavedMarks,
 } from '@pdf-editor/app-core/save';
+import { viewStore } from '@pdf-editor/app-core/viewer';
 import {
   type DocumentId,
   passwordStore,
@@ -78,14 +82,15 @@ import { IconForget } from '../menu/icons';
 import { useAppearance } from '../menu/preferences';
 import { moreRows } from '../menu/rows';
 import { PagesLayer } from '../pages';
-import { board, type Arrival as Landing, land } from '../pages/flight';
+import { board, type Arrival as Landing, land, layDown, pickUp } from '../pages/flight';
 import { WayChooser } from '../pages/WayChooser';
 import { PrintLine } from '../print/PrintLine';
 import { Reader, readerCanvases } from '../reader';
 import { type OpenFailure, openFiles, openTheSample } from '../reader/open';
 import { useStore } from '../reader/use-store';
 import { type Notice, NoticeLine, PasswordCard, QuestionCard } from './Notices';
-import { Opening, openingCard, type Pending, underCard } from './Opening';
+import { takeCover } from './cover';
+import { type Home, Opening, openingShelf, type Pending, underCard } from './Opening';
 import { type FrameMode, ReadingFrame } from './ReadingFrame';
 import { useSize, useTheme, useWindowSize } from './screen';
 import { appSession, launch } from './session';
@@ -94,6 +99,14 @@ import { documentName } from './words';
 
 // Lengths that come from text are measured in the loaded faces, so the shell waits for them.
 const fonts = fontsReady();
+
+/** A document's cover is taken this long after it came on screen. */
+const COVER_MS = 1200;
+/** The opening screen has no glass over its sheets to wake. */
+const noWake = () => undefined;
+
+/** The layer sheets and pages fly in, over both screens' pages and under the glass. */
+const flightLayer = () => document.querySelector<HTMLElement>('[data-flight]');
 
 /** A question in a card: replace the file Save writes over, or forget everything. */
 type Question =
@@ -138,14 +151,19 @@ export function Shell() {
   // pressed: the list holds still under the pressed row until the screen has gone (DSN-126).
   const [pending, setPending] = useState<Pending | undefined>(undefined);
   const [listed, setListed] = useState(recents);
+  const [listedCovers, setListedCovers] = useState(coversStore.getState().covers);
+  const covers = useStore(coversStore, (state) => state.covers);
   const press = (control: Pending) => {
     setPending(control);
     setListed(recents);
+    setListedCovers(covers);
   };
   // The document closing: it stays until it has faded out (DSN-126).
   const [closing, setClosing] = useState<DocumentId | undefined>(undefined);
   // Whether the opening screen came back from a close (its main action then takes focus).
   const [returned, setReturned] = useState(false);
+  // The sheet the closed document's page goes back to, and whether that page is the one on it.
+  const [home, setHome] = useState<{ readonly to: Home | undefined; readonly other: boolean }>();
   const [dragging, setDragging] = useState(false);
   // Read, edit (DSN-109) or pages (DSN-108): the pages mode's grid takes the reader's place on
   // the backdrop.
@@ -174,6 +192,10 @@ export function Shell() {
   }
   // The screen that left is gone: the document closing is closed, the next screen comes in.
   const left = () => {
+    if (closing === undefined) {
+      const paper = document.querySelector<HTMLElement>('[data-row][aria-busy] [data-paper]');
+      pickUp(paper, flightLayer());
+    }
     if (closing !== undefined) {
       setMode('read');
       workspaceStore.getState().closeDocument(closing);
@@ -240,8 +262,26 @@ export function Shell() {
   // The document fades out first; it is closed once it has gone (`left`).
   const close = () => {
     if (ws.activeDocument === undefined || closing !== undefined) return;
+    const id = ws.activeDocument;
+    const page = ws.documents[id]?.pages[0];
+    const name = page?.ref.kind === 'source' ? ws.sources[page.ref.source]?.name : undefined;
+    const recent = name === undefined ? undefined : recentOf(id, name);
+    const sample =
+      recent === undefined && Object.values(SAMPLE_TITLES).some((title) => name?.startsWith(title));
+    const current = viewStore.getState().currentPage;
+    void takeCover(id);
+    if (mode !== 'pages') {
+      const sheet = document.querySelector<HTMLElement>(
+        `[data-reader-viewport] [data-page-index="${current}"]`,
+      );
+      pickUp(sheet, flightLayer());
+    }
+    setHome({
+      to: sample ? 'sample' : recent === undefined ? undefined : { recent: recent.id },
+      other: current !== 0,
+    });
     setReturned(true);
-    setClosing(ws.activeDocument);
+    setClosing(id);
   };
   // Tries the same open again, without the person choosing it again: the file the engine failed
   // on, or the sample.
@@ -312,6 +352,14 @@ export function Shell() {
     onClose: doc === undefined ? undefined : close,
     beforeReload: flush,
   });
+
+  // Its cover, once it is on screen and the first pages have had the engine to themselves.
+  const reading = shown === 'frame' && closing === undefined ? doc?.id : undefined;
+  useEffect(() => {
+    if (reading === undefined) return;
+    const timer = window.setTimeout(() => void takeCover(reading), COVER_MS);
+    return () => window.clearTimeout(timer);
+  }, [reading]);
 
   // Recents come from the device; the saved marks start before the first open (the export of
   // an unchanged file hands back its own bytes); locked files ask through the password queue.
@@ -417,7 +465,8 @@ export function Shell() {
 
   /** The frame's pieces float 16 from the edges, T thick: the pages keep that room at both ends. */
   const insetY = 2 * EDGE + s.T;
-  const card = openingCard(s, recents.length);
+  const held = pending === undefined ? covers : { ...listedCovers, ...covers };
+  const card = openingShelf(s, pending === undefined ? recents : listed, held).rect;
   const action =
     notice?.kind === 'engine' || notice?.kind === 'sample'
       ? { label: m.notice_retry(), run: () => retry(notice) }
@@ -478,7 +527,10 @@ export function Shell() {
         recents={pending === undefined ? recents : listed}
         covered={request !== undefined || question !== undefined}
         noticed={notice !== undefined}
+        covers={held}
         returned={returned}
+        home={home?.to}
+        onHome={(sheet, layer) => layDown(sheet, layer, noWake, home?.other)}
         pending={pending}
         menuRows={menuRows}
         onOpen={pick}
@@ -649,6 +701,9 @@ function ReaderLayer({ insetY, links }: { readonly insetY: number; readonly link
         pages.set(Number(sheet.dataset.pageIndex), { sheet });
       }
     }
+    // A sheet of the opening screen grows into the page being read (DSN-133).
+    const current = pages.get(viewStore.getState().currentPage) ?? [...pages.values()][0];
+    if (layDown(current?.sheet ?? null, flightLayer(), wake)) return;
     land('read', stage.current?.querySelector('[data-flight]') ?? null, pages, wake);
   };
   return (

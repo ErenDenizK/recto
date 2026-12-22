@@ -959,7 +959,7 @@ test('on a 500-page file only the pages in view fly, and the frames are timed', 
   // A copy flies or fades in two to four animations, a page arriving in view in two; a few
   // more are the frame's own transitions.
   expect(toPages.animations).toBeLessThanOrEqual(3 * (reading + cells) + 8);
-  expect(toRead.animations).toBeLessThanOrEqual(2 * cells + 4 * landed + 8);
+  expect(toRead.animations).toBeLessThanOrEqual(3 * cells + 4 * landed + 8);
 });
 
 test('no scroll bar takes room or shows, and the wheel and the keys still scroll', async ({

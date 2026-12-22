@@ -71,15 +71,17 @@
 /* The glass is one canvas, or a canvas for each group where WebGL runs in software (PF-35).
    Its pieces and their glass leave together, and come in together; the wordmark stands still,
    at the same place on both screens (DSN-107). */
-.screen[data-phase='leaving'] > :not([data-brand], [data-piece='brand']),
+.screen[data-phase='leaving'] > :not([data-brand], [data-piece='brand'], [data-card]),
+.screen[data-phase='leaving'] > [data-card] [data-row]:not([aria-busy='true']),
+.screen[data-phase='leaving'] > [data-card] [aria-busy='true'] > :not([data-paper]),
 .screen[data-phase='leaving'] > [data-piece='brand'] > :not([data-wordmark]),
-.scene[data-phase='leaving'] > *,
+.scene[data-phase='leaving'] > :not([data-flight]),
 .app[data-phase='leaving'] :global(:is([data-glass-canvas], [data-glass-group])) {
   animation: leave var(--pop-out) var(--ease) forwards;
 }
-.screen[data-phase='arriving'] > :not([data-brand], [data-piece='brand']),
+.screen[data-phase='arriving'] > :not([data-brand], [data-piece='brand'], [data-landing]),
 .screen[data-phase='arriving'] > [data-piece='brand'] > :not([data-wordmark]),
-.scene[data-phase='arriving'] > *,
+.scene[data-phase='arriving'] > :not([data-flight]),
 .app[data-phase='arriving'] :global(:is([data-glass-canvas], [data-glass-group])) {
   animation: arrive var(--pop-in) var(--ease) backwards;
 }
@@ -189,84 +191,98 @@
     var(--shadow-piece);
   color: var(--ink);
 }
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-in);
-  padding: var(--pad);
+/* The sheets of the opening screen (DSN-133): paper standing on the sky, as pages do while
+   reading, each one button with its words under it. */
+.shelf {
+  position: absolute;
 }
 .list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-in);
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.divider {
-  flex: none;
+.unseen {
+  position: absolute;
+  width: 1px;
   height: 1px;
-  margin: 0 calc(12px - var(--pad));
-  background: var(--hair);
+  overflow: hidden;
+  clip-path: inset(50%);
 }
-
-/* A row: an icon in a C-wide column, the name, and its pages and day. */
-.row {
-  box-sizing: border-box;
-  display: grid;
-  grid-template-columns: var(--C) minmax(0, 1fr) auto;
-  align-items: center;
-  width: 100%;
-  height: var(--C);
+.sheet {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: calc(var(--C) / 2);
   background: none;
   color: var(--ink);
-  font: var(--type-ui);
-  text-align: start;
-  white-space: nowrap;
+  text-align: center;
+  pointer-events: auto;
   cursor: pointer;
+  outline: none;
   -webkit-tap-highlight-color: transparent;
 }
-.row > svg {
-  justify-self: center;
-}
-.caption {
-  color: var(--ink-2);
-  cursor: default;
-}
-.name {
+.paper {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
   overflow: hidden;
-  padding-right: 16px;
+  background: var(--paper);
+  box-shadow: var(--shadow-paper);
+  /* Paper is white by night too, and so is what lies on it: a plus, a file's sign. */
+  color: #5b6b84;
+  transition:
+    transform var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease);
+}
+.cover {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+.sheetName,
+.sheetMeta {
+  overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
 }
-.meta {
-  display: flex;
-  gap: 24px;
-  padding-right: 16px;
+.sheetName {
+  margin-top: 12px;
+  font: var(--type-ui);
+}
+.sheetMeta {
   color: var(--ink-2);
+  font: var(--type-small);
+  line-height: 20px;
   font-variant-numeric: tabular-nums;
 }
-.meta > span:last-child {
-  min-width: 88px;
-  text-align: end;
-}
-/* The row whose file is opening keeps the pressed wash until it is open (DSN-126). */
-.row[aria-busy='true'] {
-  background: var(--press);
-  cursor: progress;
-}
 @media (hover: hover) and (pointer: fine) {
-  button.row:hover,
+  .sheet:hover .paper {
+    transform: translateY(-6px);
+  }
+}
+.sheet:active .paper,
+.sheet[aria-busy='true'] .paper {
+  transform: scale(0.985);
+}
+.sheet:focus-visible .paper {
+  outline: 2px solid var(--accent-mid);
+  outline-offset: 4px;
+}
+
+@media (hover: hover) and (pointer: fine) {
   .dismiss:hover,
   .lineAction:hover,
   .quiet:hover {
     background: var(--hover);
   }
 }
-.row:focus-visible,
 .dismiss:focus-visible,
 .lineAction:focus-visible,
 .quiet:focus-visible {
@@ -449,6 +465,12 @@
 }
 .hint {
   text-align: center;
+}
+/* Nothing is dragged onto the window with a finger. */
+@media (pointer: coarse) {
+  .hint {
+    display: none;
+  }
 }
 .device {
   display: flex;

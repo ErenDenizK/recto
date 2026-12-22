@@ -134,11 +134,14 @@ export async function dropCovers(ids: readonly string[]): Promise<void> {
   }).catch(() => undefined);
 }
 
-/** Drops every cover whose entry is not among `ids`: what an interrupted visit left behind. */
-export async function pruneCovers(ids: readonly string[]): Promise<void> {
+/**
+ * Drops every cover `kept` does not name: what an interrupted visit left behind. Asked once the
+ * covers are read, so a file opened meanwhile keeps the cover it has just been given.
+ */
+export async function pruneCovers(kept: () => readonly string[]): Promise<void> {
   await loadCovers();
-  const kept = new Set(ids);
-  await dropCovers(Object.keys(coversStore.getState().covers).filter((id) => !kept.has(id)));
+  const ids = new Set(kept());
+  await dropCovers(Object.keys(coversStore.getState().covers).filter((id) => !ids.has(id)));
 }
 
 /** Drops every cover, on screen at once and in storage; rejects when the stored ones stay. */
