@@ -464,9 +464,10 @@ async function sampleEdges(
     const stage = document.querySelector<
       HTMLElement & { inspect?: { shapes(): Sample['shapes'] } }
     >('[data-stage="app"]');
-    const w = window as unknown as { __edges: EdgeFrame[]; __sampling: boolean };
-    w.__edges = [];
-    w.__sampling = true;
+    // A list of its own: the sampler before this one runs once more after it was stopped, and in
+    // a shared list its frame (the entering rail's glass, its element already gone) read as bare.
+    const run: { edges: EdgeFrame[]; on: boolean } = { edges: [], on: true };
+    (window as unknown as { __edges: typeof run }).__edges = run;
     const [W, H] = [innerWidth, innerHeight];
     const frame = (t: number) => {
       const shapes = stage?.inspect?.shapes() ?? {};
@@ -489,17 +490,17 @@ async function sampleEdges(
         seen[name] =
           `glass ${s ? `${x(s.cx - s.hw)}..${x(s.cx + s.hw)}, ${x(s.cy - s.hh)}..${x(s.cy + s.hh)}` : 'none'}; icons ${boxes.length ? `${x(Math.min(...boxes.map((r) => r.left)))}..${x(Math.max(...boxes.map((r) => r.right)))}, ${x(Math.min(...boxes.map((r) => r.top)))}..${x(Math.max(...boxes.map((r) => r.bottom)))}` : 'none'}`;
       }
-      w.__edges.push({ t, glass, icons, seen });
-      if (w.__sampling) requestAnimationFrame(frame);
+      run.edges.push({ t, glass, icons, seen });
+      if (run.on) requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
   }, pieces);
   await act();
   await still(page);
   return page.evaluate(() => {
-    const w = window as unknown as { __edges: EdgeFrame[]; __sampling: boolean };
-    w.__sampling = false;
-    return w.__edges;
+    const run = (window as unknown as { __edges: { edges: EdgeFrame[]; on: boolean } }).__edges;
+    run.on = false;
+    return run.edges;
   });
 }
 
@@ -555,14 +556,8 @@ for (const path of ['own canvases', 'direct canvas'] as const) {
           `${name} drawn`,
         ).toBe(true);
         const bare = frames.filter((f) => f.glass[name] && !f.icons[name]);
-        // Not closed: about one run in four draws the entering rail's glass at its resting place
-        // for one frame before its icons are there ("67 ms: glass 16..64; icons none"); cause
-        // not found. One such frame is let through and printed; two fail.
         const lines = bare.map((f) => `${Math.round(f.t - t0)} ms: ${f.seen[name]}`);
-        if (lines.length > 0) console.log(`[as one] ${name} bare: ${lines.join('; ')}`);
-        expect(lines.length, `${name}: frames with glass in view and no icon`).toBeLessThanOrEqual(
-          1,
-        );
+        expect(lines, `${name}: frames with glass in view and no icon`).toEqual([]);
       }
     }
   });
@@ -581,6 +576,7 @@ test('leaving, the rail and the bottom pill are on the screen in every frame the
     await expect(page.locator('[data-piece="rail"]')).toBeVisible();
     await page.mouse.move(720, 450);
     await still(page);
+    const whole = (await page.screenshot()).toString('base64');
     const frames = await screenFrames(page, leaving, async () => {
       await button(page, 'Read').click();
       await expect(page.locator('[data-piece="rail"]')).toHaveCount(0);
@@ -590,15 +586,20 @@ test('leaving, the rail and the bottom pill are on the screen in every frame the
     if (!last) throw new Error('no frames');
     // A frame is compared where a copy stood in view both in the animation frame before it was
     // shown and in the one after: whichever moment it shows, the copy covers that part of the
-    // screen, so the frame must differ there from the screen once everything has gone.
+    // screen, so the frame must differ there from the screen once everything has gone. A frame can
+    // show an earlier moment than its time says, and then only the copy's inner edge, bare of
+    // icons, is in the part still covered (a whole rail reads 8.3 in its last 28 px, 25 in all of
+    // it), so it must differ at least half as much as the piece at rest does in that same part.
     for (const name of leaving) {
       for (const f of frames.slice(0, -1)) {
         const box = f.boxes[name];
         if (!box || box.w < 16 || box.h < 16) continue;
+        const full = await difference(page, whole, last.png, box);
+        expect(full, `${name} at rest, in the part compared`).toBeGreaterThan(4);
         expect(
           await difference(page, f.png, last.png, box),
-          `${name} at ${f.t} ms`,
-        ).toBeGreaterThan(12);
+          `${name} at ${f.t} ms, ${Math.round(box.w)} px of it`,
+        ).toBeGreaterThan(full / 2);
         compared[name] = (compared[name] ?? 0) + 1;
       }
     }
