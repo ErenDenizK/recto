@@ -11,8 +11,6 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 import { expect, type Page, test } from '@playwright/test';
 
-import { sampleIsIssueSeven } from './issue-seven';
-
 import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
 
 const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
@@ -138,8 +136,8 @@ async function holdAt(page: Page, at: number): Promise<void> {
     HTMLCanvasElement.prototype.toBlob = function (this: HTMLCanvasElement, ...args) {
       const call = () => toBlob.apply(this, args as unknown[]);
       // The document's cover is taken the same way, and is no page of the print (DSN-133).
-      if (args[1] === 'image/webp') return call();
-      if (calls++ >= from) void gate.then(call);
+      if (args[1] === 'image/webp') call();
+      else if (calls++ >= from) void gate.then(call);
       else call();
     };
   }, at);
