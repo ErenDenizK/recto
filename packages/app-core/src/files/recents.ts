@@ -174,6 +174,13 @@ export function sameRecentFile(
 }
 
 /**
+ * Names one opening of an entry: each `recordRecent` makes another, so a document that keeps the
+ * name of its own knows whether the entry still holds the handle it was opened from.
+ */
+export const openingOf = (entry: Pick<RecentEntry, 'id' | 'openedAt'>): string =>
+  `${entry.id}.${entry.openedAt}`;
+
+/**
  * Adds `entry` at the top: an earlier entry for the same file (or the entry `replaces`
  * names) gives way, and the list is cut to `limit`. Returns the list and the ids that left.
  */
@@ -522,7 +529,8 @@ export async function recordRecent(input: RecordRecentInput): Promise<RecentEntr
       ? { pages: input.pages }
       : {}),
     ...(input.locked === true ? { locked: true } : {}),
-    openedAt: input.now ?? Date.now(),
+    // Later than the entry's last one, so that no two openings of it have one name (`openingOf`).
+    openedAt: Math.max(input.now ?? Date.now(), (known?.openedAt ?? -1) + 1),
     ...(input.handle === undefined ? {} : { handle: input.handle }),
   };
   const { entries, removed } = addRecentEntry(state.entries, entry, {

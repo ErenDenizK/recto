@@ -353,6 +353,7 @@ export class SnapshotWriter {
         leaving && retiring.length === 0
           ? (change: LeaveChange) => storage.commitNow(change)
           : undefined;
+      const missing = new Set<SourceId>();
       const manifest = this.deps.build(this.now());
       if (manifest === undefined) {
         if (this.hasManifest || retiring.length > 0) {
@@ -375,19 +376,29 @@ export class SnapshotWriter {
           for (const facts of manifest.sources) {
             if (stored.has(facts.id)) continue;
             const blob = await this.deps.sourceBytes(facts.id);
-            if (blob === undefined) throw new Error(`The bytes of ${facts.id} are not available`);
-            sources.push({ id: facts.id, blob });
+            // Only the documents that show it are not kept whole: the others still are.
+            if (blob === undefined) missing.add(facts.id);
+            else sources.push({ id: facts.id, blob });
           }
-          await storage.commit({ put: [put, ...kept], remove: removed, sources });
+          // The record names what is stored; its text names them all, for the reader to miss.
+          const there = put.sources.filter((id) => !missing.has(id));
+          await storage.commit({
+            put: [{ ...put, sources: there }, ...kept],
+            remove: removed,
+            sources,
+          });
         }
         this.hasManifest = true;
         // The commit swept every source no manifest names: only this manifest's are sure.
-        this.stored = new Set(manifest.sources.map((s) => s.id));
+        this.stored = new Set(manifest.sources.map((s) => s.id).filter((id) => !missing.has(id)));
         // At the first change, never awaited: Firefox answers persist() only once the person
         // answers its permission prompt, which may be never.
         if (manifest.documents.some((d) => d.changed)) this.askPersistence();
       }
       for (const [id] of retiring) this.retiring.delete(id);
+      if (missing.size > 0) {
+        throw new Error(`The bytes of ${[...missing].join(', ')} are not available`);
+      }
       this.savedAt = this.now();
       this.writeFailed = null;
     } catch (error) {

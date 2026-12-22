@@ -70,13 +70,21 @@ import {
   type SourceId,
   type SourceInput,
   undo as undoOp,
-  type VirtualDocument,
   type Workspace,
 } from '@pdf-editor/document-model';
 import { createStore } from 'zustand/vanilla';
 
 import { type EngineFailure, getEngineService, type OpenedSource } from '../engine';
-import { type Aside, NO_ASIDE, ownHistory, sourcesAside } from './own-history';
+import {
+  type Aside,
+  documentSources,
+  NO_ASIDE,
+  ownHistory,
+  redoAside,
+  sourcesAside,
+} from './own-history';
+
+export { documentSources };
 
 export interface SourceFileInfo {
   readonly name: string;
@@ -85,7 +93,12 @@ export interface SourceFileInfo {
 }
 
 export interface OpenFilesReport {
-  readonly opened: readonly { readonly name: string; readonly documentId: DocumentId }[];
+  readonly opened: readonly {
+    readonly name: string;
+    readonly documentId: DocumentId;
+    /** The file it was read from; its name alone may be another's too. */
+    readonly file: File;
+  }[];
   /** Files that did not open, with the engine's failure code (the app words it). */
   readonly skipped: readonly { readonly name: string; readonly error: EngineFailure }[];
 }
@@ -214,7 +227,13 @@ export interface WorkspaceState {
    * and is skipped as `password-cancelled` when the person skips it (`password-required` with no
    * prompt set); a file that does not open is in `skipped` with its failure code.
    */
-  openFiles: (files: readonly File[]) => Promise<OpenFilesReport>;
+  openFiles: (
+    files: readonly File[],
+    options?: {
+      /** Awaited once the files are read, just before they are added: work in flight lands first. */
+      readonly ready?: () => Promise<void>;
+    },
+  ) => Promise<OpenFilesReport>;
   /**
    * Opens files in the engine and registers their file facts, without touching the model or
    * history. Each opened source is protected under `lease` as soon as it is registered; add it
@@ -397,13 +416,6 @@ export function addLoadedSource(
   // The engine's id is the handle to the open document (and its retained bytes).
   const r = addSource(ws, toSourceInput(source), idGenerator, { sourceId: source.id });
   return { workspace: r.workspace, documentId: r.documentId };
-}
-
-/** Sources referenced by a document, in page order of first appearance. */
-export function documentSources(doc: VirtualDocument): SourceId[] {
-  const seen = new Set<SourceId>();
-  for (const page of doc.pages) if (page.ref.kind === 'source') seen.add(page.ref.source);
-  return [...seen];
 }
 
 /** The documents shown last keep their engine document, so going back to one is instant. */
@@ -603,14 +615,19 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
     opening: 0,
     dirtySources: new Set(),
 
-    openFiles: async (files) => {
+    openFiles: async (files, options = {}) => {
       if (files.length === 0) return { opened: [], skipped: [] };
       const lease = new Lease();
-      const opened: { name: string; documentId: DocumentId }[] = [];
+      const opened: { name: string; documentId: DocumentId; file: File }[] = [];
       const skipped: { name: string; error: EngineFailure }[] = [];
       try {
         const result = await loadSources(files, lease);
         skipped.push(...result.skipped);
+        if (result.loaded.length > 0) {
+          await options.ready?.();
+          // Opening is no step of the document on screen: what it undid stays its own (DSN-137).
+          set((s) => redoAside(s.history, s.aside));
+        }
         // Each loaded source is its own document and its own "open" step, in the given order.
         for (const { file, source } of result.loaded) {
           let documentId: DocumentId | undefined;
@@ -629,7 +646,7 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
             });
             continue;
           }
-          opened.push({ name: source.name, documentId });
+          opened.push({ name: source.name, documentId, file });
         }
       } finally {
         lease.release();
@@ -661,7 +678,8 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
     },
 
     closeDocument: (id) => {
-      const doc = get().workspace.documents[id];
+      const { activeDocument: active, documents } = get().workspace;
+      const doc = documents[id];
       if (doc === undefined) return;
       const sources = documentSources(doc);
       commit(
@@ -672,6 +690,8 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
         },
         { kind: 'close', name: doc.title },
       );
+      // From the opening screen there is no undo to bring it back: its steps go with it.
+      if (active === undefined) get().focusDocument(null);
     },
 
     setActive: (id) => {

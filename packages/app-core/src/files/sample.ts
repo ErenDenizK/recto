@@ -15,6 +15,7 @@
  */
 import type { DocumentId } from '@pdf-editor/document-model';
 
+import { whenIdle } from '../annotations/edit-runner';
 import type { EngineFailure } from '../engine';
 import { type OpenFilesReport, workspaceStore } from '../workspace/workspace-store';
 
@@ -108,7 +109,9 @@ export async function openSample(url: string, locale: SampleLocale): Promise<Sam
   const loaded = await fetchSampleBytes(url);
   if (!loaded.ok) return loaded;
   const file = sampleFile(locale, loaded.bytes, openTitles());
-  const report: OpenFilesReport = await workspaceStore.getState().openFiles([file]);
+  const report: OpenFilesReport = await workspaceStore
+    .getState()
+    .openFiles([file], { ready: whenIdle });
   const documentId = report.opened[0]?.documentId;
   if (documentId !== undefined) {
     workspaceStore.getState().focusDocument(documentId);
