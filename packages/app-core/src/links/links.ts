@@ -22,8 +22,8 @@ export type LinkTarget =
   | {
       readonly kind: 'page';
       readonly pageId: PageId;
-      /** A point of the target page to bring into view (user space), when the link names one. */
-      readonly reveal?: Rect;
+      /** The point of the target page the view starts at (user space), when the link names one. */
+      readonly at?: { readonly x: number; readonly y: number };
     }
   | { readonly kind: 'web'; readonly href: string };
 
@@ -60,14 +60,7 @@ export function linkTarget(
     );
     if (page === undefined) return undefined;
     const point = link.targetPoint;
-    // A point is a one-point box whose top is the point (y is the top in user space).
-    return point === undefined
-      ? { kind: 'page', pageId: page.id }
-      : {
-          kind: 'page',
-          pageId: page.id,
-          reveal: { x: point.x, y: point.y - 1, width: 1, height: 1 },
-        };
+    return { kind: 'page', pageId: page.id, ...(point === undefined ? {} : { at: point }) };
   }
   const href = link.uri === undefined ? undefined : openableUrl(link.uri);
   return href === undefined ? undefined : { kind: 'web', href };

@@ -63,7 +63,7 @@ describe('linkTarget', () => {
     });
     expect(
       linkTarget(link({ targetPageIndex: 2, targetPoint: { x: 72, y: 500 } }), A, doc),
-    ).toEqual({ kind: 'page', pageId: 'p2', reveal: { x: 72, y: 499, width: 1, height: 1 } });
+    ).toEqual({ kind: 'page', pageId: 'p2', at: { x: 72, y: 500 } });
   });
 
   test('a link to a deleted page, or one of another source, is not followed', () => {

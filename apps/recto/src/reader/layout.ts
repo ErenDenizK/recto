@@ -219,3 +219,17 @@ export function scrollToShow(
     top: Math.min(maxTop, Math.max(0, point.y - at.y)),
   };
 }
+
+/** A link's point in this share of its page from the top is the page's top (DSN-148). */
+const NEAR_TOP = 0.1;
+/** The room a link's point keeps above it, besides the page's gap to the top bar, CSS px. */
+const BREATH = 8;
+
+/**
+ * How far below its page's top edge a landing on a link's point `y` (CSS px on a page of `box`'s
+ * height) puts the view (DSN-148): at the edge for a point at or near it, so that the page is
+ * whole as when one goes to a page; else at the point, a little room kept above its line.
+ */
+export function pointTop(y: number, box: { readonly height: number }): number {
+  return y <= box.height * NEAR_TOP ? 0 : Math.min(y, box.height) - BREATH;
+}
