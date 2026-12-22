@@ -6,7 +6,7 @@
  * and a form whose stream would be rewritten); every other page of the sample still edits with
  * nothing changed outside the edited line, live and in the saved file.
  */
-import { PDFDocument, PDFName } from '@cantoo/pdf-lib';
+import { PDFDocument, PDFHexString, PDFName } from '@cantoo/pdf-lib';
 import type { SourceId } from '@pdf-editor/document-model';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -185,6 +185,114 @@ describe('a page that draws text as a clip is refused and left as it was', () =>
       expect(imageEditFailureReason(await rejection(attempt))).toBe('text-clip');
     }
     expect(changedOutside(before, await render(id, 0))).toBe(0);
+    await h.adapter.close(id);
+  });
+});
+
+describe('a page with a colour the writer turns black is refused and left as it was (PF-38)', () => {
+  const EDIT_ME = 'BT /F1 12 Tf 0 g 20 20 Td (edit me now) Tj ET';
+  const TINT = { FunctionType: 2, Domain: [0, 1], C0: [0, 0, 0, 0], C1: [0, 1, 1, 0], N: 1 };
+
+  /** A page of one content stream, an image and a form `X`, with one colour space of each kind. */
+  async function coloured(content: string, form = '0 0 m'): Promise<ArrayBuffer> {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([400, 200]);
+    const image = await doc.embedPng(PNG);
+    const ctx = doc.context;
+    const name = (text: string) => PDFName.of(text);
+    const F1 = ctx.register(
+      ctx.obj({
+        Type: 'Font',
+        Subtype: 'Type1',
+        BaseFont: 'Helvetica',
+        Encoding: 'WinAnsiEncoding',
+      }),
+    );
+    const tint = ctx.obj(TINT);
+    const ColorSpace = ctx.obj({
+      SEP: [name('Separation'), name('Spot'), name('DeviceCMYK'), tint],
+      DVN: [name('DeviceN'), [name('Spot')], name('DeviceCMYK'), tint],
+      IDX: [name('Indexed'), name('DeviceRGB'), 1, PDFHexString.of('FF000000FF00')],
+      LAB: [name('Lab'), { WhitePoint: [0.95, 1, 1.09], Range: [-100, 100, -100, 100] }],
+    });
+    const X = ctx.register(
+      ctx.stream(form, {
+        Type: 'XObject',
+        Subtype: 'Form',
+        BBox: [0, 0, 400, 200],
+        Resources: { Font: { F1 }, ColorSpace },
+      }),
+    );
+    page.node.set(
+      name('Resources'),
+      ctx.obj({ Font: { F1 }, ColorSpace, XObject: { Im: image.ref, X } }),
+    );
+    page.node.set(name('Contents'), ctx.register(ctx.stream(content)));
+    return toBuffer(await doc.save());
+  }
+
+  const SPOTS = [
+    ['a spot fill', '/SEP cs 1 scn 20 100 100 40 re f'],
+    ['a spot line', 'q /SEP CS 1 SCN 6 w 20 120 m 300 120 l S Q'],
+    ['spot text', 'q BT /F1 30 Tf /SEP cs 1 scn 20 120 Td (spot) Tj ET Q'],
+    ['a DeviceN fill', '/DVN cs 1 scn 20 100 100 40 re f'],
+    ['an Indexed fill', '/IDX cs 1 scn 20 100 100 40 re f'],
+    ['a Lab fill', '/LAB cs 60 60 40 scn 20 100 100 40 re f'],
+  ] as const;
+
+  test.each(SPOTS)('%s beside the line', async (_name, content) => {
+    const id = await h.open(await coloured(`${content} ${EDIT_ME}`));
+    const before = await render(id, 0);
+    const run = await runWith(h, id, 0, 'edit me');
+    expect(run.textClip).toBe(true);
+    expect(await tryEdit(run)).toMatch(/^not-editable: .*\(text-clip\)/);
+    const blocks = await h.editor.analyzeParagraphs(id, 0);
+    expect(blocks.every((block) => block.refusal === 'text-clip')).toBe(true);
+    expect(changedOutside(before, await render(id, 0))).toBe(0);
+    await h.adapter.close(id);
+  });
+
+  test('in a form whose text would leave it', async () => {
+    const id = await h.open(await coloured('/X Do', `${EDIT_ME} /SEP cs 1 scn 20 100 100 40 re f`));
+    const before = await render(id, 0);
+    expect(await tryEdit(await runWith(h, id, 0, 'edit me'))).toMatch(/\(text-clip\)/);
+    expect(changedOutside(before, await render(id, 0))).toBe(0);
+    await h.adapter.close(id);
+  });
+
+  test('an image beside it is not moved or removed', async () => {
+    const id = await h.open(await coloured(`${SPOTS[0][1]} q 50 0 0 50 300 20 cm /Im Do Q`));
+    const before = await render(id, 0);
+    const images = createImageEditor(h.host);
+    const [ref] = await images.locateImages(id, 0);
+    if (!ref) throw new Error('no image located');
+    for (const attempt of [
+      images.transformImage(ref, { rect: { ...ref.bounds, x: ref.bounds.x - 100 } }),
+      images.removeImage(ref),
+    ]) {
+      expect(imageEditFailureReason(await rejection(attempt))).toBe('text-clip');
+    }
+    expect(changedOutside(before, await render(id, 0))).toBe(0);
+    await h.adapter.close(id);
+  });
+
+  // A form no edit takes anything out of (a logo) is drawn as it is, and a colour nothing is
+  // painted with is not seen: neither is a reason to refuse the page.
+  test.each([
+    ['a logo of spot shapes in a form of its own', '/X Do'],
+    ['a spot colour set and never painted', '/SEP CS 1 SCN'],
+    ['CMYK', '0 1 1 0 k 20 100 100 40 re f'],
+  ])('%s does not stop an edit, and stays', async (_name, content) => {
+    const id = await h.open(
+      await coloured(`q ${content} Q ${EDIT_ME}`, '/SEP cs 1 scn 20 100 100 40 re f'),
+    );
+    const before = await render(id, 0);
+    const run = await runWith(h, id, 0, 'edit me');
+    expect(await tryEdit(run)).toBeUndefined();
+    expect(changedOutside(before, await render(id, 0), run)).toBe(0);
+    const reopened = await h.open(await h.adapter.save(id));
+    expect(changedOutside(before, await render(reopened, 0), run)).toBe(0);
+    await h.adapter.close(reopened);
     await h.adapter.close(id);
   });
 });

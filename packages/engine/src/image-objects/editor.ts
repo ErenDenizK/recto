@@ -51,6 +51,7 @@ import {
   pageMatrixOf,
   resolveImage,
 } from './locate';
+import { rewriteLosesColour } from '../text-edit/colour-loss';
 import { rewriteLosesTextClip } from '../text-edit/text-clip';
 import { RawImages } from './raw';
 
@@ -555,6 +556,9 @@ export class HostedImageEditor implements PdfImageEditor {
       // Every change below rewrites the page's stream, and a form's when the image leaves it.
       if (rewriteLosesTextClip(raw, page.pagePtr, place.forms)) {
         throw imageEditError('text-clip', 'The page draws text as a clip, which a rewrite drops');
+      }
+      if (rewriteLosesColour(access, ref.pageIndex)) {
+        throw imageEditError('text-clip', 'The page holds a colour a rewrite turns black');
       }
       changed = true;
       release = change(place, page.pagePtr);

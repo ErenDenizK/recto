@@ -93,6 +93,7 @@ import {
   substituteFace,
 } from './fonts';
 import { ParagraphWriter } from './paragraph-edit';
+import { rewriteLosesColour } from './colour-loss';
 import { fontIds, locatePage, objectTree, type ResolvedRun, resolveRun } from './locate';
 import { RawText } from './raw';
 import { probeCodes } from './probe';
@@ -220,7 +221,14 @@ export class HostedTextEditor implements PdfTextEditor {
         const page = access.doc.acquirePage(pageIndex);
         try {
           return raw.withTextPage(page.pagePtr, (textPage) =>
-            locatePage(raw, page.pagePtr, textPage, source, pageIndex),
+            locatePage(
+              raw,
+              page.pagePtr,
+              textPage,
+              source,
+              pageIndex,
+              rewriteLosesColour(access, pageIndex),
+            ),
           );
         } finally {
           page.release();
@@ -241,7 +249,14 @@ export class HostedTextEditor implements PdfTextEditor {
         const raw = new RawText(access.module, access.memory);
         const page = access.doc.acquirePage(pageIndex);
         try {
-          return analyzePageParagraphs(raw, page.pagePtr, source, pageIndex, this.paragraphs);
+          return analyzePageParagraphs(
+            raw,
+            page.pagePtr,
+            source,
+            pageIndex,
+            this.paragraphs,
+            rewriteLosesColour(access, pageIndex),
+          );
         } finally {
           page.release();
         }
@@ -866,7 +881,8 @@ export class HostedTextEditor implements PdfTextEditor {
     const page = access.doc.acquirePage(query.run.pageIndex);
     try {
       return raw.withTextPage(page.pagePtr, (textPage) => {
-        const run = resolveRun(raw, page.pagePtr, textPage, query.run);
+        const loses = rewriteLosesColour(access, query.run.pageIndex);
+        const run = resolveRun(raw, page.pagePtr, textPage, query.run, loses);
         const range = glyphRange(run, query.start, query.end);
         const space = freeSpace(raw, page.pagePtr, textPage, run, range);
         return {
