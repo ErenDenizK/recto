@@ -48,19 +48,15 @@ interface Popup {
 /**
  * Watches the popups named by `selectors` from the start: each one's animations the moment it is
  * added and the moment it starts to leave (Base UI's `data-ending-style`, the card's
- * `data-leaving`), when those have ended, and when it leaves the document. `Element.animate`
- * calls (find's way out) are kept too, by the `data-piece` of their element.
+ * `data-leaving`), when those have ended, and when it leaves the document.
  */
 async function watchPopups(page: Page, selectors: Record<string, string>): Promise<void> {
   await page.addInitScript((selectors) => {
-    const w = window as unknown as {
-      __popups: Popup[];
-      __animate: { piece: string; at: number; way: Way }[];
-    };
+    const w = window as unknown as { __popups: Popup[] };
     w.__popups = [];
-    w.__animate = [];
     const byElement = new Map<Element, Popup>();
-    const way = (el: Element, animations = el.getAnimations()): Way => {
+    const way = (el: Element): Way => {
+      const animations = el.getAnimations();
       const record: Way = {
         at: performance.now(),
         animations: animations.map((a) => ({
@@ -113,16 +109,6 @@ async function watchPopups(page: Page, selectors: Record<string, string>): Promi
       attributes: true,
       attributeFilter: ['data-ending-style', 'data-leaving'],
     });
-    const { animate } = Element.prototype as { animate: Element['animate'] };
-    Element.prototype.animate = function (this: Element, ...args) {
-      const animation = animate.apply(this, args);
-      w.__animate.push({
-        piece: this.getAttribute('data-piece') ?? '',
-        at: performance.now(),
-        way: way(this, [animation]),
-      });
-      return animation;
-    };
   }, selectors);
 }
 
@@ -350,28 +336,6 @@ for (const reduced of [false, true]) {
     expect(seen?.removed ?? 0).toBeGreaterThanOrEqual(seen?.exit?.done ?? Infinity);
   });
 }
-
-test('find fades out before its piece shrinks back', async ({ page }) => {
-  await watchPopups(page, { field: '[data-find-field]' });
-  await openSample(page);
-  await button(page, 'Find').click();
-  await expect(page.locator('[data-find-field]')).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(page.locator('[data-find-field]')).toHaveCount(0);
-  await expect.poll(async () => (await popups(page))[0]?.removed).toBeDefined();
-
-  const [field] = await popups(page);
-  const outs = await page.evaluate(() =>
-    (window as unknown as { __animate: { piece: string; way: Way }[] }).__animate.filter(
-      (a) => a.piece === 'cluster',
-    ),
-  );
-  expect(outs).toHaveLength(1);
-  const out = outs[0]?.way;
-  expectWay(out, POP.out, 'to');
-  expect(out?.done, 'its way out ends').toBeDefined();
-  expect(field?.removed ?? 0).toBeGreaterThanOrEqual(out?.done ?? Infinity);
-});
 
 test('a press looks different from a hover, on a rail tool, a capsule and a menu row', async ({
   page,

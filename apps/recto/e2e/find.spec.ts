@@ -143,6 +143,58 @@ test('Mod+F opens find from the pages and Escape gives focus back to them', asyn
   await expect(viewport(page)).toBeFocused();
 });
 
+interface Shown {
+  __shown: number[];
+  __sampling: boolean;
+}
+for (const motion of ['no-preference', 'reduce'] as const) {
+  test(`find and the controls it takes the place of cross, never both gone (${motion})`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: motion });
+    await openSample(page);
+    await settled(page);
+    /** Every frame from `press` until all is at rest: how much shows of what the piece holds. */
+    const frames = async (press: () => Promise<void>) => {
+      await page.evaluate(() => {
+        const w = window as unknown as Shown;
+        w.__shown = [];
+        w.__sampling = true;
+        const piece = document.querySelector('[data-piece="cluster"]') as HTMLElement;
+        const opacity = (el: Element) => Number(getComputedStyle(el).opacity);
+        const frame = () => {
+          const rows = [...piece.querySelectorAll('button')].map((b) => b.parentElement as Element);
+          w.__shown.push(Math.max(0, ...rows.map(opacity)) * opacity(piece));
+          if (w.__sampling) requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+      });
+      await press();
+      await settled(page);
+      await expect(copies).toHaveCount(0);
+      await page.waitForFunction(() => (window as unknown as Shown).__shown.at(-1) === 1);
+      return page.evaluate(() => {
+        const w = window as unknown as Shown;
+        w.__sampling = false;
+        return w.__shown;
+      });
+    };
+    const copies = page.locator('[data-piece="cluster"] [aria-hidden][inert]');
+    for (const [press, shown] of [
+      [() => button(page, 'Find').click(), field(page)],
+      [() => page.keyboard.press('Escape'), button(page, 'More')],
+    ] as const) {
+      const seen = await frames(async () => {
+        await press();
+        await expect(shown).toBeVisible();
+      });
+      expect(seen.length).toBeGreaterThan(3);
+      expect(Math.min(...seen)).toBeGreaterThan(0.1);
+    }
+    await expect(button(page, 'Find')).toBeFocused();
+  });
+}
+
 test('Turkish case, decomposed letters and a line break match as they read', async ({ page }) => {
   await openSample(page);
   await page.keyboard.press('Control+f');

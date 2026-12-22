@@ -10,7 +10,8 @@
  * leaves any open editor before another mode comes. The rail comes in the next frame; the rest of
  * the mode's code loads behind it (DSN-124). Pages opens the pages mode, whose pieces
  * stand where the page pill does (DSN-108). The search control opens find (DSN-111): the piece
- * it stands on turns into find's row, growing to the left from its right end, until find closes.
+ * it stands on turns into find's row, growing to the left from its right end, until find closes;
+ * the two rows cross on the way (DSN-144).
  * The page pill's zoom steps as the prototype's does (`nextPillZoom`), the pages gliding there
  * about the point in view, and its readout follows the zoom the pages show in every frame of a
  * pinch, a wheel or a step (DSN-126); it and the pages mode's
@@ -62,7 +63,7 @@ import {
 } from '../design';
 import pieceStyles from '../design/pieces/pieces.module.css';
 import { EditRail } from '../edit/EditRail';
-import { FindControls, findPlace, useFind } from '../find';
+import { Crossing, FindControls, findPlace, useFind } from '../find';
 import { getLocale, m } from '../i18n';
 import { PagesFrame } from '../pages';
 import { useStore } from '../reader/use-store';
@@ -193,7 +194,7 @@ export function ReadingFrame({
   const brand = { ...f.brand, w: runLength(s, brandItems) };
   const cluster = find.open
     ? findPlace(s, f.cluster, f.mode)
-    : { rect: f.cluster, items: CLUSTER_ITEMS, field: 0 };
+    : { rect: f.cluster, items: CLUSTER_ITEMS };
 
   return (
     <>
@@ -245,24 +246,26 @@ export function ReadingFrame({
         items={cluster.items}
         selected={[menuOpen ? 1 : null]}
       >
-        {find.open ? (
-          <FindControls field={cluster.field} fieldRef={find.field} onClose={find.close} />
-        ) : (
-          <>
-            <IconButton label={m.find()} onClick={find.show} data-find-toggle="">
-              <IconSearch />
-            </IconButton>
-            <Menu
-              label={m.more()}
-              icon={<IconMore />}
-              piece={f.cluster}
-              pieceName="cluster"
-              opener={itemRect(s, f.cluster, CLUSTER_ITEMS, 1, false)}
-              rows={menuRows}
-              onOpenChange={setMenuOpen}
-            />
-          </>
-        )}
+        <Crossing row={find.open ? 'find' : 'controls'} width={cluster.rect.w}>
+          {find.open ? (
+            <FindControls fieldRef={find.field} onClose={find.close} />
+          ) : (
+            <>
+              <IconButton label={m.find()} onClick={find.show} data-find-toggle="">
+                <IconSearch />
+              </IconButton>
+              <Menu
+                label={m.more()}
+                icon={<IconMore />}
+                piece={f.cluster}
+                pieceName="cluster"
+                opener={itemRect(s, f.cluster, CLUSTER_ITEMS, 1, false)}
+                rows={menuRows}
+                onOpenChange={setMenuOpen}
+              />
+            </>
+          )}
+        </Crossing>
       </Piece>
 
       {save === 'saved' ? (
