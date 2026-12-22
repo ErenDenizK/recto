@@ -233,7 +233,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-110](decisions/design.md) | Save is the one button (Save/Saved); more menu: copy, language, appearance, forget, close; restore is silent | In force | 2026-12-11 |
 | [DSN-111](decisions/design.md) | Find grows out of the search control: field, previous, next, close in one row; quiet marks, the current ringed | In force | 2026-12-11 |
 | [DSN-112](decisions/design.md) | Image tool: outlined images, a box with eight handles, one bottom-band pill (Add image; Replace, Delete) | In force | 2026-12-11 |
-| [DSN-113](decisions/design.md) | Links in read mode only, invisible, Tab and Enter; Print one more-menu row and Mod+P; browser's dialog only | In force; Print's line while preparing by DSN-127 | 2026-12-11 |
+| [DSN-113](decisions/design.md) | Links in read mode only, invisible, Tab and Enter; Print one more-menu row and Mod+P; browser's dialog only | In force; Print's line while preparing by DSN-127, where a link lands by DSN-148 | 2026-12-11 |
 | [DSN-114](decisions/design.md) | Sign tool: a card to make a signature once, a tap to place the default, a corner-only box, one pill (Signatures; Delete) | In force; its row of ways changed by DSN-123 | 2026-12-11 |
 | [DSN-115](decisions/design.md) | Pen, highlighter, eraser: four inks and three widths or four tints in one pill; stylus draws, finger until one | In force | 2026-12-12 |
 | [DSN-116](decisions/design.md) | Select and text box: one marks layer, shared box, one pill each; boxes typed as the engine draws them; signatures marked | In force; its pill stands beside the selection (DSN-128) | 2026-12-12 |
@@ -254,17 +254,19 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-134](decisions/design.md) | The sample is a sky notebook: five pages, one thing to try on each | Superseded by DSN-136 | 2026-12-22 |
 | [DSN-135](decisions/design.md) | In a narrow window the mode pill has a row of its own | In force | 2026-12-22 |
 | [DSN-133](decisions/design.md) | The opening screen is sheets of paper: covers of recent files; a sheet grows into its document and back | In force; its four files and its sample sheet changed by DSN-137 | 2026-12-22 |
-| [DSN-136](decisions/design.md) | The sample is Errata: seven A4 pages of famous mistakes, each left to correct with one tool | In force; the content is for the owner to confirm | 2026-12-22 |
+| [DSN-136](decisions/design.md) | The sample is Errata: a proof of famous mistakes on A4, marked in a corrector's red pen and left to correct with the app's tools | In force; the content is for the owner to confirm | 2026-12-22 |
 | [DSN-137](decisions/design.md) | Home is a place: documents stay open there; one grid for any count; the wordmark always in glass while reading | In force | 2026-12-22 |
 | [DSN-131](decisions/design.md) | Eraser modes and sizes; select tool is a lasso; shapes grabbed by their line, sized by corners; 24 px paints | In force | 2026-12-22 |
 | [DSN-132](decisions/design.md) | Reading ⇄ pages: every page from its place in the column to its cell, all together, and back; far ones start nearer | In force; the pages from above are for the owner to confirm | 2026-12-22 |
 | [DSN-138](decisions/design.md) | Legible first: accent selection with a white icon, type 16 and 14, icons 22 with a 2 px line, the sky steps back behind a document | In force | 2026-12-22 |
 | [DSN-139](decisions/design.md) | A paragraph is laid out no wider than its column, as its wrapped neighbours show it | In force | 2026-12-22 |
-| [DSN-140](decisions/design.md) | The selection's puck can be held and slid to another choice; it chooses on release; one mechanism in the pieces | In force; the feel is for the owner to confirm | 2026-12-22 |
+| [DSN-140](decisions/design.md) | The selection's puck can be held and slid to another choice; it chooses on release; one mechanism in the pieces | In force; its look corrected by DSN-143 | 2026-12-22 |
+| [DSN-143](decisions/design.md) | The selection's puck opens into a drop of clear glass, pressed, slid or sent; the piece keeps still | In force; the look is for the owner to confirm | 2026-12-22 |
 | [DSN-144](decisions/design.md) | Find is never empty as it opens or closes; a word typed without its marks is found when it stands nowhere as typed | In force | 2026-12-22 |
 | [DSN-145](decisions/design.md) | Save is one body for Save, Saving and Saved, which it says only of a slow save | In force | 2026-12-22 |
 | [DSN-146](decisions/design.md) | A file taken off home and pages deleted offer their undo for 5 s; what was removed goes for good only when that ends | In force | 2026-12-22 |
 | [DSN-147](decisions/design.md) | A question dims the page and comes on its spring, 400 wide with equal answers; a wrong password shakes once | In force | 2026-12-22 |
+| [DSN-148](decisions/design.md) | Links land under the top bar; small things move by their middle; drags take a mark they are on; retyped text keeps style | In force | 2026-12-22 |
 
 ## Motion
 

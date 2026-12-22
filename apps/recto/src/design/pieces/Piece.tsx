@@ -37,6 +37,7 @@ import {
   LIGHT,
   Pop,
   SHADOW_REACH,
+  type LensDrop,
   type Shape,
   shapeOf,
   Spring,
@@ -48,7 +49,16 @@ import {
 import { reducedMotion, spring } from '@pdf-editor/app-core/motion';
 import { type Dock, ICON, type Item, PAD, type Rect, run, type Side, type Sys } from '../system';
 import styles from './pieces.module.css';
-import { type Grip, gripAt, listenForSlides, type Puck, Slide, type Sliding, strip } from './slide';
+import {
+  Drop,
+  type Grip,
+  gripAt,
+  gripOf,
+  listenForSlides,
+  type Puck,
+  type Sliding,
+  strip,
+} from './slide';
 import { type GlassEntry, type GlassPart, type Passages, useGlassEntry, useStage } from './stage';
 
 const SLIDE = fromOmega(SPRINGS.slide);
@@ -150,6 +160,7 @@ export function Piece(props: PieceProps) {
     step: (dt: number) => motion.stepLive(dt),
     part: (tone: Tone) => motion.partLive(tone),
     finish: () => motion.finish(),
+    drops: (k: number) => motion.dropsNow(k),
   }));
 
   // The frame loop reads the piece as it is now: its element, fills and props.
@@ -335,8 +346,8 @@ class PieceMotion implements Sliding {
   private readonly light = new Spring(0, RISE);
   private lightAt: [number, number] = [0, 0];
   private pucks: Puck[] = [];
-  /** The puck in the hand, or still falling from it, and where the finger holds it. */
-  private slide: Slide | null = null;
+  /** The pucks in the hand or on their way, and where the finger holds the one in the hand. */
+  private readonly drops = new Map<Puck, Drop>();
   private finger: [number, number] | null = null;
   taken = false;
   private readonly bud = new Spring(0, fromOmega(SPRINGS.budOut));
@@ -370,6 +381,7 @@ class PieceMotion implements Sliding {
     sys: Sys,
   ): void {
     this.live = { el, pucks, props };
+    for (const drop of this.drops.values()) drop.changed();
     this.sys = sys;
     if (arrival !== undefined) this.arrival = arrival;
   }
@@ -468,7 +480,7 @@ class PieceMotion implements Sliding {
     for (const s of [this.cx, this.cy, this.hw, this.hh, this.pressed, this.light, this.bud]) {
       s.jump(s.target);
     }
-    this.settlePuck();
+    this.settlePucks();
     for (const p of this.pucks) p.at.jump(p.home);
     for (const f of [this.presence, this.passing]) f.x = f.target;
     this.budContent.jump(this.budContent.target);
@@ -510,6 +522,8 @@ class PieceMotion implements Sliding {
   }
 
   press(px: number, py: number, swells: boolean): void {
+    // On the selection's row the drop answers, and the piece under it keeps still (DSN-143).
+    if (this.grip(px, py)) return;
     if (swells) this.pressed.to(1, PRESS);
     this.lightAt = [px - this.cx.x, py - this.cy.x];
     this.light.to(1, RISE);
@@ -546,49 +560,52 @@ class PieceMotion implements Sliding {
     return gripAt(l.el, this.pucks, l.pucks, this.vertical(), this.within([px, py])[0]);
   }
 
-  /** The puck comes into the hand: the press's swell gathers round it. */
-  lift(grip: Grip): void {
+  /** The puck comes into the hand: from where it is, or opening under a press on another choice. */
+  lift(grip: Grip, px: number, py: number): void {
     const el = this.live?.el;
     if (!el) return;
-    const before = this.slide?.puck === grip.puck ? this.slide : null;
-    this.endSlide();
     this.finger = null;
-    this.slide = new Slide(el, this.vertical(), grip, before);
-    this.pressed.to(0, PRESS);
+    const before = this.drops.get(grip.puck);
+    const drop = before ?? new Drop(el, this.vertical(), grip);
+    this.drops.set(grip.puck, drop);
+    drop.take(grip, this.within([px, py])[0], before === undefined);
+  }
+
+  /** The drop in the hand. */
+  private hand(): Drop | undefined {
+    return [...this.drops.values()].find((d) => d.held);
   }
 
   follow(px: number, py: number): void {
     this.finger = [px, py];
-    this.slide?.follow(this.within(this.finger)[0]);
+    this.hand()?.follow(this.within(this.finger)[0]);
   }
 
   drop(vx: number, vy: number): HTMLElement | null {
-    return this.slide?.drop(this.vertical() ? vy : vx) ?? null;
+    return this.hand()?.drop(this.vertical() ? vy : vx) ?? null;
   }
 
   cancel(): void {
-    this.slide?.cancel();
+    this.hand()?.cancel();
   }
 
-  /** A puck still in the hand or falling is where the selection is, at once. */
-  settlePuck(): void {
-    const puck = this.slide?.puck;
-    puck?.at.jump(puck.home);
-    this.endSlide();
+  /** Pucks in the hand or on their way are where the selection is, at once. */
+  settlePucks(): void {
+    for (const puck of [...this.drops.keys()]) {
+      puck.at.jump(puck.home);
+      this.endDrop(puck);
+    }
   }
 
-  private endSlide(): void {
-    this.slide?.end();
-    this.slide = null;
+  private endDrop(puck: Puck): void {
+    this.drops.get(puck)?.end();
+    this.drops.delete(puck);
   }
 
-  /** The middle of the puck in the hand, on the stage. */
-  private puckCentre(slide: Slide): [number, number] {
-    const [sx, sy] = this.swell();
-    const a = slide.puck.at.x + Math.min(this.rest.w, this.rest.h) / 2 - PAD;
-    return this.vertical()
-      ? [this.cx.x, this.cy.x + (a - this.rest.h / 2) * sy]
-      : [this.cx.x + (a - this.rest.w / 2) * sx, this.cy.x];
+  /** The drops as the stage draws them over the controls, `k` device px per CSS px. */
+  dropsNow(k: number): LensDrop[] {
+    const origin = [this.cx.x - this.rest.w / 2, this.cy.x - this.rest.h / 2] as const;
+    return [...this.drops.values()].map((d) => d.part(origin, k));
   }
 
   setPreview(on: boolean): void {
@@ -603,6 +620,7 @@ class PieceMotion implements Sliding {
   }
 
   setPucks(ats: readonly (number | null)[]): void {
+    const travelling: Puck[] = [];
     this.pucks = ats.map((at, i) => {
       const p: Puck = this.pucks[i] ?? {
         at: new Spring(at ?? 0, SLIDE, 0.01),
@@ -612,14 +630,29 @@ class PieceMotion implements Sliding {
       if (at !== null) {
         p.home = at;
         if (!p.shown) p.at.jump(at);
-        // In the hand it stays there; let go, it falls to what is chosen.
-        else if (!(this.slide?.puck === p && this.slide.held)) p.at.to(at, SLIDE);
+        else travelling.push(p);
       }
       p.shown = at !== null;
       return p;
     });
-    const slid = this.slide?.puck;
-    if (slid && !(slid.shown && this.pucks.includes(slid))) this.endSlide();
+    for (const p of [...this.drops.keys()])
+      if (!p.shown || !this.pucks.includes(p)) this.endDrop(p);
+    for (const p of travelling) this.send(p);
+  }
+
+  /** Sends a puck to where the selection is now: as a drop, or flat where nothing clears. */
+  private send(p: Puck): void {
+    const before = this.drops.get(p);
+    if (before) {
+      before.travel();
+      return;
+    }
+    if (p.at.target === p.home) return;
+    p.at.to(p.home, SLIDE);
+    const el = this.live?.el;
+    if (!el || el.dataset.glassMode === 'solid' || reducedMotion() || this.absent()) return;
+    const grip = gripOf(el, this.pucks, this.live?.pucks ?? [], this.vertical(), p);
+    if (grip) this.drops.set(p, new Drop(el, this.vertical(), grip));
   }
 
   setBud(open: boolean): void {
@@ -648,12 +681,12 @@ class PieceMotion implements Sliding {
     for (const s of [this.cx, this.cy, this.hw, this.hh, this.pressed, this.light, this.bud]) {
       if (s.step(dt)) moving = true;
     }
-    for (const p of this.pucks) if (p !== this.slide?.puck && p.at.step(dt)) moving = true;
-    if (this.slide) {
-      // Read again each frame: the piece under the finger still swells back.
-      if (this.finger && this.slide.held) this.slide.follow(this.within(this.finger)[0]);
-      if (this.slide.step(dt)) moving = true;
-      else if (!this.slide.held) this.endSlide();
+    for (const p of this.pucks) {
+      const drop = this.drops.get(p);
+      if (!drop) {
+        if (p.at.step(dt)) moving = true;
+      } else if (drop.step(dt, this.finger && this.within(this.finger)[0])) moving = true;
+      else if (!drop.held) this.endDrop(p);
     }
     if (this.budContent.step(dt)) moving = true;
     if (this.presence.step(dt)) moving = true;
@@ -686,8 +719,9 @@ class PieceMotion implements Sliding {
       const node = pucks[i];
       if (!node) return;
       node.style.opacity = p.shown ? '1' : '0';
-      if (p === this.slide?.puck) {
-        this.slide.paint();
+      const drop = this.drops.get(p);
+      if (drop) {
+        drop.paint();
         return;
       }
       const a = p.at.x.toFixed(2);
@@ -734,12 +768,6 @@ class PieceMotion implements Sliding {
     const edge = this.arrival?.away && this.sys && !reduced ? inView(now, this.sys) : 1;
     if (edge === 0) return null;
     let light: [number, number, number, number] = [0, 0, 0, 0];
-    const slide = this.slide;
-    if (slide) {
-      // The light goes with the drop.
-      const [x, y] = this.puckCentre(slide);
-      this.lightAt = [x - now.cx, y - now.cy];
-    }
     if (this.light.x > 0.001) {
       const radius = Math.min(
         Math.max(LIGHT.size * Math.max(now.hw, now.hh) * 2, LIGHT.sizeMin),
@@ -753,7 +781,6 @@ class PieceMotion implements Sliding {
       ];
     }
     const look = { neckX: 0, neckY: 0, neckW: 1, sigma: FROST.sigma, tintAlpha: tone.tintAlpha };
-    const swell = slide && !props.bud ? slide.swellOf(now, this.puckCentre(slide)) : undefined;
     const alpha =
       props.bud && reduced
         ? this.budContent.x
@@ -764,14 +791,6 @@ class PieceMotion implements Sliding {
             : undefined;
     return {
       shape: { ...now, ...look, k: 0 },
-      swell: swell && {
-        ...look,
-        ...swell,
-        // The neck is the puck's middle and wide: the swell falls off gently along the body.
-        neckX: swell.cx,
-        neckY: swell.cy,
-        neckW: 4 * swell.r,
-      },
       ink: content,
       light,
       bud: props.bud !== undefined,
@@ -796,7 +815,7 @@ function leave(
 ): void {
   const chrome = passages.chrome();
   if (!chrome?.isConnected || !el.isConnected) return;
-  motion.settlePuck();
+  motion.settlePucks();
   const copy = el.cloneNode(true) as HTMLElement;
   const pucks = [...copy.querySelectorAll<HTMLSpanElement>(':scope > [data-puck]')];
   strip(copy);
