@@ -1,0 +1,577 @@
+<!doctype html>
+<html lang="en" data-theme="day">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Recto</title>
+    <style>
+      /*FONTS*/
+      /* A spread: the verso holds a mistake in words, the recto is the app putting it right. The
+   grounds are the colours of the sample's own pages. */
+      :root {
+        --red: #c4281b;
+        --recto: min(70vw, 100svh);
+      }
+      html {
+        background: #0f1826;
+        scroll-snap-type: y mandatory;
+        scrollbar-width: none;
+        -webkit-text-size-adjust: 100%;
+      }
+      html::-webkit-scrollbar {
+        display: none;
+      }
+      body {
+        margin: 0;
+      }
+      main {
+        position: relative;
+      }
+      .stop {
+        position: absolute;
+        width: 1px;
+        height: 100svh;
+        scroll-snap-align: start;
+        scroll-snap-stop: always;
+        pointer-events: none;
+      }
+      section {
+        position: sticky;
+        top: 0;
+        height: 100svh;
+        overflow: hidden;
+        display: grid;
+        grid-template-columns: 1fr var(--recto);
+        background: var(--ground);
+        color: var(--ink);
+      }
+      #saturn {
+        --ground: #0f1826;
+        --ink: #fbeed8;
+        --red: #ff6f5b;
+      }
+      #dord {
+        --ground: #ffffff;
+        --ink: #11161c;
+      }
+      #skull {
+        --ground: #e7dcc6;
+        --ink: #11161c;
+      }
+      #island {
+        --ground: #a3c7d9;
+        --ink: #0d2c44;
+        --red: #a5103f;
+      }
+      #order {
+        --ground: #f2c6b4;
+        --ink: #11161c;
+      }
+      #title {
+        --ground: #d9a441;
+        --ink: #11161c;
+      }
+      [data-theme="night"] #saturn {
+        --ground: #0a111d;
+      }
+      [data-theme="night"] :is(#dord, #skull, #island, #order, #title) {
+        --red: #ff6f5b;
+      }
+      [data-theme="night"] #dord {
+        --ground: #15181d;
+        --ink: #f4f3ef;
+      }
+      [data-theme="night"] #skull {
+        --ground: #1b1812;
+        --ink: #e7dcc6;
+      }
+      [data-theme="night"] #island {
+        --ground: #0c2233;
+        --ink: #b4d4e4;
+      }
+      [data-theme="night"] #order {
+        --ground: #26150f;
+        --ink: #f2c6b4;
+      }
+      [data-theme="night"] #title {
+        --ground: #1f1606;
+        --ink: #e3b152;
+      }
+
+      .verso {
+        container-type: inline-size;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 26px 24px 30px 40px;
+        min-width: 0;
+      }
+      .head,
+      .foot {
+        font:
+          600 14px/20px "Funnel Sans",
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      .head {
+        display: flex;
+        justify-content: space-between;
+        min-height: 20px;
+      }
+      .head button {
+        all: unset;
+        cursor: pointer;
+        font-weight: 450;
+        padding: 12px 8px;
+        margin: -12px 0 -12px 6px;
+        border-radius: 6px;
+      }
+      .head button:hover {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      :is(a, button):focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: 2px;
+        border-radius: 4px;
+      }
+      h2,
+      .word {
+        margin: 0;
+        font:
+          400 min(15.2cqi, 96px)/1.02 "Newsreader",
+          Georgia,
+          serif;
+        letter-spacing: -0.022em;
+        text-wrap: nowrap;
+      }
+      :lang(tr) > .verso h2 {
+        font-size: min(14cqi, 90px);
+      }
+      h2 {
+        margin-block: auto;
+        transform: translateY(-4svh);
+      }
+      h2 > span {
+        display: block;
+        min-height: 1.02em;
+      }
+      s {
+        position: relative;
+        text-decoration: none;
+      }
+      s svg {
+        position: absolute;
+        left: -0.05em;
+        top: 0.46em;
+        width: calc(100% + 0.09em);
+        height: 0.3em;
+        overflow: visible;
+        clip-path: inset(-1em 104% -1em -1em);
+      }
+      s path {
+        fill: none;
+        stroke: var(--red);
+        stroke-width: 5;
+        stroke-linecap: round;
+        vector-effect: non-scaling-stroke;
+      }
+      ins {
+        color: var(--red);
+        font-style: italic;
+        text-decoration: none;
+        opacity: 0;
+      }
+      .right s svg {
+        clip-path: inset(-1em -1em -1em -1em);
+        transition: clip-path 320ms cubic-bezier(0.4, 0, 0.2, 1);
+      }
+      .right ins {
+        opacity: 1;
+        transition: opacity 180ms 300ms;
+      }
+
+      .foot {
+        display: flex;
+        align-items: end;
+        justify-content: space-between;
+        gap: 24px;
+        font-weight: 450;
+      }
+      .foot p {
+        margin: 0;
+        max-width: 17em;
+        font:
+          400 19px/1.3 "Newsreader",
+          Georgia,
+          serif;
+      }
+      .tool {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        white-space: nowrap;
+      }
+      .tool svg {
+        width: 22px;
+        height: 22px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .word i {
+        font-size: 0.42em;
+        letter-spacing: 0;
+        margin-left: 0.15em;
+      }
+      .entry {
+        margin-block: auto;
+        transform: translateY(-4svh);
+      }
+      .entry p {
+        margin: 0.7em 0 0;
+        max-width: 17em;
+        font:
+          400 26px/1.24 "Newsreader",
+          Georgia,
+          serif;
+        letter-spacing: -0.005em;
+      }
+      .entry em {
+        font-style: italic;
+      }
+      a {
+        color: inherit;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 4px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+
+      .recto {
+        position: relative;
+        margin: 0;
+        background: #dbe9fb;
+        overflow: hidden;
+        cursor: pointer;
+      }
+      [data-theme="night"] .recto {
+        background: #0b1a2e;
+      }
+      video {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: 0 50%;
+      }
+
+      html[lang="en"] :lang(tr):not(html),
+      html[lang="tr"] :lang(en):not(html) {
+        display: none;
+      }
+      .head :is(.to-night, .to-day) {
+        display: none;
+      }
+      [data-theme="day"] .head .to-night,
+      [data-theme="night"] .head .to-day {
+        display: inline;
+      }
+
+      /* One hand: the words over the app. */
+      @media (max-aspect-ratio: 1/1) {
+        section {
+          grid-template-columns: none;
+          grid-template-rows: 1fr min(100vw, 58svh);
+        }
+        .verso {
+          padding: 20px 20px 22px;
+        }
+        h2,
+        .word {
+          font-size: min(15.2cqi, 9svh);
+        }
+        :lang(tr) > .verso h2 {
+          font-size: min(14cqi, 9svh);
+        }
+        .foot p {
+          font-size: 17px;
+        }
+        .entry p {
+          font-size: 21px;
+        }
+      }
+      @media (max-height: 560px) {
+        .foot p {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main></main>
+    <script type="module">
+      const ICON = {
+        shapes: '<rect x="3" y="12" width="9" height="9" rx="1.5"/><circle cx="16" cy="8" r="5"/>',
+        text: '<path d="M17 22h-1a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4h1M7 22h1a4 4 0 0 0 4-4v-1M7 2h1a4 4 0 0 1 4 4v1"/>',
+        image:
+          '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
+        eraser:
+          '<path d="M21 21H8a2 2 0 0 1-1.4-.6l-4-4a2 2 0 0 1 0-2.8l10-10a2 2 0 0 1 2.8 0l6 6a2 2 0 0 1 0 2.8L12.8 21M5.1 11.1l8.8 8.8"/>',
+        pages:
+          '<rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="14" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/>',
+      };
+      /* [wrong] is struck and {right} is written in, once the hand in the app has done it. `end` is how
+   long before the end of the film that is, in seconds. */
+      const scenes = [
+        {
+          id: "saturn",
+          year: "1610",
+          icon: "shapes",
+          end: 1.45,
+          en: [
+            "Saturn has|[ears] {a ring}",
+            "Galileo saw something on each side. Huygens saw what it was.",
+            "Shapes",
+          ],
+          tr: [
+            "Satürn’ün|[kulakları] var|{halkası}",
+            "Galileo iki yanında bir şey gördü. Ne olduğunu Huygens anladı.",
+            "Şekil",
+          ],
+        },
+        {
+          id: "dord",
+          year: "1934",
+          icon: "text",
+          end: 2,
+          en: [
+            "{D or d}|[Dord] means|density",
+            "A slip fell into the wrong pile and became a word, for five years.",
+            "Edit text",
+          ],
+          tr: [
+            "{D ya da d}|[Dord]|yoğunluk|demektir",
+            "Bir fiş yanlış yığına düştü, beş yıl sözcük olarak kaldı.",
+            "Metin düzenleme",
+          ],
+        },
+        {
+          id: "skull",
+          year: "1869",
+          icon: "image",
+          end: 1.6,
+          en: [
+            "The head|goes on|the [tail] {neck}",
+            "Cope put the skeleton together with care, back to front.",
+            "Images",
+          ],
+          tr: [
+            "Baş, {boynun}|[kuyruğun]|ucundadır",
+            "Cope iskeleti özenle, ama tersinden bir araya getirdi.",
+            "Görseller",
+          ],
+        },
+        {
+          id: "island",
+          year: "2012",
+          icon: "eraser",
+          end: 1.56,
+          en: [
+            "There is {no}|[an] island|here",
+            "On the maps for a century. A ship went to look and found water.",
+            "Eraser",
+          ],
+          tr: [
+            "Burada|bir ada|[var] {yok}",
+            "Yüz yıl haritalarda durdu. Bir gemi gidip baktı, su buldu.",
+            "Silgi",
+          ],
+        },
+        {
+          id: "order",
+          year: "2026",
+          icon: "pages",
+          end: 1.8,
+          en: ["Page 5 comes|[before] {after}|page 4", "This one is ours.", "Pages"],
+          tr: ["5. sayfa|4’ten [önce]|{sonra} gelir", "Bu yanlış bizim.", "Sayfalar"],
+        },
+      ];
+      const APP = "https://erendenizk.github.io/recto/";
+      const stroke =
+        '<svg viewBox="0 0 100 20" preserveAspectRatio="none"><path d="M0 12C18 7 34 11 52 9S84 5 100 8"/></svg>';
+      const lines = (text) =>
+        text
+          .split("|")
+          .map(
+            (line) =>
+              `<span>${line
+                .replace(/\[(.+?)\]/g, `<s>$1${stroke}</s>`)
+                .replace(/\{(.+?)\}/g, "<ins>$1</ins>")}</span>`,
+          )
+          .join("");
+      const film =
+        '<figure class="recto"><video muted playsinline preload="none"></video></figure>';
+      const both = (make) => make("en") + make("tr");
+      const switches =
+        '<span><button data-lang lang="en" aria-label="Türkçe">TR</button><button data-lang lang="tr" aria-label="English">EN</button>' +
+        '<button data-night class="to-night"><span lang="en">Night</span><span lang="tr">Gece</span></button><button data-night class="to-day"><span lang="en">Day</span><span lang="tr">Gündüz</span></button></span>';
+
+      const main = document.querySelector("main");
+      main.innerHTML =
+        scenes
+          .map(
+            (s, i) => `<section id="${s.id}"><div class="verso">
+  <div class="head"><span>${s.year}</span>${i === 0 ? switches : ""}</div>
+  ${both((l) => `<h2 lang="${l}">${lines(s[l][0])}</h2>`)}
+  <div class="foot">${both((l) => `<p lang="${l}">${s[l][1]}</p>`)}<span class="tool"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[s.icon]}</svg>${both((l) => `<span lang="${l}">${s[l][2]}</span>`)}</span></div>
+  </div>${film}</section>`,
+          )
+          .join("") +
+        `<section id="title"><div class="verso">
+  <div class="head"><span></span>${switches}</div>
+  <div class="entry"><div class="word"><span lang="en">rec′to<i>n.</i></span><span lang="tr">rec′to<i>i.</i></span></div>
+    <p lang="en">The right-hand page of an open book. From Latin <em>rectus</em>, right.</p>
+    <p lang="tr">Açık bir kitapta sağdaki sayfa. Latince <em>rectus</em>, doğru.</p></div>
+  <div class="foot"><p lang="en">Also a PDF editor. It runs in the browser; the file stays on the device.</p>
+    <p lang="tr">Bir de PDF düzenleyici. Tarayıcıda çalışır, dosya cihazda kalır.</p>
+    <a href="${APP}"><span lang="en">Open Recto</span><span lang="tr">Recto’yu aç</span></a></div>
+  </div>${film}</section>` +
+        [...scenes, 0].map((_, i) => `<i class="stop" style="top:${i * 100}svh"></i>`).join("");
+      if (CSS.supports("height: 100svh")) main.style.height = `${(scenes.length + 1) * 100}svh`;
+
+      const html = document.documentElement;
+      const asked = new URLSearchParams(location.search);
+      html.lang = asked.get("lang") ?? (navigator.language.startsWith("tr") ? "tr" : "en");
+      html.dataset.theme =
+        asked.get("theme") ??
+        (matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "day");
+      const still = matchMedia("(prefers-reduced-motion: reduce)");
+      const sections = [...document.querySelectorAll("section")];
+      let active = -1;
+
+      /* The films: beside the page, or inside it (the one-file build), then unpacked when wanted. */
+      const unpacked = new Map();
+      function source(id) {
+        const name = `${id}-${html.lang}-${html.dataset.theme === "night" ? "night" : "light"}`;
+        const packed = document.getElementById(`film-${name}`);
+        if (!packed) return `films/${name}.webm`;
+        if (!unpacked.has(name)) {
+          const bytes = Uint8Array.from(atob(packed.textContent.trim()), (c) => c.charCodeAt(0));
+          unpacked.set(name, URL.createObjectURL(new Blob([bytes], { type: "video/webm" })));
+        }
+        return unpacked.get(name);
+      }
+      function load(i) {
+        const section = sections[i];
+        if (!section) return;
+        const video = section.querySelector("video");
+        const src = source(section.id);
+        if (video.dataset.src === src) return;
+        video.dataset.src = src;
+        video.preload = "auto";
+        video.src = src;
+      }
+      function play(i) {
+        const section = sections[i];
+        const video = section.querySelector("video");
+        if (still.matches) {
+          section.classList.add("right");
+          const last = () => {
+            video.currentTime = Math.max(0, video.duration - 0.05);
+          };
+          if (video.readyState > 0) last();
+          else video.addEventListener("loadedmetadata", last, { once: true });
+          return;
+        }
+        section.classList.remove("right");
+        video.currentTime = 0;
+        void video.play().catch(() => section.classList.add("right"));
+      }
+      function arrive(i) {
+        if (i === active) return;
+        sections[active]?.querySelector("video").pause();
+        active = i;
+        load(i);
+        play(i);
+        load(i + 1);
+        // The one left behind goes back to its mistake, out of sight.
+        sections.forEach((section, k) => {
+          if (Math.abs(k - i) !== 1 || still.matches) return;
+          const video = section.querySelector("video");
+          setTimeout(() => {
+            if (k === active) return;
+            section.classList.remove("right");
+            if (video.readyState > 0) video.currentTime = 0;
+          }, 900);
+        });
+      }
+      sections.forEach((section, i) => {
+        const video = section.querySelector("video");
+        const end = scenes[i]?.end ?? 0;
+        const watch = () => {
+          if (i === active && video.duration && video.currentTime >= video.duration - end)
+            section.classList.add("right");
+          if (!video.paused) requestAnimationFrame(watch);
+        };
+        video.addEventListener("play", watch);
+        video.addEventListener("click", () => play(i));
+      });
+
+      const height = () => sections[0].offsetHeight;
+      const go = (i) =>
+        scrollTo({
+          top: Math.min(sections.length - 1, Math.max(0, i)) * height(),
+          behavior: still.matches ? "instant" : "smooth",
+        });
+      let aim = null;
+      const here = () => Math.round(scrollY / height());
+      addEventListener("scroll", () => arrive(here()), { passive: true });
+      addEventListener("scrollend", () => {
+        aim = null;
+      });
+      addEventListener("keydown", (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        const onControl = e.target instanceof Element && e.target.closest("a, button");
+        if (e.key === " " && onControl) return;
+        const step = {
+          ArrowDown: 1,
+          ArrowRight: 1,
+          PageDown: 1,
+          " ": e.shiftKey ? -1 : 1,
+          ArrowUp: -1,
+          ArrowLeft: -1,
+          PageUp: -1,
+        }[e.key];
+        const to =
+          e.key === "Home"
+            ? 0
+            : e.key === "End"
+              ? sections.length - 1
+              : step && (aim ?? here()) + step;
+        if (to === undefined) return;
+        e.preventDefault();
+        aim = Math.min(sections.length - 1, Math.max(0, to));
+        go(aim);
+      });
+      function change() {
+        load(active);
+        load(active + 1);
+        play(active);
+      }
+      main.addEventListener("click", (e) => {
+        const button = e.target.closest("button");
+        if (!button) return;
+        if ("lang" in button.dataset) html.lang = html.lang === "en" ? "tr" : "en";
+        else html.dataset.theme = html.dataset.theme === "night" ? "day" : "night";
+        change();
+      });
+      arrive(here());
+    </script>
+    <!--FILMS-->
+  </body>
+</html>

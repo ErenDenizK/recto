@@ -1,0 +1,219 @@
+/**
+ * What the brand scripts share: the built app served on one port, opened in Chromium with a
+ * drawn pointer. Nothing here changes the app; the pictures are of the app itself.
+ */
+import { type ChildProcess, spawn } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { type Browser, chromium, type Page } from '@playwright/test';
+
+import { chromiumLaunchOptions } from '../../tooling/playwright-chromium.ts';
+import { withPointer } from './hand.ts';
+
+export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+/** Where the pictures go: `BRAND_OUT`, else a folder git ignores. */
+export const OUT = process.env.BRAND_OUT ?? join(ROOT, 'test-results/brand');
+/** The built app to film. */
+const DIST = process.env.BRAND_DIST ?? 'dist';
+const PORT = Number(process.env.BRAND_PORT ?? 4401);
+export const URL_APP = `http://localhost:${PORT}/`;
+
+export type Locale = 'en' | 'tr';
+export type Theme = 'light' | 'night';
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export function out(...path: string[]): string {
+  const file = join(OUT, ...path);
+  mkdirSync(join(file, '..'), { recursive: true });
+  return file;
+}
+
+/** Serves `apps/recto/dist` (build it first, without `VITE_BASE_PATH`); stops with the script. */
+export async function serve(): Promise<() => void> {
+  const server: ChildProcess = spawn(
+    process.execPath,
+    [
+      join(ROOT, 'node_modules/vite/bin/vite.js'),
+      'preview',
+      '--port',
+      String(PORT),
+      '--strictPort',
+      '--outDir',
+      DIST,
+    ],
+    { cwd: join(ROOT, 'apps/recto'), stdio: 'ignore' },
+  );
+  const stop = () => server.kill();
+  process.on('exit', stop);
+  for (let i = 0; i < 100; i++) {
+    if (server.exitCode !== null) throw new Error(`port ${PORT} is taken, or dist is missing`);
+    if (
+      await fetch(URL_APP).then(
+        (r) => r.ok,
+        () => false,
+      )
+    )
+      return stop;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error('the preview server did not start');
+}
+
+export const launch = (): Promise<Browser> =>
+  chromium.launch({
+    ...chromiumLaunchOptions(),
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+  });
+
+export interface Look {
+  locale: Locale;
+  theme: Theme;
+  width?: number;
+  height?: number;
+  scale?: number;
+  /** How many times slower than life the page runs; the clips are retimed by it. */
+  slow?: number;
+  /** Draws the pointer, which a picture of a page leaves out. */
+  pointer?: boolean;
+}
+
+/** A fresh page on the opening screen, its sky drawn and its fonts in. */
+export async function openApp(browser: Browser, look: Look): Promise<Page> {
+  const context = await browser.newContext({
+    viewport: { width: look.width ?? 1440, height: look.height ?? 900 },
+    deviceScaleFactor: look.scale ?? 2,
+    locale: look.locale === 'tr' ? 'tr-TR' : 'en-US',
+    timezoneId: 'Europe/Istanbul',
+    colorScheme: look.theme === 'night' ? 'dark' : 'light',
+  });
+  const page = await context.newPage();
+  page.on('dialog', (dialog) => void dialog.accept());
+  if (look.pointer) await withPointer(page);
+  if (look.slow && look.slow !== 1) await slowDown(page, look.slow);
+  await page.goto(URL_APP);
+  await page
+    .getByRole('button', { name: look.locale === 'tr' ? 'Örnek belgeyi aç' : 'Open the sample' })
+    .waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  await settled(page);
+  return page;
+}
+
+/**
+ * Runs the page's clocks `factor` times slower than life: scripts, frames and timers here, CSS through the browser's playback rate.
+ */
+async function slowDown(page: Page, factor: number): Promise<void> {
+  await page.addInitScript((k) => {
+    const now = performance.now.bind(performance);
+    const date = Date.now.bind(Date);
+    const born = date();
+    performance.now = () => now() / k;
+    Date.now = () => born + (date() - born) / k;
+    const later = window.setTimeout.bind(window);
+    const frame = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (f) => frame(() => f(performance.now()));
+    window.setTimeout = ((f: TimerHandler, ms = 0, ...rest: unknown[]) =>
+      later(f, ms * k, ...rest)) as typeof window.setTimeout;
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- called on the event below
+    const stamp = Object.getOwnPropertyDescriptor(Event.prototype, 'timeStamp')?.get;
+    Object.defineProperty(Event.prototype, 'timeStamp', {
+      get(this: Event) {
+        return (stamp?.call(this) as number) / k;
+      },
+    });
+  }, factor);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Animation.enable');
+  await cdp.send('Animation.setPlaybackRate', { playbackRate: 1 / factor });
+}
+
+/** Waits until the stage's glass and pieces hold still. */
+export const settled = (page: Page) =>
+  page.waitForFunction(() => {
+    const stage = document.querySelector<HTMLElement & { inspect?: { settled(): boolean } }>(
+      '[data-stage="app"]',
+    );
+    return (
+      stage?.inspect?.settled() === true &&
+      document.querySelector('[data-flight] > *, [data-leaving]') === null &&
+      document.querySelector('[data-ground] > canvas:not([hidden])') !== null
+    );
+  });
+
+export const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export async function openSample(page: Page, locale: Locale): Promise<void> {
+  await page
+    .getByRole('button', { name: locale === 'tr' ? 'Örnek belgeyi aç' : 'Open the sample' })
+    .click();
+  await page
+    .locator('[data-page-index="0"] canvas[data-layer="page"][data-state="rendered"]')
+    .waitFor({ timeout: 30_000 });
+  await settled(page);
+}
+
+export const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+export const tool = (page: Page, id: string) =>
+  page.locator(`[data-piece="rail"] [data-tool="${id}"]`);
+export const MODES = {
+  en: { edit: 'Edit', pages: 'Pages', read: 'Read' },
+  tr: { edit: 'Düzenleme', pages: 'Sayfalar', read: 'Okuma' },
+} as const;
+
+/** A place on a page: its index, then points from its top left. */
+export type Place = readonly [index: number, x: number, y: number];
+const PAGE = 595.28;
+const sheet = (page: Page, index: number) => page.locator(`[data-page-index="${index}"]`);
+
+/** `place` in window px. */
+export async function onPage(page: Page, [index, x, y]: Place): Promise<Point> {
+  const box = await sheet(page, index).boundingBox();
+  if (!box) throw new Error(`page ${index} is not shown`);
+  const k = box.width / PAGE;
+  return { x: box.x + x * k, y: box.y + y * k };
+}
+
+/** Zooms in by `notches` of the wheel and scrolls until `place` stands at `at`, drawn sharp. */
+export async function frame(page: Page, place: Place, at: Point, notches: number): Promise<void> {
+  const [index, x, y] = place;
+  // The middle of the window, clear of the pieces, takes the wheel.
+  await page.mouse.move(450, 450);
+  await page.keyboard.down('Control');
+  for (let left = notches; left > 0; left--) {
+    await page.mouse.wheel(0, -100);
+    await pause(250);
+  }
+  await page.keyboard.up('Control');
+  await pause(1500);
+  // Pages far from the window are not in the document yet.
+  for (let i = 0; i < 60 && (await sheet(page, index).count()) === 0; i++) {
+    await page.locator('[data-reader-viewport]').evaluate((view) => view.scrollBy(0, 500));
+    await pause(150);
+  }
+  // Until it holds still there: a zoom that lands late scrolls once more.
+  for (let held = 0; held < 3; ) {
+    const off = await sheet(page, index).evaluate(
+      (el, { x, y, at, width }) => {
+        const box = el.getBoundingClientRect();
+        const view = el.closest('[data-reader-viewport]');
+        const k = box.width / width;
+        const from = [view?.scrollLeft ?? 0, view?.scrollTop ?? 0] as const;
+        view?.scrollBy(box.left + x * k - at.x, box.top + y * k - at.y);
+        // What it moved by: nothing, too, where the paper ends.
+        return Math.hypot((view?.scrollLeft ?? 0) - from[0], (view?.scrollTop ?? 0) - from[1]);
+      },
+      { x, y, at, width: PAGE },
+    );
+    held = off < 1 ? held + 1 : 0;
+    await pause(1500);
+  }
+  await page
+    .locator(`[data-page-index="${index}"] canvas[data-layer="page"][data-state="rendered"]`)
+    .waitFor({ timeout: 30_000 });
+  await settled(page);
+}
