@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 
 import { annotationStore, DEFAULT_STYLES } from '../annotations/annotation-store';
 import { OCR_PACK_STORAGE } from '../engine/worker-hosts';
+import { COVERS_DB_NAME } from '../files/covers';
 import { RECENTS_DB_NAME, recentsStore, recordRecent, setRecentsBackend } from '../files/recents';
 import { STORAGE_PREFIX } from '../index';
 import { createEraserStore } from '../ink/eraser';
@@ -160,7 +161,7 @@ it('leaves nothing with the prefix on the device, in storage or in the stores he
   const before = await device(ours);
   expect(before.local).toHaveLength(7);
   expect(Object.keys(before.databases).sort()).toEqual(
-    [RECENTS_DB_NAME, SAVED_SIGNATURES_DB, SESSION_DB_NAME].sort(),
+    [COVERS_DB_NAME, RECENTS_DB_NAME, SAVED_SIGNATURES_DB, SESSION_DB_NAME].sort(),
   );
   for (const [name, count] of Object.entries(before.databases)) {
     expect({ name, stored: count > 0 }).toEqual({ name, stored: true });

@@ -7,10 +7,28 @@
  * Ported from the old app's `rememberOpened` (`commands/app-commands.ts`); the document's save
  * handle (`rememberDocumentHandle`) belongs to the save lane, which reads `fileHandleOf`.
  */
+import type { DocumentId } from '@pdf-editor/document-model';
+
 import { type OpenFilesReport, workspaceStore } from '../workspace/workspace-store';
 import { fileHandleOf } from './open-files';
-import { recordRecent } from './recents';
+import { type RecentEntry, recentsStore, recordRecent } from './recents';
 import { isSampleFile } from './sample';
+
+/** The Recents entry each open document was recorded as, for its cover. */
+const entryOf = new Map<DocumentId, string>();
+
+/**
+ * The Recents entry of an open document: the one recorded as it was opened, or, for a document
+ * the session brought back, the newest with its file's name. Undefined for the sample and once
+ * the entry has gone.
+ */
+export function recentOf(id: DocumentId, fileName: string): RecentEntry | undefined {
+  const { entries } = recentsStore.getState();
+  const recorded = entryOf.get(id);
+  return recorded === undefined
+    ? entries.find((entry) => entry.name === fileName)
+    : entries.find((entry) => entry.id === recorded);
+}
 
 export async function openDocuments(
   files: readonly File[],
@@ -36,6 +54,8 @@ export async function openDocuments(
         ...(pages === undefined ? {} : { pages }),
         ...(handle === undefined ? {} : { handle }),
         ...(options.replaces === undefined ? {} : { replaces: options.replaces }),
+      }).then((entry) => {
+        if (entry !== null) entryOf.set(documentId, entry.id);
       }),
     );
   }

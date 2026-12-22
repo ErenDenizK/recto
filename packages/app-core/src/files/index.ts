@@ -1,6 +1,7 @@
 // The public surface of file intake: picking and dropping PDFs, Recents and the sample.
 export { type FileHandleLike, filterPdfFiles, isPdfFile, type NamedFile } from './file-filters';
-export { openDocuments } from './open-documents';
+export { type Cover, coversStore, type CoversState, loadCovers, putCover } from './covers';
+export { openDocuments, recentOf } from './open-documents';
 export {
   dragHasFiles,
   fileHandleOf,

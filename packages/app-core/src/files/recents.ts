@@ -4,7 +4,8 @@
  * Stored in IndexedDB, database `recto2:recents:v1` (`STORAGE_PREFIX`: the old app's
  * `pdf-editor:recents:v1` lives on the same origin), one record per entry
  * `{ id, name, size, pages?, openedAt, handleStored? }`, at most `RECENTS_LIMIT` (the oldest go
- * first). No file bytes and no thumbnails are stored here. The browser's `FileSystemFileHandle`
+ * first). No file bytes are stored; an entry's cover is `covers.ts`'s and goes with the entry
+ * (DSN-133). The browser's `FileSystemFileHandle`
  * is kept only when the browser handed one out (Chromium's `showOpenFilePicker` and a drop's
  * `getAsFileSystemHandle()`); elsewhere an entry is a name and the file is chosen again in the
  * file dialog.
@@ -30,6 +31,7 @@
 import { createStore } from 'zustand/vanilla';
 
 import { STORAGE_PREFIX } from '../index';
+import { clearCovers, dropCovers, pruneCovers } from './covers';
 
 export const RECENTS_DB_NAME = `${STORAGE_PREFIX}recents:v1`;
 const RECENTS_DB_VERSION = 1;
@@ -470,6 +472,7 @@ export function loadRecents(): Promise<void> {
         for (const id of stale) await target.remove(id);
       });
     }
+    void pruneCovers(merged.map((entry) => entry.id));
     await probeAccess(merged);
   })();
   return loading;
@@ -527,6 +530,7 @@ export async function recordRecent(input: RecordRecentInput): Promise<RecentEntr
     }
     for (const id of removed) await target.remove(id);
   });
+  await dropCovers(removed);
   return entry;
 }
 
@@ -538,6 +542,7 @@ export async function removeRecent(id: string): Promise<void> {
     entries: state.entries.filter((entry) => entry.id !== id),
     access: withoutKeys(state.access, [id]),
   });
+  void dropCovers([id]);
   await enqueue(async (target) => {
     await target.remove(id);
     // After a switch to memory the stored copy still holds it: try there too.
@@ -556,6 +561,10 @@ export async function removeRecent(id: string): Promise<void> {
 export async function clearRecents(): Promise<boolean> {
   clears += 1;
   recentsStore.setState({ entries: [], access: {}, clearFailed: false });
+  const covers = clearCovers().then(
+    () => true,
+    () => false,
+  );
   let cleared = false;
   await enqueue(async (target) => {
     await target.clear();
@@ -575,6 +584,8 @@ export async function clearRecents(): Promise<boolean> {
     abandoned = undefined;
     fallbackToMemory = true;
   });
+  // Without IndexedDB nothing of either was stored; a clear that failed is said for both.
+  if (!(await covers) && typeof indexedDB !== 'undefined') cleared = false;
   if (!cleared) recentsStore.setState({ clearFailed: true });
   return cleared;
 }

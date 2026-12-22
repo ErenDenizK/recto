@@ -20,6 +20,19 @@ worked in packages, in this order, each with the live address and a few things t
 6. A research report: what people need of such an app, where the engine is weak. It adds nothing
    to the scope.
 
+What he added on 2026-12-22:
+
+- **Into the pages mode:** every page comes from its own real place, in order, maybe one by one;
+  none waits ready in the grid. Four ways are built on the lane `restart/w2-deck` for his choice.
+- **Phones:** the whole design system is reviewed and adapted to how a phone is used, not ported.
+- **Brand:** showcases, a stage show, and images and short clips for the README page. They need
+  the sample document first.
+- **The sample document:** every part of it thought out for the new concept and features, really
+  editable, never tiring.
+- **Scope:** modern, minimal, light, local, no stutter; the basic needs and a few hard features
+  with a great interface, grouped so that they stay easy. Too many features swell the app. Work
+  that may fall outside this vision is built so that it can be switched off.
+
 ## The night of 2026-12-18
 
 The owner asked for a night of work on feel: motion, transitions and how the controls answer.
