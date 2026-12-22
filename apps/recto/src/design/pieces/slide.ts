@@ -1,20 +1,17 @@
 /**
- * Sliding the selection (DSN-140): a piece's fill, its puck, is picked up and carried along the
- * piece to another choice. The one mechanism for every piece that has a puck (the mode pill, the
- * tool rail, the rows of the tools' pills); no piece and no tool has code of its own for it.
+ * The selection's drop (DSN-143, sliding it DSN-140): a piece's fill, its puck, opens into a drop of
+ * clear glass while it is pressed, held or on its way to another choice, and lands flat again. The
+ * one mechanism for every piece that has a puck (the mode pill, the tool rail, the rows of the
+ * tools' pills); no piece and no tool has code of its own for it.
  *
  * Why it is as it is:
+ * - **Only the puck swells.** The piece under it does not move or bend. The drop is larger than the
+ *   piece is thick, so it stands past both its sides, and what it covers is bent through it
+ *   (`glass/lens.ts`); what an icon looks like changes exactly at the drop's edge.
  * - **It is held, so it does not lag.** The puck is where the finger is, not on a spring towards
- *   it; only what lay between them at the pick-up (a press on another choice, the few px of the
- *   slop) closes on a fast spring (`CATCH`), so nothing jumps.
- * - **It is a drop of the glass.** In the hand it fills the piece's thickness, stretches a little
- *   with its speed and takes the rim light; the piece's glass swells
- *   round it by as much (`swellOf`), so the padding round the puck stays the piece's own and past
- *   an end, where it resists, the glass comes along and the puck never leaves its body.
- * - **An icon turns only where it is covered.** The puck then lies over the controls and carries a
- *   copy of the row in the selection's ink, moved against the puck so that it stands still: the
- *   edge between the two inks is the puck's own edge. At rest the copy is gone and the control has
- *   that ink itself.
+ *   it; only the few px of the slop close on a fast spring (`CATCH`), so nothing jumps.
+ * - **A press on another choice, held or moved, opens the drop there**, and the fill it leaves fades.
+ *   A tap sends it travelling there, as every other change of the selection does.
  * - **Letting go is the choice.** The puck falls into the nearest choice with the speed it had, and
  *   that control is clicked, once, so every piece's own `onClick` stays the one way to choose, one
  *   slide is one step of undo, and a document is not restyled by each ink passed on the way.
@@ -23,14 +20,15 @@
  *   or redo. One fill has all of its piece's choices, across the dividers; where a piece has
  *   several, each has those between its two dividers.
  *
- * Nothing here renders React: a move writes two transforms. Under reduced motion the puck follows
- * the finger and lands at once, with no swelling and no spring.
+ * Nothing here renders React. On a solid piece the drop is the flat fill, a little larger in the
+ * hand; under reduced motion it follows the finger and lands at once, as large as it is.
  */
 import { clamp, reducedMotion, rubberBand, velocityTracker } from '@pdf-editor/app-core/motion';
 
-import { fromOmega, type Shape, Spring, SPRINGS } from '../../glass';
+import { fromOmega, LENS_FINE, type LensDrop, type LensRow, Spring, SPRINGS } from '../../glass';
 import { PAD } from '../system';
 import styles from './pieces.module.css';
+import { rowOf } from './row';
 
 const PRESS = fromOmega(SPRINGS.press);
 const FALL = fromOmega(SPRINGS.slide);
@@ -51,10 +49,18 @@ const FALL_SPEED = 420;
 const STRETCH = 0.14;
 const STRETCH_AT = 1600;
 /**
- * The swell's softness (a smooth minimum's): with a circle `PAD` thinner than the body it lifts the
- * body's side by about `PAD`, its foot running out gently along the side.
+ * How much larger the clear drop is than the fill, along the piece and across it, after Liquid
+ * Glass UI's lens (0.12 and 0.35). Ours is round at rest, and a round drop reads as a ball on the
+ * pill, so it lengthens into the pill's own shape.
  */
-const SOFTNESS = 26;
+const ALONG = 0.7;
+const ACROSS = 0.4;
+/** The same for a flat one, both ways. */
+const FLAT = 0.1;
+/** Travelling, it is clear until it is this near its place, × its size (the reference's 6 %, MIT). */
+const NEAR = 0.06;
+/** A press on another choice is held this long before the drop opens there, ms (the reference's, MIT). */
+const HOLD = 100;
 
 /** A selection's fill as its piece moves it. */
 export interface Puck {
@@ -81,15 +87,12 @@ export interface Grip {
 
 const CHOICE = '[data-control][aria-pressed]:not([data-disabled], [data-switch])';
 
-/** What a press at `a` (px along the piece `el`) can pick up, if anything. */
-export function gripAt(
+/** The choices of each of the piece's fills: one has the whole row, several a stretch each. */
+function choicesOf(
   el: HTMLElement,
   pucks: readonly Puck[],
-  nodes: readonly (HTMLElement | null)[],
   vertical: boolean,
-  a: number,
-): Grip | null {
-  // The row, in stretches between its dividers.
+): readonly Choice[][] {
   const stretches: Choice[][] = [[]];
   for (const child of el.children) {
     if (!(child instanceof HTMLElement)) continue;
@@ -100,17 +103,43 @@ export function gripAt(
     }
   }
   const rows = pucks.length === 1 ? [stretches.flat()] : stretches;
+  return pucks.map((puck) => rows.find((row) => row.some((c) => c.at === puck.home)) ?? []);
+}
+
+/** What a press at `a` (px along the piece `el`) can pick up, if anything. */
+export function gripAt(
+  el: HTMLElement,
+  pucks: readonly Puck[],
+  nodes: readonly (HTMLElement | null)[],
+  vertical: boolean,
+  a: number,
+): Grip | null {
+  const rows = choicesOf(el, pucks, vertical);
   for (const [i, puck] of pucks.entries()) {
     const node = nodes[i];
-    const choices = rows.find((row) => row.some((c) => c.at === puck.home));
-    const [first, last] = [choices?.[0], choices?.at(-1)];
-    if (!puck.shown || !node || !choices || !first || !last || first === last) continue;
+    const choices = rows[i] ?? [];
+    const [first, last] = [choices[0], choices.at(-1)];
+    if (!puck.shown || !node || !first || !last || first === last) continue;
     const size = node.offsetWidth;
     if (a < first.at - PAD || a > last.at + size + PAD) continue;
     const off = a - (puck.at.x + size / 2);
     return { puck, node, choices, hold: Math.abs(off) <= size / 2 ? off : null };
   }
   return null;
+}
+
+/** The fill `puck` with its choices, to send it to where the selection is now. */
+export function gripOf(
+  el: HTMLElement,
+  pucks: readonly Puck[],
+  nodes: readonly (HTMLElement | null)[],
+  vertical: boolean,
+  puck: Puck,
+): Grip | null {
+  const i = pucks.indexOf(puck);
+  const node = nodes[i];
+  const choices = choicesOf(el, pucks, vertical)[i];
+  return node && choices && choices.length > 0 ? { puck, node, choices, hold: null } : null;
 }
 
 /** Attributes a copy of a control keeps: only those its look depends on. */
@@ -133,61 +162,89 @@ export function strip(copy: Element): void {
   }
 }
 
-/** A puck in the hand, and until it has come to rest where it was let go. */
-export class Slide {
-  readonly puck: Puck;
-  held = true;
+/** A puck in the hand or on its way, until it has come to rest. */
+export class Drop {
+  held = false;
+  private readonly puck: Puck;
   private readonly node: HTMLElement;
   private readonly choices: readonly Choice[];
   private readonly size: number;
-  private readonly lens = document.createElement('span');
-  private readonly gleam = document.createElement('span');
-  /** 0 at rest, 1 in the hand. */
+  /** It clears into glass; else it is the flat fill throughout. */
+  private readonly clears: boolean;
+  private readonly canvas = document.createElement('canvas');
+  private row: LensRow | null = null;
+  /** The fill it left behind to open elsewhere, fading. */
+  private left: HTMLElement | null = null;
+  /** 0 flat at rest, 1 open. */
   private readonly lift = new Spring(0, PRESS);
+  /** 0 to 1 as it opens under a press on another choice. */
+  private readonly grown = new Spring(1, PRESS);
   private readonly stretch = new Spring(0, PRESS);
   /** What is left between the puck and the finger. */
   private readonly away = new Spring(0, CATCH, 0.01);
-  private readonly hold: number;
-  /** How much it may swell and give: a solid piece does not swell with it, so there it keeps in. */
-  private readonly room: number;
+  /** The press's place on the puck, from its centre. */
+  private hold = 0;
   /** The finger, px along the piece; null until it has moved. */
   private finger: number | null = null;
   private last: number;
+  /** Let go or travelling, it has come near its place: it closes, whatever the spring does then. */
+  private landed = false;
 
   constructor(
     private readonly el: HTMLElement,
     private readonly vertical: boolean,
     grip: Grip,
-    /** The same puck, caught while it still fell: it goes on as large as it is. */
-    before: Slide | null,
   ) {
-    this.room = el.dataset.glassMode === 'solid' ? 0.25 : 1;
-    this.lift.jump(before?.lift.x ?? 0);
     this.puck = grip.puck;
     this.node = grip.node;
     this.choices = grip.choices;
-    this.hold = grip.hold ?? 0;
     this.size = grip.node.offsetWidth;
     this.last = this.puck.at.x;
-    this.puck.at.jump(this.puck.at.x);
-    // The row again, in the selection's ink, for the puck to show where it lies.
-    this.lens.className = styles.lens ?? '';
-    this.lens.toggleAttribute('data-vertical', vertical);
-    this.lens.inert = true;
-    this.lens.style.width = `${el.offsetWidth}px`;
-    this.lens.style.height = `${el.offsetHeight}px`;
-    for (const child of el.children) {
-      if (child.matches('[data-puck]')) continue;
-      const copy = child.cloneNode(true) as Element;
-      strip(copy);
-      if (copy.hasAttribute('aria-pressed')) copy.setAttribute('aria-pressed', 'true');
-      this.lens.append(copy);
-    }
-    this.gleam.className = styles.gleam ?? '';
-    this.node.replaceChildren(this.lens, this.gleam);
+    this.clears = el.dataset.glassMode !== 'solid' && !reducedMotion();
+    this.canvas.className = styles.drop ?? '';
+    this.canvas.setAttribute('aria-hidden', 'true');
+    el.append(this.canvas);
     this.node.dataset.slid = '';
     for (const { control } of this.choices) control.dataset.passed = '';
-    if (!reducedMotion()) this.lift.to(this.room);
+  }
+
+  /** The piece was rendered again: its controls may look otherwise. */
+  changed(): void {
+    this.row = null;
+  }
+
+  /** Into the hand: held where the press has it, or, on another choice, opening under the finger. */
+  take(grip: Grip, finger: number, resting: boolean): void {
+    this.held = true;
+    this.landed = false;
+    this.finger = null;
+    this.hold = grip.hold ?? 0;
+    if (resting && grip.hold === null) {
+      this.leaveFill();
+      this.puck.at.jump(this.under(finger));
+      this.last = this.puck.at.x;
+      this.finger = finger;
+      this.away.jump(0);
+      if (!reducedMotion()) {
+        this.grown.jump(0);
+        this.grown.to(1);
+        this.lift.jump(1);
+      }
+    } else this.puck.at.jump(this.puck.at.x);
+    if (!reducedMotion()) this.lift.to(1);
+  }
+
+  /** The fill stays where the selection is, and fades: nothing is chosen yet. */
+  private leaveFill(): void {
+    const left = this.node.cloneNode(false) as HTMLElement;
+    strip(left);
+    left.removeAttribute('data-slid');
+    left.removeAttribute('data-puck');
+    left.classList.add(styles.left ?? '');
+    left.addEventListener('animationend', () => left.remove());
+    this.node.before(left);
+    this.left = left;
+    for (const { control } of this.choices) control.dataset.passed = 'fade';
   }
 
   /** The puck's place for the finger: under it, resisting past the first and the last choice. */
@@ -195,7 +252,7 @@ export class Slide {
     const a = finger - this.hold - this.size / 2;
     const [lo, hi] = [this.choices[0]?.at ?? a, this.choices.at(-1)?.at ?? a];
     const inside = clamp(a, lo, hi);
-    return inside + rubberBand(a - inside, GIVE * this.room);
+    return inside + rubberBand(a - inside, GIVE);
   }
 
   /** The finger is at `a`, px along the piece. */
@@ -212,7 +269,7 @@ export class Slide {
    * control, or null when it is the one already chosen.
    */
   drop(speed: number): HTMLElement | null {
-    const at = this.under(this.finger ?? this.last);
+    const at = this.finger === null ? this.puck.at.x : this.under(this.finger);
     const lead = clamp(speed * AHEAD, -this.size / 2, this.size / 2);
     const goal = reducedMotion() ? at : at + lead;
     const near = this.choices.reduce((a, b) =>
@@ -229,62 +286,90 @@ export class Slide {
 
   private fall(to: number, speed: number): void {
     this.held = false;
+    this.landed = false;
     this.puck.at.v = clamp(speed, -FALL_SPEED, FALL_SPEED);
     this.puck.at.to(to, FALL);
-    this.lift.to(0);
+  }
+
+  /** The selection is elsewhere now: let go, it travels there. */
+  travel(): void {
+    if (this.held || this.puck.at.target === this.puck.home) return;
+    this.landed = false;
+    this.puck.at.to(this.puck.home, FALL);
   }
 
   /** Advances `dt` seconds; returns whether it goes on: held and moving, or not yet at rest. */
-  step(dt: number): boolean {
+  step(dt: number, finger: number | null): boolean {
     const { at, home } = this.puck;
-    let moving = this.lift.step(dt);
+    let moving = false;
     if (this.held) {
+      // Read again each frame: the piece under the finger may move.
+      if (finger !== null) this.follow(finger);
       if (this.away.step(dt)) moving = true;
       if (this.finger !== null) at.jump(this.under(this.finger) + this.away.x);
     } else {
       if (at.step(dt)) moving = true;
       // The choice was not taken (a tool that would not start): the puck shows what is chosen.
       else if (at.target !== home) {
-        at.to(home, FALL);
+        this.travel();
         moving = true;
       }
+      if (Math.abs(at.x - at.target) <= this.size * NEAR) this.landed = true;
+      const open = this.clears && !this.landed ? 1 : 0;
+      if (this.lift.target !== open) this.lift.to(open);
     }
+    if (this.lift.step(dt)) moving = true;
+    if (this.grown.step(dt)) moving = true;
     const speed = (at.x - this.last) / Math.max(dt, 1e-3);
     this.last = at.x;
     if (!reducedMotion()) this.stretch.to(STRETCH * Math.min(1, Math.abs(speed) / STRETCH_AT));
     return this.stretch.step(dt) || moving || speed !== 0;
   }
 
-  /** Writes the puck and, against it, the row it shows. */
-  paint(): void {
-    const { size, vertical } = this;
-    const a = this.puck.at.x;
-    const grow = 1 + ((2 * PAD) / size) * this.lift.x;
-    const long = grow * (1 + this.stretch.x);
-    const wide = grow / (1 + this.stretch.x);
-    const [x, y] = vertical ? [PAD, a] : [a, PAD];
-    const [sx, sy] = vertical ? [wide, long] : [long, wide];
-    const n = (v: number) => v.toFixed(4);
-    const px = (v: number) => `${v.toFixed(2)}px`;
-    this.node.style.transform = `translate(${px(x)}, ${px(y)}) scale(${n(sx)}, ${n(sy)})`;
-    const c = size / 2;
-    this.lens.style.transform = `translate(${c}px, ${c}px) scale(${n(1 / sx)}, ${n(1 / sy)}) translate(${px(-x - c)}, ${px(-y - c)})`;
-    this.gleam.style.opacity = clamp(this.lift.x, 0, 1).toFixed(3);
+  /** Its half size now, along the piece and across it. */
+  private half(): [number, number] {
+    const [a, b] = this.clears ? [ALONG, ACROSS] : [FLAT, FLAT];
+    const long = 1 + this.stretch.x;
+    const r = this.size / 2;
+    return [r * (1 + a * this.lift.x) * long, (r * (1 + b * this.lift.x)) / long];
   }
 
-  /**
-   * The swell of the piece's glass round the puck: a circle in the body `now`, about the puck's
-   * centre `[cx, cy]`, and the softness it melts into the body with.
-   */
-  swellOf(now: Shape, [cx, cy]: [number, number]): Shape & { k: number } {
-    const r = Math.min(now.hw, now.hh) - PAD;
-    return { cx, cy, hw: r, hh: r, r, k: SOFTNESS * Math.max(this.lift.x, 0) };
+  /** Lays the puck's own element, which shows nothing now, where the drop is. */
+  paint(): void {
+    const [along, across] = this.half();
+    const [a, b, c] = [this.puck.at.x, 2 * this.grown.x * along, 2 * this.grown.x * across];
+    const [x, y, w, h] = this.vertical ? [PAD, a, c, b] : [a, PAD, b, c];
+    const n = (v: number) => v.toFixed(4);
+    this.node.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) scale(${n(w / this.size)}, ${n(h / this.size)})`;
+  }
+
+  /** The drop as the stage draws it, its piece's corner at `origin`, `k` device px per CSS px. */
+  part(origin: readonly [number, number], k: number): LensDrop {
+    const css = getComputedStyle(this.el);
+    const token = (name: string) => css.getPropertyValue(name).trim();
+    const scale = k * LENS_FINE;
+    if (this.row?.scale !== scale)
+      this.row = rowOf(this.el, scale, token('--accent-ink'), token('--puck-ink'));
+    const r = this.size / 2;
+    const [along, across] = this.half();
+    const [x, y] = this.vertical ? [PAD, this.puck.at.x] : [this.puck.at.x, PAD];
+    const [hw, hh] = this.vertical ? [across, along] : [along, across];
+    return {
+      canvas: this.canvas,
+      origin,
+      row: this.row,
+      shape: { cx: origin[0] + x + r, cy: origin[1] + y + r, hw, hh, r: Math.min(hw, hh) },
+      clear: this.clears ? clamp(this.lift.x, 0, 1) : 0,
+      size: clamp(this.grown.x, 0, 1.15),
+      fill: token('--puck'),
+    };
   }
 
   /** The puck lies under the controls again, and the chosen one has the selection's ink itself. */
   end(): void {
     delete this.node.dataset.slid;
-    this.node.replaceChildren();
+    this.canvas.remove();
+    this.left?.remove();
     // The inks are taken as they are to be, not eased into: they were already shown.
     for (const { control } of this.choices) control.dataset.passed = 'done';
     this.el.getBoundingClientRect();
@@ -306,8 +391,8 @@ export function swallowClick(): void {
 export interface Sliding {
   /** What a press at a stage point can pick up. */
   grip(x: number, y: number): Grip | null;
-  /** The puck is in the hand; `follow` moves it. */
-  lift(grip: Grip): void;
+  /** The puck is in the hand of a finger at a stage point; `follow` moves it. */
+  lift(grip: Grip, x: number, y: number): void;
   follow(x: number, y: number): void;
   /** Lets it go: the control to choose, or null. */
   drop(vx: number, vy: number): HTMLElement | null;
@@ -338,11 +423,23 @@ export function listenForSlides(
     if (!grip) return;
     const speed = velocityTracker();
     speed.add(e.timeStamp, ...start);
-    // A press on the puck has it already: it answers before it is moved.
-    if (grip.hold !== null) piece.lift(grip);
+    let last = start;
+    let lifted = false;
+    let timer = 0;
+    const lift = () => {
+      clearTimeout(timer);
+      if (lifted) return;
+      lifted = true;
+      piece.lift(grip, ...last);
+      wake();
+    };
+    // A press on the puck has it already: it answers before it is moved. On another choice a
+    // quick press is a tap; held, the drop opens there.
+    if (grip.hold !== null) lift();
+    else timer = window.setTimeout(lift, HOLD);
 
     const letGo = () => {
-      if (grip.hold !== null || piece.taken) piece.cancel();
+      if (lifted) piece.cancel();
       stop?.();
       wake();
     };
@@ -353,13 +450,14 @@ export function listenForSlides(
         return;
       }
       const p = toStage(m.clientX, m.clientY);
+      last = p;
       speed.add(m.timeStamp, ...p);
       if (!piece.taken) {
         const [dx, dy] = [Math.abs(p[0] - start[0]), Math.abs(p[1] - start[1])];
         const [along, across] = vertical() ? [dy, dx] : [dx, dy];
         if (along < SLOP || along < across) return;
         piece.taken = true;
-        if (grip.hold === null) piece.lift(grip);
+        lift();
         try {
           // The controls passed over then see no pointer: no wash and no tooltip on the way.
           el.setPointerCapture(m.pointerId);
@@ -376,11 +474,17 @@ export function listenForSlides(
     };
     const up = (u: PointerEvent) => {
       if (u.pointerId !== e.pointerId) return;
-      if (u.type === 'pointercancel' || !piece.taken) {
+      if (u.type === 'pointercancel' || !lifted) {
         letGo();
         return;
       }
       stop?.();
+      if (!piece.taken) {
+        // Held and let go where it was: the click that follows is the choice.
+        piece.drop(0, 0);
+        wake();
+        return;
+      }
       const v = speed.velocity(u.timeStamp);
       const choice = piece.drop(v.x, v.y);
       wake();
@@ -407,6 +511,7 @@ export function listenForSlides(
       if (u.type === 'pointerup' && piece.taken) swallowClick();
     };
     stop = () => {
+      clearTimeout(timer);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
