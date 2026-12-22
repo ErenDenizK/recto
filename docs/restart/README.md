@@ -3,6 +3,31 @@
 Read this first. It holds the state of the December 2026 restart; the decisions log holds the
 full rows.
 
+## The owner's look of 2026-12-22, and the lanes it set
+
+He likes the whole ("looks really quite good") and allows several lanes at once. What he decided
+and asked, and where it stands:
+
+- **Into the pages mode: in place, together.** Not the deck, not one by one (it may tire); it must
+  hold with very many pages. Lane x2, DSN-132.
+- **Legibility:** the dark selection was hard to read, worst by day over the sky; some type too
+  small; the sky took contrast from the page. Done, DSN-138.
+- **The sample is refused:** cheap, careless, everything too large, simple drawings that look
+  pasted on. Wanted: a real A4 page, great creativity, every page working for its purpose, fun.
+  Lane x1, DSN-136.
+- **Home:** it must be reachable without closing the document, and stay ordered and minimal with
+  twenty files. Lane x3, DSN-137.
+- **Phone: a Pocket Edition,** its own interface and not a port. Today: crowded, everything runs
+  into everything, glass over glass, the wordmark now in glass and now not, transitions that
+  stutter. Analysis and a prototype first (lane x4, `pocket.md`), the build once the systems above
+  have settled.
+- **Brand** waits for the new sample.
+
+**A large file, measured 2026-12-22** (300 pages, 60 MB, desktop, no GPU): open 1.9 s, a far jump
+0.36 s at the median and 0.56 s at worst, save 2.9 s, longest stall 0.23 s. Memory of the whole
+browser: 324 MB at home, 756 open, 1430 at its peak in the pages mode, 1650 after a save, 1370 at
+rest. The time is good; the memory is what a phone will not give.
+
 ## The owner's look of 2026-12-21, and the packages it set
 
 He saw the live build and liked it: the motion, the glass turning, the search. His asks are
