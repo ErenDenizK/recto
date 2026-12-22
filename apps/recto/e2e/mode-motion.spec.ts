@@ -2,7 +2,8 @@
  * The modes' motion (DSN-119, DSN-132), against the built app, sampled frame by frame: the tool rail
  * slides in from beyond its edge and back out the way it came, the bottom band's pill rises with
  * it, and the glass is on each piece in every frame; reading to the pages mode carries every page
- * from its place in the column to its cell, and back, with no jump, turned back half way too;
+ * from its place in the column to its cell, and back, with no jump, turned back half way too; the
+ * pages above unroll from behind the page being read;
  * only pages in view fly, on a 500-page file too, where the frame times of the change are
  * measured; no scroll bar takes room or shows, while the wheel and the keys still scroll; under
  * reduced motion nothing travels.
@@ -827,6 +828,48 @@ test('turned back mid-flight, every page goes on from where it is', async ({ pag
   // And no page stands in its place in the grid before it has come there.
   expect(moved.length).toBeGreaterThan(1);
   expect(Math.min(...moved)).toBeGreaterThan(20);
+});
+
+test('from the last page, the pages above unroll from behind it', async ({ page }) => {
+  await start(page);
+  await drop(page, 'eleven.pdf', manyPages(11));
+  await still(page);
+  await viewport(page).evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect(viewport(page).locator('[data-page-index="10"] canvas')).toHaveAttribute(
+    'data-state',
+    'rendered',
+  );
+  await still(page);
+  // The flight is set to moments of its own clock, so the machine's speed says nothing.
+  const [first, soon] = await page.evaluate(async () => {
+    document.querySelector<HTMLElement>('button[aria-label="Pages"]')?.click();
+    const at = async (ms: number) => {
+      await new Promise(requestAnimationFrame);
+      for (const a of document.getAnimations()) {
+        a.pause();
+        a.currentTime = ms;
+      }
+      return [...document.querySelectorAll('[data-pages-grid] [data-page-index]')].map((el) => {
+        const { top, bottom, left, right } = el.getBoundingClientRect();
+        return { top, bottom, left, right };
+      });
+    };
+    return [await at(0), await at(210)];
+  });
+  const read = first.at(-1);
+  if (first.length !== 11 || !read) throw new Error('not every page is in the grid');
+  // At first none shows beside the page being read or under it.
+  for (const above of first.slice(0, -1)) {
+    expect(above.left).toBeGreaterThanOrEqual(read.left - 1);
+    expect(above.right).toBeLessThanOrEqual(read.right + 1);
+    expect(above.bottom).toBeLessThanOrEqual(read.bottom + 1);
+  }
+  // Soon its row, 8 to 11, stands fanned out with every head in view, the earlier the higher.
+  const heads = soon.slice(7).map(({ top }) => top);
+  expect(heads[0]).toBeGreaterThan(0);
+  expect(heads).toEqual([...heads].sort((a, b) => a - b));
 });
 
 test('a mode pressed again mid-flight leaves no copy and every page shown', async ({ page }) => {
