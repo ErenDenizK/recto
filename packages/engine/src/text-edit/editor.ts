@@ -92,7 +92,7 @@ import {
   missingInFace,
   substituteFace,
 } from './fonts';
-import { ParagraphWriter } from './paragraph-edit';
+import { ParagraphWriter, type Turns } from './paragraph-edit';
 import { rewriteLosesColour } from './colour-loss';
 import { fontIds, locatePage, objectTree, type ResolvedRun, resolveRun } from './locate';
 import { RawText } from './raw';
@@ -117,6 +117,13 @@ export type TextEditorHost = Pick<
 
 /** Codes measured in one pass of `measure` by `analyzeRun` (a failed pass loses only these). */
 const MEASURE_CHUNK = 32;
+
+/**
+ * The longest a key or a page render may wait for a turn of work nobody waits for (`inTurns`).
+ * Nine turns in ten took under 40 ms on ordinary pages, and the longest 58; the longest of a page
+ * of 18,000 objects about 150.
+ */
+const HEAVY_TURN_MS = 150;
 
 interface Resolved {
   readonly run: ResolvedRun;
@@ -311,11 +318,11 @@ export class HostedTextEditor implements PdfTextEditor {
     options: ParagraphEditOptions,
   ): Promise<ParagraphEditResult> {
     if (!options.commit) {
-      return this.read(
-        source,
-        async (access) => (await this.writer.dryRun(access, pageIndex, edit)).result,
-        options,
-      );
+      const dryRun = async (access: RawAccess, turns?: Turns) =>
+        (await this.writer.dryRun(access, pageIndex, edit, turns && { turns })).result;
+      return options.background
+        ? this.inTurns(source, dryRun, options)
+        : this.read(source, (access) => dryRun(access), options);
     }
     return this.host.withRawAccess(
       source,
@@ -334,7 +341,9 @@ export class HostedTextEditor implements PdfTextEditor {
     return this.read(
       source,
       async (access) => {
-        const { result, image, clip } = await this.writer.dryRun(access, pageIndex, edit, scale);
+        const { result, image, clip } = await this.writer.dryRun(access, pageIndex, edit, {
+          previewScale: scale,
+        });
         if (!image || !clip)
           throw textEditError('verification-failed', 'The preview was not rendered');
         const bitmap = await createImageBitmap(
@@ -343,6 +352,8 @@ export class HostedTextEditor implements PdfTextEditor {
         return { bitmap, width: image.width, height: image.height, clip, result };
       },
       options,
+      // The user has pressed a key and waits for the letter: ahead of the renders that wait.
+      options?.priority === 'normal' ? 'normal' : 'critical',
     );
   }
 
@@ -537,19 +548,73 @@ export class HostedTextEditor implements PdfTextEditor {
 
   /**
    * Runs read-only work on `source`: the source's lock shared (edits wait, adapter calls do
-   * not) and one raw task behind pending renders. The work must leave the document as it was
-   * (temporary object changes are dropped with the page before it returns).
+   * not) and one raw task, behind pending renders unless `priority` says otherwise. The work
+   * must leave the document as it was (temporary object changes are dropped with the page before
+   * it returns).
    */
   private read<R>(
     source: SourceId,
     fn: (access: RawAccess) => R | Promise<R>,
     options: EngineCallOptions | undefined,
+    priority: 'normal' | 'critical' = 'normal',
   ): Promise<R> {
     const signal = withSignal(options);
     return this.host.withEngineAccess(
       source,
-      () => this.host.withRawTask(source, fn, { ...signal, priority: 'normal' }),
+      () => this.host.withRawTask(source, fn, { ...signal, priority }),
       signal,
+    );
+  }
+
+  /**
+   * `read` for work nobody waits for, which works on a private copy: every part of it (`Turns`) is
+   * a raw task of its own, behind the renders and the previews that came meanwhile. The source's
+   * lock stays shared throughout, so its edits wait. Given up inside a turn, so that what it
+   * opened is closed in one.
+   */
+  private inTurns<R>(
+    source: SourceId,
+    fn: (access: RawAccess, turns: Turns) => Promise<R>,
+    options: EngineCallOptions,
+  ): Promise<R> {
+    const { signal } = options;
+    return this.host.withEngineAccess(
+      source,
+      async () => {
+        let release: () => void = () => undefined;
+        let began = 0;
+        const turn = (given?: { readonly signal?: AbortSignal }) =>
+          new Promise<RawAccess>((resolve, reject) => {
+            const hold = (access: RawAccess) =>
+              new Promise<void>((done) => {
+                release = done;
+                began = performance.now();
+                resolve(access);
+              });
+            this.host.withRawTask(source, hold, { ...given, priority: 'normal' }).catch(reject);
+          });
+        let heavy = false;
+        const pause = async () => {
+          if (performance.now() - began > HEAVY_TURN_MS) heavy = true;
+          release();
+          // What came meanwhile is a message: it is heard only once this one is over.
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          await turn();
+          signal?.throwIfAborted();
+        };
+        const access = await turn(withSignal(options));
+        try {
+          return await fn(access, {
+            pause,
+            get heavy() {
+              return heavy;
+            },
+          });
+        } finally {
+          release();
+        }
+      },
+      withSignal(options),
     );
   }
 

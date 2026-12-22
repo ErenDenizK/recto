@@ -12,8 +12,9 @@
  *   selection), relaid on every text change (`relayout`) with the caret lines for drawing.
  *   `paragraphCommitPlan` applies the overflow policy: text that would leave the page is never
  *   written, text that runs into the content below asks first (tighten when that fits, or
- *   overlap). The settled preview (`renderParagraphPreview`, a dry run) stays with the
- *   interface, which draws it.
+ *   overlap). The preview (`renderParagraphPreview`, a dry run) stays with the interface, which
+ *   draws it, and asks in the pause after typing whether the text can be written
+ *   (`checkParagraph`).
  */
 import type {
   LocatedRun,
@@ -327,4 +328,31 @@ export function paragraphCommitPlan(
   }
   const edit = paragraphDraft(session, layout);
   return edit ? { kind: 'commit', edit } : { kind: 'unchanged' };
+}
+
+/**
+ * Whether the paragraph as typed can be written: `off-page` as the plan says it, `refused` by the
+ * engine's whole check on a private copy of the page (no change made), which a preview leaves
+ * out. Asked while the user pauses, so that they hear it before they have written on; the commit
+ * checks again. `unchecked`: the page costs too much to compare while the user may type on, and
+ * only the commit can tell. Rejects only when `signal` gave it up.
+ */
+export async function checkParagraph(
+  pages: TextEditPages,
+  session: ParagraphSession,
+  signal: AbortSignal,
+): Promise<'writable' | 'off-page' | 'refused' | 'unchecked'> {
+  if (paragraphCommitPlan(session).kind === 'off-page') return 'off-page';
+  const draft = paragraphDraft(session);
+  if (!draft) return 'writable';
+  const { source, pageIndex } = draft.ref;
+  try {
+    const editor = await pages.engine.textEditor();
+    const options = { commit: false, background: true, signal };
+    const { verification } = await editor.applyParagraphEdit(source, pageIndex, draft, options);
+    return verification.changedPixelsOutside === undefined ? 'unchecked' : 'writable';
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return 'refused';
+  }
 }

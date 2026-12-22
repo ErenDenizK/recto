@@ -16,11 +16,17 @@
  *   geometry; the text itself is the engine's dry run of the edit (`renderParagraphPreview`),
  *   drawn over the paragraph as it arrives, so it is the document's own font, size and colour,
  *   exactly what will be written. One dry run is in flight at a time; the latest text wins.
+ *   The caret, the selection and the box are those of the text drawn, so they never run ahead
+ *   of the letters: all move in the frame that brings the new text.
  *   Escape and the focus leaving commit once the preview shows the text as typed (at most
  *   `SETTLE_MAX_MS` later), so a question the commit asks (the text runs into what is below)
  *   stands beside what was typed, never beside the page's old text or an older dry run (lane
  *   Q2: the first dry run of a paragraph took half a second, and the question came at once).
  *   Up, Down, Home and End move by the laid-out lines, not the field's.
+ *   A preview does not look at the rest of the page, so in the pause after typing the engine
+ *   checks once whether the text can be written, given up at the next key, and the piece says it
+ *   when not (`checkParagraph`): nobody writes on and hears it only on leaving. A page too heavy
+ *   for that is asked about once per editor, and then says it only on leaving.
  * - **Line editor.** A line outside paragraphs is typed in place in a field on paper; the
  *   engine checks the line a moment after typing stops (fallback face, refusal) and on leaving.
  * - **Leaving.** Escape, the focus leaving (a press outside), or Enter in a line commits
@@ -28,6 +34,7 @@
  */
 import { getEngineService } from '@pdf-editor/app-core/engine';
 import {
+  checkParagraph,
   checkRun,
   moveLineEdge,
   moveTo,
@@ -79,6 +86,7 @@ import {
   editStore,
   leaveRefused,
   noteCheck,
+  noteParagraphCheck,
   openAt,
   openParagraph,
   openRun,
@@ -96,6 +104,8 @@ type Rect = ParagraphBlock['box'];
 
 /** Pause after the last key before the engine checks a line (the old editor's 300 ms). */
 const CHECK_DELAY_MS = 300;
+/** Pause after the last key before the engine checks a paragraph against its whole page. */
+const PAGE_CHECK_DELAY_MS = 500;
 /**
  * A committed editor waits at most this long for the page to paint the change, and a commit at
  * most this long for the preview of the text as typed.
@@ -339,12 +349,23 @@ function ParagraphEditor({
   readonly toUser: ToUser;
 }) {
   const { session, settling, busy, source, index, pageIndex } = editor;
-  const { block, lines, state: model } = session;
+  const { block } = session;
   const field = useRef<HTMLTextAreaElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const composing = useRef(false);
   const dragging = useRef<number | null>(null);
-  const [clip, setClip] = useState<Rect | null>(null);
+  /** The text on the page: the session it is of, and where its preview lies (null: the page's). */
+  const [drawing, setDrawing] = useState<{
+    readonly session: ParagraphSession;
+    readonly clip: Rect | null;
+  }>({ session, clip: null });
+  // The caret or the selection moved in the text drawn: it moves at once, and from there it goes
+  // on when the next letter comes.
+  if (drawing.session !== session && drawing.session.laid === session.laid) {
+    setDrawing({ session, clip: drawing.clip });
+  }
+  const { clip } = drawing;
+  const { lines, state: model } = drawing.session;
   const view = useRef({ frame, dpr });
   useLayoutEffect(() => {
     view.current = { frame, dpr };
@@ -423,6 +444,8 @@ function ParagraphEditor({
       for (const done of [...all]) done();
     };
   }, []);
+  /** The practice key below, given up when a real one comes or the editor goes. */
+  const practice = useRef<AbortController | null>(null);
   const pump = async () => {
     if (running.current) return;
     running.current = true;
@@ -430,19 +453,22 @@ function ParagraphEditor({
       for (;;) {
         const open = editStore.getState().editor;
         if (open?.kind !== 'paragraph' || open.settling) break;
-        const laid = open.session.laid;
+        const next = open.session;
+        const { laid } = next;
         if (laid.edit === null) {
-          setClip(null);
+          setDrawing({ session: next, clip: null });
           drawn.current = laid;
           break;
         }
         if (drawn.current === laid) break;
-        const draft = paragraphDraft(open.session);
+        const draft = paragraphDraft(next);
         if (!draft) {
+          setDrawing(({ clip }) => ({ session: next, clip }));
           drawn.current = laid;
           break;
         }
         const { frame: f, dpr: ratio } = view.current;
+        practice.current?.abort();
         try {
           const preview = await getEngineService().renderParagraphPreview(
             source,
@@ -458,12 +484,13 @@ function ParagraphEditor({
             el.getContext('2d')?.drawImage(preview.bitmap, 0, 0);
             // Laid in the same frame: left to React's own, a frame showed it stretched to the
             // box of the text before it.
-            flushSync(() => setClip(preview.clip));
+            flushSync(() => setDrawing({ session: next, clip: preview.clip }));
           }
           preview.bitmap.close();
         } catch {
           // A refused dry run (a character no font has): the verdict says why; the last
-          // preview stays.
+          // preview stays, and the caret goes on.
+          setDrawing(({ clip }) => ({ session: next, clip }));
         }
         drawn.current = laid;
       }
@@ -475,6 +502,31 @@ function ParagraphEditor({
       }
     }
   };
+  // Opened: a key's dry run made once and dropped, so that the first key typed finds the engine
+  // and the layout ready rather than starting them (it took twice as long as the next). Nobody
+  // waits for it, so it goes behind the page renders that wait.
+  useEffect(() => {
+    const { frame: f, dpr: ratio } = view.current;
+    const [letter = ''] = Array.from(session.state.text.trimStart());
+    const typed = paragraphDraft(
+      updateParagraph(session, replaceRange(session.state, { start: 0, end: 0 }, letter)),
+    );
+    if (!typed) return;
+    const given = new AbortController();
+    practice.current = given;
+    void getEngineService()
+      .renderParagraphPreview(source, index, typed, f.scale * ratio, {
+        signal: given.signal,
+        priority: 'normal',
+      })
+      .then(
+        ({ bitmap }) => bitmap.close(),
+        () => undefined,
+      );
+    return () => given.abort();
+    // Once per editor, as it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const laid = session.laid;
   const scale = frame.scale * dpr;
   const drawnAt = useRef(scale);
@@ -498,9 +550,33 @@ function ParagraphEditor({
     void pump();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [look]);
+  // The pause after typing: whether the text as typed can be written, behind its preview. The
+  // next key, or leaving, gives it up.
+  const tooHeavy = useRef(false);
+  useEffect(() => {
+    if (laid.edit === null || settling || busy || tooHeavy.current) return;
+    const given = new AbortController();
+    const { signal } = given;
+    const check = async () => {
+      await ready();
+      if (signal.aborted) return;
+      const found = await checkParagraph(textPages(), session, signal);
+      if (found === 'unchecked') tooHeavy.current = true;
+      else if (found !== 'writable' && !signal.aborted) noteParagraphCheck(session, found);
+    };
+    const timer = window.setTimeout(() => {
+      check().catch(() => undefined);
+    }, PAGE_CHECK_DELAY_MS);
+    return () => {
+      window.clearTimeout(timer);
+      given.abort();
+    };
+    // Once per layout and style: the caret moving in the text changes nothing of it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [laid, look, settling, busy]);
 
   const offsetAt = (clientX: number, clientY: number) =>
-    offsetAtPoint(lines, toTextSpace(block, toUser(clientX, clientY)));
+    offsetAtPoint(session.lines, toTextSpace(block, toUser(clientX, clientY)));
 
   const onInput = () => {
     const el = field.current;
