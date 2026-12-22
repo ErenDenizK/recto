@@ -704,6 +704,32 @@ test.describe('on a tablet', () => {
       expect(handle?.height).toBe(44);
     }
   });
+
+  test('a finger moves a short line by its middle, its ends as they were', async ({ page }) => {
+    await open(page);
+    await useTool(page, 'shapes');
+    await kind(page, 'line');
+    const from = await onPage(page, 0.3, 0.3);
+    await draw(page, from, { x: from.x + 28, y: from.y + 28 });
+    await expectShapes(page, 1);
+    const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = (await shapes(page))[0]?.numbers ?? [];
+    await useTool(page, 'select');
+    await page.touchscreen.tap(from.x + 14, from.y + 14);
+    await expect(selection(page)).toHaveAttribute('data-sizing', 'ends', { timeout: 20_000 });
+    const cdp = await page.context().newCDPSession(page);
+    const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', by = 0) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: type === 'touchEnd' ? [] : [{ x: from.x + 14 + by, y: from.y + 14, id: 1 }],
+      });
+    await finger('touchStart');
+    for (let by = 10; by <= 60; by += 10) await finger('touchMove', by);
+    await finger('touchEnd');
+    await useTool(page, 'shapes');
+    await expect
+      .poll(async () => (await shapes(page))[0]?.numbers.map(Math.round), { timeout: 20_000 })
+      .toEqual([x1 + 60, y1, x2 + 60, y2].map(Math.round));
+  });
 });
 
 test('shapes come back after a reload and are standard annotations in the saved file', async ({
