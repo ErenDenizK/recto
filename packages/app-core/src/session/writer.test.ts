@@ -267,6 +267,36 @@ describe('SnapshotWriter', () => {
     expect(h.writer.pending).toBe(false);
   });
 
+  it('a leave takes the place of a write whose transaction would hold it back', async () => {
+    const statuses: (string | null)[] = [];
+    const h = harness(createHistory(open(['a.pdf']).ws, 'Open', 0), {
+      onStatus: (s) => statuses.push(s.writeFailed),
+    });
+    h.writer.noteChange('content');
+    await h.writer.flush();
+    turn(h);
+    const now = vi.spyOn(storage, 'commitNow');
+    // The leave comes with its transaction open, waiting for answers a page that goes never reads.
+    const run = storage.commit.bind(storage);
+    const commit = vi.spyOn(storage, 'commit').mockImplementationOnce(async (change) => {
+      const landed = run(change);
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+      h.writer.leave();
+      return landed;
+    });
+    const writing = h.writer.flush();
+    await vi.waitFor(() => expect(now).toHaveBeenCalled());
+    await expect(commit.mock.results[0]?.value).rejects.toMatchObject({ code: 'superseded' });
+    await expect(now.mock.results[0]?.value).resolves.toBeUndefined();
+    expect(await steps()).toBe(1);
+    // No failure to tell, and a page that stays has it written like any other.
+    await writing;
+    await h.writer.whenIdle();
+    expect(h.writer.pending).toBe(false);
+    expect(new Set(statuses)).toEqual(new Set([null]));
+    expect(await steps()).toBe(1);
+  });
+
   it('a document closed behind a running write is gone when the page is left', async () => {
     const { ws, docs } = open(['a.pdf']);
     const h = harness(createHistory(ws, 'Open', 0));

@@ -215,16 +215,16 @@ export class SnapshotWriter {
    * question covers it.
    *
    * With a write or a clear queued or running it writes what is new beside the queue (PF-39), as
-   * in the queue it would wait for an answer; the queue writes it once more, for a page that
-   * stays. The running write is older: where it opens its transaction only later, it leaves it to
-   * the one queued behind it (`write`). A write already running with nothing new since it began (PF-31's
-   * settle makes that common just after a change) has its own change opened at once as well,
-   * where it can be: the running one reads first and dies with the page. Both write the same
-   * records, so their order does not matter.
+   * in the queue it would wait for an answer; where nothing is new since the running write began
+   * (PF-31's settle makes that common just after a change), what that one writes. Either takes the
+   * place of the running write, which would hold it back and dies with the page (`commitNow`); the
+   * queue writes it once more, for a page that stays.
    */
   leave(): void {
     if (!this.dirty && this.inflight !== undefined) {
-      this.deps.storage.commitNow(this.inflight)?.catch(() => undefined);
+      const landing = this.deps.storage.commitNow(this.inflight);
+      landing?.catch(() => undefined);
+      if (landing !== undefined) this.dirty = true;
     }
     if (this.running > 0 && this.changes > Math.max(this.begun, this.left)) this.writeBeside();
     void this.flushWith(true);
@@ -452,10 +452,13 @@ export class SnapshotWriter {
       this.savedAt = this.now();
       this.writeFailed = null;
     } catch (error) {
-      console.warn('Keeping the documents on this device failed', error);
-      this.writeFailed = failureOf(error).code;
       this.unsaved ||= startedUnsaved;
       this.contentChanged ||= startedChanged;
+      const { code } = failureOf(error);
+      // A leave took its place, and queued a write behind this one.
+      if (code === 'superseded') return;
+      console.warn('Keeping the documents on this device failed', error);
+      this.writeFailed = code;
       // Tried again with the next change, or the next flush.
       this.dirty = true;
       this.begun = 0;
