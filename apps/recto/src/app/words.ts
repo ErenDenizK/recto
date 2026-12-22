@@ -16,11 +16,12 @@ export const BRAND_MAX = 2 * MENU_W;
 
 /**
  * The widest the brand block (wordmark, divider, name) may be at the top left: `BRAND_MAX`, and
- * never closer than 8 to the mode pill, as pieces sit 8 apart. A longer name is cut with an
+ * never closer than 8 to the piece beside it (`besideX`: the mode pill, or find where that has a
+ * row of its own), as pieces sit 8 apart. A longer name is cut with an
  * ellipsis there, plain or as a piece.
  */
-export function brandRoom(modeX: number): number {
-  return Math.min(BRAND_MAX, modeX - GAP_OUT - EDGE);
+export function brandRoom(besideX: number): number {
+  return Math.min(BRAND_MAX, besideX - GAP_OUT - EDGE);
 }
 
 /** "12 pages". */

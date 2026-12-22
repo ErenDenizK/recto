@@ -157,8 +157,20 @@ export interface Frame {
 }
 
 /**
+ * Under this width the top row cannot hold the mode pill beside find, more and Save (their widest,
+ * "Kaydedildi", at the touch size), and a piece over another takes its presses (DSN-135).
+ */
+export const ONE_ROW = 664;
+
+/** The top bar's rows: the mode pill takes one of its own in a narrow window. */
+export const barRows = (s: Sys): 1 | 2 => (s.W < ONE_ROW ? 2 : 1);
+
+/** Where the top bar's last row ends. */
+export const barEnd = (s: Sys): number => EDGE + barRows(s) * (s.T + GAP_OUT) - GAP_OUT;
+
+/**
  * The fixed pieces of the reading frame: the brand at the top left, the mode pill centred at the
- * top, the primary button at the top right with its cluster 8 to its left, and the page pill at
+ * top (on a second row in a narrow window, `barRows`), the primary button at the top right with its cluster 8 to its left, and the page pill at
  * the bottom right. `buttonW` and the item lists come from measured text.
  */
 export function frame(
@@ -176,7 +188,7 @@ export function frame(
   const buttonX = s.W - EDGE - parts.buttonW;
   return {
     brand: { x: EDGE, y: EDGE, w: 0, h: s.T },
-    mode: { x: snap((s.W - modeW) / 2), y: EDGE, w: modeW, h: s.T },
+    mode: { x: snap((s.W - modeW) / 2), y: barEnd(s) - s.T, w: modeW, h: s.T },
     button: { x: buttonX, y: EDGE, w: parts.buttonW, h: s.T },
     cluster: { x: buttonX - GAP_OUT - clusterW, y: EDGE, w: clusterW, h: s.T },
     pagePill: { x: s.W - EDGE - pillW, y: s.H - EDGE - s.T, w: pillW, h: s.T },

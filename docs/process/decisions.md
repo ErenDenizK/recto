@@ -115,6 +115,7 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PF-34](decisions/product.md) | A moving thing's renders: page without it, it alone, what lies over an image; one task, bytes unchanged | In force | 2026-12-12 |
 | [PF-35](decisions/product.md) | With software WebGL the glass shows each group on its own canvas, copying only those changed; on a GPU, one canvas | In force | 2026-12-18 |
 | [PF-36](decisions/product.md) | Several annotations left out of a render together, and drawn alone together, in one task | In force | 2026-12-22 |
+| [PF-37](decisions/product.md) | The new app starts the engine before the first open | In force | 2026-12-22 |
 
 ## Design
 
@@ -250,6 +251,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-129](decisions/design.md) | Glass and content move as one: menu scales open, edge pieces show glass with icons; strokes draw no glass | In force | 2026-12-19 |
 | [DSN-130](decisions/design.md) | The ground is a simulated sky, drawn once per size and theme in a worker; looks a and b in sky/looks.ts | In force; the look is for the owner to confirm | 2026-12-22 |
 | [DSN-134](decisions/design.md) | The sample is a sky notebook: five pages, one thing to try on each | In force | 2026-12-22 |
+| [DSN-135](decisions/design.md) | In a narrow window the mode pill has a row of its own | In force | 2026-12-22 |
 | [DSN-133](decisions/design.md) | The opening screen is sheets of paper: covers of recent files; a sheet grows into its document and back | In force | 2026-12-22 |
 | [DSN-131](decisions/design.md) | Eraser modes and sizes; select tool is a lasso; shapes grabbed by their line, sized by corners; 24 px paints | In force | 2026-12-22 |
 

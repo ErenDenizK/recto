@@ -13,7 +13,15 @@ import {
   userRectToCss,
 } from '@pdf-editor/app-core/viewer';
 
-import { type Dock, EDGE, GAP_OUT, type Rect as StageRect, type Sys, snap } from '../design';
+import {
+  barEnd,
+  type Dock,
+  EDGE,
+  GAP_OUT,
+  type Rect as StageRect,
+  type Sys,
+  snap,
+} from '../design';
 
 interface Point {
   readonly x: number;
@@ -193,7 +201,7 @@ export function piecePlace(
     anchor !== null &&
     anchor.y < place.y + place.h + GAP_OUT &&
     anchor.y + anchor.h > place.y - GAP_OUT;
-  return near ? { x: centred(0, s.W), y: EDGE + s.T + GAP_OUT, w: width, h } : place;
+  return near ? { x: centred(0, s.W), y: barEnd(s) + GAP_OUT, w: width, h } : place;
 }
 
 /**
@@ -214,7 +222,7 @@ export function besidePlace(
 ): StageRect {
   const h = s.T;
   const { rect: r, dock } = rail;
-  const top = EDGE + s.T + GAP_OUT;
+  const top = barEnd(s) + GAP_OUT;
   const bottom = (dock === 'bottom' ? Math.min(pill.y, r.y) : pill.y) - GAP_OUT;
   const left = dock === 'left' ? r.x + r.w + GAP_OUT : EDGE;
   const right = dock === 'right' ? r.x - GAP_OUT : s.W - EDGE;

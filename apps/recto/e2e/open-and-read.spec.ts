@@ -880,9 +880,9 @@ test('the name block becomes a piece by moving, never by a jump', async ({ page 
 test("the engine's own failure is not called a damaged file, and trying again works", async ({
   page,
 }) => {
-  await start(page);
-  // The engine cannot start: its module does not load.
+  // The engine cannot start: its module does not load, neither ahead of the open (PF-37) nor for it.
   await page.route('**/*.wasm', (route) => route.abort());
+  await start(page);
   await drop(page, 'Long report.pdf', fixture('many-pages.pdf'));
   const line = page.locator('[data-notice]');
   await expect(line).toHaveAttribute('data-notice', 'engine');

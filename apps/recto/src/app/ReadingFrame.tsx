@@ -35,6 +35,7 @@ import {
   capLength,
   ctls,
   DIV,
+  barRows,
   Divider,
   frame,
   IconButton,
@@ -72,6 +73,8 @@ import { brandRoom, nextPillZoom } from './words';
 const EditMode = lazy(() => import('../edit').then((edit) => ({ default: edit.EditMode })));
 
 const CLUSTER_ITEMS = ctls(2);
+/** The shortest capsule the document's name is shown in, CSS px. */
+const NAME_MIN = 72;
 /** The page pill and the pages mode's tools stand in one corner: one turns into the other. */
 const CORNER: Arrival = { passage: 'corner' };
 
@@ -247,9 +250,13 @@ export function ReadingFrame({
   // the name or as `brandRoom` leaves it.
   const wordCap = capLength(wordmarkWidth(m.wordmark()));
   const word: Item = { kind: 'cap', len: wordCap };
-  const nameRoom = brandRoom(f.mode.x) - runLength(s, [word, DIV, { kind: 'cap', len: 0 }]);
+  const nameRoom =
+    brandRoom(barRows(s) === 1 ? f.mode.x : f.cluster.x) -
+    runLength(s, [word, DIV, { kind: 'cap', len: 0 }]);
   const nameCap = Math.max(0, Math.min(capLength(textWidth(title)), nameRoom));
-  const brandItems: Item[] = [word, DIV, { kind: 'cap', len: nameCap }];
+  // A name with room for a letter or two says nothing: the wordmark stands alone then.
+  const named = nameCap >= NAME_MIN;
+  const brandItems: Item[] = named ? [word, DIV, { kind: 'cap', len: nameCap }] : [word];
   const brand = { ...f.brand, w: runLength(s, brandItems) };
   const beneath = usePageBeneath(brand);
   const cluster = find.open
@@ -266,12 +273,20 @@ export function ReadingFrame({
         >
           <span className={styles.wordmarkText}>{m.wordmark()}</span>
         </span>
-        <Divider />
-        <Tooltip label={title} side="bottom">
-          <h1 className={`${styles.title} ${styles.brandName}`} data-title="">
+        {named ? (
+          <>
+            <Divider />
+            <Tooltip label={title} side="bottom">
+              <h1 className={`${styles.title} ${styles.brandName}`} data-title="">
+                {title}
+              </h1>
+            </Tooltip>
+          </>
+        ) : (
+          <h1 className={styles.unseen} data-title="">
             {title}
           </h1>
-        </Tooltip>
+        )}
       </Piece>
 
       <ModePill

@@ -69,6 +69,7 @@ import {
 import { type ReactNode, use, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import {
+  barEnd,
   EDGE,
   fontsReady,
   IconFile,
@@ -464,7 +465,7 @@ export function Shell() {
   }, []);
 
   /** The frame's pieces float 16 from the edges, T thick: the pages keep that room at both ends. */
-  const insetY = 2 * EDGE + s.T;
+  const insetY = barEnd(s) + EDGE;
   const held = pending === undefined ? covers : { ...listedCovers, ...covers };
   const card = openingShelf(s, pending === undefined ? recents : listed, held).rect;
   const action =
