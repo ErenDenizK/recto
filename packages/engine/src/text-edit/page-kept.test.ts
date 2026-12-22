@@ -10,7 +10,7 @@ import { PDFDocument, PDFName } from '@cantoo/pdf-lib';
 import type { SourceId } from '@pdf-editor/document-model';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import enUrl from '../../../../apps/recto/public/sample/recto-sample-en.pdf?url';
+import enUrl from '../../../../apps/web/public/sample/recto-sample-en.pdf?url';
 import { toBuffer } from '../../test/helpers';
 import { createImageEditor } from '../image-objects/editor';
 import { imageEditFailureReason } from '../image-objects/errors';
