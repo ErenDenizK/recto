@@ -48,3 +48,11 @@ Newsreader (Production Type) and Funnel Sans (Dicotype), SIL Open Font License 1
 - "Dord": P. B. Gove, "The History of 'Dord'", _American Speech_ 29 (1954).
 - Sandy Island: M. Seton, S. Williams, S. Zahirovic, "Obituary: Sandy Island (1876-2012)",
   _Eos_ 94 (2013).
+
+Read again against second sources on 2026-12-22 (web search summaries, not the papers themselves):
+the Dord slip, page and date; seventy-two neck bones (Sachs, Kear and Everhart 2013) and Leidy's
+remarks of 8 March 1870; the Velocity in 1876 and the chart of 1908; Marsigli's white corks, the
+fishermen's nets and the divided box; the ring plane crossing of 2025; Rembrandt's reversed shell.
+Not found a second time: the depth of 1,300 m at Sandy Island (one report gives about 1,400, which
+agrees with "more than"), Galileo's line about Saturn's children, and the dates of Hevelius and
+Wren.
