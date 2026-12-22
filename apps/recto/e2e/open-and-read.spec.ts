@@ -872,6 +872,9 @@ test.describe('in Turkish', () => {
 });
 
 test('Tab goes through the controls in visual order; Mod+O opens the picker', async ({ page }) => {
+  // Heard from the first moment: Playwright takes the picker over only some time after it is first
+  // asked to, and a key pressed sooner opened the browser's own, which a headless one cancels.
+  page.on('filechooser', () => undefined);
   await start(page);
   // The opening screen: the top right from left to right, then the sheets.
   await page.keyboard.press('Tab');
