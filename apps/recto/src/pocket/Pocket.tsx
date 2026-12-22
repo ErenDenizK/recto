@@ -32,6 +32,7 @@ import {
   type DocumentId,
   documentSources,
   passwordStore,
+  type PasswordRequest,
   requestPassword,
   workspaceStore,
 } from '@pdf-editor/app-core/workspace';
@@ -70,8 +71,8 @@ import { goOut } from './motion';
 import styles from './pocket.module.css';
 import { Find } from './read/Find';
 import { Read, type ReadHandle } from './read/Read';
-import { Ruler } from './read/Ruler';
-import { type Slide, useSlide } from './read/slide';
+import { Ruler, rulerWay } from './read/Ruler';
+import { useSlide } from './read/slide';
 import { SmallPage } from './read/SmallPage';
 
 /** An opening shorter than this is not said: the pressed sheet is enough. */
@@ -117,7 +118,6 @@ export function Pocket() {
   const [slow, setSlow] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [aim, setAim] = useState<number | undefined>(undefined);
-  const [ruled, setRuled] = useState<Slide | undefined>(undefined);
 
   const doc =
     launching || ws.activeDocument === undefined ? undefined : ws.documents[ws.activeDocument];
@@ -149,6 +149,15 @@ export function Pocket() {
       setSlow(false);
     };
   }, [waiting]);
+  // An answered question stays while the answer is tried, so a wrong one is said where it was
+  // typed; an answer that takes long is an opening like any other.
+  const [answered, setAnswered] = useState<PasswordRequest | undefined>(undefined);
+  useEffect(() => {
+    if (answered === undefined) return;
+    const timer = window.setTimeout(() => setAnswered(undefined), SOON_MS);
+    return () => window.clearTimeout(timer);
+  }, [answered]);
+  const asking = request ?? (waiting ? answered : undefined);
   useEffect(() => {
     if (aim === undefined) return;
     const timer = window.setTimeout(() => setAim(undefined), AIM_MS);
@@ -251,13 +260,25 @@ export function Pocket() {
   const {
     slide,
     wasSlide,
+    drop: dropSlide,
     handle: sliding,
-  } = useSlide(page, count, (to) => {
-    setFolded(false);
-    goTo(to);
+  } = useSlide({
+    page,
+    count,
+    onPage: (to) => {
+      setFolded(false);
+      goTo(to);
+    },
   });
+  const {
+    slide: ruled,
+    drop: dropRuled,
+    handle: ruling,
+  } = useSlide({ page, count, onPage: goTo, way: (el) => rulerWay(el, count) });
   const leave = () => {
     if (doc === undefined || leaving) return;
+    dropSlide();
+    dropRuled();
     setListed(files);
     setPanel(undefined);
     setLeaving(true);
@@ -306,7 +327,7 @@ export function Pocket() {
       panel === 'forget' && 'forget',
       again !== undefined && 'again',
       notice !== undefined && 'notice',
-      request !== undefined && 'password',
+      asking !== undefined && 'password',
     ] as const
   ).filter((name) => name !== false);
   const close = (name: (typeof open)[number] | undefined) => {
@@ -318,7 +339,7 @@ export function Pocket() {
     else if (name === 'password' && request !== undefined) answerPassword(request.id, null);
   };
   useBack(
-    launching && request === undefined ? undefined : open.length,
+    launching && asking === undefined ? undefined : open.length,
     // A longer step closes the lowest thing it went past, and all that lies over it.
     (depth) => close(open[depth]),
     () => {
@@ -373,8 +394,10 @@ export function Pocket() {
 
   const numberWords = { number: page + 1, count };
   const form = ((): Form | undefined => {
-    if (request !== undefined) {
-      return passwordForm(request, openingCount > 1 || asked > 1, launching);
+    if (asking !== undefined) {
+      return passwordForm(asking, openingCount > 1 || asked > 1, launching, () =>
+        setAnswered(asking),
+      );
     }
     if (notice !== undefined) return noticeForm(notice, remedy(notice), () => setNotice(undefined));
     if (again !== undefined) {
@@ -441,7 +464,8 @@ export function Pocket() {
             page={page}
             count={count}
             onPage={goTo}
-            onSlide={setRuled}
+            slide={ruled}
+            handle={ruling}
             onClose={() => setPanel(undefined)}
           />
         ),
@@ -537,11 +561,11 @@ export function Pocket() {
         <div className={styles.away} aria-hidden="true" onClick={() => setPanel(undefined)} />
       ) : null}
       {over === undefined ? null : (
-        <SmallPage page={over.page} count={count} x={over.x} above={barHeight} />
+        <SmallPage page={over.page} count={count} reading={page} x={over.x} above={barHeight} />
       )}
       {form === undefined ? null : <Bar form={form} />}
       <p className={styles.status} role="status">
-        {waiting && slow && request === undefined ? m.pocket_opening() : ''}
+        {waiting && slow && asking === undefined ? m.pocket_opening() : ''}
       </p>
     </div>
   );

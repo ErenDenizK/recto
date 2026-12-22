@@ -2,7 +2,8 @@
  * The bar (DSN-141): the one piece of glass on the phone, at the bottom under the thumb. It is
  * one body that changes its shape: what is asked for next is a form of it, never a second piece
  * over it, so nothing can lie on anything else. Its width, its height and its place are one
- * spring; the old form goes at once, and the new one's controls come up in it one after another.
+ * spring; the old form goes at once, and the new one's controls come once the body covers them
+ * (`arrive.ts`).
  *
  * - **The body** is as large as its form, measured whenever that changes, so a longer number or a
  *   line that says why makes room for itself. Its corners stay round while it grows, which a
@@ -12,10 +13,10 @@
  *   field, which is focused by the press that asked for it (the phone's keyboard comes only so).
  */
 import { animate, type Motion, spring } from '@pdf-editor/app-core/motion';
-import { type ReactNode, useCallback, useLayoutEffect, useRef } from 'react';
+import { type ReactNode, type RefObject, useCallback, useLayoutEffect, useRef } from 'react';
 
 import { useEdges } from '../keyboard';
-import { comeIn, SOFT } from '../motion';
+import { Arrival } from './arrive';
 import styles from './bar.module.css';
 
 /** The bar's height while it is one row: a control of 48 and 4 round it. */
@@ -27,6 +28,9 @@ const OVER_KEYBOARD = 8;
 const RADIUS = 30;
 
 const BODY = spring(0.3, 0.19);
+/** A form that grows (a line that says why) makes its room at once but for this much: what stands
+ * in it is not to be cut by an edge still on its way. */
+const SLACK = 14;
 
 /** How far the bar's lower edge stands over the window's. */
 export const barRest = (edges: { readonly bottom: number; readonly keyboard: number }): number =>
@@ -59,21 +63,37 @@ class Body {
   private motion: Motion<readonly number[]> | null = null;
   private to: Shape = [0, 0, 0];
 
-  constructor(private readonly glass: HTMLElement) {}
+  constructor(
+    private readonly glass: HTMLElement,
+    private readonly arrival: Arrival,
+  ) {}
 
-  head(to: Shape): void {
+  /** `same`: it is the form it was, at another size. */
+  head(to: Shape, same = false): void {
     if (to.every((v, i) => v === this.to[i])) return;
     this.to = to;
-    if (this.motion !== null) {
-      this.motion.retarget(to);
+    if (this.motion === null) {
+      // Its first form comes up from under the screen.
+      this.run([to[0], to[1], to[1] + BAR], to);
       return;
     }
-    // Its first form comes up from under the screen.
-    const from: Shape = [to[0], to[1], to[1] + BAR];
-    lay(this.glass, from);
+    const [w = 0, h = 0, y = 0] = this.motion.value;
+    if (same && to[1] - h > SLACK) {
+      const { velocity } = this.motion.stop();
+      this.run([w, to[1] - SLACK, y], to, velocity);
+    } else this.motion.retarget(to);
+  }
+
+  private run(from: Shape, to: Shape, velocity?: readonly number[]): void {
+    const show = (shape: readonly number[]) => {
+      lay(this.glass, shape);
+      this.arrival.shaped(shape[0] ?? 0, shape[1] ?? 0);
+    };
+    show(from);
     this.motion = animate<readonly number[]>(from, to, {
       spring: BODY,
-      onUpdate: (shape) => lay(this.glass, shape),
+      onUpdate: show,
+      ...(velocity === undefined ? {} : { velocity }),
     });
   }
 
@@ -86,26 +106,30 @@ export function Bar({ form }: { readonly form: Form }) {
   const rest = -barRest(useEdges());
   const ref = useRef<HTMLDivElement>(null);
   const body = useRef<Body | null>(null);
+  const arrival = useRef<Arrival | null>(null);
   const place = useRef({ w: 0, h: BAR, rest });
-  const head = useCallback(() => {
+  const head = useCallback((same = false) => {
     const { w, h, rest } = place.current;
-    body.current?.head([w, h, rest]);
+    body.current?.head([w, h, rest], same);
   }, []);
   const onSize = useCallback(
-    (w: number, h: number) => {
+    (w: number, h: number, same: boolean) => {
       place.current = { ...place.current, w, h };
-      head();
+      head(same);
     },
     [head],
   );
   useLayoutEffect(() => {
     const glass = ref.current;
     if (!glass) return;
-    const own = new Body(glass);
+    const items = new Arrival(glass);
+    const own = new Body(glass, items);
+    arrival.current = items;
     body.current = own;
     return () => {
       own.stop();
       body.current = null;
+      arrival.current = null;
     };
   }, []);
   // The form inside has been measured by now: children are laid out before their parent.
@@ -121,8 +145,9 @@ export function Bar({ form }: { readonly form: Form }) {
         className={styles.glass}
         data-pocket-bar={form.name}
         data-tray={form.tray === true ? '' : undefined}
+        onClickCapture={(event) => arrival.current?.pressed(event.target)}
       >
-        <FormBody key={form.name} form={form} onSize={onSize} />
+        <FormBody key={form.name} form={form} arrival={arrival} onSize={onSize} />
       </div>
     </div>
   );
@@ -130,28 +155,29 @@ export function Bar({ form }: { readonly form: Form }) {
 
 interface FormBodyProps {
   readonly form: Form;
-  readonly onSize: (w: number, h: number) => void;
+  readonly arrival: RefObject<Arrival | null>;
+  readonly onSize: (w: number, h: number, same: boolean) => void;
 }
 
-function FormBody({ form, onSize }: FormBodyProps) {
+function FormBody({ form, arrival, onSize }: FormBodyProps) {
   const ref = useRef<HTMLDivElement>(null);
 
   // Measured before the first paint and whenever its content asks for another size.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const measure = () => {
+    const measure = (same: boolean) => {
       const w = Math.ceil(el.offsetWidth);
       el.style.marginLeft = `${-w / 2}px`;
-      onSize(w, Math.ceil(el.offsetHeight));
+      onSize(w, Math.ceil(el.offsetHeight), same);
     };
-    measure();
-    const observer = new ResizeObserver(measure);
+    measure(false);
+    const observer = new ResizeObserver(() => measure(true));
     observer.observe(el);
     return () => observer.disconnect();
   }, [onSize]);
 
-  useLayoutEffect(() => (ref.current ? enter(ref.current) : undefined), []);
+  useLayoutEffect(() => (ref.current ? enter(ref.current, arrival) : undefined), [arrival]);
 
   return (
     <div
@@ -173,13 +199,11 @@ function FormBody({ form, onSize }: FormBodyProps) {
  * A form's way in; what it returns is its way out: a copy of it, which fades as the next form
  * takes the body over.
  */
-function enter(el: HTMLElement): (() => void) | undefined {
+function enter(el: HTMLElement, arrival: RefObject<Arrival | null>): (() => void) | undefined {
   const glass = el.parentElement;
   if (!glass) return undefined;
   if (glass.childElementCount > 1) {
-    el.querySelectorAll('[data-item]').forEach((item, i) => {
-      comeIn(item, { opacity: 0, transform: 'translateY(6px) scale(.94)' }, SOFT, 40 + i * 14);
-    });
+    arrival.current?.come(el);
     if (glass.dataset.focus !== undefined) el.focus({ preventScroll: true });
   }
   delete glass.dataset.focus;
@@ -196,6 +220,7 @@ function enter(el: HTMLElement): (() => void) | undefined {
       if (input.type !== 'password') inputs[i]?.setAttribute('value', input.value);
     });
     glass.append(copy);
+    arrival.current?.go(copy);
     const out = copy.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 90, fill: 'forwards' });
     const gone = () => copy.remove();
     out.finished.then(gone, gone);

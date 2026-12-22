@@ -122,12 +122,15 @@ function keptAt(page: Page): Promise<number> {
     const all = db
       .transaction('recto2:manifests', 'readonly')
       .objectStore('recto2:manifests')
-      .getAll() as IDBRequest<{ savedAt: number }[]>;
+      .getAll() as IDBRequest<{ text: string }[]>;
     await new Promise((resolve) => {
       all.onsuccess = all.onerror = resolve;
     });
     db.close();
-    return Math.max(0, ...all.result.map(({ savedAt }) => savedAt));
+    return Math.max(
+      0,
+      ...all.result.map(({ text }) => (JSON.parse(text) as { savedAt: number }).savedAt),
+    );
   });
 }
 
@@ -401,6 +404,121 @@ test('the page number slides through the document, a page over the thumb', async
   await touch('touchEnd', []);
   await expect(page.locator('[data-small-page]')).toHaveCount(0);
   await expect(page.locator('[data-page-index="399"]')).toBeInViewport();
+});
+
+test('a flicked page number runs on, rests on a page and moves the document once', async ({
+  page,
+}) => {
+  await page.goto('./');
+  await openFixture(page, 'many-pages.pdf');
+  await form(page, 'reading').waitFor();
+  await still(page);
+  // The page over the thumb in every frame: its number, and whether there is a picture in it.
+  await page.evaluate(() => {
+    const seen: { page: number; empty: boolean; top: number }[] = [];
+    Object.assign(window, { seen });
+    const look = () => {
+      const small = document.querySelector<HTMLElement>('[data-small-page]');
+      const canvas = small?.querySelector('canvas');
+      if (small && canvas) {
+        seen.push({
+          page: Number(small.dataset.smallPage),
+          empty: canvas.dataset.picture === undefined,
+          top: document.querySelector('[data-reader-viewport]')?.scrollTop ?? -1,
+        });
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  const box = await button(page, /^Page 1 of 400/).boundingBox();
+  if (!box) throw new Error('no page number');
+  // A flick of 60 px in 60 ms, sent by the page itself so that its pace is the pace meant.
+  const released = await page.evaluate(
+    async ([x, y]) => {
+      const el = document.elementFromPoint(x, y)?.closest('button');
+      if (!el) throw new Error('no control');
+      el.setPointerCapture = () => undefined;
+      const send = (type: string, at: number) =>
+        el.dispatchEvent(
+          new PointerEvent(type, { bubbles: true, isPrimary: true, clientX: at, clientY: y }),
+        );
+      send('pointerdown', x);
+      const t0 = performance.now();
+      for (let t = 0; t < 60; t = performance.now() - t0) {
+        send('pointermove', x + t);
+        await new Promise(requestAnimationFrame);
+      }
+      send('pointermove', x + performance.now() - t0);
+      const shown = document.querySelector<HTMLElement>('[data-small-page]')?.dataset.smallPage;
+      send('pointerup', x + performance.now() - t0);
+      return Number(shown);
+    },
+    [box.x + 24, box.y + 24] as const,
+  );
+  await expect(page.locator('[data-small-page]')).toHaveCount(0);
+  const seen = await page.evaluate(
+    () => (window as unknown as { seen: { page: number; empty: boolean; top: number }[] }).seen,
+  );
+  const last = seen.at(-1)?.page ?? 0;
+  expect(last).toBeGreaterThan(released + 10);
+  expect(seen.filter(({ empty }) => empty)).toHaveLength(0);
+  expect(new Set(seen.map(({ top }) => top)).size).toBe(1);
+  await onPage(page, last);
+});
+
+test('no word is cut by the edge of the bar while it changes its form', async ({ page }) => {
+  await openSample(page);
+  await page.evaluate(() => {
+    const cut = new Set<string>();
+    Object.assign(window, { cut });
+    const look = () => {
+      const bar = document.querySelector('[data-pocket-bar]');
+      const edge = bar?.getBoundingClientRect();
+      for (const el of edge ? (bar?.querySelectorAll<HTMLElement>('[data-item]') ?? []) : []) {
+        if (!edge || getComputedStyle(el).visibility === 'hidden') continue;
+        if (Number(getComputedStyle(el).opacity) < 0.02) continue;
+        const words = document.createRange();
+        words.selectNodeContents(el);
+        const box = words.getBoundingClientRect();
+        if (box.width === 0) continue;
+        if (box.left < edge.left - 2 || box.right > edge.right + 2 || box.top < edge.top - 2) {
+          cut.add(`${el.closest<HTMLElement>('[data-form]')?.dataset.form}: ${el.textContent}`);
+        }
+      }
+    };
+    // After each paint: the body answers a form that grew between the frame's scripts and its paint.
+    const each = () => {
+      setTimeout(look, 0);
+      requestAnimationFrame(each);
+    };
+    each();
+  });
+  await button(page, /^Page 1 of 8/).tap();
+  await still(page);
+  await button(page, 'Done').tap();
+  await form(page, 'reading').waitFor();
+  await page.goBack();
+  await form(page, 'home').waitFor();
+  await still(page);
+  await button(page, 'Menu').tap();
+  await form(page, 'more').waitFor();
+  await still(page);
+  await button(page, /Forget everything/).tap();
+  await form(page, 'forget').waitFor();
+  await still(page);
+  await page.goBack();
+  await still(page);
+  await page.goBack();
+  await form(page, 'home').waitFor();
+  await openFixture(page, 'encrypted-aes-256.pdf');
+  await page.getByLabel('Password', { exact: true }).fill('wrong');
+  await button(page, 'Open').tap();
+  await page.getByRole('alert').waitFor();
+  await still(page);
+  expect(await page.evaluate(() => [...(window as unknown as { cut: Set<string> }).cut])).toEqual(
+    [],
+  );
 });
 
 test('the ruler goes to a page at a press and turns one page', async ({ page }) => {

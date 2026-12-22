@@ -125,12 +125,17 @@ export const openingForm = (): Form => ({
   ),
 });
 
-export const passwordForm = (request: PasswordRequest, more: boolean, again: boolean): Form => ({
+export const passwordForm = (
+  request: PasswordRequest,
+  more: boolean,
+  again: boolean,
+  onAnswer: () => void,
+): Form => ({
   name: `password-${request.fileName}`,
   label: m.reader_password_title(),
   tray: true,
   wide: true,
-  content: <Password request={request} more={more} again={again} />,
+  content: <Password request={request} more={more} again={again} onAnswer={onAnswer} />,
 });
 
 interface PasswordProps {
@@ -139,9 +144,11 @@ interface PasswordProps {
   readonly more: boolean;
   /** Asked for a document the launch brings back (DSN-110). */
   readonly again: boolean;
+  /** A password was given: it is being tried. */
+  readonly onAnswer: () => void;
 }
 
-function Password({ request, more, again }: PasswordProps) {
+function Password({ request, more, again, onAnswer }: PasswordProps) {
   const [password, setPassword] = useState('');
   const field = useRef<HTMLInputElement>(null);
   // Each wrong answer asks anew: the field is there to be typed over.
@@ -153,6 +160,7 @@ function Password({ request, more, again }: PasswordProps) {
     <form
       onSubmit={(event) => {
         event.preventDefault();
+        onAnswer();
         answerPassword(request.id, password);
       }}
     >
@@ -213,18 +221,27 @@ export function Menu({ onSample, onForget, beforeReload }: MenuProps) {
     light: m.pocket_look_day(),
     night: m.pocket_look_night(),
   };
+  // Marked as a piece's row is (one puck, controls whose faces are elements): the clear drop of
+  // the held selection (DSN-143) finds what it needs here.
   return (
     <>
       <fieldset className={styles.choices} aria-label={m.pocket_look()} data-item="">
+        <span
+          className={styles.puck}
+          data-puck=""
+          aria-hidden="true"
+          style={{ translate: `${LOOKS.indexOf(appearance) * 100}% 0` }}
+        />
         {LOOKS.map((look) => (
           <button
             key={look}
             type="button"
             className={styles.choice}
+            data-control=""
             aria-pressed={look === appearance}
             onClick={() => setAppearance(look)}
           >
-            {words[look]}
+            <span>{words[look]}</span>
           </button>
         ))}
       </fieldset>
