@@ -265,17 +265,30 @@ function measureFrame(): Row[] {
     badI.length === 0 && icons.length > 0,
   );
 
+  // Saved, the word stands on the button, and the glass under it is the button's size (DSN-145).
+  if (!solid && P.saved) {
+    const [glass, over] = [P.saved, R(one('[data-button][data-saved]'))];
+    add(
+      'saved: its glass under the button, the same rect',
+      `${f(over.x)}, ${f(over.y)}, ${f(over.w)}, ${f(over.h)}`,
+      `${f(glass.x)}, ${f(glass.y)}, ${f(glass.w)}, ${f(glass.h)}`,
+      near(glass.x, over.x) &&
+        near(glass.y, over.y) &&
+        near(glass.w, over.w) &&
+        near(glass.h, over.h),
+    );
+  }
+
   // Inside pieces: padding 4, items 4 apart, centred across.
+  const ITEM = '[data-control], [data-divider], [data-cap], [data-wordmark], [data-title]';
   for (const id of ids) {
+    if (id === 'saved') continue;
     const pr = P[id];
     const el = pieces[id];
     if (!pr || !el) continue;
-    const items = [...el.children]
-      .filter(
-        (c) =>
-          c.matches('[data-control], [data-divider], [data-cap], [data-wordmark], [data-title]') &&
-          vis(c),
-      )
+    // Its own items, in the row they stand in; not what one of them holds.
+    const items = [...el.querySelectorAll(ITEM)]
+      .filter((c) => vis(c) && !c.parentElement?.closest(ITEM))
       .map((c) => R(c))
       .sort((a, b) => a.x - b.x);
     const gaps = items.map((it, i) => it.x - (i === 0 ? pr.x : (items[i - 1] as Box).r));

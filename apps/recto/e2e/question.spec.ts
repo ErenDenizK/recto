@@ -130,7 +130,11 @@ for (const size of [
       await page.keyboard.type('wronger');
       await expect(field).toHaveValue('wronger');
       await page.keyboard.press('Enter');
-      if (shakes > 0) await expect.poll(() => moved(page, 'input ')).toBe(2);
+      // Tried and wrong again: what was typed is selected once more.
+      await expect
+        .poll(() => field.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd]))
+        .toEqual([0, 7]);
+      expect(await moved(page, 'input ')).toBe(2 * shakes);
       await field.fill('user');
       await page.keyboard.press('Enter');
       await page.locator('[data-reader-viewport]').waitFor();
