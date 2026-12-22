@@ -270,6 +270,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-148](decisions/design.md) | Links land under the top bar; small things move by their middle; drags take a mark they are on; retyped text keeps style | In force | 2026-12-22 |
 | [DSN-149](decisions/design.md) | A changed document can leave the phone: Share stands last in the reading bar; shared or saved marks it as the desktop's download does | In force | 2026-12-22 |
 | [DSN-151](decisions/design.md) | A deleted page is turned out like a leaf before the gap closes, back in on undo; the glass drop lands sharp | In force; the look is for the owner to confirm | 2026-12-22 |
+| [DSN-152](decisions/design.md) | A rewritten paragraph keeps its first line's and later lines' edges and the wide space after a list marker | In force | 2026-12-22 |
 
 ## Motion
 

@@ -98,11 +98,21 @@ export interface LayoutInput {
   readonly spans: readonly LayoutSpan[];
   readonly lines: readonly LayoutSourceLine[];
   readonly styles: Readonly<Record<string, LayoutStyle>>;
-  /** Left and right edges of the measure; `firstIndent` moves the first line's left edge. */
+  /**
+   * Left and right edges of the measure; `firstIndent` moves the first line's left edge,
+   * `bodyIndent` that of every later line, the ones the paragraph did not have included (a
+   * hanging indent is a positive one; DSN-152).
+   */
   readonly measure: {
     readonly left: number;
     readonly right: number;
     readonly firstIndent?: number;
+    readonly bodyIndent?: number;
+    /**
+     * The wide space after a list marker: the space at `offset` of `text` reaches to `x`
+     * (from `left`), so the words keep their place when the marker or they change.
+     */
+    readonly tab?: { readonly offset: number; readonly x: number };
   };
   readonly align: LayoutAlign;
   /** Baseline-to-baseline distance for lines the paragraph did not have (points). */
@@ -197,6 +207,13 @@ interface Tables {
   /** Kerning after a character, with the next one (same style, both in the original font). */
   readonly kern: Float64Array;
   readonly font: Uint8Array;
+  /** The unit that is the tab after the list marker (`LayoutInput.measure.tab`), or -1. */
+  readonly tab: number;
+}
+
+/** The left edge of line `index`, from `measure.left`. */
+function indentOf(measure: LayoutInput['measure'], index: number): number {
+  return (index === 0 ? measure.firstIndent : measure.bodyIndent) ?? 0;
 }
 
 const meanAdvanceCache = new WeakMap<LayoutStyle, number>();
@@ -229,8 +246,9 @@ function substituteFontOf(style: LayoutStyle | undefined, ch: string): string | 
 function buildTables(
   text: string,
   spans: readonly LayoutSpan[],
-  styles: Readonly<Record<string, LayoutStyle>>,
+  { styles, measure }: LayoutInput,
   fallbackStyle: string,
+  tab: number,
 ): Tables {
   const n = text.length;
   const styleIds = new Array<string>(n).fill(fallbackStyle);
@@ -275,7 +293,12 @@ function buildTables(
       styleIds[i] = id;
     }
   }
-  return { text, styleIds, kind, width, kern, font };
+  if (measure.tab && tab >= 0) {
+    let x = indentOf(measure, 0);
+    for (let i = 0; i < tab; i++) x += (width[i] ?? 0) + (kern[i] ?? 0);
+    width[tab] = Math.max(width[tab] ?? 0, measure.tab.x - x);
+  }
+  return { text, styleIds, kind, width, kern, font, tab };
 }
 
 /** Running width of a stretch of text: `nonGap + factor × gap`. */
@@ -283,21 +306,24 @@ class Measure {
   nonGap = 0;
   gap = 0;
   private pendingGap = 0;
+  private pendingTab = 0;
   private pendingKern = 0;
 
   constructor(private readonly t: Tables) {}
 
   add(from: number, to: number): void {
-    const { kind, width, kern } = this.t;
+    const { kind, width, kern, tab } = this.t;
     for (let i = from; i < to; i++) {
       const k = kind[i];
       if (k === KIND_CHAR) {
-        this.nonGap += this.pendingKern + (width[i] ?? 0);
+        this.nonGap += this.pendingKern + this.pendingTab + (width[i] ?? 0);
         this.gap += this.pendingGap;
         this.pendingGap = 0;
+        this.pendingTab = 0;
         this.pendingKern = kern[i] ?? 0;
       } else if (k === KIND_GAP) {
-        this.pendingGap += width[i] ?? 0;
+        if (i === tab) this.pendingTab = width[i] ?? 0;
+        else this.pendingGap += width[i] ?? 0;
         this.pendingKern = 0;
       } else if (k === KIND_NEWLINE) {
         this.pendingKern = 0;
@@ -382,6 +408,20 @@ export function layoutParagraph(
   return layoutWithThresholds(input, edit, options).layout;
 }
 
+/** Where the tab after the list marker is after `edit`, when its space is still there; else -1. */
+function tabAfter(input: LayoutInput, edit: LayoutEdit, start: number, end: number): number {
+  const offset = input.measure.tab?.offset;
+  if (offset === undefined) return -1;
+  if (offset < start) return offset;
+  if (offset >= end) return offset + edit.text.length - (end - start);
+  for (const { start: from, end: to, source } of edit.spans ?? []) {
+    if (source !== undefined && source <= offset && offset < source + to - from) {
+      return start + from + offset - source;
+    }
+  }
+  return -1;
+}
+
 export function layoutWithThresholds(
   input: LayoutInput,
   edit: LayoutEdit,
@@ -441,7 +481,7 @@ export function layoutWithThresholds(
     }
     if (at < insEnd) spans.push({ start: at, end: insEnd, style: insertStyle });
   }
-  const t = buildTables(text, spans, input.styles, insertStyle);
+  const t = buildTables(text, spans, input, insertStyle, tabAfter(input, edit, start, end));
 
   const whole = options.whole === true;
   const noChange = edit.text.length === 0 && start === end && !whole;
@@ -470,8 +510,8 @@ export function layoutWithThresholds(
   const thresholds: number[] = [];
   let converged: { readonly at: number; readonly source: number } | undefined;
 
-  const indentOf = (index: number) => (index === 0 ? (input.measure.firstIndent ?? 0) : 0);
-  const available = (index: number) => input.measure.right - input.measure.left - indentOf(index);
+  const available = (index: number) =>
+    input.measure.right - input.measure.left - indentOf(input.measure, index);
   const hyphenChar = input.hyphenChar ?? '-';
   const hyphenWidth = (before: number) => {
     const style = input.styles[t.styleIds[before] ?? ''];
@@ -698,7 +738,7 @@ function stretchCap(input: LayoutInput): number {
   cap = MAX_GAP_STRETCH;
   if (input.align === 'justify' && input.lines.length > 1) {
     const first = input.spans[0]?.style ?? Object.keys(input.styles)[0] ?? '';
-    const t = buildTables(input.text, input.spans, input.styles, first);
+    const t = buildTables(input.text, input.spans, input, first, input.measure.tab?.offset ?? -1);
     const hyphenChar = input.hyphenChar ?? '-';
     let observed = 0;
     for (let j = 0; j + 1 < input.lines.length; j++) {
@@ -712,8 +752,7 @@ function stretchCap(input: LayoutInput): number {
       if (measure.gap <= 0) continue;
       const style = input.styles[t.styleIds[Math.max(start, end - 1)] ?? ''];
       const hyphen = source.hyphenated === true && style ? glyphWidth(style, hyphenChar).width : 0;
-      const indent = j === 0 ? (input.measure.firstIndent ?? 0) : 0;
-      const avail = input.measure.right - input.measure.left - indent;
+      const avail = input.measure.right - input.measure.left - indentOf(input.measure, j);
       observed = Math.max(observed, (avail - measure.nonGap - hyphen) / measure.gap);
     }
     cap = Math.max(MAX_GAP_STRETCH, observed * OBSERVED_STRETCH_MARGIN);
@@ -788,8 +827,7 @@ function placeLine(
     line.hyphen && hyphenStyle ? glyphWidth(hyphenStyle, honesty.hyphenChar).width : 0;
   const natural = measure.width(f) + hyphenW;
   const forced = next > 0 && t.kind[next - 1] === KIND_NEWLINE;
-  const indent = index === 0 ? (input.measure.firstIndent ?? 0) : 0;
-  const left = input.measure.left + indent;
+  const left = input.measure.left + indentOf(input.measure, index);
 
   // Justification: slack on the word gaps only, each at most `stretchCap` × its natural width.
   let gapFactor = f;
@@ -861,7 +899,7 @@ function placeLine(
     const style = input.styles[id];
     if (kind === KIND_GAP) {
       closeWord(i);
-      const gapWidth = (t.width[i] ?? 0) * gapFactor;
+      const gapWidth = (t.width[i] ?? 0) * (i === t.tab ? 1 : gapFactor);
       const ch = t.text[i] ?? ' ';
       const space = style?.advances[ch];
       if (space) {
