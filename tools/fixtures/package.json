@@ -9,6 +9,7 @@
     "generate": "node --experimental-strip-types --no-warnings=ExperimentalWarning generate.ts",
     "verify": "node --experimental-strip-types --no-warnings=ExperimentalWarning verify.ts",
     "sample": "node --experimental-strip-types --no-warnings=ExperimentalWarning sample-fixture.ts",
+    "sky": "node --experimental-strip-types --no-warnings=ExperimentalWarning sky-notebook/build.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
