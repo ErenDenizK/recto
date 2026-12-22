@@ -42,11 +42,29 @@
 .stage[data-glass='solid'] .glass {
   display: none;
 }
-/* The drawn sky (ground.ts) fills the stage under the pages. */
+/* The sky (ground.ts) fills the stage under the pages. A new picture lies over the one before
+   and fades in, slower than a popup: clouds come, they do not pop (DSN-130). */
 .ground {
+  pointer-events: none;
+}
+.ground > canvas {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  pointer-events: none;
+}
+.ground > [data-sky] {
+  animation: sky-in 480ms var(--ease) backwards;
+}
+@keyframes sky-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ground > [data-sky] {
+    animation-duration: var(--pop-in);
+  }
 }
 .chrome {
   pointer-events: none;

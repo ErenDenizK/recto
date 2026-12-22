@@ -57,6 +57,7 @@ import {
   nudgeSelected,
   notePageBlocked,
   pageImages,
+  isGround,
   refuseImage,
   registerImagePage,
   selectImage,
@@ -266,7 +267,7 @@ function SourceImageLayer({
       tabIndex={-1}
     >
       {(blocked ? [] : images).map((image, i) =>
-        image.key === key ? null : (
+        image.key === key || isGround(image, images, userRect(frame, page)) ? null : (
           <div
             key={image.key}
             role="button"

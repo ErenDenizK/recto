@@ -16,6 +16,8 @@ import { readFileSync } from 'node:fs';
 
 import { type CDPSession, expect, type Locator, type Page, test } from '@playwright/test';
 
+import { sampleIsIssueSeven } from './issue-seven';
+
 import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
 
 /** Headless Chromium draws WebGL2 through SwiftShader. */
@@ -376,6 +378,7 @@ test('a moved image comes back after a reload, and the saved file holds it', asy
 test('a page that keeps a text clip offers no image and says why (PF-29)', async ({ page }) => {
   // The sample's cover paints its title through a text clip.
   await page.goto('./');
+  await sampleIsIssueSeven(page);
   await page.getByRole('button', { name: 'Open the sample' }).click();
   await expect(canvasOf(page)).toHaveAttribute('data-state', 'rendered', { timeout: 30_000 });
   await page.getByRole('button', { name: 'Edit', exact: true }).click();

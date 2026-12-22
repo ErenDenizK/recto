@@ -66,7 +66,7 @@ interface Style {
   readonly leading: number;
 }
 const H1: Style = { face: 'bold', size: 36, color: INK, leading: 42 };
-const NOTE: Style = { face: 'serif', size: 14, color: BODY, leading: 23 };
+const NOTE: Style = { face: 'serif', size: 14, color: BODY, leading: 21 };
 const LEAD: Style = { face: 'sans', size: 13, color: QUIET, leading: 20 };
 const TRY: Style = { face: 'sans', size: 11.5, color: BODY, leading: 17.5 };
 const HOUR: Style = { face: 'bold', size: 11.5, color: QUIET, leading: 16 };
@@ -135,7 +135,7 @@ class Sheet {
     return h;
   }
 
-  /** A sky over the page's whole width, `h` deep from the top, its top edge `from` down it. */
+  /** A sky over the whole page: its ground, which the app's picture tool leaves alone. */
   sky(image: PDFImage): void {
     this.page.drawImage(image, { x: 0, y: 0, width: W, height: H });
   }
@@ -214,7 +214,8 @@ async function thing(doc: PDFDocument, name: string): Promise<PDFImage> {
   const mask = await doc.embedJpg(read(`${name}-mask.jpg`));
   await image.embed();
   await mask.embed();
-  const stream = doc.context.lookup(image.ref, PDFRawStream);
+  const stream = doc.context.lookup(image.ref);
+  if (!(stream instanceof PDFRawStream)) throw new Error(`${name}: not embedded`);
   stream.dict.set(PDFName.of('SMask'), mask.ref);
   return image;
 }

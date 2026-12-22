@@ -17,6 +17,8 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { sampleIsIssueSeven } from './issue-seven';
+
 import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
 
 const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
@@ -61,6 +63,7 @@ async function start(page: Page): Promise<void> {
     delete w.showSaveFilePicker;
   });
   await page.goto('./');
+  await sampleIsIssueSeven(page);
   await page.getByRole('button', { name: 'Open the sample' }).click();
   await page.locator('[data-reader-viewport]').waitFor();
 }

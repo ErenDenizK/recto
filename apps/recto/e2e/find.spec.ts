@@ -15,6 +15,8 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { sampleIsIssueSeven } from './issue-seven';
+
 import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
 
 const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
@@ -40,6 +42,7 @@ const current = (page: Page) => page.locator('[data-find-marks] > span[data-curr
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
 async function openSample(page: Page): Promise<void> {
+  await sampleIsIssueSeven(page);
   await page.goto('./');
   await page.getByRole('button', { name: 'Open the sample' }).click();
   await viewport(page).waitFor();

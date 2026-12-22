@@ -24,6 +24,9 @@ What he added on 2026-12-22:
 
 - **Into the pages mode:** every page comes from its own real place, in order, maybe one by one;
   none waits ready in the grid. Four ways are built on the lane `restart/w2-deck` for his choice.
+- **Built for his look, 2026-12-22** (lane `restart/w3-home`, at `/recto/preview/`): the opening
+  screen as sheets that grow into their documents (DSN-133), the drawn sky (DSN-130) and the sky
+  notebook as the sample (DSN-134).
 - **Phones:** the whole design system is reviewed and adapted to how a phone is used, not ported.
 - **Brand:** showcases, a stage show, and images and short clips for the README page. They need
   the sample document first.

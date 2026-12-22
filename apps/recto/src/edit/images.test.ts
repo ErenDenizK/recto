@@ -9,6 +9,7 @@ import {
   imagePill,
   type ImagePlace,
   imageStore,
+  isGround,
   noteListed,
   notePageBlocked,
   refuseImage,
@@ -118,5 +119,20 @@ describe('forgetting', () => {
     notePageBlocked(4, true);
     resetImages();
     expect(state()).toEqual({ selected: null, refusal: null, blocked: new Set() });
+  });
+});
+
+describe('the ground of a page', () => {
+  const page = { width: 595, height: 842 };
+  const sky = { ...picture('sky'), bounds: { x: 0, y: 0, width: 595, height: 842 } } as PageImage;
+
+  test('a picture over the whole page is left alone while others lie on it', () => {
+    const sun = picture('sun');
+    expect(isGround(sky, [sky, sun], page)).toBe(true);
+    expect(isGround(sun, [sky, sun], page)).toBe(false);
+  });
+
+  test('a scan, alone on its page, can be taken', () => {
+    expect(isGround(sky, [sky], page)).toBe(false);
   });
 });

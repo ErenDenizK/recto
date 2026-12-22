@@ -12,6 +12,8 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { sampleIsIssueSeven } from './issue-seven';
+
 import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
 
 /** Headless Chromium draws WebGL2 through SwiftShader. */
@@ -432,6 +434,7 @@ test('a page whose text cannot be changed says why only when its text is pressed
 }) => {
   // The sample's cover paints its title through a text clip, so none of its text is editable.
   await page.goto('./');
+  await sampleIsIssueSeven(page);
   await page.getByRole('button', { name: 'Open the sample' }).click();
   await expect(page.locator('[data-page-index="0"] canvas[data-layer="page"]')).toHaveAttribute(
     'data-state',
@@ -486,6 +489,7 @@ test.describe('on a touch screen', () => {
 
   test('a tap on refused text says why until the next tap elsewhere (PF-29)', async ({ page }) => {
     await page.goto('./');
+    await sampleIsIssueSeven(page);
     await page.getByRole('button', { name: 'Open the sample' }).click();
     await expect(page.locator('[data-page-index="0"] canvas[data-layer="page"]')).toHaveAttribute(
       'data-state',
