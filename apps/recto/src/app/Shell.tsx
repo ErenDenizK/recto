@@ -71,6 +71,7 @@ import { viewStore } from '@pdf-editor/app-core/viewer';
 import {
   type DocumentId,
   documentSources,
+  type PasswordRequest,
   passwordStore,
   requestPassword,
   workspaceStore,
@@ -179,6 +180,8 @@ export function Shell() {
   const opening = useStore(workspaceStore, (state) => state.opening);
   const request = useStore(passwordStore, (state) => state.queue[0]);
   const asked = useStore(passwordStore, (state) => state.queue.length);
+  // The card stays while its password is tried: a wrong one is asked again on the same card.
+  const [card, setCard] = useState<{ readonly key: number; readonly request: PasswordRequest }>();
   const recents = useStore(recentsStore, (state) => state.entries);
   const marks = useStore(savedStore, (state) => state.marks);
   const appearance = useAppearance();
@@ -187,6 +190,14 @@ export function Shell() {
   const [launching, setLaunching] = useState(true);
   const [question, setQuestion] = useState<Question | undefined>(undefined);
   const [saving, setSaving] = useState<'saving' | 'writing' | undefined>();
+  if (request !== undefined && request !== card?.request) {
+    const same = request.incorrect && request.fileName === card?.request.fileName;
+    setCard({ key: same ? card.key : request.id, request });
+  } else if (request === undefined && card !== undefined && opening === 0 && !launching) {
+    setCard(undefined);
+  }
+  /** A question stands in front of the page: what is behind stands still, out of reach. */
+  const covered = card !== undefined || question !== undefined;
   // What is being taken off the opening screen is out of sight while the way back is offered.
   const removed = useStore(removedStore, (state) => state);
   const offer = useSyncExternalStore(offers.subscribe, offers.get);
@@ -431,9 +442,10 @@ export function Shell() {
       end: removal.finish,
     });
   };
+  // One message at a time.
   useEffect(() => {
-    if (notice !== undefined) offers.end();
-  }, [notice]);
+    if (notice !== undefined || covered) offers.end();
+  }, [notice, covered]);
   // Tries the same open again, without the person choosing it again: the file the engine failed
   // on, or the sample.
   const retry = (failure: Notice) => {
@@ -533,7 +545,7 @@ export function Shell() {
     let stopFull: (() => void) | undefined;
     // So does what a closed tab was still removing: it is finished before anything shows.
     void launch().then(async (said) => {
-      await finishRemovals();
+      await finishRemovals().catch(() => undefined);
       if (!live) return;
       setLaunching(false);
       if (said !== undefined) setNotice(said);
@@ -705,7 +717,7 @@ export function Shell() {
       <Opening
         files={shelved}
         sampleOpen={shelved.some(({ open }) => open !== undefined && isSample(ws, open))}
-        covered={request !== undefined || question !== undefined}
+        covered={covered}
         noticed={notice !== undefined}
         covers={held}
         returned={returned}
@@ -716,7 +728,7 @@ export function Shell() {
         onOpen={pick}
         onSample={sample}
         onFile={openFile}
-        onRemove={(file) => void remove(file)}
+        onRemove={remove}
         onBack={back}
       />
     ) : shown === 'frame' && doc !== undefined ? (
@@ -748,7 +760,7 @@ export function Shell() {
         calm={doc !== undefined}
         backdrop={
           launching ? null : (
-            <div className={styles.scene} data-phase={scene}>
+            <div className={styles.scene} data-phase={scene} inert={covered || undefined}>
               {scene === 'waiting' || doc === undefined ? null : mode === 'pages' ? (
                 <PagesLayer insetY={insetY} onRead={() => changeMode('read')} />
               ) : (
@@ -760,16 +772,23 @@ export function Shell() {
         }
       >
         {shown === null ? null : (
-          <Screen key={shown} phase={phase} onLeft={left} onArrived={() => setPhase(undefined)}>
+          <Screen
+            key={shown}
+            phase={phase}
+            covered={covered}
+            onLeft={left}
+            onArrived={() => setPhase(undefined)}
+          >
             {screen}
           </Screen>
         )}
-        {request !== undefined ? (
+        {card !== undefined ? (
           <PasswordCard
-            key={request.id}
-            request={request}
+            key={card.key}
+            request={card.request}
             waiting={opening > 1 || asked > 1}
             again={launching}
+            onSkip={() => setCard(undefined)}
           />
         ) : (
           (asking ??
@@ -796,11 +815,14 @@ export function Shell() {
  */
 function Screen({
   phase,
+  covered,
   onLeft,
   onArrived,
   children,
 }: {
   readonly phase: Phase | undefined;
+  /** Behind a question (DSN-147). */
+  readonly covered: boolean;
   readonly onLeft: () => void;
   readonly onArrived: () => void;
   readonly children: ReactNode;
@@ -835,7 +857,7 @@ function Screen({
       ref={ref}
       className={styles.screen}
       data-phase={phase}
-      inert={phase === 'leaving' || undefined}
+      inert={phase === 'leaving' || covered || undefined}
     >
       {children}
     </div>

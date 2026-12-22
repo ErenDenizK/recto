@@ -43,6 +43,9 @@ const cell = (page: Page, position: number) =>
 const sheet = (page: Page, position: number) => cell(page, position).locator('[data-sheet]');
 const selected = (page: Page) => page.locator('[role="option"][aria-selected="true"]');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+/** One of the mode's tools: the offer after a deletion has an Undo too (DSN-146). */
+const tool = (page: Page, name: string) =>
+  page.locator('[data-piece="pages-tools"]').getByRole('button', { name, exact: true });
 const pageCount = async (page: Page) => Number(await cell(page, 1).getAttribute('aria-setsize'));
 
 /** The grid's page ids in order (every page of a short document is mounted). */
@@ -283,8 +286,8 @@ test('click, Shift, Ctrl and the marquee select; rotate, delete, duplicate undo 
   await start(page);
   await toPages(page);
   const ids = await order(page);
-  const undo = button(page, 'Undo');
-  const redo = button(page, 'Redo');
+  const undo = tool(page, 'Undo');
+  const redo = tool(page, 'Redo');
   // Opening the file is not undone from here.
   await expect(undo).toBeDisabled();
 
@@ -391,7 +394,7 @@ test('dragging a page shows the bar, the pages beside it make way, and the drop 
   await expect.poll(() => order(page)).toEqual([ids[1], ids[2], ids[0], ...ids.slice(3)]);
   // Lifting selects nothing.
   await expect(selected(page)).toHaveCount(0);
-  await button(page, 'Undo').click();
+  await tool(page, 'Undo').click();
   await expect.poll(() => order(page)).toEqual(ids);
 });
 
@@ -472,7 +475,7 @@ test('extract copies the selection into a new file; undo brings the document bac
       ),
     )
     .toEqual([true, true]);
-  await button(page, 'Undo').click();
+  await tool(page, 'Undo').click();
   await expect(page.locator('[data-title]')).toHaveText('Recto sample');
   await expect.poll(() => pageCount(page)).toBe(8);
 });
@@ -504,7 +507,7 @@ test('insert lands at the place shown: after the selection, or at a gap a file i
     '6',
   ]);
   expect((await order(page)).filter((id) => ids.includes(id))).toEqual(ids);
-  await button(page, 'Undo').click();
+  await tool(page, 'Undo').click();
   await expect.poll(() => pageCount(page)).toBe(8);
 
   await dropOnGrid(page, await gutterBefore(page, 2), 'mixed.pdf', fixture('mixed-sizes.pdf'));
@@ -800,7 +803,7 @@ test('a copy takes off from its page and fades in; undone, it goes back into it'
 
   // Undone, a still copy of it stands over the grid as the page goes, and then is gone.
   await sampleFrames(page, { first: '[role="option"][aria-posinset="1"]' });
-  await button(page, 'Undo').click();
+  await tool(page, 'Undo').click();
   await expect.poll(() => pageCount(page)).toBe(8);
   await expect(page.locator('[data-gone] > *')).toHaveCount(0);
   const leaving = await stopFrames(page);

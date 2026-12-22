@@ -512,11 +512,11 @@ test('the opening screen has the more menu without a document; each appearance i
   await expect(stage(page)).toHaveAttribute('data-theme', 'day');
   await more.click();
   await expect(rows).toHaveText(['Türkçe', 'Night', 'Forget everything']);
-  // Forget asks in a card; the opening card and its primary step back behind it.
+  // Forget asks in a card; the sheets stay where they are behind it, and its primary steps back.
   await rows.filter({ hasText: 'Forget everything' }).click();
   const card = page.getByRole('form', { name: 'Forget everything on this device?' });
   await expect(card.getByRole('button', { name: 'Cancel' })).toBeFocused();
-  await expect(page.locator('[data-card]')).toHaveCount(0);
+  await expect(page.locator('[inert] [data-card]')).toHaveCount(1);
   await card.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('button', { name: 'Open the sample' })).toBeVisible();
 });
@@ -1580,7 +1580,8 @@ test.describe('home, with documents open (DSN-137)', () => {
     await page.keyboard.press('Escape');
     await expect(card).toHaveCount(0);
     await expect(sheets(page).nth(0)).toHaveAccessibleName('First, Not saved · 2 pages');
-    await sheets(page).nth(0).focus();
+    // The sheet that asked has the focus again.
+    await expect(sheets(page).nth(0)).toBeFocused();
     await page.keyboard.press('Delete');
     await card.getByRole('button', { name: 'Close', exact: true }).click();
     // Closed, both are files that were opened.

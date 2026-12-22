@@ -478,9 +478,22 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-/* The password card: padding and rows as the opening card's (pad, C), so its controls sit
-   concentric with its corners; the icon column and the text line as a notice line's. */
+/* The page behind a question (DSN-147): dimmed, and out of the pointer's reach. */
+.app .dim {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 0.3);
+  pointer-events: auto;
+  animation: arrive var(--pop-in) var(--ease) backwards;
+}
+/* The cards that ask: padding and rows as the opening card's (pad, C), so their controls sit
+   concentric with their corners; the icon column and the text line as a notice line's. A little
+   above the middle, whatever their height. */
 .form {
+  inset: 0 0 var(--T);
+  height: fit-content;
+  margin: auto;
+  animation: arrive var(--pop-in) var(--ease) backwards;
   display: flex;
   flex-direction: column;
   gap: var(--gap-in);
@@ -502,26 +515,24 @@
 }
 .formTitle {
   margin: 0;
+  padding-inline-end: 16px;
+  text-wrap: balance;
   font: var(--type-ui);
   font-weight: 600;
 }
 .formText {
   grid-column: 2;
   margin: 0;
+  /* As far from the right edge as the text begins from its icon's. */
+  padding-inline-end: 16px;
   color: var(--ink-2);
   overflow-wrap: anywhere;
   /* No last line of one word ("are."). */
   text-wrap: pretty;
 }
-.formRow {
-  display: flex;
-  gap: var(--gap-in);
-}
 /* The field begins under the icon column; what is typed begins on the text line. */
 .input {
-  flex: 1 1 auto;
   box-sizing: border-box;
-  min-width: 0;
   height: var(--C);
   padding: 0 16px 0 var(--C);
   border: 0;
@@ -538,19 +549,29 @@
   outline: none;
   box-shadow: inset 0 0 0 2px var(--accent-mid);
 }
-/* C tall like the field; at least two controls wide, so a short word ("Aç") is not a circle. */
-.formRow > :is(button) {
-  flex: none;
-  min-width: calc(2 * var(--C) + var(--gap-in));
+/* The answers: equally wide, C tall like the field. */
+.answers {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--gap-in);
+}
+.answers > button {
   height: var(--C);
+  padding: 0;
   border-radius: calc(var(--C) / 2);
 }
+/* The ring inside the answer: outside, it would lie on the card's edge and on the next answer. */
+.answers > button:focus-visible {
+  outline-offset: -2px;
+}
+.answers > button[type='submit']:focus-visible {
+  outline-color: var(--on-accent);
+  outline-offset: -4px;
+}
 .quiet {
-  height: var(--T);
-  padding: 0 var(--button-side);
   border: 0;
-  border-radius: calc(var(--T) / 2);
-  background: none;
+  background: var(--hover);
   color: var(--ink);
   font: var(--type-ui);
   cursor: pointer;
@@ -618,13 +639,4 @@
   align-items: center;
   gap: 8px;
   padding: 0 calc(var(--pad) + var(--cap-side));
-}
-
-/* A question card (DSN-110): its text, longer than a password card's, keeps 16 from the right
-   edge; its answers stand at the row's end, the primary last. */
-.question .formText {
-  padding-inline-end: 16px;
-}
-.answers {
-  justify-content: flex-end;
 }

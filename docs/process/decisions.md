@@ -264,6 +264,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-144](decisions/design.md) | Find is never empty as it opens or closes; a word typed without its marks is found when it stands nowhere as typed | In force | 2026-12-22 |
 | [DSN-145](decisions/design.md) | Save is one body for Save, Saving and Saved, which it says only of a slow save | In force | 2026-12-22 |
 | [DSN-146](decisions/design.md) | A file taken off home and pages deleted offer their undo for 5 s; what was removed goes for good only when that ends | In force | 2026-12-22 |
+| [DSN-147](decisions/design.md) | A question dims the page and comes on its spring, 400 wide with equal answers; a wrong password shakes once | In force | 2026-12-22 |
 
 ## Motion
 
