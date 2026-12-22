@@ -19,7 +19,10 @@
  * - **Notch.** One ×1.26 step on `--spring-quick` about the pointer; further notches retarget
  *   from where the motion is. Zooming out stops at fit page; there, a notch after a 300 ms pause
  *   opens the Pages grid.
- * - **Double tap** (touch): fit width ⇄ 250 % about the tap, on `--spring-glide`.
+ * - **Double tap** (touch): fit width ⇄ 250 % about the tap, on `--spring-glide`. A host that knows
+ *   better where to go (the column of text, a found word) names the rest itself (`glideTo`).
+ * - **No grid.** A host without `enterGrid` has nowhere to go below fit page: a pinch released
+ *   there springs back to it.
  * - **Interruption.** A gesture that starts while a settle runs grabs the layer where it is.
  *
  * Coordinates are *layer* coordinates: CSS px in the zoom layer at rest, which is the page
@@ -207,9 +210,10 @@ export interface ZoomHost {
   chip(shown: boolean, at: Point, haptic: boolean): void;
   /**
    * Opens the Pages grid at the page under layer point `p`. The layer keeps its transform
-   * (the transition's old picture); the view that replaces the page view drops it.
+   * (the transition's old picture); the view that replaces the page view drops it. Left out
+   * where there is no grid to open.
    */
-  enterGrid(p: Point): void;
+  enterGrid?(p: Point): void;
 }
 
 export interface ZoomController {
@@ -230,6 +234,8 @@ export interface ZoomController {
   notch(direction: 1 | -1, origin: Point, t: number): void;
   /** The touch double tap about client point `origin`. */
   smartZoom(origin: Point): void;
+  /** Takes the layer to `rest`, its point `p` gliding to layer position `at`. */
+  glideTo(rest: ZoomRest, p: Point, at: Point): void;
   /**
    * Ends whatever runs and commits the zoom it shows (a resize during a gesture ends it at the
    * current scale, 05-canvas §4 *edge cases*); with `commit` false, just forgets it (unmount).
@@ -373,11 +379,15 @@ export function createZoomController(
       pinching = null;
       g.raw = g.from * scale;
       if (g.armed) host.chip(false, origin, false);
-      const rest = releaseRest(g.raw, velocity, host.bounds(), g.floor);
+      const bounds = host.bounds();
+      let rest = releaseRest(g.raw, velocity, bounds, g.floor);
       if (!rest) {
-        reset();
-        host.enterGrid(g.p);
-        return;
+        if (host.enterGrid) {
+          reset();
+          host.enterGrid(g.p);
+          return;
+        }
+        rest = detentOf(g.floor, bounds) ?? { zoom: g.floor, fit: null };
       }
       settle(rest, g.p, host.toLayer(origin), 'fling', t.scale * Math.LN2 * velocity);
     },
@@ -389,7 +399,7 @@ export function createZoomController(
       const pause = now - lastNotch;
       lastNotch = now;
       const at = host.toLayer(origin);
-      if (direction < 0 && target <= floor * (1 + 1e-3)) {
+      if (direction < 0 && target <= floor * (1 + 1e-3) && host.enterGrid) {
         if (pause < NOTCH_GRID_PAUSE_MS) return;
         halt();
         const p = pointUnder(at, t);
@@ -412,6 +422,13 @@ export function createZoomController(
       begin(bounds, softFloor(bounds, Math.min(shown, rest.zoom)));
       const at = host.toLayer(origin);
       settle(rest, pointUnder(at, t), at, 'glide', velocity);
+    },
+    glideTo(rest, p, at) {
+      if (pinching) return;
+      const bounds = host.bounds();
+      const velocity = halt();
+      begin(bounds, Math.min(bounds.zoom, rest.zoom));
+      settle(rest, p, at, 'glide', velocity);
     },
     stop(commit = true) {
       const run = settling;
