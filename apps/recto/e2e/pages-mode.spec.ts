@@ -449,11 +449,29 @@ test('extract copies the selection into a new file; undo brings the document bac
 }) => {
   await start(page);
   await toPages(page);
+  // The cells that travel: an extracted page comes from the page it copies (DSN-125).
+  await page.evaluate(() => {
+    const slid = new Set<string>();
+    (window as unknown as { slid: Set<string> }).slid = slid;
+    document.addEventListener('transitionrun', (e) => {
+      const id = (e.target as HTMLElement).dataset.pageId;
+      if (e.propertyName === 'transform' && id !== undefined) slid.add(id);
+    });
+  });
   await cell(page, 2).click();
   await cell(page, 3).click({ modifiers: ['Shift'] });
   await button(page, 'Extract to a new file').click();
   await expect(page.locator('[data-title]')).toHaveText('Recto sample (extract)');
   await expect.poll(() => pageCount(page)).toBe(2);
+  const copies = await order(page);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (ids) => ids.map((id) => (window as unknown as { slid: Set<string> }).slid.has(id)),
+        copies,
+      ),
+    )
+    .toEqual([true, true]);
   await button(page, 'Undo').click();
   await expect(page.locator('[data-title]')).toHaveText('Recto sample');
   await expect.poll(() => pageCount(page)).toBe(8);

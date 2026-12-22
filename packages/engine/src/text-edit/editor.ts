@@ -334,12 +334,13 @@ export class HostedTextEditor implements PdfTextEditor {
     return this.read(
       source,
       async (access) => {
-        const { result, image } = await this.writer.dryRun(access, pageIndex, edit, scale);
-        if (!image) throw textEditError('verification-failed', 'The preview was not rendered');
+        const { result, image, clip } = await this.writer.dryRun(access, pageIndex, edit, scale);
+        if (!image || !clip)
+          throw textEditError('verification-failed', 'The preview was not rendered');
         const bitmap = await createImageBitmap(
           new ImageData(image.data, image.width, image.height),
         );
-        return { bitmap, width: image.width, height: image.height, clip: result.box, result };
+        return { bitmap, width: image.width, height: image.height, clip, result };
       },
       options,
     );

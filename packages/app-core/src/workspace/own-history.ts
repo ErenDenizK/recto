@@ -13,11 +13,12 @@
  * - A document's steps begin after the one that opened or made it: Undo changes a document, it
  *   never makes it disappear. Steps of documents no longer open are dropped, and their sources
  *   with them. One that made a document and was undone (Extract) is done again from the document
- *   whose pages it took.
+ *   it was done in (its entry's `meta`), whose pages it took.
  * - A mark is a step of its page's source, not of a document, so the marks belong to every document
  *   that shows the source at any of its steps: also one whose pages came in by Insert, whether that
- *   is undone now or the page deleted since. Two documents that show one source (pages extracted
- *   from another) share its marks and their undo from the first one made here on.
+ *   is undone now or the page deleted since. An extracted document has a source of its own, so
+ *   its marks are its alone (`ownSources`). Two that do show one source (sessions kept before
+ *   that) share its marks, and their undo from the first one made here on.
  * - `joinHistory` puts everything into one line again, newest on top, for the session manifest:
  *   its tail of undo steps is shared, and the document on screen comes first in it.
  */
@@ -89,14 +90,18 @@ function keysOf({ before, after }: Step): string[] {
   ];
 }
 
-/** What an undone step touches: one that makes a document also belongs where its pages are from. */
+/** What an undone step touches: one that makes a document also belongs where it was done. */
 function redoKeysOf(step: Step): string[] {
-  const { documents } = step.after.workspace;
+  const { meta, workspace } = step.after;
+  const { documents } = workspace;
+  // A session kept before extracts named the document has the source they share instead.
   const made = changedKeys(step.before.documents, documents).flatMap((id) => {
     const doc = step.before.documents[id] === undefined ? documents[id] : undefined;
-    return doc === undefined ? [] : documentSources(doc);
+    if (doc === undefined) return [];
+    const doneIn = meta?.documentId === undefined ? [] : [docKey(meta.documentId)];
+    return [...doneIn, ...documentSources(doc).map(editKey)];
   });
-  return [...keysOf(step), ...made.map(editKey)];
+  return [...keysOf(step), ...made];
 }
 
 /** Each document object's sources: entries share them, so each is read once. */

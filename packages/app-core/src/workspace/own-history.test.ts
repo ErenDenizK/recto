@@ -7,8 +7,10 @@
 import {
   checkWorkspaceInvariants,
   type DocumentId,
+  duplicatePages,
   type EngineEdit,
   type History,
+  newEmptyDocument,
   type PageId,
   rotatePages,
   type SourceId,
@@ -16,7 +18,7 @@ import {
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { getEngineService } from '../engine';
-import { extractPages, insertPdfPages } from '../pages/operations';
+import { extractPages, insertBlankPage, insertPdfPages } from '../pages/operations';
 import { joinHistory, NO_ASIDE, ownHistory } from './own-history';
 import { bootTestEngine, fixtureFile } from './test-engine';
 import { documentSources, resetWorkspace, workspaceStore } from './workspace-store';
@@ -231,20 +233,49 @@ describe('what a document’s steps hold on to', () => {
     sound(model().history);
   });
 
-  it('an undone Extract can be done again after the opening screen', async () => {
+  it.each(['a page of the file', 'a blank page'])(
+    'an undone Extract of %s can be done again after the opening screen',
+    async (what) => {
+      const [a] = (await open('a.pdf')) as [DocumentId];
+      model().focusDocument(a);
+      if (what === 'a blank page') insertBlankPage({ document: a, index: 0 });
+      const page = doc(a).pages[0]?.id as PageId;
+      expect(extractPages([page], { title: 'part', keep: true }).ok).toBe(true);
+      model().undo();
+      expect(model().workspace.activeDocument).toBe(a);
+      model().focusDocument(null);
+      model().focusDocument(a);
+      expect(model().redo()).toBe('extract:1');
+      const part = model().workspace.documentOrder.find((id) => id !== a);
+      expect(model().workspace.activeDocument).toBe(part);
+      // Done, it is no step of the document it was taken from: Undo there never closes the other.
+      model().focusDocument(a);
+      if (what === 'a blank page') expect(model().undo()).toBe('insert-blank:1');
+      expect(model().undo()).toBeUndefined();
+      expect(doc(part as DocumentId).pages).toHaveLength(1);
+    },
+  );
+
+  it('documents that share a source, in a session kept before extracts had their own', async () => {
     const [a] = (await open('a.pdf')) as [DocumentId];
     model().focusDocument(a);
-    const page = doc(a).pages[0]?.id as PageId;
-    expect(extractPages([page], { title: 'part', keep: true }).ok).toBe(true);
+    let part = '' as DocumentId;
+    model().applyOperation((ws, ids) => {
+      const made = newEmptyDocument(ws, ids, { title: 'part' });
+      part = made.documentId;
+      const pages = [doc(a).pages[0]?.id as PageId];
+      return duplicatePages(made.workspace, pages, ids, { target: { document: part, index: 0 } });
+    }, 'part');
+    // Undone, it is found again from the document whose source it shows.
     model().undo();
-    expect(model().workspace.activeDocument).toBe(a);
     model().focusDocument(null);
     model().focusDocument(a);
-    expect(model().redo()).toBe('extract:1');
-    const part = model().workspace.documentOrder.find((id) => id !== a);
-    expect(model().workspace.activeDocument).toBe(part);
-    // Done, it is no step of the document it was taken from: Undo there never closes the other.
+    expect(model().redo()).toBe('part');
+    // A mark of the first is on both, and Undo in the other never takes it back.
     model().focusDocument(a);
+    const made = edit(a);
+    model().focusDocument(part);
+    expect(editsOf(part)).toEqual([made]);
     expect(model().undo()).toBeUndefined();
   });
 });

@@ -30,6 +30,7 @@ export {
   type OperationRefusalCode,
   type OperationResult,
   type OpenFilesReport,
+  ownSources,
   type ProtectionLease,
   resetWorkspace,
   setHistoryWording,

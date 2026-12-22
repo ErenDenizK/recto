@@ -33,7 +33,14 @@ import {
 import { getEngineService, getAssembler } from '../engine';
 import { openDocuments } from '../files/open-documents';
 import { rememberFileHandle } from '../files/open-files';
-import { clearRecents } from '../files/recents';
+import {
+  clearRecents,
+  loadRecents,
+  memoryRecentsBackend,
+  type RecentEntry,
+  recentsStore,
+  setRecentsBackend,
+} from '../files/recents';
 import { STORAGE_PREFIX } from '../index';
 import {
   resetSave,
@@ -478,6 +485,34 @@ describe('the session', { timeout: 40_000 }, () => {
     expect(await saveDocument(a, replace)).toMatchObject({ kind: 'saved', route: 'picker' });
     vi.unstubAllGlobals();
     await clearRecents();
+  });
+
+  it('Save asks where when another tab has opened a file of the same name and size since', async () => {
+    const backend = memoryRecentsBackend();
+    setRecentsBackend(backend);
+    const picked = memoryHandle('form (2).pdf');
+    const picker = vi.fn(() => Promise.resolve(picked));
+    vi.stubGlobal('showSaveFilePicker', picker);
+    const file = await fixtureFile('simple-text.pdf', 'form.pdf');
+    const [mine, theirs] = [memoryHandle('form.pdf'), memoryHandle('form.pdf')];
+    rememberFileHandle(file, mine);
+
+    const first = await load();
+    const a = (await openDocuments([file])).opened[0]?.documentId as DocumentId;
+    rotate(a, 1);
+    const second = await reload(first);
+    expect(await second.restore(first.tabId)).toMatchObject({ ok: true });
+    // The reloaded tab reads its list; the other one then puts its own file in the entry.
+    setRecentsBackend(backend);
+    await loadRecents();
+    const entry = recentsStore.getState().entries[0] as RecentEntry;
+    await backend.put({ ...entry, openedAt: entry.openedAt + 1, handle: theirs });
+
+    expect(await saveDocument(a, replace)).toMatchObject({ kind: 'saved', route: 'picker' });
+    expect(theirs.bytes).toHaveLength(0);
+    expect(picker).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+    setRecentsBackend(undefined);
   });
 
   it('a page turned or another document shown rewrites only the view record', async () => {
@@ -1170,19 +1205,21 @@ describe('which tab lists which session', () => {
   });
 });
 
-describe('the format a paragraph style change raised (PF-33)', () => {
+describe('the format a paragraph style change (PF-33) and shared bytes (DSN-137) raised', () => {
   const header = { tabId: 'tab', savedAt: 1, history: {}, documents: [], sources: [] };
 
-  it('is 2: a manifest of format 1 reads as before, one of 3 is newer', () => {
-    expect(SESSION_FORMAT).toBe(2);
-    expect(parseSessionManifest({ ...header, format: 1 })).toMatchObject({
-      format: 2,
-      tabId: 'tab',
-    });
-    expect(parseSessionManifest({ ...header, format: 2 })).toMatchObject({ format: 2 });
-    expect(() => parseSessionManifest({ ...header, format: 3 })).toThrow(NewerFormatError);
+  it('is 3: a manifest of format 1 or 2 reads as before, one of 4 is newer', () => {
+    expect(SESSION_FORMAT).toBe(3);
+    for (const format of [1, 2, 3]) {
+      expect(parseSessionManifest({ ...header, format })).toMatchObject({
+        format: 3,
+        tabId: 'tab',
+      });
+    }
+    expect(() => parseSessionManifest({ ...header, format: 4 })).toThrow(NewerFormatError);
     const view = { savedAt: 1, active: null, documents: [] };
-    expect(parseSessionView(JSON.stringify({ ...view, format: 1 }))).toMatchObject({ format: 2 });
-    expect(parseSessionView(JSON.stringify({ ...view, format: 2 }))).toMatchObject({ format: 2 });
+    for (const format of [1, 2, 3]) {
+      expect(parseSessionView(JSON.stringify({ ...view, format }))).toMatchObject({ format: 3 });
+    }
   });
 });

@@ -46,6 +46,7 @@ function fakeEngine(runs: readonly LocatedRun[], blocks: readonly ParagraphBlock
     analyzeParagraphs: vi.fn(() => Promise.resolve(blocks)),
   };
   const engine = {
+    ensureOpen: () => Promise.resolve({ ok: true, value: undefined }),
     textEditor: () => Promise.resolve(editor as unknown as PdfTextEditor),
     pageRevision: () => revision,
     onSourceClosed: (listener: (source: SourceId) => void) => {

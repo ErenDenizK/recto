@@ -11,6 +11,8 @@ import PdfiumWorker from '@pdf-editor/engine/pdfium.worker?worker';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import formUrl from '../../../../test/fixtures/redact-form-xobject.pdf?url';
+import sampleEnUrl from '../../../../apps/recto/public/sample/recto-sample-en.pdf?url';
+import sampleTrUrl from '../../../../apps/recto/public/sample/recto-sample-tr.pdf?url';
 import cidTurkishUrl from '../../../../test/fixtures/text-edit-corpus/cid-turkish.pdf?url';
 import spacingUrl from '../../../../test/fixtures/text-edit-corpus/spacing-ops.pdf?url';
 import type3Url from '../../../../test/fixtures/text-edit-corpus/type3-line.pdf?url';
@@ -132,6 +134,31 @@ describe('the text-edit core on the real engine', () => {
     const wanted = collapse(block.text + inserted);
     expect(after.map((b) => collapse(b.text))).toContain(wanted);
     expect(await pageText(source)).toContain('şaşırttı');
+    await service.close(source);
+  });
+
+  it.each([
+    ['en', sampleEnUrl, 'D or d'],
+    ['tr', sampleTrUrl, 'D ya da d'],
+  ])('keeps a dictionary entry in its column at every key (%s)', async (_, url, typed) => {
+    const source = await open(url, 'sample.pdf');
+    const blocks = await pages.pageParagraphs(source, 3);
+    const block = blocks.find((b) => b.text.startsWith('dord ('));
+    if (!block) throw new Error(`no entry; page has ${blocks.map((b) => b.text).join(' | ')}`);
+    // The next column's left edge: the rule stands half-way to it.
+    const next = Math.min(
+      ...blocks.map((b) => b.measure.left).filter((x) => x > block.measure.right),
+    );
+    const opened = await openParagraphSession(pages, block, pages.revision(source, 3), {
+      caret: 0,
+    });
+    if (!opened.ok) throw new Error(`refused: ${opened.refusal}`);
+    let session = updateParagraph(opened.session, (s) => ({ ...s, anchor: 0, focus: 4 }));
+    for (const key of typed) {
+      session = updateParagraph(session, (s) => insertText(s, key));
+      const right = Math.max(...session.lines.map((line) => Math.max(...line.xs)));
+      expect(right, session.state.text).toBeLessThan(next - 6);
+    }
     await service.close(source);
   });
 
@@ -351,6 +378,7 @@ describe('replace-all on the real engine', () => {
     const controller = new AbortController();
     // The engine as the core sees it, aborting once the first edit has landed.
     const engine: TextEditEngine = {
+      ensureOpen: (source) => service.ensureOpen(source),
       textEditor: () => service.textEditor(),
       editor: () => service.editor(),
       paragraphLayout: () => service.paragraphLayout(),

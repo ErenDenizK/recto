@@ -90,6 +90,8 @@ export interface SourceFileInfo {
   readonly name: string;
   readonly size: number;
   readonly lastModified: number;
+  /** The source whose bytes these are, for a second source of one file (`shareSource`). */
+  readonly bytes?: SourceId;
 }
 
 export interface OpenFilesReport {
@@ -252,6 +254,11 @@ export interface WorkspaceState {
     },
   ) => Promise<LoadedSources>;
   /**
+   * Makes `copy` a second source of the file `source` was opened from, without copying its bytes
+   * (`ownSources`, a session restore). Add it to the model in the same step, or give a lease.
+   */
+  shareSource: (source: SourceId, copy: SourceId, lease?: ProtectionLease) => void;
+  /**
    * Replaces the whole history (a session restore, ADR-0032 §2.5): the sources it refers to
    * must be loaded and protected first.
    */
@@ -292,7 +299,11 @@ export interface WorkspaceState {
   applyOperation: (
     operation: (ws: Workspace, ids: IdGenerator) => Workspace,
     label: LabelInput | (() => LabelInput),
-    options?: { readonly coalesceKey?: string },
+    options?: {
+      readonly coalesceKey?: string;
+      /** The document the step is done in, when it changes another (an extract makes one). */
+      readonly doneIn?: DocumentId | undefined;
+    },
   ) => OperationResult;
   /**
    * `applyOperation` with an async prelude: awaits `prelude` (open files, ask the user), then
@@ -418,6 +429,54 @@ export function addLoadedSource(
   return { workspace: r.workspace, documentId: r.documentId };
 }
 
+/**
+ * Gives document `id`, just made of other documents' pages, sources of its own over the same
+ * files (inside an operation), with the edits its pages have so far. Two documents that show one
+ * source share its marks and text edits; so a change in this one or in the others stays there.
+ */
+export function ownSources(ws: Workspace, id: DocumentId, idGenerator: IdGenerator): Workspace {
+  const doc = ws.documents[id];
+  if (doc === undefined) return ws;
+  const sources: Record<SourceId, Workspace['sources'][SourceId]> = { ...ws.sources };
+  const engineEdits = [...ws.engineEdits];
+  const own = new Map<SourceId, SourceId>();
+  for (const from of documentSources(doc)) {
+    const source = ws.sources[from];
+    if (source === undefined) continue;
+    const copy = idGenerator.source();
+    own.set(from, copy);
+    sources[copy] = { ...source, id: copy };
+    const shown = new Set(
+      doc.pages.flatMap(({ ref }) =>
+        ref.kind === 'source' && ref.source === from ? [ref.index] : [],
+      ),
+    );
+    for (const edit of ws.engineEdits) {
+      if (edit.source === from && shown.has(edit.pageIndex)) engineEdits.push(copiedTo(edit, copy));
+    }
+    workspaceStore.getState().shareSource(from, copy);
+  }
+  if (own.size === 0) return ws;
+  const pages = doc.pages.map((page) => {
+    const source = page.ref.kind === 'source' ? own.get(page.ref.source) : undefined;
+    return source === undefined || page.ref.kind !== 'source'
+      ? page
+      : { ...page, ref: { ...page.ref, source } };
+  });
+  return { ...ws, sources, engineEdits, documents: { ...ws.documents, [id]: { ...doc, pages } } };
+}
+
+/** `edit` as an edit of `source`; its payload, images included, is the same object. */
+function copiedTo(edit: EngineEdit, source: SourceId): EngineEdit {
+  const { inverse } = edit;
+  return {
+    ...edit,
+    id: crypto.randomUUID(),
+    source,
+    ...(inverse === undefined ? {} : { inverse: copiedTo(inverse, source) }),
+  };
+}
+
 /** The documents shown last keep their engine document, so going back to one is instant. */
 const KEPT_OPEN = 3;
 
@@ -449,6 +508,7 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
     label: LabelInput,
     coalesceKey?: string,
     coalesceWindowMs?: number,
+    doneIn?: DocumentId,
   ): OperationResult => {
     const { history, workspace } = get();
     const words = worded(label);
@@ -460,7 +520,10 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
     }
     if (next === workspace) return refused('no-change');
     // Where the step happened, for undo's reveal and the History list.
-    const meta = historyMetaOf(workspace, next);
+    const meta =
+      doneIn === undefined
+        ? historyMetaOf(workspace, next)
+        : { documentId: doneIn, kind: 'workspace' as const };
     const pushed = pushHistory(history, next, words, {
       ...(coalesceKey === undefined ? {} : { coalesceKey }),
       ...(coalesceWindowMs === undefined ? {} : { coalesceWindowMs }),
@@ -662,6 +725,16 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
 
     loadSources,
 
+    shareSource: (source, copy, lease) => {
+      const info = get().files[source];
+      if (info === undefined) return;
+      if (lease !== undefined) asLease(lease).hold(copy);
+      getEngineService().shareSource(source, copy);
+      set((s) => ({
+        files: { ...s.files, [copy]: { ...info, bytes: info.bytes ?? source } },
+      }));
+    },
+
     replaceHistory: (history) => {
       set({ history, workspace: history.present.workspace, aside: NO_ASIDE });
       collectGarbage();
@@ -757,7 +830,8 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
 
     applyOperation: (operation, label, options = {}) => {
       if (typeof label !== 'function') {
-        return commit((ws) => operation(ws, ids), label, options.coalesceKey);
+        const { coalesceKey, doneIn } = options;
+        return commit((ws) => operation(ws, ids), label, coalesceKey, undefined, doneIn);
       }
       let next: Workspace;
       try {
@@ -765,7 +839,7 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
       } catch (error) {
         return refusalOf(error, 'Operation');
       }
-      return commit(() => next, label(), options.coalesceKey);
+      return commit(() => next, label(), options.coalesceKey, undefined, options.doneIn);
     },
 
     applyComposed: async (prelude, operation, label) => {

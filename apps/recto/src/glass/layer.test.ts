@@ -3,7 +3,7 @@
 // two ways it shows (PF-35): its own canvas on a GPU, a canvas per group in software.
 import { afterEach, expect, test, vi } from 'vitest';
 
-import { GlassLayer, type Tone } from './index';
+import { GlassLayer, type PageSource, type Tone } from './index';
 import { softwareGl } from './renderer';
 import { shapeOf } from './shapes';
 
@@ -226,3 +226,56 @@ test('on a GPU the glass shows on the canvas itself, redrawn only where a group 
   expect(alphaAt(80, 64)).toBeGreaterThan(200);
   layer.destroy();
 });
+
+/** A canvas painted one colour, as the reader's pages and tiles come to the glass. */
+function painted(colour: string, revision: number, x: number): PageSource {
+  const c = document.createElement('canvas');
+  c.width = 100;
+  c.height = 100;
+  const ctx = c.getContext('2d');
+  if (!ctx) throw new Error('no 2d context');
+  ctx.fillStyle = colour;
+  ctx.fillRect(0, 0, 100, 100);
+  document.body.append(c);
+  return { canvas: c, revision, box: { x, y: 0, w: 280, h: 200 } };
+}
+
+for (const path of ['software', 'gpu'] as const) {
+  test(`the glass shows the page behind it on the frame another page is painted (${path})`, () => {
+    if (path === 'gpu') gpu();
+    const { over, c } = stage();
+    const layer = new GlassLayer(c, () => undefined);
+    /** The glass at a stage point, red to blue. */
+    const at = (x: number, y: number): readonly number[] => {
+      if (path === 'gpu') {
+        const gl = c.getContext('webgl2');
+        const px = new Uint8Array(4);
+        gl?.readPixels(x, c.height - 1 - y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        return [...px].slice(0, 3);
+      }
+      const own = over.querySelector<HTMLCanvasElement>('[data-glass-group="a"]');
+      const box = own?.getBoundingClientRect();
+      const px = own
+        ?.getContext('2d')
+        ?.getImageData(x - (box?.left ?? 0), y - (box?.top ?? 0), 1, 1);
+      return [...(px?.data ?? [])].slice(0, 3);
+    };
+    const wide = pill('a', 200);
+    const shape = wide.shapes[0];
+    if (!shape) throw new Error('no shape');
+    Object.assign(shape, shapeOf({ x: 100, y: 40, w: 400, h: 48 }));
+
+    // Two pages side by side under one pill, both new to the glass: each half keeps its page.
+    const left = painted('#3060ff', 1, 0);
+    const right = painted('#ff3030', 2, 300);
+    layer.draw([wide], [left, right], TONE, 1);
+    const first = [at(150, 64), at(450, 64)];
+    expect(first[0]?.[2]).toBeGreaterThan(first[0]?.[0] ?? 255);
+    expect(first[1]?.[0]).toBeGreaterThan(first[1]?.[2] ?? 255);
+
+    // The right one is painted again alone: the left half does not change.
+    layer.draw([wide], [left, { ...right, revision: 3 }], TONE, 1);
+    expect([at(150, 64), at(450, 64)]).toEqual(first);
+    layer.destroy();
+  });
+}

@@ -132,6 +132,28 @@
   pointer-events: none;
 }
 
+/* Pressed, held or on its way (DSN-143): the drop over the controls shows it, on a canvas. */
+.puck[data-slid] {
+  background: none;
+}
+.drop {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  max-width: none;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+/* The fill it left to open under a press elsewhere. */
+.left {
+  animation: left var(--dur-quick) var(--ease) forwards;
+}
+@keyframes left {
+  to {
+    opacity: 0;
+  }
+}
 /* A control: a C circle, its icon 20 centred. */
 .control {
   position: relative;
@@ -157,6 +179,7 @@
 .control[aria-pressed='true'],
 .control[aria-expanded='true'] {
   color: var(--puck-ink);
+  --lit-ring: 0 0 0 2px var(--puck-ink);
   /* ...and the one taking it lights as the fill arrives, so the selection never shows a lit
      control without its fill nor a fill under an unlit one (DSN-123). */
   transition:
@@ -185,6 +208,18 @@
   background: var(--press);
   transition-duration: 0ms;
 }
+/* While the drop is there no control of its row is lit but by the drop over it. */
+.piece > .control[data-passed]:not([data-disabled]) {
+  transition: none;
+}
+.piece > .control[data-passed='fade']:not([data-disabled]) {
+  transition: color var(--dur-quick) var(--ease);
+}
+.piece > .control:is([data-passed=''], [data-passed='fade']):not([data-disabled]) {
+  --lit-ring: initial;
+  background: none;
+  color: var(--ink);
+}
 .control:focus-visible,
 .control[data-preview='focus'],
 .cap:focus-visible,
@@ -202,7 +237,12 @@
   background: var(--hair);
   pointer-events: none;
 }
-.piece[data-vertical] > .divider {
+.lens > .divider {
+  background: var(--puck-ink);
+  opacity: 0.3;
+}
+.piece[data-vertical] > .divider,
+.lens[data-vertical] > .divider {
   width: var(--D);
   height: 1px;
 }

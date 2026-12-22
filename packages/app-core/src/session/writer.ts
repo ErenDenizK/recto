@@ -34,7 +34,7 @@
  */
 import type { SourceId } from '@pdf-editor/document-model';
 
-import type { SessionManifest, SessionView } from './format';
+import { bytesOf, type SessionManifest, type SessionView } from './format';
 import {
   failureOf,
   type LeaveChange,
@@ -88,7 +88,7 @@ function record(manifest: SessionManifest) {
   return {
     tabId: manifest.tabId,
     text: JSON.stringify(manifest),
-    sources: manifest.sources.map((s) => s.id),
+    sources: [...new Set(manifest.sources.map(bytesOf))],
   };
 }
 
@@ -366,19 +366,21 @@ export class SnapshotWriter {
       } else {
         // At once only when no source bytes are to be written: they come from the engine.
         const put = record(manifest);
-        const known = manifest.sources.every((s) => this.stored.has(s.id));
+        const known = put.sources.every((id) => this.stored.has(id));
         if (known && retiring.length === 0) this.inflight = { put: [put] };
         const landing = atOnce && known ? atOnce({ put: [put] }) : undefined;
         if (landing) await landing;
         else {
           const stored = await storage.storedSources();
           const sources: { id: SourceId; blob: Blob }[] = [];
-          for (const facts of manifest.sources) {
-            if (stored.has(facts.id)) continue;
-            const blob = await this.deps.sourceBytes(facts.id);
+          for (const id of put.sources) {
+            if (stored.has(id)) continue;
+            // Any source of the same file has them: the one they are named after may be gone.
+            const holder = manifest.sources.find((s) => bytesOf(s) === id);
+            const blob = holder && (await this.deps.sourceBytes(holder.id));
             // Only the documents that show it are not kept whole: the others still are.
-            if (blob === undefined) missing.add(facts.id);
-            else sources.push({ id: facts.id, blob });
+            if (blob === undefined) missing.add(id);
+            else sources.push({ id, blob });
           }
           // The record names what is stored; its text names them all, for the reader to miss.
           const there = put.sources.filter((id) => !missing.has(id));
@@ -390,7 +392,7 @@ export class SnapshotWriter {
         }
         this.hasManifest = true;
         // The commit swept every source no manifest names: only this manifest's are sure.
-        this.stored = new Set(manifest.sources.map((s) => s.id).filter((id) => !missing.has(id)));
+        this.stored = new Set(put.sources.filter((id) => !missing.has(id)));
         // At the first change, never awaited: Firefox answers persist() only once the person
         // answers its permission prompt, which may be never.
         if (manifest.documents.some((d) => d.changed)) this.askPersistence();

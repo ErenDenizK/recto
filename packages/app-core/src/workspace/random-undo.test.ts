@@ -15,13 +15,12 @@ import {
   movePages,
   type PageId,
   rotatePages,
-  type SourceId,
   type SourceInput,
   type Workspace,
 } from '@pdf-editor/document-model';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 
-import { deletePages, extractPages } from '../pages/operations';
+import { deletePages, extractPages, insertBlankPage } from '../pages/operations';
 import { parseSessionManifest } from '../session/format';
 import { buildSessionManifest } from '../session/snapshot';
 import { joinHistory, NO_ASIDE, ownHistory } from './own-history';
@@ -32,8 +31,6 @@ const STEPS = 25;
 
 const model = () => workspaceStore.getState();
 let made = 0;
-/** Sources two documents show (extracted pages): a mark on one is both documents'. */
-const shared = new Set<SourceId>();
 
 /** A file of `pages` pages, as the engine describes one. */
 function file(pages: number): SourceInput {
@@ -87,18 +84,18 @@ function insert(id: DocumentId): void {
   }, 'insert');
 }
 
-/** A mark on one of the pages of `id`. */
+/** A mark on one of the pages of `id`, unless that is a blank one. */
 function mark(id: DocumentId, which: number): void {
   const pages = model().workspace.documents[id]?.pages ?? [];
   const ref = pages[which % pages.length]?.ref;
-  if (ref?.kind !== 'source') throw new Error('no page');
+  if (ref?.kind !== 'source') return;
   made += 1;
   const edit = {
     id: `edit-${made}`,
     source: ref.source,
     pageIndex: ref.index,
     kind: 'annotation.create',
-    payload: {},
+    payload: { mark: made },
   } as unknown as EngineEdit;
   model().applyEngineEdit(edit, `mark ${edit.id}`);
 }
@@ -109,26 +106,48 @@ const turn = (id: DocumentId) =>
     `turn ${(made += 1)}`,
   );
 
-/** What a person sees of a document: its pages, and the marks that are its alone. */
+/** What is drawn on a page. */
+function marksOn(ws: Workspace, id: DocumentId, index: number): unknown[] {
+  const ref = ws.documents[id]?.pages[index]?.ref;
+  if (ref?.kind !== 'source') return [];
+  return ws.engineEdits
+    .filter((e) => e.source === ref.source && e.pageIndex === ref.index)
+    .map((e) => e.payload);
+}
+
+/** The first page of `id` as a document of its own, with the marks it had. */
+function extract(id: DocumentId, log: string): void {
+  const before = model().workspace;
+  const done = extractPages(pagesOf(before, id).slice(0, 1), { title: 'part', keep: true });
+  if (!done.ok) throw new Error(done.code);
+  expect(marksOn(model().workspace, done.documentId, 0), log).toEqual(marksOn(before, id, 0));
+}
+
+/** What a person sees of a document: its pages and its marks. */
 function look(ws: Workspace, id: DocumentId): string {
   const doc = ws.documents[id];
   if (doc === undefined) return 'closed';
-  const own = documentSources(doc).filter((source) => !shared.has(source));
   return JSON.stringify([
     doc.pages.map((page) => [page.id, page.rotation]),
-    own.map((source) => ws.engineEdits.filter((e) => e.source === source).map((e) => e.id)),
+    documentSources(doc).map((source) =>
+      ws.engineEdits.filter((e) => e.source === source).map((e) => e.id),
+    ),
   ]);
 }
 
 /**
- * Every state a document's undo and redo reach, oldest first, by what is seen of it. Right after
- * Extract, Undo also takes back the extract itself: its document's own line begins with it.
+ * Every state a document's undo and redo reach, oldest first, by what is seen of it and of the
+ * documents an undone Extract would make again. Right after Extract, Undo also takes back the
+ * extract itself: its document's own line begins with it.
  */
 function line(id: DocumentId): string[] {
   const { history } = model();
   const all = [...history.past, history.present, ...history.future];
-  const states = all.map((entry) => look(entry.workspace, id));
-  return states.slice(states.lastIndexOf('closed') + 1);
+  const from = all.findLastIndex((entry) => entry.workspace.documents[id] === undefined) + 1;
+  return all.slice(from).map(({ workspace }) => {
+    const again = workspace.documentOrder.filter((d) => !model().workspace.documents[d]);
+    return [id, ...again].map((d) => look(workspace, d)).join(' ');
+  });
 }
 
 function random(seed: number): () => number {
@@ -181,7 +200,6 @@ afterEach(() => resetWorkspace());
 it('each document keeps its own undo and redo through random work, and any session restores', () => {
   for (let seed = 1; seed <= SEEDS; seed++) {
     resetWorkspace();
-    shared.clear();
     const next = random(seed);
     const did: string[] = [`seed ${seed}:`, 'open'];
     open();
@@ -212,18 +230,19 @@ it('each document keeps its own undo and redo through random work, and any sessi
       } else if (roll < 0.25) {
         did.push('turn');
         turn(shown);
-      } else if (roll < 0.33) {
+      } else if (roll < 0.31) {
         did.push('insert');
         insert(shown);
+      } else if (roll < 0.33) {
+        did.push('insert blank');
+        insertBlankPage({ document: shown, index: 0 });
       } else if (roll < 0.4) {
         did.push('delete');
         deletePages(pagesOf(before, shown).slice(0, 1));
       } else if (roll < 0.45) {
         // The pages go to a new document, which is shown.
         did.push('extract');
-        const ref = before.documents[shown]?.pages[0]?.ref;
-        if (ref?.kind === 'source') shared.add(ref.source);
-        extractPages(pagesOf(before, shown).slice(0, 1), { title: 'part', keep: true });
+        extract(shown, did.join(' '));
       } else if (roll < 0.65) {
         // An extract taken back closes the document it made: the only step that closes one.
         did.push('undo');

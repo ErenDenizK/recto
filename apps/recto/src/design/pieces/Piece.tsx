@@ -14,6 +14,7 @@
  * as the approved frame's rail does: what leaves is a copy of it, inert, that the next piece of
  * the same passage takes over, so one tool's pill turns into the next instead of blinking. Under
  * reduced motion every spring jumps, and a bud, an arrival and a departure fade instead.
+ * A puck can be picked up and slid to another choice (DSN-140): `slide.ts`.
  */
 import { Toolbar } from '@base-ui/react/toolbar';
 import {
@@ -36,6 +37,7 @@ import {
   LIGHT,
   Pop,
   SHADOW_REACH,
+  type LensDrop,
   type Shape,
   shapeOf,
   Spring,
@@ -47,6 +49,16 @@ import {
 import { reducedMotion, spring } from '@pdf-editor/app-core/motion';
 import { type Dock, ICON, type Item, PAD, type Rect, run, type Side, type Sys } from '../system';
 import styles from './pieces.module.css';
+import {
+  Drop,
+  type Grip,
+  gripAt,
+  gripOf,
+  listenForSlides,
+  type Puck,
+  type Sliding,
+  strip,
+} from './slide';
 import { type GlassEntry, type GlassPart, type Passages, useGlassEntry, useStage } from './stage';
 
 const SLIDE = fromOmega(SPRINGS.slide);
@@ -72,6 +84,8 @@ export interface PieceHandle {
   hold(cx: number, cy: number): void;
   /** Lets go: it springs to its rect. */
   release(): void;
+  /** Whether the press now down slides the puck, and so does not move the piece (DSN-140). */
+  sliding(): boolean;
 }
 
 /** Where a piece comes from and goes to (DSN-119). */
@@ -146,6 +160,7 @@ export function Piece(props: PieceProps) {
     step: (dt: number) => motion.stepLive(dt),
     part: (tone: Tone) => motion.partLive(tone),
     finish: () => motion.finish(),
+    drops: (k: number) => motion.dropsNow(k),
   }));
 
   // The frame loop reads the piece as it is now: its element, fills and props.
@@ -219,6 +234,7 @@ export function Piece(props: PieceProps) {
         motion.release(DOCK);
         wake();
       },
+      sliding: () => motion.taken,
     }),
     [motion, wake],
   );
@@ -245,6 +261,13 @@ export function Piece(props: PieceProps) {
     };
     el.addEventListener('pointerdown', down);
     return () => el.removeEventListener('pointerdown', down);
+  }, [motion, toStage, wake]);
+
+  // The puck follows a finger that moves along the choices (DSN-140).
+  useEffect(() => {
+    const el = elRef.current;
+    if (!el) return;
+    return listenForSlides(el, () => motion.vertical(), motion, toStage, wake);
   }, [motion, toStage, wake]);
 
   const context: PieceContextValue = {
@@ -311,7 +334,7 @@ export function inView(s: Shape, sys: Pick<Sys, 'T' | 'W' | 'H'>): number {
 }
 
 /** A piece's springs and what it draws from them; no React. */
-class PieceMotion {
+class PieceMotion implements Sliding {
   rest: Rect = { x: 0, y: 0, w: 0, h: 0 };
   laid = false;
   private held = false;
@@ -322,7 +345,11 @@ class PieceMotion {
   private readonly pressed = new Spring(0, PRESS);
   private readonly light = new Spring(0, RISE);
   private lightAt: [number, number] = [0, 0];
-  private pucks: { at: Spring; shown: boolean }[] = [];
+  private pucks: Puck[] = [];
+  /** The pucks in the hand or on their way, and where the finger holds the one in the hand. */
+  private readonly drops = new Map<Puck, Drop>();
+  private finger: [number, number] | null = null;
+  taken = false;
   private readonly bud = new Spring(0, fromOmega(SPRINGS.budOut));
   /** The bud's content: in and out as every popup's (DSN-123), while its body grows. */
   private readonly budContent = new Pop();
@@ -354,6 +381,7 @@ class PieceMotion {
     sys: Sys,
   ): void {
     this.live = { el, pucks, props };
+    for (const drop of this.drops.values()) drop.changed();
     this.sys = sys;
     if (arrival !== undefined) this.arrival = arrival;
   }
@@ -452,7 +480,8 @@ class PieceMotion {
     for (const s of [this.cx, this.cy, this.hw, this.hh, this.pressed, this.light, this.bud]) {
       s.jump(s.target);
     }
-    for (const p of this.pucks) p.at.jump(p.at.target);
+    this.settlePucks();
+    for (const p of this.pucks) p.at.jump(p.home);
     for (const f of [this.presence, this.passing]) f.x = f.target;
     this.budContent.jump(this.budContent.target);
     this.reveal = 1;
@@ -493,6 +522,8 @@ class PieceMotion {
   }
 
   press(px: number, py: number, swells: boolean): void {
+    // On the selection's row the drop answers, and the piece under it keeps still (DSN-143).
+    if (this.grip(px, py)) return;
     if (swells) this.pressed.to(1, PRESS);
     this.lightAt = [px - this.cx.x, py - this.cy.x];
     this.light.to(1, RISE);
@@ -501,6 +532,80 @@ class PieceMotion {
   unpress(): void {
     this.pressed.to(0, PRESS);
     this.light.to(0, FADE);
+  }
+
+  vertical(): boolean {
+    return this.live?.props.vertical ?? false;
+  }
+
+  carried(): boolean {
+    return this.held;
+  }
+
+  /** A stage point's place along the piece and across from its middle line, in its own px. */
+  private within([px, py]: [number, number]): [number, number] {
+    const [sx, sy] = this.swell();
+    const x = (px - this.cx.x) / sx + this.rest.w / 2;
+    const y = (py - this.cy.x) / sy + this.rest.h / 2;
+    return this.vertical() ? [y, x - this.rest.w / 2] : [x, y - this.rest.h / 2];
+  }
+
+  across(px: number, py: number): number {
+    return Math.abs(this.within([px, py])[1]);
+  }
+
+  grip(px: number, py: number): Grip | null {
+    const l = this.live;
+    if (!l?.el || this.absent()) return null;
+    return gripAt(l.el, this.pucks, l.pucks, this.vertical(), this.within([px, py])[0]);
+  }
+
+  /** The puck comes into the hand: from where it is, or opening under a press on another choice. */
+  lift(grip: Grip, px: number, py: number): void {
+    const el = this.live?.el;
+    if (!el) return;
+    this.finger = null;
+    const before = this.drops.get(grip.puck);
+    const drop = before ?? new Drop(el, this.vertical(), grip);
+    this.drops.set(grip.puck, drop);
+    drop.take(grip, this.within([px, py])[0], before === undefined);
+  }
+
+  /** The drop in the hand. */
+  private hand(): Drop | undefined {
+    return [...this.drops.values()].find((d) => d.held);
+  }
+
+  follow(px: number, py: number): void {
+    this.finger = [px, py];
+    this.hand()?.follow(this.within(this.finger)[0]);
+  }
+
+  drop(vx: number, vy: number): HTMLElement | null {
+    return this.hand()?.drop(this.vertical() ? vy : vx) ?? null;
+  }
+
+  cancel(): void {
+    this.hand()?.cancel();
+  }
+
+  /** Pucks in the hand or on their way are where the selection is, at once. */
+  settlePucks(): void {
+    for (const puck of [...this.drops.keys()]) {
+      puck.at.jump(puck.home);
+      this.endDrop(puck);
+    }
+  }
+
+  private endDrop(puck: Puck): void {
+    this.drops.get(puck)?.end();
+    this.drops.delete(puck);
+  }
+
+  /** The drops as the stage draws them over the controls, `k` device px per CSS px. */
+  dropsNow(k: number): LensDrop[] {
+    const origin = [this.cx.x - this.rest.w / 2, this.cy.x - this.rest.h / 2] as const;
+    return [...this.drops.values()].map((d) => d.part(origin, k));
   }
 
   setPreview(on: boolean): void {
@@ -515,15 +620,39 @@ class PieceMotion {
   }
 
   setPucks(ats: readonly (number | null)[]): void {
+    const travelling: Puck[] = [];
     this.pucks = ats.map((at, i) => {
-      const p = this.pucks[i] ?? { at: new Spring(at ?? 0, SLIDE, 0.01), shown: at !== null };
+      const p: Puck = this.pucks[i] ?? {
+        at: new Spring(at ?? 0, SLIDE, 0.01),
+        shown: at !== null,
+        home: at ?? 0,
+      };
       if (at !== null) {
-        if (p.shown) p.at.to(at, SLIDE);
-        else p.at.jump(at);
+        p.home = at;
+        if (!p.shown) p.at.jump(at);
+        else travelling.push(p);
       }
       p.shown = at !== null;
       return p;
     });
+    for (const p of [...this.drops.keys()])
+      if (!p.shown || !this.pucks.includes(p)) this.endDrop(p);
+    for (const p of travelling) this.send(p);
+  }
+
+  /** Sends a puck to where the selection is now: as a drop, or flat where nothing clears. */
+  private send(p: Puck): void {
+    const before = this.drops.get(p);
+    if (before) {
+      before.travel();
+      return;
+    }
+    if (p.at.target === p.home) return;
+    p.at.to(p.home, SLIDE);
+    const el = this.live?.el;
+    if (!el || el.dataset.glassMode === 'solid' || reducedMotion() || this.absent()) return;
+    const grip = gripOf(el, this.pucks, this.live?.pucks ?? [], this.vertical(), p);
+    if (grip) this.drops.set(p, new Drop(el, this.vertical(), grip));
   }
 
   setBud(open: boolean): void {
@@ -552,7 +681,13 @@ class PieceMotion {
     for (const s of [this.cx, this.cy, this.hw, this.hh, this.pressed, this.light, this.bud]) {
       if (s.step(dt)) moving = true;
     }
-    for (const p of this.pucks) if (p.at.step(dt)) moving = true;
+    for (const p of this.pucks) {
+      const drop = this.drops.get(p);
+      if (!drop) {
+        if (p.at.step(dt)) moving = true;
+      } else if (drop.step(dt, this.finger && this.within(this.finger)[0])) moving = true;
+      else if (!drop.held) this.endDrop(p);
+    }
     if (this.budContent.step(dt)) moving = true;
     if (this.presence.step(dt)) moving = true;
     if (this.passing.step(dt)) moving = true;
@@ -584,6 +719,11 @@ class PieceMotion {
       const node = pucks[i];
       if (!node) return;
       node.style.opacity = p.shown ? '1' : '0';
+      const drop = this.drops.get(p);
+      if (drop) {
+        drop.paint();
+        return;
+      }
       const a = p.at.x.toFixed(2);
       node.style.transform = vertical
         ? `translate(${PAD}px, ${a}px)`
@@ -640,6 +780,7 @@ class PieceMotion {
         tone.press * this.light.x,
       ];
     }
+    const look = { neckX: 0, neckY: 0, neckW: 1, sigma: FROST.sigma, tintAlpha: tone.tintAlpha };
     const alpha =
       props.bud && reduced
         ? this.budContent.x
@@ -649,15 +790,7 @@ class PieceMotion {
             ? this.passing.x
             : undefined;
     return {
-      shape: {
-        ...now,
-        k: 0,
-        neckX: 0,
-        neckY: 0,
-        neckW: 1,
-        sigma: FROST.sigma,
-        tintAlpha: tone.tintAlpha,
-      },
+      shape: { ...now, ...look, k: 0 },
       ink: content,
       light,
       bud: props.bud !== undefined,
@@ -665,16 +798,6 @@ class PieceMotion {
     };
   }
 }
-
-/** Attributes a leaving copy keeps: only those its look depends on. */
-const LOOKS = new Set([
-  'data-vertical',
-  'data-disabled',
-  'data-present',
-  'data-glass-mode',
-  'data-style',
-  'data-divider',
-]);
 
 /**
  * A copy of the unmounting piece `el` leaves the stage (DSN-119): out of reach and out of the
@@ -692,14 +815,10 @@ function leave(
 ): void {
   const chrome = passages.chrome();
   if (!chrome?.isConnected || !el.isConnected) return;
+  motion.settlePucks();
   const copy = el.cloneNode(true) as HTMLElement;
   const pucks = [...copy.querySelectorAll<HTMLSpanElement>(':scope > [data-puck]')];
-  for (const node of [copy, ...copy.querySelectorAll('*')]) {
-    node.removeAttribute('id');
-    for (const { name } of [...node.attributes]) {
-      if (name.startsWith('data-') && !LOOKS.has(name)) node.removeAttribute(name);
-    }
-  }
+  strip(copy);
   // The stage's size, read once: a leave lasts a second, and a read each frame would lay it out.
   const [w, h] = [chrome.clientWidth, chrome.clientHeight];
   copy.setAttribute('data-leaving', entry.name);

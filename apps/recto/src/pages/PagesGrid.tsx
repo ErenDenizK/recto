@@ -67,6 +67,7 @@ import { viewStore } from '@pdf-editor/app-core/viewer';
 import {
   activeDocument,
   type PageId,
+  type SourceId,
   type VirtualDocument,
   type Workspace,
   workspaceStore,
@@ -169,6 +170,10 @@ interface Commit {
   readonly cells: ReadonlyMap<PageId, Shown>;
   readonly scroll: number;
 }
+
+/** The source whose file `source` reads: an extracted page has a source of its own over the same one. */
+const fileOf = (source: SourceId): SourceId =>
+  workspaceStore.getState().files[source]?.bytes ?? source;
 
 /** A mounted cell as its commit laid it out (its inline place and its sheet's box). */
 function shownOf(el: HTMLElement): Shown | undefined {
@@ -1072,7 +1077,7 @@ function DocumentGrid({
         data-page-id={page.id}
         data-shows={
           page.ref.kind === 'source'
-            ? `${page.ref.source}:${page.ref.index}`
+            ? `${fileOf(page.ref.source)}:${page.ref.index}`
             : JSON.stringify(page.ref)
         }
         data-rotation={page.rotation}

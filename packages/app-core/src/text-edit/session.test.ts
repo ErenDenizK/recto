@@ -148,6 +148,7 @@ function pagesFor(
   } as unknown as ParagraphLayoutAnalysis;
   return {
     paragraphLayout: () => Promise.resolve(analysis),
+    pageParagraphs: () => Promise.resolve([setup.block]),
     engine: { paragraphLayout: () => Promise.resolve({ layoutParagraph, decideOverflow }) },
   } as unknown as TextEditPages;
 }

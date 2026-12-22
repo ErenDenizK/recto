@@ -9,19 +9,23 @@ He likes the whole ("looks really quite good") and allows several lanes at once.
 and asked, and where it stands:
 
 - **Into the pages mode: in place, together.** Not the deck, not one by one (it may tire); it must
-  hold with very many pages. Lane x2, DSN-132.
+  hold with very many pages. Built, DSN-132; his phone is the judge of the wait before it moves.
 - **Legibility:** the dark selection was hard to read, worst by day over the sky; some type too
   small; the sky took contrast from the page. Done, DSN-138.
 - **The sample is refused:** cheap, careless, everything too large, simple drawings that look
   pasted on. Wanted: a real A4 page, great creativity, every page working for its purpose, fun.
-  Lane x1, DSN-136.
+  Built as "Errata", DSN-136; his eye pending.
 - **Home:** it must be reachable without closing the document, and stay ordered and minimal with
-  twenty files. Lane x3, DSN-137.
+  twenty files. Built, DSN-137; his eye pending. Several documents stay open, so an independent
+  review went over undo, the kept session and Save: every document now keeps its own steps, its own
+  file and its own session, and an extracted document is its own.
 - **Phone: a Pocket Edition,** its own interface and not a port. Today: crowded, everything runs
   into everything, glass over glass, the wordmark now in glass and now not, transitions that
   stutter. Analysis and a prototype first (lane x4, `pocket.md`), the build once the systems above
   have settled.
-- **Brand** waits for the new sample.
+- **Brand:** the show is Errata's five mistakes put right in the real app. Lane b1.
+- **Open to him:** the phone's direction (Akış or Sayfa; the lead picks Akış), and whether its
+  first release edits or only reads, finds, signs and shares.
 
 **A large file, measured 2026-12-22** (300 pages, 60 MB, desktop, no GPU): open 1.9 s, a far jump
 0.36 s at the median and 0.56 s at worst, save 2.9 s, longest stall 0.23 s. Memory of the whole

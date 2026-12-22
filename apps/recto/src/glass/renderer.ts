@@ -70,6 +70,8 @@ interface Shown {
   sig: string;
   /** Its size and the transform it is laid with. */
   at: string;
+  /** Where it lies, CSS px. */
+  box: readonly [x: number, y: number, w: number, h: number];
 }
 
 /** '#rrggbb' to 0–1. */
@@ -138,6 +140,8 @@ export class GlassRenderer {
   private frameKey = '';
   private frame = 0;
   private ground: GroundSource | null = null;
+  /** The stage's size as last drawn, CSS px. */
+  private css: [number, number] = [0, 0];
 
   /** Throws when WebGL2 or the program is not there; the caller then renders solid. */
   constructor(
@@ -269,6 +273,7 @@ export class GlassRenderer {
     const width = Math.max(1, Math.round(cssW * scale));
     const height = Math.max(1, Math.round(cssH * scale));
     const k = width / cssW;
+    this.css = [cssW, cssH];
     const ground = this.ground;
     const frameKey = `${width}x${height}:${JSON.stringify(tone)}:${ground ? ground.revision : '-'}`;
     const full = frameKey !== this.frameKey;
@@ -424,7 +429,7 @@ export class GlassRenderer {
         canvas.style.transformOrigin = '0 0';
         const ctx = canvas.getContext('2d');
         if (!ctx) throw new Error('no 2d context');
-        shown = { canvas, ctx, sig: '', at: '' };
+        shown = { canvas, ctx, sig: '', at: '', box: [0, 0, 0, 0] };
         this.shown.set(g.key, shown);
       }
       if (after.nextElementSibling !== shown.canvas) after.after(shown.canvas);
@@ -461,7 +466,14 @@ export class GlassRenderer {
       canvas.style.height = `${qh}px`;
       canvas.style.transform = at.slice(at.indexOf(' ') + 1);
       shown.at = at;
+      shown.box = [quad[0] / k, quad[1] / k, qw / k, qh / k];
     }
+  }
+
+  /** Paints the glass as last drawn on `ctx`, whose unit is a CSS px of the stage (the drop's, DSN-143). */
+  paint(ctx: CanvasRenderingContext2D): void {
+    if (this.own) for (const s of this.shown.values()) ctx.drawImage(s.canvas, ...s.box);
+    else ctx.drawImage(this.canvas, 0, 0, ...this.css);
   }
 
   private drawGroup(
@@ -479,8 +491,9 @@ export class GlassRenderer {
     const boxes = new Float32Array(MAX_PAGES * 4);
     const infos = new Float32Array(MAX_PAGES * 2);
     under.forEach((page, i) => {
-      const tex = this.texture(page);
+      // Its unit first: an upload binds on the active one, and would take the page's before it.
       gl.activeTexture(gl.TEXTURE0 + i);
+      const tex = this.texture(page);
       gl.bindTexture(gl.TEXTURE_2D, tex?.tex ?? this.blank);
       boxes.set([page.box.x, page.box.y, page.box.w, page.box.h], i * 4);
       infos.set([tex ? tex.width / Math.max(page.box.w, 1) : 1, tex ? 1 : 0], i * 2);

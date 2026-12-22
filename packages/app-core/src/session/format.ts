@@ -29,11 +29,14 @@ import type {
  * it as an unchanged text and lose the style without a word, so it lists such a manifest as
  * newer. Format 1 manifests and view records hold nothing format 2 reads otherwise, and are
  * read as they are.
+ *
+ * 3 since a source may name another whose bytes it shares (`SourceFacts.bytes`, an extracted
+ * document, DSN-137): an earlier build would find no bytes for it and give its document up.
  */
-export const SESSION_FORMAT = 2;
+export const SESSION_FORMAT = 3;
 
 /** Formats this build reads: its own and the ones before it. */
-const READ_FORMATS: readonly unknown[] = [1, SESSION_FORMAT];
+const READ_FORMATS: readonly unknown[] = [1, 2, SESSION_FORMAT];
 
 /** One open document: where it was left and what its file holds. */
 export interface DocumentPlace {
@@ -56,13 +59,18 @@ export interface DocumentPlace {
   readonly opening?: string | undefined;
 }
 
-/** A source's file facts; its bytes are stored under its id. */
+/** A source's file facts; its bytes are stored under its id, or under `bytes` (`bytesOf`). */
 export interface SourceFacts {
   readonly id: SourceId;
   readonly name: string;
   readonly size: number;
   readonly lastModified: number;
+  /** The source under whose id its bytes are, when several are of one file; it may be gone. */
+  readonly bytes?: SourceId | undefined;
 }
+
+/** The id a source's bytes are stored under. */
+export const bytesOf = (facts: SourceFacts): SourceId => facts.bytes ?? facts.id;
 
 export interface SessionManifest {
   readonly format: typeof SESSION_FORMAT;
@@ -177,6 +185,7 @@ function readSourceFacts(value: unknown, path: string): SourceFacts {
     name: str(o.name, `${path}.name`),
     size: count(o.size, `${path}.size`),
     lastModified: num(o.lastModified, `${path}.lastModified`),
+    bytes: o.bytes === undefined ? undefined : (id(o.bytes, `${path}.bytes`) as SourceId),
   };
 }
 
