@@ -1044,6 +1044,63 @@ function columnRight(model: ParagraphModel): number {
   return Math.min(right, page.x1);
 }
 
+/**
+ * Where the lines after the first one start, from `measure.left`, and the tab that takes a
+ * list marker's words there (DSN-152). A paragraph of one line shows no such edge: it takes
+ * that of the nearest paragraph of its kind and size that starts at the same place, and a
+ * list item without one the place of its own first word when a wide space leads to it.
+ */
+function bodyShape(
+  model: ParagraphModel,
+  metrics: ReadonlyMap<string, StyleMetrics>,
+): Pick<LayoutInput['measure'], 'bodyIndent' | 'tab'> {
+  const { block, u } = model;
+  const { left } = block.measure;
+  const head = block.lines[0];
+  const natural = metrics.get(model.charStyles[0] ?? '')?.wordGap ?? 0.25 * block.size;
+  const flush = (b: ParagraphBlock) => b.align === 'left' || b.align === 'justify';
+  if (!head || !flush(block)) return {};
+  const away = (b: ParagraphBlock) => Math.abs((b.lines[0]?.baseline ?? 0) - head.baseline);
+  const shown =
+    block.lines.length > 1
+      ? block
+      : model.blocks
+          .filter(
+            (b) =>
+              b.lines.length > 1 &&
+              b.kind === block.kind &&
+              flush(b) &&
+              Math.abs(b.size - block.size) <= 0.5 &&
+              Math.abs(b.direction.x - u.x) <= 1e-6 &&
+              Math.abs(b.direction.y - u.y) <= 1e-6 &&
+              Math.abs((b.lines[0]?.x0 ?? 0) - head.x0) <= natural,
+          )
+          .sort((a, b) => away(a) - away(b))[0];
+  let body = shown && Math.min(...shown.lines.slice(1).map((line) => line.x0)) - left;
+  // The first line's wide space: the words after it start at that edge.
+  let tab: LayoutInput['measure']['tab'];
+  const line = model.chars.filter((c) => c.line === 0 && c.offset >= 0 && !/\s/u.test(c.text));
+  for (let i = 1; i < line.length; i++) {
+    const before = line[i - 1] as OldChar;
+    const word = line[i] as OldChar;
+    if (word.offset <= before.offset + before.text.length) continue;
+    const x = word.origin.x * u.x + word.origin.y * u.y - left;
+    const advance = metrics.get(before.style)?.chars.get(before.text)?.spaced;
+    const wide =
+      advance !== undefined &&
+      along(u, before.origin, word.origin) - advance > natural + STRETCH * block.size;
+    if (wide && (body === undefined ? block.marker !== undefined : Math.abs(x - body) <= natural)) {
+      tab = { offset: word.offset - 1, x };
+      body ??= x;
+    }
+    if (tab || body === undefined || x > body) break;
+  }
+  return {
+    ...(body !== undefined && Math.abs(body) > natural ? { bodyIndent: body } : {}),
+    ...(tab ? { tab } : {}),
+  };
+}
+
 function layoutInputOf(
   model: ParagraphModel,
   metrics: ReadonlyMap<string, StyleMetrics>,
@@ -1098,6 +1155,7 @@ function layoutInputOf(
       // Detection's measure: the enclosing box's inner edge, else the column's (`wrapRight`).
       right: block.wrapRight ?? block.measure.right,
       ...(block.indent !== 0 ? { firstIndent: block.indent } : {}),
+      ...bodyShape(model, metrics),
     },
     align: block.align,
     leading: block.leading,

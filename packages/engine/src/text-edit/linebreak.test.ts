@@ -177,6 +177,40 @@ describe('rewrap (greedy first-fit from the edited line)', () => {
     expect(line.width).toBe(12);
   });
 
+  test('later lines start at the body indent, the new ones too (DSN-152)', () => {
+    const base = para(['aaaa bbbb', 'cccccc', 'dd'], { width: 10 });
+    const input = { ...base, measure: { ...base.measure, bodyIndent: 3 } };
+    const layout = layoutParagraph(input, { start: 5, end: 5, text: 'xx ' });
+    expect(texts(layout)).toEqual(['aaaa xx', 'bbbb', 'cccccc', 'dd']);
+    expect(layout.lines.slice(0, 2).map((l) => l.x)).toEqual([0, 3]);
+    const typed = layoutParagraph(input, { start: 0, end: 21, text: 'aaaa bbbb cccc dd ee' });
+    expect(texts(typed)).toEqual(['aaaa bbbb', 'cccc dd', 'ee']);
+    expect(typed.lines.map((l) => l.x)).toEqual([0, 3, 3]);
+  });
+
+  test('the words after a list marker keep their place when they or the marker change', () => {
+    const base = para(['1. aa bb', 'cc'], { width: 12, align: 'justify' });
+    const input = {
+      ...base,
+      measure: { ...base.measure, bodyIndent: 5, tab: { offset: 2, x: 5 } },
+    };
+    const words = (edit: LayoutEdit) =>
+      layoutParagraph(input, edit).lines[0]!.words.map((w) => w.x);
+    // Room for one letter: the slack goes to the gap between the words, none to the tab.
+    expect(words({ start: 4, end: 4, text: 'x' })).toEqual([0, 5, 10]);
+    expect(words({ start: 0, end: 1, text: '' })).toEqual([0, 5, 10]);
+    expect(words({ start: 0, end: 1, text: '12' })).toEqual([0, 5, 10]);
+    // Changed on both sides of the space, which the edit's spans still know.
+    const spans = [
+      { start: 0, end: 1, style: 's' },
+      { start: 1, end: 4, style: 's', source: 1 },
+      { start: 4, end: 5, style: 's' },
+    ];
+    expect(words({ start: 0, end: 4, text: '2. ax', spans })).toEqual([0, 5, 10]);
+    // Typed over with other text, the paragraph has no tab.
+    expect(words({ start: 0, end: 4, text: 'eeee' })[1]).toBeGreaterThan(5);
+  });
+
   test('a word wider than the measure is split at it; only a glyph wider than it is overfull', () => {
     const input = para(['aa bb'], { width: 5 });
     const layout = layoutParagraph(input, { start: 3, end: 5, text: 'bbbbbbbb cc' });

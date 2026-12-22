@@ -267,6 +267,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-146](decisions/design.md) | A file taken off home and pages deleted offer their undo for 5 s; what was removed goes for good only when that ends | In force | 2026-12-22 |
 | [DSN-147](decisions/design.md) | A question dims the page and comes on its spring, 400 wide with equal answers; a wrong password shakes once | In force | 2026-12-22 |
 | [DSN-148](decisions/design.md) | Links land under the top bar; small things move by their middle; drags take a mark they are on; retyped text keeps style | In force | 2026-12-22 |
+| [DSN-152](decisions/design.md) | A rewritten paragraph keeps its first line's and later lines' edges and the wide space after a list marker | In force | 2026-12-22 |
 
 ## Motion
 

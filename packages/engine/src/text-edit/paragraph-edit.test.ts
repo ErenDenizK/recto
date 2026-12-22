@@ -11,6 +11,7 @@ import { PDFDocument, PDFName, PDFString } from '@cantoo/pdf-lib';
 import type { EngineEdit, Rect, SourceId } from '@pdf-editor/document-model';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
+import sampleUrl from '../../../../apps/recto/public/sample/recto-sample-en.pdf?url';
 import taggedUrl from '../../../../test/fixtures/tagged.pdf?url';
 import latexUrl from '../../../../test/fixtures/text-edit-corpus/latex-justified.pdf?url';
 import twoColumnUrl from '../../../../test/fixtures/text-edit-corpus/two-column.pdf?url';
@@ -31,7 +32,15 @@ import { finalizeTextEdits } from './finalize';
 import { layoutParagraph } from './linebreak';
 import { decideOverflow } from './overflow';
 import { paragraphRefusalReason } from './paragraph-input';
-import { createHarness, fixture, type Harness, rawPdf, rejection, sameBytes } from './test-helpers';
+import {
+  createHarness,
+  fixture,
+  type Harness,
+  rawPdf,
+  rejection,
+  runWith,
+  sameBytes,
+} from './test-helpers';
 
 let h: Harness;
 let target: EditTarget;
@@ -1579,5 +1588,57 @@ describe('tightening the whole paragraph', () => {
     expect(after[0]?.lines).toHaveLength(3);
     expect(after[1]?.text).toBe('The next paragraph starts here and stays put.');
     await h.adapter.close(id);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The shape of a paragraph (DSN-152)
+// ---------------------------------------------------------------------------
+
+describe('a rewritten paragraph keeps the shape it had', () => {
+  const line = (x: number, y: number, text: string) =>
+    `BT /F1 12 Tf 1 0 0 1 ${x} ${y} Tm (${text}) Tj ET`;
+  const PAGE = [
+    line(40, 270, '1.'),
+    line(58, 270, 'Any harbour master walked along the quay and'),
+    line(58, 255.6, 'counted boats.'),
+    line(40, 231.6, '2.'),
+    line(58, 231.6, 'Another short point.'),
+    line(58, 180, 'The keeper of the light climbed up the stairs'),
+    line(40, 165.6, 'at dusk and lit the lamp for the boats out at sea,'),
+    line(40, 151.2, 'as he did each night.'),
+    line(58, 127.2, 'Lastly a short line.'),
+  ].join('\n');
+  const MORE = 'with a good many more words than it had before ';
+
+  test.each([
+    ['a numbered entry', '1.', 'master ', [40, 58, 58]],
+    ['a numbered entry of one line', '2.', 'short ', [40, 58]],
+    ['a first line that is indented', 'The keeper', 'light ', [58, 40, 40, 40]],
+    ['an indented line alone, like its neighbour', 'Lastly', 'short ', [58, 40]],
+  ])('%s', async (_, start, word, edges) => {
+    const id = await h.open(await twoFontPdf(PAGE));
+    const block = (await blocksOf(id)).find((b) => b.text.startsWith(start))!;
+    await h.editor.applyParagraphEdit(id, 0, replace(block, word, word + MORE), { commit: true });
+    const after = await blocksOf(id);
+    // The lines as they stand on the page, whatever paragraph they are read as.
+    const at = after.findIndex((b) => b.text.startsWith(start));
+    const lines = after.slice(at).flatMap((b) => b.lines);
+    expect(lines.slice(0, edges.length).map((l) => Math.round(l.x0))).toEqual(edges);
+    // The entry's first word stands where it stood, after its number or without one.
+    const first = block.text.split(' ')[block.marker ? 1 : 0]!;
+    const run = await runWith(h, id, 0, first);
+    expect(run.glyphs[run.text.indexOf(first)]!.origin.x).toBeCloseTo(58, 3);
+  });
+
+  test('an entry with a hanging indent and no marker (the sample dictionary)', async () => {
+    const id = await h.open(await fixture(sampleUrl));
+    const block = (await blocksOf(id, 3)).find((b) => b.text.startsWith('dord ('))!;
+    const [head, body] = block.lines.map((l) => l.x0) as [number, number];
+    expect(body - head).toBeCloseTo(8, 1);
+    await h.editor.applyParagraphEdit(id, 3, replace(block, 'n. ', 'n. ' + MORE), { commit: true });
+    const after = (await blocksOf(id, 3)).find((b) => b.text.startsWith('dord ('))!;
+    expect(after.lines.length).toBeGreaterThan(block.lines.length);
+    for (const [i, l] of after.lines.entries()) expect(l.x0).toBeCloseTo(i === 0 ? head : body, 1);
   });
 });
