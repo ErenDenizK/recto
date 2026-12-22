@@ -11,11 +11,12 @@
  * motion (`clear` 0), the drop is the flat fill with the row in its ink, painted in 2D.
  *
  * The optics are Liquid Glass UI's lens (glass-lens.tsx, and `main` in engine.ts, MIT; NOTICE.md):
- * the magnified middle, the bend at the rim, the split of colours, the top's reflection, the inner
- * shading, the rim's light, the shadow and the way it frosts over into its flat colour.
+ * the magnified middle, the bend at the rim, the split of colours, the inner shading, the rim's
+ * light and the shadow. Ours: the bend reads outwards, so the piece's own edge is seen through the
+ * drop; the body is clear and light; and landing, its fill pours out from the middle.
  */
 import type { PageSource, GroundSource } from './renderer';
-import { hexRgb } from './renderer';
+import { floorBound, hexRgb } from './renderer';
 import type { Shape, Tone } from './shapes';
 
 /** The controls under the drop, painted once for each drop: where they stand, and `scale` px per CSS px. */
@@ -37,6 +38,8 @@ export interface LensDrop {
   readonly clear: number;
   /** How large it is of itself: a drop that appears grows from 0 to 1. */
   readonly size: number;
+  /** The fill at rest: its size, CSS px, and its colour. */
+  readonly rest: number;
   readonly fill: string;
 }
 
@@ -52,6 +55,40 @@ export interface LensScene {
 /** The picture is finer than the screen by this much, so what the drop magnifies stays crisp. */
 export const LENS_FINE = 1.5;
 
+/**
+ * The drop's body over what it lies on, by day and by night: a tint towards its `top` and its
+ * `foot` (under the controls, so their ink stays as strong as it is), the light under its top edge
+ * (`crown`), the shade inside its rim, the rim's line and the shadow under it. By day it is lighter than the piece and
+ * has no colour of its own; by night, where light alone would leave it grey, it is faintly blue.
+ */
+interface Look {
+  readonly tint: string;
+  readonly top: number;
+  readonly foot: number;
+  readonly crown: number;
+  readonly shade: number;
+  readonly rim: number;
+  readonly shadow: number;
+}
+const DAY: Look = {
+  tint: '255 255 255',
+  top: 0.25,
+  foot: 0,
+  crown: 0.8,
+  shade: 0.15,
+  rim: 1,
+  shadow: 0.12,
+};
+const NIGHT: Look = {
+  tint: '88 146 246',
+  top: 0.17,
+  foot: 0.05,
+  crown: 0.25,
+  shade: 0.1,
+  rim: 1,
+  shadow: 0.18,
+};
+
 /** Room round the drop for its shadow, CSS px. */
 const PAD_X = 22;
 const PAD_TOP = 8;
@@ -65,8 +102,10 @@ void main() { gl_Position = vec4(a, 0.0, 1.0); }`;
 const FRAGMENT = `#version 300 es
 precision highp float;
 uniform vec2 u_size, u_centre, u_half;
-uniform float u_k, u_unit, u_fine, u_clear, u_shadow, u_rim;
+uniform float u_k, u_unit, u_fine, u_clear, u_shadow;
 uniform vec3 u_fill, u_shade;
+// The light under its top edge, the shade inside its rim, the rim's line of light.
+uniform vec3 u_body;
 uniform sampler2D u_back, u_front;
 out vec4 o;
 
@@ -90,7 +129,6 @@ void main() {
   float d = shape(p);
   vec2 n = p / (u_half / u_unit);
   float c = u_clear;
-  float frost = 1.0 - c;
 
   // The shadow: a tight and a wide one, near the drop, stronger under it.
   float soft = 30.6 * mix(0.6, 1.0, c);
@@ -112,42 +150,44 @@ void main() {
   vec2 grad = vec2(height(p + vec2(e, 0.0), bevel) - h, height(p + vec2(0.0, e), bevel) - h) / e;
   vec3 normal = normalize(vec3(-grad * 42.0, 1.0));
   vec2 dir = normalize(vec2(shape(p + vec2(e, 0.0)) - d, shape(p + vec2(0.0, e)) - d) + 1e-6);
-  float edge = 1.0 - smoothstep(0.0, bevel * 0.35, -d);
+  float edge = 1.0 - smoothstep(0.0, bevel * 0.45, -d);
 
-  // The bend: the middle magnified, the rim pulled in, its colours read a little apart.
+  // The bend: the middle magnified, and the rim reading outwards, so the edge of the piece and the
+  // icons beside it are drawn in along it, small and whole, their colours a little apart.
   vec2 at = p / (0.12 * c * h + 1.0);
-  vec2 bend = -dir * mix(0.32, 33.3, c) * pow(edge, 1.6);
-  float split = 0.042 * c;
-  float lod = max(mix(mix(0.0, 4.0, frost), mix(1.2, 4.0, frost), pow(edge, 1.3)) + u_fine, 0.0);
+  vec2 bend = dir * 8.0 * c * pow(edge, 1.6);
+  float split = 0.25 * c;
+  float lod = max(1.2 * c * pow(edge, 1.3) + u_fine, 0.0);
   vec3 glass = vec3(back(at + bend * (1.0 + split), lod).r, back(at + bend, lod).g,
     back(at + bend * (1.0 - split), lod).b);
 
-  // The top's reflection, then the flat fill as it frosts over.
-  float top = (1.0 - smoothstep(-0.05, 0.75, n.y)) * (1.0 - n.x * 0.12) * 0.15 * c + 0.015 * c;
-  glass *= vec3(dim(1.0 - top), dim(1.0 - top * 0.8), dim(1.0 - top * 0.45));
-  glass = mix(glass, u_fill, frost);
+  // Its body: a little lighter than what it lies on, by day and by night, and light from above
+  // gathered under its top edge. It has no colour of its own.
+  float crown = exp(-max(-d, 0.0) / 9.0) * smoothstep(0.1, -0.9, n.y);
+  glass = mix(glass, vec3(1.0), clamp(u_body.x * crown, 0.0, 1.0) * c);
 
   // Shading inside the rim.
   float up = max(-dir.y, 0.0), down = max(dir.y, 0.0), left = max(-dir.x, 0.0), right = max(dir.x, 0.0);
-  float inner = 0.1 * c;
+  float inner = u_body.y * c;
   glass *= dim(1.0 - smoothstep(bevel * -0.19, bevel * -0.024, d)
-    * (up + left * 0.6 + right * 0.3 + down * 0.15) * inner * 2.2);
-  glass *= dim(1.0 - smoothstep(bevel * -0.73, bevel * -0.13, d) * left * inner * 2.0);
-  float hx = (d + bevel * 0.45) / (bevel * 0.26);
-  glass *= dim(1.0 - exp(-hx * hx) * (right * 0.9 + up * 0.5 + left * 0.4 + down * 0.3) * inner * 1.5);
+    * (down + right * 0.7 + left * 0.5 + up * 0.2) * inner * 2.2);
 
   // The rim's light and the warmth gathered at the bottom.
   float w = max(1.1 / (u_k * u_unit), 1.0);
   float line = 1.0 - smoothstep(0.0, w * 1.6, abs(d + w * 1.8));
   float fall = exp(-(p.y / 30.0) * (p.y / 30.0));
-  float studio = right * right * fall * 0.9 + down * down * 0.2 + left * left * 0.55 + up * up * 0.12;
-  glass += line * studio * u_rim * c + pow(clamp(1.0 - normal.z, 0.0, 1.0), 6.0) * right * 0.02 * c;
+  float studio = right * right * fall * 0.9 + down * down * 0.2 + left * left * 0.55 + up * up * 0.8;
+  glass += line * studio * u_body.z * c + pow(clamp(1.0 - normal.z, 0.0, 1.0), 6.0) * right * 0.02 * c;
   glass += vec3(1.0, 0.92, 0.86) * smoothstep(0.72, 0.98, 1.0 - h) * down * 0.08 * c;
 
-  vec4 col = mix(outside, vec4(clamp(glass, 0.0, 1.0), 1.0), mask);
-  // What lies on the flat fill comes with it.
-  vec4 fg = texture(u_front, px / u_size) * mask * frost;
-  o = fg + col * (1.0 - fg.a);
+  // Landing, the fill pours out from the middle to the rim, and what lies on it turns to its ink
+  // where it is: an icon always stands on clear glass in one ink or on the fill in the other.
+  float reach = length(p) / max(u_half.x, u_half.y) * u_unit;
+  float poured = 1.0 - smoothstep(0.0, 0.25, reach - (1.0 - c) * 1.25 + 0.25);
+  glass = mix(glass, u_fill, poured);
+  vec4 fg = texture(u_front, px / u_size) * poured;
+  glass = fg.rgb + glass * (1.0 - fg.a);
+  o = mix(outside, vec4(clamp(glass, 0.0, 1.0), 1.0), mask);
 }`;
 
 /** The drops of a stage. One context and two small textures, made when a stage first shows glass. */
@@ -266,6 +306,7 @@ export class Lens {
   ): boolean {
     const { gl, program } = this;
     if (!gl || !program || gl.isContextLost()) return false;
+    const look = floorBound(scene.tone)[1] ? NIGHT : DAY;
     const fine = k * LENS_FINE;
     const [pw, ph] = [w * LENS_FINE, h * LENS_FINE];
     const paint = (canvas: HTMLCanvasElement, run: (ctx: CanvasRenderingContext2D) => void) => {
@@ -299,6 +340,15 @@ export class Lens {
         if (canvas.width > 0 && canvas.height > 0) ctx.drawImage(canvas, b.x, b.y, b.w, b.h);
       }
       scene.glass(ctx);
+      // The drop's body: a little lighter than what it lies on, more towards its top. Under the
+      // controls, so their ink stays as strong as it is.
+      const { shape } = drop;
+      const { tint, top, foot } = look;
+      const body = ctx.createLinearGradient(0, shape.cy - shape.hh, 0, shape.cy + shape.hh);
+      body.addColorStop(0, `rgb(${tint} / ${top * drop.clear})`);
+      body.addColorStop(1, `rgb(${tint} / ${foot * drop.clear})`);
+      ctx.fillStyle = body;
+      ctx.fillRect(...box);
       this.row(ctx, drop, drop.row.under);
     });
     if (drop.clear < 1) paint(this.front, (ctx) => this.row(ctx, drop, drop.row.front));
@@ -323,11 +373,11 @@ export class Lens {
     gl.uniform2f(this.u('u_centre'), drop.shape.cx - l / k, drop.shape.cy - t / k);
     gl.uniform2f(this.u('u_half'), ...half);
     gl.uniform1f(this.u('u_k'), k);
-    gl.uniform1f(this.u('u_unit'), 0.5 * drop.size);
-    gl.uniform1f(this.u('u_fine'), Math.log2(fine / 4.54));
+    gl.uniform1f(this.u('u_unit'), (drop.rest / 80) * drop.size);
+    gl.uniform1f(this.u('u_fine'), Math.log2((fine * drop.rest) / 80 / 2.27));
     gl.uniform1f(this.u('u_clear'), drop.clear);
-    gl.uniform1f(this.u('u_shadow'), tone.shadow * 0.6);
-    gl.uniform1f(this.u('u_rim'), tone.rim);
+    gl.uniform1f(this.u('u_shadow'), look.shadow);
+    gl.uniform3f(this.u('u_body'), look.crown, look.shade, look.rim);
     gl.uniform3f(this.u('u_fill'), ...hexRgb(drop.fill));
     gl.uniform3f(this.u('u_shade'), ...hexRgb(tone.shadowColour));
     gl.drawArrays(gl.TRIANGLES, 0, 3);

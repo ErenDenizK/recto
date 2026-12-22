@@ -46,14 +46,14 @@ const AHEAD = 0.06;
 /** The fastest it falls into its choice, px/s: more would throw it over the next icon and back. */
 const FALL_SPEED = 420;
 /** How much longer the drop is at speed: all of `STRETCH` from `STRETCH_AT` px/s. */
-const STRETCH = 0.14;
+const STRETCH = 0.3;
 const STRETCH_AT = 1600;
 /**
  * How much larger the clear drop is than the fill, along the piece and across it, after Liquid
- * Glass UI's lens (0.12 and 0.35). Ours is round at rest, and a round drop reads as a ball on the
- * pill, so it lengthens into the pill's own shape.
+ * Glass UI's lens (0.12 and 0.35, MIT). Held still it is round, as our fill is; longer, it hides
+ * the choices beside it. At speed it lengthens (`STRETCH`).
  */
-const ALONG = 0.7;
+const ALONG = 0.4;
 const ACROSS = 0.4;
 /** The same for a flat one, both ways. */
 const FLAT = 0.1;
@@ -331,7 +331,10 @@ export class Drop {
     const [a, b] = this.clears ? [ALONG, ACROSS] : [FLAT, FLAT];
     const long = 1 + this.stretch.x;
     const r = this.size / 2;
-    return [r * (1 + a * this.lift.x) * long, (r * (1 + b * this.lift.x)) / long];
+    return [
+      r * (1 + a * this.lift.x) * long,
+      (r * (1 + b * this.lift.x)) / (1 + 0.35 * this.stretch.x),
+    ];
   }
 
   /** Lays the puck's own element, which shows nothing now, where the drop is. */
@@ -361,6 +364,7 @@ export class Drop {
       shape: { cx: origin[0] + x + r, cy: origin[1] + y + r, hw, hh, r: Math.min(hw, hh) },
       clear: this.clears ? clamp(this.lift.x, 0, 1) : 0,
       size: clamp(this.grown.x, 0, 1.15),
+      rest: this.size,
       fill: token('--puck'),
     };
   }
