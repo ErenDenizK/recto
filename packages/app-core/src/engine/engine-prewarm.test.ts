@@ -1,7 +1,7 @@
 // The engine's pre-warm (PF-24): when it is allowed, and what it keeps.
 import { describe, expect, it, vi } from 'vitest';
 
-import { prewarmAllowed } from './engine-prewarm';
+import { downloadEngineAhead, prewarmAllowed } from './engine-prewarm';
 import { EngineService, PREWARM_HOLD_MS, type RendererLike } from './engine-service';
 
 const nav = (extra: object) => ({ ...extra }) as unknown as Navigator;
@@ -21,6 +21,30 @@ describe('prewarmAllowed', () => {
     expect(prewarmAllowed(nav({ connection: { saveData: true } }))).toBe(false);
     for (const effectiveType of ['slow-2g', '2g', '3g']) {
       expect(prewarmAllowed(nav({ connection: { effectiveType } }))).toBe(false);
+    }
+  });
+});
+
+describe('downloadEngineAhead', () => {
+  it('reads each file to its end, once; not for a person who saves data', async () => {
+    const read = vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
+      return Promise.resolve(new Response('bytes'));
+    });
+    try {
+      await downloadEngineAhead(['a.js', 'b.wasm'], nav({ connection: { saveData: true } }));
+      expect(read).not.toHaveBeenCalled();
+      // A failure is forgotten, so a later call asks again.
+      read.mockRejectedValueOnce(new TypeError('offline'));
+      await downloadEngineAhead(['a.js', 'b.wasm'], nav({}));
+      expect(read).toHaveBeenCalledTimes(1);
+      await downloadEngineAhead(['a.js', 'b.wasm'], nav({}));
+      await downloadEngineAhead(['a.js', 'b.wasm'], nav({}));
+      expect(read.mock.calls.map(([url]) => url)).toEqual(['a.js', 'a.js', 'b.wasm']);
+      for (const { value } of read.mock.results.slice(1)) {
+        expect(((await value) as Response).bodyUsed).toBe(true);
+      }
+    } finally {
+      read.mockRestore();
     }
   });
 });

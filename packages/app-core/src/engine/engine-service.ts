@@ -610,10 +610,12 @@ export class EngineService {
     file: File,
     password?: string,
     sourceId?: SourceId,
+    /** The person gave the opening up: it asks for no password any more, and its caller drops it. */
+    signal?: AbortSignal,
   ): Promise<EngineResult<OpenedSource>> {
     this.opening += 1;
     try {
-      return await this.openFile(file, password, sourceId);
+      return await this.openFile(file, password, sourceId, signal);
     } finally {
       this.opening -= 1;
       this.armIdle();
@@ -628,6 +630,7 @@ export class EngineService {
      * reopens a kept source under the id its snapshot's model and edits refer to.
      */
     sourceId?: SourceId,
+    signal?: AbortSignal,
   ): Promise<EngineResult<OpenedSource>> {
     const id = sourceId ?? this.newSourceId();
     // The user's document from here on (kept for undo's reopen, so never removed: ids are small).
@@ -670,6 +673,7 @@ export class EngineService {
         const locked =
           failure.code === 'password-required' || failure.code === 'password-incorrect';
         if (!locked || this.passwordPrompt === undefined) return { ok: false, error: failure };
+        if (signal?.aborted === true) return fail('aborted', `${file.name}: opening given up`);
         let answer: string | null;
         try {
           answer = await this.passwordPrompt({ fileName: file.name, incorrect: tries > 0 });

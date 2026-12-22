@@ -65,6 +65,8 @@ export async function openDocuments(
   options: {
     /** The Recents entry these files were reopened from: it moves rather than doubles. */
     readonly replaces?: string;
+    /** Aborted when the person gave the opening up: nothing is added, shown or recorded. */
+    readonly signal?: AbortSignal | undefined;
   } = {},
 ): Promise<OpenFilesReport> {
   const open = await Promise.all(
@@ -72,8 +74,13 @@ export async function openDocuments(
   );
   const unused = open.flatMap(({ file, documentId }) => (documentId === undefined ? [file] : []));
   // A mark being made lands on its own document before another one is shown.
-  const report = await workspaceStore.getState().openFiles(unused, { ready: whenIdle });
+  const report = await workspaceStore.getState().openFiles(unused, {
+    ready: whenIdle,
+    signal: options.signal,
+  });
   if (report.opened.length === 0) await whenIdle();
+  // Given up while it ran: one of them that was open already is not brought up either.
+  if (options.signal?.aborted === true && report.opened.length === 0) return report;
   const records: Promise<unknown>[] = [];
   for (const { file, documentId } of report.opened) {
     if (isSampleFile(file)) continue;

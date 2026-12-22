@@ -148,7 +148,7 @@
   pointer-events: none;
 }
 
-/* Pages that left the grid, fading where they stood (motion.ts), over the grid. */
+/* Pages that left the grid, turned out where they stood (motion.ts), over the grid. */
 .gone {
   position: absolute;
   inset: 0;

@@ -1,0 +1,28 @@
+/* What stands where the app did not load: the system's own look, as nothing of the app's is here. */
+.failed {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 20px;
+  box-sizing: border-box;
+  min-height: 100dvh;
+  padding: 24px;
+  text-align: center;
+}
+.failed p {
+  max-width: 30ch;
+  margin: 0;
+  font-size: 17px;
+  line-height: 24px;
+}
+.failed button {
+  min-height: 48px;
+  padding: 0 24px;
+  border: 1px solid currentColor;
+  border-radius: 24px;
+  background: none;
+  color: inherit;
+  font:
+    500 17px / 24px system-ui,
+    sans-serif;
+}

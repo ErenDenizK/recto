@@ -97,3 +97,31 @@ export function scheduleEnginePrewarm(options: PrewarmOptions = {}): void {
   if (options.openComing === true) idle();
   else afterFirstPaint(idle, options.paintedMark);
 }
+
+let ahead: Promise<void> | undefined;
+
+/**
+ * Brings the engine's files (`urls`) into the browser's own cache, one after another and behind
+ * anything else the page asks for, and starts nothing: for a phone, where the worker would cost
+ * memory (PF-37) but the download is most of what a first open waits for (DSN-149). Asked once per
+ * page; not where the person saves data or the page is hidden. A failure is no matter: the first
+ * open asks again. The caller says when its first screen has settled.
+ */
+export function downloadEngineAhead(
+  urls: readonly string[],
+  nav: Navigator & { connection?: NetworkInformation } = navigator,
+): Promise<void> {
+  if (nav.connection?.saveData === true || document.visibilityState === 'hidden') {
+    return Promise.resolve();
+  }
+  ahead ??= (async () => {
+    for (const url of urls) {
+      const response = await fetch(url, { priority: 'low' });
+      // Read to its end, or the browser keeps nothing; no chunk is held.
+      await response.body?.pipeTo(new WritableStream());
+    }
+  })().catch(() => {
+    ahead = undefined;
+  });
+  return ahead;
+}
