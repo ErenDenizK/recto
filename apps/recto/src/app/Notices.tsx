@@ -9,14 +9,35 @@
  * while reading. Each is announced
  * (`role="alert"`, the form by its title) and reachable from the keyboard.
  */
+import {
+  animateStyle,
+  reducedMotion,
+  rubberBand,
+  stopStyle,
+  type VelocityTracker,
+  velocityTracker,
+} from '@pdf-editor/app-core/motion';
 import type { PasswordRequest } from '@pdf-editor/app-core/workspace';
 import { answerPassword } from '@pdf-editor/app-core/workspace';
 
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { Button, CARD_W, EDGE, IconClose, IconInfo, IconLock, snap, useStage } from '../design';
+import {
+  Button,
+  CARD_W,
+  EDGE,
+  GAP_OUT,
+  IconClose,
+  IconInfo,
+  IconLock,
+  snap,
+  useStage,
+} from '../design';
+import { fromOmega } from '../glass';
 import { m } from '../i18n';
 import type { OpenFailure } from '../reader/open';
+import { leaveCopy } from './leave';
+import { type Offer, offers } from './offer';
 import type { LaunchNotice } from './session';
 import styles from './shell.module.css';
 
@@ -105,97 +126,308 @@ export function NoticeLine({ notice, top, action, onDismiss }: NoticeLineProps) 
   );
 }
 
-/**
- * The password card, centred where the opening card stands, in the notice line's grammar: an
- * icon column C wide, one text line after it (the title, the file, the typed password, an error
- * all start there), and one row of C for the answer whose right end is the primary.
- */
-interface PasswordCardProps {
-  readonly request: PasswordRequest;
-  /** More files wait behind this one: its second action skips it ("Skip"), else "Cancel". */
-  readonly waiting: boolean;
-  /** Asked again for a document the launch brings back (DSN-110): says why. */
-  readonly again: boolean;
-}
+/** In on omega 16 and zeta 0.6: over by a hundredth or two of its size, once. */
+const ARRIVES = fromOmega({ omega: 16, zeta: 0.6 });
+/** Back after a push that did not go far enough, without going over. */
+const RETURNS = fromOmega({ omega: 24, zeta: 1 });
+/** As wide as an offer gets. */
+export const OFFER_W = 560;
+/** As wide as a question. */
+const QUESTION_W = 400;
+const OUT_MS = 150;
+/** A swipe takes it down past the edge in this long. */
+const SWIPED_MS = 300;
+/** A push that goes this fast lets go of it before half its height, px per second. */
+const FLICK = 110;
+/** The shake of a wrong password. */
+const SHAKE_MS = 200;
+/** A finger that moved less than this pressed a button, px. */
+const SLOP = 6;
 
-export function PasswordCard({ request, waiting, again }: PasswordCardProps) {
+/**
+ * The offer to undo (DSN-146): the line's paper, as wide as its words, 16 above the bottom edge
+ * (`raised`: above the piece that stands there). It arrives, and goes where it stands. A finger can
+ * push it down to be rid of it; the close button does the same.
+ */
+export function OfferLine({ offer, raised }: { readonly offer: Offer; readonly raised: boolean }) {
   const { sys: s } = useStage();
-  const [password, setPassword] = useState('');
-  const input = useRef<HTMLInputElement>(null);
-  const card = useRef<HTMLFormElement>(null);
-  const [height, setHeight] = useState(0);
-  // The field takes focus once the card is measured and shown: a hidden field cannot.
-  const shown = height > 0;
-  useEffect(() => {
-    if (shown) input.current?.focus({ preventScroll: true });
-  }, [shown]);
-  // Centred like the opening card: its height is its content's.
-  useEffect(() => {
-    const el = card.current;
+  const line = useRef<HTMLDivElement>(null);
+  const swiped = useRef(false);
+  /** Where the focus came from: closing the line gives it back. */
+  const came = useRef<EventTarget | null>(null);
+  useLayoutEffect(() => {
+    const el = line.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setHeight(el.offsetHeight));
-    ro.observe(el);
-    return () => ro.disconnect();
+    if (!reducedMotion()) {
+      animateStyle(el, 'transform', [0, 0, 0.8], [0, 0, 1], { spring: ARRIVES });
+    }
+    const stop = pushDown(el, () => {
+      swiped.current = true;
+      offers.end();
+    });
+    return () => {
+      stop();
+      offers.free('pointer');
+      offers.free('focus');
+      if (!swiped.current) leaveCopy(el, OUT_MS);
+    };
   }, []);
   return (
-    <form
-      ref={card}
-      className={styles.form}
-      aria-labelledby="password-title"
-      data-notice="password"
+    <div
+      ref={line}
+      className={`${styles.line} ${styles.offer}`}
+      data-offer=""
       style={{
-        left: snap((s.W - CARD_W) / 2),
-        top: snap((s.H - height) / 2 - s.T / 2),
-        width: CARD_W,
-        visibility: height === 0 ? 'hidden' : undefined,
+        bottom: raised ? EDGE + s.T + GAP_OUT : EDGE,
+        maxWidth: OFFER_W,
+        minHeight: s.T,
       }}
-      onSubmit={(event) => {
-        event.preventDefault();
-        answerPassword(request.id, password);
+      onPointerEnter={() => offers.hold('pointer')}
+      onPointerLeave={() => offers.free('pointer')}
+      onFocus={(event) => {
+        const { relatedTarget: from } = event;
+        if (!event.currentTarget.contains(from)) came.current = from;
+        offers.hold('focus');
       }}
+      onBlur={() => offers.free('focus')}
     >
-      {/* What is asked, and of which file: a notice line's icon column and text line. */}
-      <div className={styles.formHead}>
-        <IconLock />
-        <h2 id="password-title" className={styles.formTitle}>
-          {m.reader_password_title()}
-        </h2>
-        <p className={styles.formText}>
-          {again
-            ? m.session_password({ name: request.fileName })
-            : m.reader_password_description({ name: request.fileName })}
-        </p>
-      </div>
-      {/* The answer in one row: the field, then the quiet way out, then the one primary. */}
-      <div className={styles.formRow}>
-        <input
-          ref={input}
-          className={styles.input}
-          type="password"
-          autoComplete="off"
-          aria-label={m.reader_password_label()}
-          value={password}
-          aria-invalid={request.incorrect || undefined}
-          aria-describedby={request.incorrect ? 'password-error' : undefined}
-          onChange={(event) => setPassword(event.target.value)}
-        />
-        <button
-          type="button"
-          className={styles.quiet}
-          onClick={() => answerPassword(request.id, null)}
-        >
-          {waiting ? m.reader_password_skip() : m.reader_password_cancel()}
-        </button>
-        <Button type="submit">{m.reader_password_open()}</Button>
-      </div>
-      {/* A wrong password is the field's error: under it, and tied to it. */}
-      {request.incorrect ? (
-        <p id="password-error" className={styles.formError} role="alert">
+      <p className={styles.lineText}>{offer.text}</p>
+      <button type="button" className={styles.lineAction} onClick={offers.undo}>
+        {m.undo()}
+      </button>
+      <button
+        type="button"
+        className={styles.dismiss}
+        aria-label={m.notice_close()}
+        onClick={() => {
+          offers.end();
+          if (came.current instanceof HTMLElement) came.current.focus({ preventScroll: true });
+        }}
+      >
+        <IconClose />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Lets a finger push `el` down: it follows the finger, and gives a little when pulled up. Let go
+ * past half its height, or in a flick, it goes on down past the edge and `away` is called;
+ * otherwise it comes back.
+ */
+function pushDown(el: HTMLElement, away: () => void): () => void {
+  let grip: { id: number; y: number; taken: boolean; track: VelocityTracker } | undefined;
+  const at = (dy: number) => (dy > 0 ? dy : rubberBand(dy, el.offsetHeight));
+  const down = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse' || grip !== undefined) return;
+    grip = { id: e.pointerId, y: e.clientY, taken: false, track: velocityTracker() };
+    grip.track.add(e.timeStamp, 0, e.clientY);
+  };
+  const move = (e: PointerEvent) => {
+    if (grip?.id !== e.pointerId) return;
+    const dy = e.clientY - grip.y;
+    if (!grip.taken) {
+      if (Math.abs(dy) < SLOP) return;
+      grip.taken = true;
+      stopStyle(el, 'transform');
+      el.setPointerCapture(e.pointerId);
+    }
+    grip.track.add(e.timeStamp, 0, e.clientY);
+    el.style.transform = `translate(0px, ${at(dy)}px)`;
+  };
+  const up = (e: PointerEvent) => {
+    if (grip?.id !== e.pointerId) return;
+    const { y, taken, track } = grip;
+    grip = undefined;
+    if (!taken) return;
+    const dy = e.clientY - y;
+    const gone =
+      e.type === 'pointerup' &&
+      dy > 0 &&
+      (dy > el.offsetHeight / 2 || track.velocity(e.timeStamp).y >= FLICK);
+    if (!gone) {
+      animateStyle(el, 'transform', [0, at(dy), 1], [0, 0, 1], { spring: RETURNS });
+      return;
+    }
+    const past = dy + window.innerHeight - el.getBoundingClientRect().top + EDGE;
+    const calm = reducedMotion();
+    el.animate(
+      calm
+        ? { opacity: [1, 0] }
+        : { transform: [`translate(0px, ${dy}px)`, `translate(0px, ${past}px)`] },
+      { duration: calm ? OUT_MS : SWIPED_MS, easing: 'ease-out', fill: 'forwards' },
+    ).finished.then(away, away);
+  };
+  const listening = [
+    ['pointerdown', down],
+    ['pointermove', move],
+    ['pointerup', up],
+    ['pointercancel', up],
+  ] as const;
+  for (const [type, heard] of listening) el.addEventListener(type, heard);
+  return () => {
+    for (const [type, heard] of listening) el.removeEventListener(type, heard);
+  };
+}
+
+/** What had the focus when a card came, and has it again when the last one has gone. */
+let asker: HTMLElement | undefined;
+
+interface CardProps {
+  readonly name: string;
+  readonly title: string;
+  readonly icon: ReactNode;
+  readonly text: string;
+  readonly onSubmit: () => void;
+  /** The quiet way out, which Escape takes. */
+  readonly onEscape: () => void;
+  /** The field or the answer that has the focus first, by its `data-first`. */
+  readonly children: ReactNode;
+}
+
+/**
+ * A question arrives (DSN-147): the page behind dims and stands still, out of reach (the shell
+ * makes it inert), and the card comes on its spring; both go at once when it is answered. The
+ * focus goes back to what asked. Paper, not glass: it is read.
+ */
+function Card({ name, title, icon, text, onSubmit, onEscape, children }: CardProps) {
+  const card = useRef<HTMLFormElement>(null);
+  const dim = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = card.current;
+    const behind = dim.current;
+    if (!el || !behind) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body) {
+      // A row of a menu goes with its menu: it was asked from the control that opened that.
+      const opener = active.closest('[role="menu"]')?.getAttribute('aria-labelledby');
+      asker = (opener ? document.getElementById(opener) : null) ?? active;
+    }
+    if (!reducedMotion()) {
+      animateStyle(el, 'transform', [0, 0, 0.92], [0, 0, 1], { spring: ARRIVES });
+    }
+    el.querySelector<HTMLElement>('[data-first]')?.focus({ preventScroll: true });
+    return () => {
+      leaveCopy(behind, OUT_MS);
+      leaveCopy(el, OUT_MS, 0.97);
+      // Once the page is within reach again; behind a card that took this one's place it is not.
+      queueMicrotask(() => {
+        asker?.focus({ preventScroll: true });
+        if (document.activeElement === asker) asker = undefined;
+      });
+    };
+  }, []);
+  // Escape takes the quiet way out, wherever the focus is.
+  const way = useRef(onEscape);
+  useEffect(() => {
+    way.current = onEscape;
+  });
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') way.current();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
+  return (
+    <>
+      <div ref={dim} className={styles.dim} data-dim="" />
+      <form
+        ref={card}
+        className={styles.form}
+        aria-labelledby={`${name}-title`}
+        data-notice={name}
+        style={{ width: QUESTION_W }}
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSubmit();
+        }}
+      >
+        {/* What is asked, and of which file: a notice line's icon column and text line. */}
+        <div className={styles.formHead}>
+          {icon}
+          <h2 id={`${name}-title`} className={styles.formTitle}>
+            {title}
+          </h2>
+          <p className={styles.formText}>{text}</p>
+        </div>
+        {children}
+      </form>
+    </>
+  );
+}
+
+/**
+ * The password card. A wrong password keeps the card and what was typed, selected, says so under
+ * the field and shakes the field once.
+ */
+export function PasswordCard({
+  request,
+  waiting,
+  again,
+  onSkip,
+}: {
+  readonly request: PasswordRequest;
+  /** Other files wait or open behind this one: the quiet button skips instead of cancels. */
+  readonly waiting: boolean;
+  /** Asked for kept work: the document is coming back. */
+  readonly again: boolean;
+  readonly onSkip: () => void;
+}) {
+  const [password, setPassword] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+  const { id, incorrect, fileName } = request;
+  useEffect(() => {
+    const field = input.current;
+    if (!incorrect || !field) return;
+    field.select();
+    if (reducedMotion()) return;
+    const off = ['0px', '-2px', '2px', '-2px', '2px', '0px'];
+    field.animate({ translate: off }, { duration: SHAKE_MS, easing: 'ease-in-out' });
+  }, [id, incorrect]);
+  const skip = () => {
+    onSkip();
+    answerPassword(id, null);
+  };
+  return (
+    <Card
+      name="password"
+      title={m.reader_password_title()}
+      icon={<IconLock />}
+      text={
+        again
+          ? m.session_password({ name: fileName })
+          : m.reader_password_description({ name: fileName })
+      }
+      onSubmit={() => answerPassword(id, password)}
+      onEscape={skip}
+    >
+      <input
+        ref={input}
+        className={styles.input}
+        data-first=""
+        type="password"
+        autoComplete="off"
+        aria-label={m.reader_password_label()}
+        value={password}
+        aria-invalid={incorrect || undefined}
+        aria-describedby={incorrect ? 'password-error' : undefined}
+        onChange={(event) => setPassword(event.target.value)}
+      />
+      {/* A wrong password is the field's error: under it, tied to it, and said again each time. */}
+      {incorrect ? (
+        <p key={id} id="password-error" className={styles.formError} role="alert">
           <IconInfo />
           {m.reader_password_incorrect()}
         </p>
       ) : null}
-    </form>
+      <div className={styles.answers}>
+        <button type="button" className={styles.quiet} onClick={skip}>
+          {waiting ? m.reader_password_skip() : m.reader_password_cancel()}
+        </button>
+        <Button type="submit">{m.reader_password_open()}</Button>
+      </div>
+    </Card>
   );
 }
 
@@ -211,7 +443,7 @@ interface QuestionCardProps {
   readonly title: string;
   readonly text: string;
   /** Quiet answers, in order; Escape takes the first. */
-  readonly answers: readonly Answer[];
+  readonly answers: readonly [Answer, ...Answer[]];
   readonly primary: Answer;
   /** The quiet first answer takes focus (a question whose primary cannot be undone). */
   readonly careful?: boolean;
@@ -219,79 +451,28 @@ interface QuestionCardProps {
 
 /**
  * A question in the password card's place and grammar (DSN-107): the icon column and the text
- * line, then one row of answers ending in the one primary. Replacing a file and forgetting
- * everything ask here (DSN-110).
+ * line, then its answers, equally wide, the quiet way out first and the one primary last
+ * (DSN-147). Replacing a file, closing one with changes and forgetting everything ask here.
  */
-export function QuestionCard({
-  name,
-  icon,
-  title,
-  text,
-  answers,
-  primary,
-  careful = false,
-}: QuestionCardProps) {
-  const { sys: s } = useStage();
-  const card = useRef<HTMLFormElement>(null);
-  const [height, setHeight] = useState(0);
-  const shown = height > 0;
-  useEffect(() => {
-    if (!shown) return;
-    const buttons = card.current?.querySelectorAll('button');
-    const target = careful ? buttons?.[0] : buttons?.[buttons.length - 1];
-    target?.focus({ preventScroll: true });
-  }, [shown, careful]);
-  useEffect(() => {
-    const el = card.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setHeight(el.offsetHeight));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  // Escape takes the quiet way out, wherever the focus is.
-  const way = useRef(answers[0]);
-  useEffect(() => {
-    way.current = answers[0];
-  });
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') way.current?.run();
-    };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, []);
+export function QuestionCard({ answers, primary, careful = false, ...asked }: QuestionCardProps) {
   return (
-    <form
-      ref={card}
-      className={`${styles.form} ${styles.question}`}
-      aria-labelledby={`${name}-title`}
-      data-notice={name}
-      style={{
-        left: snap((s.W - CARD_W) / 2),
-        top: snap((s.H - height) / 2 - s.T / 2),
-        width: CARD_W,
-        visibility: height === 0 ? 'hidden' : undefined,
-      }}
-      onSubmit={(event) => {
-        event.preventDefault();
-        primary.run();
-      }}
-    >
-      <div className={styles.formHead}>
-        {icon}
-        <h2 id={`${name}-title`} className={styles.formTitle}>
-          {title}
-        </h2>
-        <p className={styles.formText}>{text}</p>
-      </div>
-      <div className={`${styles.formRow} ${styles.answers}`}>
-        {answers.map((answer) => (
-          <button key={answer.label} type="button" className={styles.quiet} onClick={answer.run}>
+    <Card {...asked} onSubmit={primary.run} onEscape={answers[0].run}>
+      <div className={styles.answers}>
+        {answers.map((answer, i) => (
+          <button
+            key={answer.label}
+            type="button"
+            className={styles.quiet}
+            data-first={careful && i === 0 ? '' : undefined}
+            onClick={answer.run}
+          >
             {answer.label}
           </button>
         ))}
-        <Button type="submit">{primary.label}</Button>
+        <Button type="submit" data-first={careful ? undefined : ''}>
+          {primary.label}
+        </Button>
       </div>
-    </form>
+    </Card>
   );
 }

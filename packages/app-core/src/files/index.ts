@@ -34,6 +34,13 @@ export {
   type ReopenResult,
 } from './recents';
 export {
+  beginRemoval,
+  finishRemovals,
+  type Removal,
+  type Removed,
+  removedStore,
+} from './removals';
+export {
   isSampleFile,
   openSample,
   SAMPLE_TITLES,

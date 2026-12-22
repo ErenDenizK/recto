@@ -1,6 +1,7 @@
 /**
  * Matching without case, shared by Find (`search/`) and Replace (`text-edit/replace.ts`): one
- * fold for Turkish and English at once, so the two never disagree on what matches.
+ * fold for Turkish and English at once, so the two never disagree on what matches. Find alone has
+ * a second, looser one for a query nothing answers (`withoutMarks`).
  */
 
 /** A text lower-cased two ways, for matching without case (`caseFold`). */
@@ -65,4 +66,32 @@ export function caseFold(text: string, keepCase = false): CaseFold {
   }
   offsets.push(text.length);
   return { plain, turkish, offsets };
+}
+
+const MARK = /\p{M}/u;
+
+/**
+ * `text` without case and without the letters' marks, ı as i, and for each of its characters (and
+ * its end) the index it comes from in `text`: what Find looks again in once a whole document has
+ * no match under `caseFold` (DSN-144), so "saturn" finds "Satürn" and "kis" finds "kış", as a
+ * name is found on the opening screen (`files/match-name.ts`). Never beside the exact fold, which
+ * it would blur ("kış" and "kiş" are two words), and never for Replace, which writes over what it
+ * matched.
+ */
+export function withoutMarks(
+  text: string,
+  keepCase = false,
+): { readonly text: string; readonly offsets: readonly number[] } {
+  const { plain, offsets } = caseFold(text, keepCase);
+  let bare = '';
+  const kept: number[] = [];
+  for (let i = 0; i < plain.length; i++) {
+    for (const part of (plain[i] ?? '').normalize('NFD')) {
+      if (MARK.test(part)) continue;
+      bare += part === 'ı' ? 'i' : part;
+      kept.push(offsets[i] ?? text.length);
+    }
+  }
+  kept.push(text.length);
+  return { text: bare, offsets: kept };
 }
