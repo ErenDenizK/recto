@@ -138,6 +138,29 @@ function creations(target: PageTarget, drafts: readonly NewAnnotation[]): () => 
     });
 }
 
+/** The edit that makes `draft` (no picture), for an editor still open (`beginTyping`, PF-39). */
+export const comingCreate = (target: PageTarget, draft: NewAnnotation): readonly EngineEdit[] =>
+  creations(target, [draft])();
+
+/** The edits `updateAnnotations` makes, for an action or an editor that is not done yet. */
+export const comingUpdate = (
+  ws: Workspace,
+  target: PageTarget,
+  ids: readonly string[],
+  change: (current: Annotation) => Annotation | undefined,
+): readonly EngineEdit[] =>
+  [...changesOf(marksIn(ws, target), ids, change)].map(({ next }) => update(target, next));
+
+/** The edits `deleteAnnotations` makes, likewise. */
+export const comingDelete = (
+  ws: Workspace,
+  target: PageTarget,
+  ids: readonly string[],
+): readonly EngineEdit[] =>
+  marksIn(ws, target)
+    .filter((a) => ids.includes(a.id) && !a.flags?.locked)
+    .map((a) => removal(target, a.id));
+
 async function create(
   ctx: EngineContext,
   source: SourceId,
@@ -488,8 +511,7 @@ export function updateAnnotations(
         ...(options.coalesceKey === undefined ? {} : { coalesceKey: options.coalesceKey }),
       };
     },
-    (ws) =>
-      [...changesOf(marksIn(ws, target), ids, change)].map(({ next }) => update(target, next)),
+    (ws) => comingUpdate(ws, target, ids, change),
   );
 }
 
@@ -585,10 +607,7 @@ export function deleteAnnotations(
       if (store.selection?.source === target.source) store.select(null);
       return { edits, label: wordLabel(deleteLabel(removed)), value: removed.length };
     },
-    (ws) =>
-      marksIn(ws, target)
-        .filter((a) => ids.includes(a.id) && !a.flags?.locked)
-        .map((a) => removal(target, a.id)),
+    (ws) => comingDelete(ws, target, ids),
   );
 }
 

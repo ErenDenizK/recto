@@ -29,15 +29,27 @@ import {
   commitParagraphMove,
   commitParagraphStyle,
   commitRunEdit,
+  typedParagraph,
+  typedRun,
 } from '../text-edit/commit';
 import { TextEditPages } from '../text-edit/pages';
 import { replaceAll } from '../text-edit/replace';
-import { checkRun, openRunSession, runCommitPlan, setRunText } from '../text-edit/session';
+import { insertText } from '../text-edit/paragraph-model';
+import {
+  checkRun,
+  openParagraphSession,
+  openRunSession,
+  paragraphCommitPlan,
+  type ParagraphSession,
+  runCommitPlan,
+  setRunText,
+  updateParagraph,
+} from '../text-edit/session';
 import { workspaceStore } from '../workspace/workspace-store';
 import { openSession, type Session } from './session';
 import { openSessionStorage, SESSION_DB_NAME, type SessionStorage } from './storage';
 import { TAB_ID_KEY } from './tabs';
-import { beginClosing } from './under-way';
+import { beginClosing, beginTyping } from './under-way';
 
 const model = () => workspaceStore.getState();
 const label = () => 'edit';
@@ -463,6 +475,95 @@ describe('the last moments', { timeout: 40_000 }, () => {
     model().undo();
     await whenIdle();
     expect(await marks(target.source)).toMatchObject([{ id: 'before' }]);
+  });
+
+  /** The first paragraph of the page open, with `text` typed at its start. */
+  async function typedInto(source: SourceId, text: string): Promise<ParagraphSession> {
+    const pages = new TextEditPages(getEngineService());
+    const block = (await pages.pageParagraphs(source, 0))[0];
+    if (!block) throw new Error('no paragraph');
+    const opened = await openParagraphSession(pages, block, pages.revision(source, 0), {
+      caret: 0,
+    });
+    pages.dispose();
+    if (!opened.ok) throw new Error('not opened');
+    return updateParagraph(opened.session, (state) => insertText(state, text));
+  }
+
+  it('the words in an open paragraph are on the page after a restart, as one step', async () => {
+    const first = await load();
+    const { source } = await openFixture('simple-text.pdf');
+    const before = await pageText(source);
+    const session = await typedInto(source, 'Typed ');
+    await first.flush();
+    expect(first.shouldWarnBeforeUnload()).toBe(false);
+    const end = beginTyping(() => typedParagraph(session));
+    // Not on the device yet, and typing alone writes nothing.
+    expect(first.shouldWarnBeforeUnload()).toBe(true);
+    leave('hidden');
+    await dies();
+    end();
+    const { outcome } = await restart(first);
+    expect(outcome).toMatchObject({ ok: true, replayFailed: [], refused: [] });
+    expect(await pageText(source)).toContain('Typed ');
+    model().undo();
+    await whenIdle();
+    expect(await pageText(source)).toBe(before);
+  });
+
+  it('the words in an open line are too, before the engine has checked them', async () => {
+    const first = await load();
+    const { source } = await openFixture('simple-text.pdf');
+    await first.flush();
+    const pages = new TextEditPages(getEngineService());
+    const run = (await pages.pageRuns(source, 0)).find((r) => r.text.includes('PAGE 1'));
+    if (!run) throw new Error('no run');
+    const open = setRunText(openRunSession(run, pages.revision(source, 0)), 'PAGE 1 TYPED');
+    pages.dispose();
+    const end = beginTyping(() => typedRun(open, undefined));
+    leave();
+    await dies();
+    end();
+    const { outcome } = await restart(first);
+    expect(outcome).toMatchObject({ ok: true, replayFailed: [], refused: [] });
+    expect(await pageText(source)).toContain('PAGE 1 TYPED');
+  });
+
+  it('text dropped or committed on a page that lived on is not kept again', async () => {
+    const first = await load();
+    const target = (await openFixture('simple-text.pdf')).target(0);
+    const session = await typedInto(target.source, 'Typed ');
+    await first.flush();
+    const dropped = beginTyping(() => typedParagraph(session));
+    leave();
+    dropped();
+    await first.flush();
+    const [record] = await storage.manifests();
+    expect(record?.text).not.toContain('Typed ');
+    const committed = beginTyping(() => typedParagraph(session));
+    leave();
+    const plan = paragraphCommitPlan(session);
+    if (plan.kind !== 'commit') throw new Error('no commit');
+    const done = commitParagraphEdit(plan.edit, label);
+    committed();
+    expect(await done).toMatchObject({ ok: true });
+    await first.flush();
+    await dies();
+    await restart(first);
+    expect(model().workspace.engineEdits).toHaveLength(1);
+    expect((await pageText(target.source)).split('Typed ')).toHaveLength(2);
+  });
+
+  it('asks before it leaves words that cannot be written', async () => {
+    const first = await load();
+    const { source } = await openFixture('simple-text.pdf');
+    const session = await typedInto(source, '\u{1F9FF}');
+    await first.flush();
+    expect(first.shouldWarnBeforeUnload()).toBe(false);
+    const end = beginTyping(() => typedParagraph(session));
+    expect(first.shouldWarnBeforeUnload()).toBe(true);
+    end();
+    expect(first.shouldWarnBeforeUnload()).toBe(false);
   });
 
   it('a document on its way out stays closed, the others open with none shown', async () => {

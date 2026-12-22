@@ -49,7 +49,7 @@ import {
   type StorageUsage,
 } from './storage';
 import { claimTabLock, claimThisTab, liveTabIds, type ReleaseLock } from './tabs';
-import { onUnderWay, untoldUnderWay, withUnderWay } from './under-way';
+import { onUnderWay, typedUnderWay, untoldUnderWay, withUnderWay } from './under-way';
 import { SnapshotWriter } from './writer';
 
 export interface SessionStatus {
@@ -173,16 +173,21 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
 
   let writer: SnapshotWriter | undefined;
   const shouldWarnBeforeUnload = (): boolean => {
-    if (untoldUnderWay()) return true;
+    if (untoldUnderWay(workspaceStore.getState().workspace)) return true;
     if (!anyChanged()) return false;
     if (writer === undefined) return true;
     return writer.pending || status.getState().persisted !== true;
+  };
+  /** Writes at once what is new, the text in an open editor included: its keys note no change. */
+  const leave = (): void => {
+    if (typedUnderWay(workspaceStore.getState().workspace)) writer?.noteChange('content');
+    writer?.leave();
   };
   const onBeforeUnload = (event: BeforeUnloadEvent): void => {
     // The write starts here, not at `pagehide`: the page lives until the next one answers, and
     // a write opened now lands; one begun at `pagehide` dies with the page (PF-30). The question
     // below still covers it, as it is not on the device yet.
-    writer?.leave();
+    leave();
     if (!shouldWarnBeforeUnload()) return;
     event.preventDefault();
     // Older engines (Safari before 17) show the prompt only when returnValue is set.
@@ -262,12 +267,11 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
   const offUnderWay = onUnderWay(() => active.noteChange('content'));
   // Hidden is a leave: a phone may kill the page from then on, with no further word (PF-39).
   // `pagehide` is the last chance where no `beforeunload` came (PF-30).
-  const leaveNow = () => active.leave();
   const onVisibility = () => {
-    if (globalThis.document?.visibilityState === 'hidden') active.leave();
+    if (globalThis.document?.visibilityState === 'hidden') leave();
   };
   globalThis.document?.addEventListener('visibilitychange', onVisibility);
-  globalThis.addEventListener?.('pagehide', leaveNow);
+  globalThis.addEventListener?.('pagehide', leave);
 
   /** Holds the lock of a kept session for `task`, so no other tab takes it meanwhile. */
   const withClaim = async <T>(
@@ -351,7 +355,7 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
       offSaved();
       offUnderWay();
       globalThis.document?.removeEventListener('visibilitychange', onVisibility);
-      globalThis.removeEventListener?.('pagehide', leaveNow);
+      globalThis.removeEventListener?.('pagehide', leave);
       active.stop();
       await active.whenIdle();
       storage.close();

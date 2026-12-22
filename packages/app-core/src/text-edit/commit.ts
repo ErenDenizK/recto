@@ -16,6 +16,7 @@ import type {
   ParagraphBlock,
   ParagraphEdit,
   ParagraphRestyle,
+  TextEditability,
 } from '@pdf-editor/engine/client';
 
 import { noteExecuted, runAction } from '../annotations/edit-runner';
@@ -33,8 +34,16 @@ import {
   type TextEditApplied,
   type TextEditFailed,
 } from './apply';
-import type { EditRange, FitChoice } from './model';
+import { editRange, type EditRange, type FitChoice } from './model';
 import type { TextEditEngine } from './pages';
+import {
+  paragraphCommitPlan,
+  paragraphDraft,
+  type ParagraphSession,
+  paragraphVerdict,
+  runCommitPlan,
+  type RunSession,
+} from './session';
 
 /** What `applyRunEdit`, `applyParagraphEdit` and `moveParagraph` answer. */
 type AppliedTextEdit = TextEditApplied | ParagraphEditApplied;
@@ -48,9 +57,9 @@ function unchanged(applied: AppliedTextEdit): boolean {
 
 /**
  * Runs `apply` in the edit runner's queue and commits what it wrote as one history entry
- * labelled `label`; `coming` is the edit it will be (PF-39). Answers the applied edit once it is in the history; a failed apply as it
- * failed (nothing was written); and a failure when the history moved while the edit ran (an
- * undo meanwhile), in which case the edit was taken back.
+ * labelled `label`; `coming` is the edit it will be (PF-39). Answers the applied edit once it is in
+ * the history; a failed apply as it failed (nothing was written); and a failure when the history
+ * moved while the edit ran (an undo meanwhile), in which case the edit was taken back.
  */
 async function commitTextEdit<A extends AppliedTextEdit>(
   apply: (engine: TextEditEngine) => Promise<A>,
@@ -131,4 +140,31 @@ export function commitParagraphStyle(
     label,
     () => paragraphEdit(restyleOf(block, change)),
   );
+}
+
+/**
+ * The edit that leaving the paragraph editor would make now, for a page left with it open
+ * (`beginTyping`, PF-39). Nobody can be asked then, so text that runs into what is below is
+ * written over it: it is all there, and undo takes it back. `untold` when it cannot be written.
+ */
+export function typedParagraph(session: ParagraphSession): readonly EngineEdit[] | 'untold' {
+  if (paragraphDraft(session) === undefined) return [];
+  if (paragraphVerdict(session).kind === 'refused') return 'untold';
+  const plan = paragraphCommitPlan(session, 'overlap');
+  return plan.kind === 'commit' ? [paragraphEdit(plan.edit)] : 'untold';
+}
+
+/**
+ * The same for the line editor. `check` is the engine's of the text as it is now; without one, the
+ * last keys having just been typed, the engine says at the restore whether it can be written.
+ */
+export function typedRun(
+  session: RunSession,
+  check: TextEditability | undefined,
+): readonly EngineEdit[] | 'untold' {
+  const range = editRange(session.run, session.text);
+  if (!range) return [];
+  const plan = check === undefined ? undefined : runCommitPlan(session, check);
+  if (plan?.kind === 'refused') return 'untold';
+  return [runEdit(session.run, range, plan?.kind === 'commit' ? plan.fit : 'overflow')];
 }

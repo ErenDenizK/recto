@@ -56,15 +56,13 @@
 import {
   type EngineEdit,
   type History,
-  historyMetaOf,
-  pushHistory,
   type SourceId,
   type Workspace,
 } from '@pdf-editor/document-model';
 import type { Annotation, PdfEditor } from '@pdf-editor/engine';
 
 import { type EngineService, getEngineService } from '../engine';
-import { beginUnderWay } from '../session/under-way';
+import { beginUnderWay, withStep } from '../session/under-way';
 import { documentSources, workspaceStore } from '../workspace/workspace-store';
 import { type RectFix, rotatedRectFix } from './engine-quirks';
 
@@ -614,11 +612,7 @@ function nameUnderWay(coming: ComingEdits | 'untold'): {
       began === undefined
         ? workspaceStore.getState().history.future.length > undone
         : historyPosition() !== began;
-    const before = history.present.workspace;
-    const edits = moved ? [] : coming(before);
-    if (edits.length === 0) return history;
-    const ws = { ...before, engineEdits: [...before.engineEdits, ...edits] };
-    return pushHistory(history, ws, edits[0]?.kind ?? '', { meta: historyMetaOf(before, ws) });
+    return moved ? history : withStep(history, coming(history.present.workspace));
   });
   return {
     running: () => {

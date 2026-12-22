@@ -9,14 +9,20 @@
  *   manifest once, whichever of the two a write sees. Beginning and ending are changes to keep, so
  *   the write after the end replaces one that held it.
  * - They are laid over the history in the order they began.
+ * - An open editor is under way too (`beginTyping`): it names the edit that leaving it would make now.
+ *   Its keys are no changes to keep, so typing writes nothing; the leave asks for the text there is.
  * - An edit named here has no inverse: the engine, which gives it, has not taken the edit yet. That
  *   is how a restore knows one the engine may refuse (`session.ts`).
  */
 import {
   closeDocument,
   type DocumentId,
+  type EngineEdit,
   type History,
+  historyMetaOf,
+  pushHistory,
   removeSourceIfUnreferenced,
+  type Workspace,
 } from '@pdf-editor/document-model';
 
 import { documentSources } from '../workspace/own-history';
@@ -24,7 +30,12 @@ import { documentSources } from '../workspace/own-history';
 /** Lays a thing under way over `history`; gives `history` back where it no longer applies. */
 export type UnderWay = (history: History) => History;
 
-const all = new Set<{ readonly change: UnderWay | 'untold' }>();
+/** The edits an open editor would make now; `untold` when what is typed cannot be written. */
+export type Typed = (ws: Workspace) => readonly EngineEdit[] | 'untold';
+
+type Thing = { readonly change: UnderWay | 'untold' } | { readonly typed: Typed; kept: boolean };
+
+const all = new Set<Thing>();
 const listeners = new Set<() => void>();
 
 /**
@@ -38,6 +49,24 @@ export function beginUnderWay(change: UnderWay | 'untold'): () => void {
   return () => {
     if (all.delete(thing)) for (const listener of listeners) listener();
   };
+}
+
+/** Names an open editor, quietly; the returned function ends it as it closes or is committed. */
+export function beginTyping(typed: Typed): () => void {
+  const thing = { typed, kept: false };
+  all.add(thing);
+  return () => {
+    // A write that held the text is replaced: it was dropped, or is in the history by now.
+    if (all.delete(thing) && thing.kept) for (const listener of listeners) listener();
+  };
+}
+
+/** `history` with `edits` as one more step; the same history when there are none. */
+export function withStep(history: History, edits: readonly EngineEdit[]): History {
+  if (edits.length === 0) return history;
+  const before = history.present.workspace;
+  const ws = { ...before, engineEdits: [...before.engineEdits, ...edits] };
+  return pushHistory(history, ws, edits[0]?.kind ?? '', { meta: historyMetaOf(before, ws) });
 }
 
 /**
@@ -60,10 +89,14 @@ export function beginClosing(id: DocumentId): () => void {
 /** `history` as it will be once everything under way is done. */
 export function withUnderWay(history: History): History {
   let next = history;
-  for (const { change } of all) {
-    if (change === 'untold') continue;
+  for (const thing of all) {
     try {
-      next = change(next);
+      if ('typed' in thing) {
+        const edits = thing.typed(next.present.workspace);
+        if (edits === 'untold' || edits.length === 0) continue;
+        next = withStep(next, edits);
+        thing.kept = true;
+      } else if (thing.change !== 'untold') next = thing.change(next);
     } catch (error) {
       console.warn('A change under way could not be kept', error);
     }
@@ -72,8 +105,16 @@ export function withUnderWay(history: History): History {
 }
 
 /** Whether something is under way that the manifest cannot hold. */
-export function untoldUnderWay(): boolean {
-  return [...all].some(({ change }) => change === 'untold');
+export function untoldUnderWay(ws: Workspace): boolean {
+  return [...all].some((t) => ('typed' in t ? t.typed(ws) : t.change) === 'untold');
+}
+
+/** Whether an open editor holds text that a leave has to keep. */
+export function typedUnderWay(ws: Workspace): boolean {
+  return [...all].some((t) => {
+    const edits = 'typed' in t ? t.typed(ws) : 'untold';
+    return edits !== 'untold' && edits.length > 0;
+  });
 }
 
 /** Called when something begins or ends; returns how to stop. */
