@@ -17,18 +17,26 @@
  * and the image bytes its edits carry (PF-27). The manifest stays whole and true by itself; a
  * view that cannot be read is ignored and the manifest's own facts are used.
  */
-import type { DocumentId, SerializedHistoryV1, SourceId } from '@pdf-editor/document-model';
+import type {
+  DocumentId,
+  SerializedHistoryEntryV1,
+  SerializedHistoryV1,
+  SourceId,
+} from '@pdf-editor/document-model';
 
 /**
  * 2 since a paragraph edit may carry a style change (PF-33): a build of format 1 would replay
  * it as an unchanged text and lose the style without a word, so it lists such a manifest as
  * newer. Format 1 manifests and view records hold nothing format 2 reads otherwise, and are
  * read as they are.
+ *
+ * 3 since a source may name another whose bytes it shares (`SourceFacts.bytes`, an extracted
+ * document, DSN-137): an earlier build would find no bytes for it and give its document up.
  */
-export const SESSION_FORMAT = 2;
+export const SESSION_FORMAT = 3;
 
 /** Formats this build reads: its own and the ones before it. */
-const READ_FORMATS: readonly unknown[] = [1, SESSION_FORMAT];
+const READ_FORMATS: readonly unknown[] = [1, 2, SESSION_FORMAT];
 
 /** One open document: where it was left and what its file holds. */
 export interface DocumentPlace {
@@ -44,15 +52,25 @@ export interface DocumentPlace {
   readonly origin: SourceId | null;
   /** Save wrote over that file, so it no longer holds the bytes kept here. */
   readonly writtenOver: boolean;
+  /**
+   * The opening in Recents that holds its file's handle (`savedStore`), none for a document in no
+   * file; one kept by an earlier build has none either, and its first Save asks where.
+   */
+  readonly opening?: string | undefined;
 }
 
-/** A source's file facts; its bytes are stored under its id. */
+/** A source's file facts; its bytes are stored under its id, or under `bytes` (`bytesOf`). */
 export interface SourceFacts {
   readonly id: SourceId;
   readonly name: string;
   readonly size: number;
   readonly lastModified: number;
+  /** The source under whose id its bytes are, when several are of one file; it may be gone. */
+  readonly bytes?: SourceId | undefined;
 }
+
+/** The id a source's bytes are stored under. */
+export const bytesOf = (facts: SourceFacts): SourceId => facts.bytes ?? facts.id;
 
 export interface SessionManifest {
   readonly format: typeof SESSION_FORMAT;
@@ -66,7 +84,7 @@ export interface SessionManifest {
 }
 
 /** What a view record keeps of one open document: the facts that change without the history. */
-export type ViewPlace = Pick<DocumentPlace, 'id' | 'page' | 'changed' | 'origin' | 'writtenOver'>;
+export type ViewPlace = Omit<DocumentPlace, 'title' | 'pages'>;
 
 /**
  * A tab's view record: written alone when only the view changed (a page turned, another
@@ -147,6 +165,7 @@ function readViewPlace(value: unknown, path: string): ViewPlace {
     changed: bool(o.changed, `${path}.changed`),
     origin: o.origin === null ? null : (id(o.origin, `${path}.origin`) as SourceId),
     writtenOver: bool(o.writtenOver, `${path}.writtenOver`),
+    opening: o.opening === undefined ? undefined : id(o.opening, `${path}.opening`),
   };
 }
 
@@ -166,6 +185,7 @@ function readSourceFacts(value: unknown, path: string): SourceFacts {
     name: str(o.name, `${path}.name`),
     size: count(o.size, `${path}.size`),
     lastModified: num(o.lastModified, `${path}.lastModified`),
+    bytes: o.bytes === undefined ? undefined : (id(o.bytes, `${path}.bytes`) as SourceId),
   };
 }
 
@@ -202,7 +222,7 @@ export function parseSessionView(text: string): SessionView {
 
 /**
  * The manifest as it stood at the view's write: each document's view facts and the active
- * document taken from `view`. What the manifest's history does not hold (a document the view
+ * document (or that none was: the opening screen, DSN-137) taken from `view`. What the manifest's history does not hold (a document the view
  * names that it does not, an active one it does not open) is left as the manifest has it.
  */
 export function withView(manifest: SessionManifest, view: SessionView): SessionManifest {
@@ -213,19 +233,16 @@ export function withView(manifest: SessionManifest, view: SessionView): SessionM
   const entries: readonly unknown[] = Array.isArray(history.entries) ? history.entries : [];
   const present = entries[history.present];
   const activates =
-    active !== null &&
     typeof present === 'object' &&
     present !== null &&
-    manifest.documents.some((d) => d.id === active);
+    (active === null || manifest.documents.some((d) => d.id === active));
   return {
     ...manifest,
     savedAt: Math.max(manifest.savedAt, view.savedAt),
     history: activates
       ? {
           ...history,
-          entries: history.entries.map((e) =>
-            e === present ? { ...e, activeDocument: active } : e,
-          ),
+          entries: history.entries.map((e) => (e === present ? withActive(e, active) : e)),
         }
       : history,
     documents: manifest.documents.map((place) => {
@@ -234,6 +251,11 @@ export function withView(manifest: SessionManifest, view: SessionView): SessionM
       return { ...place, ...seen, page: Math.min(seen.page, Math.max(0, place.pages - 1)) };
     }),
   };
+}
+
+function withActive(entry: SerializedHistoryEntryV1, active: DocumentId | null) {
+  const { activeDocument: _was, ...rest } = entry;
+  return active === null ? rest : { ...rest, activeDocument: active };
 }
 
 function parseJson(text: string): unknown {

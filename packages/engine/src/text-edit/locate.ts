@@ -27,7 +27,7 @@ const MAX_FORM_DEPTH = 3;
 export interface ObjectPlace {
   readonly path: readonly number[];
   readonly forms: readonly number[];
-  /** An edit of the object would rewrite a stream that draws text as a clip (PF-29). */
+  /** An edit of the object would rewrite a stream that draws text as a clip (PF-29), or loses a colour (PF-38). */
   readonly textClip: boolean;
 }
 
@@ -78,8 +78,15 @@ export interface ResolvedRun {
   readonly located: LocatedRun;
 }
 
-/** Every text object of the page (forms walked up to `MAX_FORM_DEPTH`). */
-export function objectTree(raw: RawText, pagePtr: number): Map<number, ObjectPlace> {
+/**
+ * Every text object of the page (forms walked up to `MAX_FORM_DEPTH`). `losesColour`: a rewrite of
+ * the page would lose a colour (`colour-loss.ts`), so every run is refused as a text clip's are.
+ */
+export function objectTree(
+  raw: RawText,
+  pagePtr: number,
+  losesColour = false,
+): Map<number, ObjectPlace> {
   const out = new Map<number, ObjectPlace>();
   const walk = (
     objects: readonly number[],
@@ -97,7 +104,7 @@ export function objectTree(raw: RawText, pagePtr: number): Map<number, ObjectPla
     });
   };
   const page = raw.pageObjects(pagePtr);
-  walk(page, [], [], holdsTextClip(raw, page));
+  walk(page, [], [], losesColour || holdsTextClip(raw, page));
   return out;
 }
 
@@ -316,8 +323,9 @@ export function locatePage(
   textPage: number,
   source: SourceId,
   pageIndex: number,
+  losesColour = false,
 ): LocatedRun[] {
-  const tree = objectTree(raw, pagePtr);
+  const tree = objectTree(raw, pagePtr, losesColour);
   const ids = fontIds(raw, tree);
   const runs: LocatedRun[] = [];
   for (const [obj, indices] of charsByObject(raw, textPage)) {
@@ -359,14 +367,15 @@ export function resolveRun(
   pagePtr: number,
   textPage: number,
   ref: TextRunRef,
+  losesColour = false,
 ): ResolvedRun {
   const obj = objectAt(raw, pagePtr, ref.objectPath);
   if (!obj) throw stale(ref, 'no text object there');
-  const tree = objectTree(raw, pagePtr);
+  const tree = objectTree(raw, pagePtr, losesColour);
   const place = tree.get(obj) ?? {
     path: ref.objectPath,
     forms: [],
-    textClip: holdsTextClip(raw, raw.pageObjects(pagePtr)),
+    textClip: losesColour || holdsTextClip(raw, raw.pageObjects(pagePtr)),
   };
   const indices = charsByObject(raw, textPage).get(obj) ?? [];
   const info = objectInfo(raw, textPage, obj, place, indices, fontIds(raw, tree));

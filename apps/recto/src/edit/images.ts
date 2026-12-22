@@ -86,6 +86,26 @@ export async function pageImages(source: SourceId, index: number): Promise<reado
 const revisionOf = (place: ImagePlace) =>
   getEngineService().pageRevision(place.source, place.index);
 
+/** How much of the page a picture covers, in each direction, to be its ground. */
+const GROUND = 0.98;
+
+/**
+ * The page's ground: a picture under others that covers the whole page (DSN-134). A press beside
+ * the others would take hold of it, and the page would slide away under them, so it is not
+ * offered. Alone on its page (a scan) it is.
+ */
+export function isGround(
+  image: PageImage,
+  images: readonly PageImage[],
+  page: { readonly width: number; readonly height: number },
+): boolean {
+  return (
+    images.length > 1 &&
+    image.bounds.width >= GROUND * page.width &&
+    image.bounds.height >= GROUND * page.height
+  );
+}
+
 /** Selects `image`, listed on `place` at `revision`; a refusal goes with the old selection. */
 export function selectImage(place: ImagePlace, image: PageImage, revision: number): void {
   const was = state.selected;

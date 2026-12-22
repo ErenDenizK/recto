@@ -57,7 +57,7 @@ import type { EngineEdit, SourceId, Workspace } from '@pdf-editor/document-model
 import type { Annotation, PdfEditor } from '@pdf-editor/engine';
 
 import { type EngineService, getEngineService } from '../engine';
-import { workspaceStore } from '../workspace/workspace-store';
+import { documentSources, workspaceStore } from '../workspace/workspace-store';
 import { type RectFix, rotatedRectFix } from './engine-quirks';
 
 /** The annotation id an edit addresses (create / update payload id, delete id). */
@@ -216,6 +216,8 @@ export async function readAnnotations(
   ctx?: EngineContext,
 ): Promise<readonly Annotation[]> {
   const { editor, fix } = ctx ?? (await engineContext());
+  // It may be opening again: a document just extracted, or not looked at for a while (DSN-137).
+  await getEngineService().ensureOpen(source);
   const list = await editor.listAnnotations(source, pageIndex);
   return list.map((a) => toUi(source, a, fix));
 }
@@ -496,9 +498,15 @@ export function scheduleReconcile(): Promise<void> {
   });
 }
 
-/** Resolves once every queued engine edit and replay has finished (tests, save). */
-export function whenIdle(): Promise<void> {
-  return queue.then(() => undefined);
+/**
+ * Resolves once every engine edit and replay has finished, those queued meanwhile too: what
+ * follows at once moves the history under none of them (opening and leaving a document, save).
+ */
+export async function whenIdle(): Promise<void> {
+  for (let last: unknown; last !== queue; ) {
+    last = queue;
+    await queue;
+  }
 }
 
 let committing = false;
@@ -587,6 +595,12 @@ export function runAction<T>(
   return enqueue(async () => {
     const ctx = await engineContext();
     await reconcileNow(ctx);
+    // The document on screen may still be opening in the engine (one just extracted).
+    const { activeDocument, documents } = workspaceStore.getState().workspace;
+    const shown = activeDocument === undefined ? undefined : documents[activeDocument];
+    for (const source of shown === undefined ? [] : documentSources(shown)) {
+      await getEngineService().ensureOpen(source);
+    }
     const position = historyPosition();
     const executed: EngineEdit[] = [];
     executedDuringAction = executed;

@@ -17,6 +17,8 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { sampleIsIssueSeven } from './issue-seven';
+
 import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
 
 const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
@@ -61,6 +63,7 @@ async function start(page: Page): Promise<void> {
     delete w.showSaveFilePicker;
   });
   await page.goto('./');
+  await sampleIsIssueSeven(page);
   await page.getByRole('button', { name: 'Open the sample' }).click();
   await page.locator('[data-reader-viewport]').waitFor();
 }
@@ -77,7 +80,7 @@ async function toPages(page: Page): Promise<void> {
     );
     return (
       stage?.inspect?.settled() === true &&
-      document.querySelector('[data-flight] > *, [data-leaving]') === null
+      document.querySelector('[data-flying], [data-leaving]') === null
     );
   });
 }
@@ -446,11 +449,29 @@ test('extract copies the selection into a new file; undo brings the document bac
 }) => {
   await start(page);
   await toPages(page);
+  // The cells that travel: an extracted page comes from the page it copies (DSN-125).
+  await page.evaluate(() => {
+    const slid = new Set<string>();
+    (window as unknown as { slid: Set<string> }).slid = slid;
+    document.addEventListener('transitionrun', (e) => {
+      const id = (e.target as HTMLElement).dataset.pageId;
+      if (e.propertyName === 'transform' && id !== undefined) slid.add(id);
+    });
+  });
   await cell(page, 2).click();
   await cell(page, 3).click({ modifiers: ['Shift'] });
   await button(page, 'Extract to a new file').click();
   await expect(page.locator('[data-title]')).toHaveText('Recto sample (extract)');
   await expect.poll(() => pageCount(page)).toBe(2);
+  const copies = await order(page);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (ids) => ids.map((id) => (window as unknown as { slid: Set<string> }).slid.has(id)),
+        copies,
+      ),
+    )
+    .toEqual([true, true]);
   await button(page, 'Undo').click();
   await expect(page.locator('[data-title]')).toHaveText('Recto sample');
   await expect.poll(() => pageCount(page)).toBe(8);

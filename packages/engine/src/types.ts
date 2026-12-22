@@ -1070,7 +1070,7 @@ export interface LocatedRun extends TextRunRef {
   readonly font: TextRunFont;
   /** Text render mode (Tr); 3 is invisible (OCR layers). */
   readonly renderMode: number;
-  /** Editing the run would rewrite a stream that draws text as a clip (PF-29): refused. */
+  /** Editing the run would rewrite a stream that draws text as a clip (PF-29) or loses a colour (PF-38): refused. */
   readonly textClip?: true;
   /** Marked-content id of the object, when it is tagged content. */
   readonly mcid?: number;
@@ -1140,7 +1140,8 @@ export type TextEditHonesty =
  *   the content stream, so the kept glyphs cannot be re-created exactly;
  * - `text-clip`: the edit would rewrite a content stream that draws text as a clip (render
  *   modes 4–7), and PDFium's writer drops text clips, so what they clip would cover the page
- *   (PF-29, `text-edit/text-clip.ts`).
+ *   (PF-29, `text-edit/text-clip.ts`); or the page holds a spot, `Indexed` or `Lab` colour, which
+ *   the writer turns black (PF-38, `text-edit/colour-loss.ts`).
  */
 export type TextEditBlocker =
   | 'type3'

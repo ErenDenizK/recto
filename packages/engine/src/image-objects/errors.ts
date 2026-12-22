@@ -16,7 +16,8 @@ import { EngineError, type EngineErrorCode } from '../types';
  * - `replay-required`: the inverse of a removal or replacement was applied; undo is
  *   reopen + replay.
  * - `text-clip`: the edit would rewrite a stream that draws text as a clip, which PDFium's
- *   writer drops (PF-29, `text-edit/text-clip.ts`); nothing was changed.
+ *   writer drops (PF-29, `text-edit/text-clip.ts`); nothing was
+ *   changed. Also a page a rewrite would lose a colour of (PF-38, `text-edit/colour-loss.ts`).
  * - `shared-form`: the image is in a form the document draws more than once; an edit takes it
  *   out of the form, so the other places would lose it (DSN-120, `absence.ts`); nothing was
  *   changed.

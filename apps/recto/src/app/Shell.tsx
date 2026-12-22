@@ -2,8 +2,14 @@
  * The app a person opens (DSN-105): one stage the size of the window, its pieces from the
  * proportion system, its colours from the theme. With no document it shows the opening screen;
  * with one, the reader fills the stage and the reading frame floats over it, glass refracting
- * the pages. Closing the last document brings the opening screen back.
+ * the pages. Closing the document brings the opening screen back.
  *
+ * - **Home** (DSN-137). The wordmark, and the browser's Back (`place.ts`), lay the document down on
+ *   its sheet of the opening screen the way closing does, and it stays open: its changes and undo
+ *   steps are the store's (`focusDocument`), its page and zoom the reader's. No document shown is
+ *   what "home" is; the last one shown is the first of `documentOrder`, and Escape or Forward
+ *   returns to it. The opening screen is the one place where several open documents are seen.
+ *   Closing one whose file lacks changes asks first.
  * - **Ways in.** "Open a PDF" and Mod+O (the file picker), a drop anywhere on the window, a
  *   recent file (through its stored handle, the browser asking for permission when it must;
  *   the file dialog where there is no handle) and the sample. Files go through app-core, which
@@ -41,14 +47,16 @@
  */
 import { getEngineService } from '@pdf-editor/app-core/engine';
 import {
+  coversStore,
   dragHasFiles,
   filesFromDataTransfer,
   loadRecents,
   pickPdfFiles,
-  type RecentEntry,
   recentsStore,
+  removeRecent,
   reopenRecent,
 } from '@pdf-editor/app-core/files';
+import { whenIdle } from '@pdf-editor/app-core/annotations';
 import {
   isInFile,
   saveCopy,
@@ -56,8 +64,10 @@ import {
   savedStore,
   watchSavedMarks,
 } from '@pdf-editor/app-core/save';
+import { viewStore } from '@pdf-editor/app-core/viewer';
 import {
   type DocumentId,
+  documentSources,
   passwordStore,
   requestPassword,
   workspaceStore,
@@ -65,6 +75,7 @@ import {
 import { type ReactNode, use, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import {
+  barEnd,
   EDGE,
   fontsReady,
   IconFile,
@@ -78,25 +89,49 @@ import { IconForget } from '../menu/icons';
 import { useAppearance } from '../menu/preferences';
 import { moreRows } from '../menu/rows';
 import { PagesLayer } from '../pages';
-import { board, type Arrival as Landing, land } from '../pages/flight';
+import { board, type Arrival as Landing, land, layDown, pickUp } from '../pages/flight';
 import { PrintLine } from '../print/PrintLine';
 import { Reader, readerCanvases } from '../reader';
 import { type OpenFailure, openFiles, openTheSample } from '../reader/open';
 import { useStore } from '../reader/use-store';
 import { type Notice, NoticeLine, PasswordCard, QuestionCard } from './Notices';
-import { Opening, openingCard, type Pending, underCard } from './Opening';
+import { takeCover } from './cover';
+import { type HomeFile, homeFiles, isSample } from './home-files';
+import { noticeTop, Opening, type Pending } from './Opening';
+import { usePlace } from './place';
 import { type FrameMode, ReadingFrame } from './ReadingFrame';
 import { useSize, useTheme, useWindowSize } from './screen';
 import { appSession, launch } from './session';
 import styles from './shell.module.css';
-import { documentName } from './words';
 
 // Lengths that come from text are measured in the loaded faces, so the shell waits for them.
 const fonts = fontsReady();
 
-/** A question in a card: replace the file Save writes over, or forget everything. */
+/** A document's cover is taken this long after it came on screen. */
+const COVER_MS = 1200;
+/** The cover of `id`, then of every other open document that has none (`home-files.ts`). */
+async function takeCovers(id: DocumentId): Promise<void> {
+  await takeCover(id);
+  const { workspace } = workspaceStore.getState();
+  const { entries } = recentsStore.getState();
+  for (const file of homeFiles(workspace, entries, savedStore.getState().marks)) {
+    if (file.open === undefined || file.locked) continue;
+    if (coversStore.getState().covers[file.id] === undefined) await takeCover(file.open);
+  }
+}
+/** The opening screen has no glass over its sheets to wake. */
+const noWake = () => undefined;
+
+/** The layer sheets and pages fly in, over both screens' pages and under the glass. */
+const flightLayer = () => document.querySelector<HTMLElement>('[data-flight]');
+
+/**
+ * A question in a card: replace the file Save writes over, close a document whose changes are in
+ * no file, or forget everything.
+ */
 type Question =
   | { readonly kind: 'replace'; readonly name: string; readonly answer: (yes: boolean) => void }
+  | { readonly kind: 'close'; readonly name: string; readonly answer: (yes: boolean) => void }
   | { readonly kind: 'forget' };
 
 /** What the stage shows: the opening screen or the reading frame. */
@@ -133,18 +168,27 @@ export function Shell() {
   const [launching, setLaunching] = useState(true);
   const [question, setQuestion] = useState<Question | undefined>(undefined);
   const [saving, setSaving] = useState(false);
-  // The control whose file is being opened, and the recent files as they were listed when it was
-  // pressed: the list holds still under the pressed row until the screen has gone (DSN-126).
+  const files = homeFiles(ws, recents, marks);
+  // The control whose file is being opened, and the files as they were listed when it was
+  // pressed: the list holds still under the pressed sheet until the screen has gone (DSN-126).
   const [pending, setPending] = useState<Pending | undefined>(undefined);
-  const [listed, setListed] = useState(recents);
+  const [listed, setListed] = useState(files);
+  const [listedCovers, setListedCovers] = useState(coversStore.getState().covers);
+  const covers = useStore(coversStore, (state) => state.covers);
   const press = (control: Pending) => {
     setPending(control);
-    setListed(recents);
+    setListed(files);
+    setListedCovers(covers);
   };
-  // The document closing: it stays until it has faded out (DSN-126).
-  const [closing, setClosing] = useState<DocumentId | undefined>(undefined);
-  // Whether the opening screen came back from a close (its main action then takes focus).
+  // The document being left for the opening screen, closing or staying open: it stays on the
+  // stage until it has faded out (DSN-126).
+  const [leaving, setLeaving] = useState<
+    { readonly id: DocumentId; readonly close: boolean } | undefined
+  >(undefined);
+  // Whether the opening screen came back from a document (its sheet then takes focus).
   const [returned, setReturned] = useState(false);
+  // The sheet the document's page goes back to, and whether that page is the one on it.
+  const [home, setHome] = useState<{ readonly to: string | undefined; readonly other: boolean }>();
   const [dragging, setDragging] = useState(false);
   // Read, edit (DSN-109) or pages (DSN-108): the pages mode's grid takes the reader's place on
   // the backdrop.
@@ -162,7 +206,7 @@ export function Shell() {
   // the other has not come in yet (DSN-126). At launch the first comes without a fade.
   const target: ScreenKind | null = launching
     ? null
-    : doc === undefined || closing !== undefined
+    : doc === undefined || leaving !== undefined
       ? 'opening'
       : 'frame';
   const [shown, setShown] = useState<ScreenKind | null>(target);
@@ -171,23 +215,43 @@ export function Shell() {
     if (shown === null) setShown(target);
     else setPhase('leaving');
   }
-  // The screen that left is gone: the document closing is closed, the next screen comes in.
+  // The screen that left is gone: the document is laid down (its last change done, so the change
+  // is not taken back as the history moves under it), and closed if it closes; the next screen
+  // comes in.
+  const gone = useRef(false);
   const left = () => {
-    if (closing !== undefined) {
-      setMode('read');
-      workspaceStore.getState().closeDocument(closing);
-      setClosing(undefined);
+    if (gone.current) return;
+    gone.current = true;
+    const next = () => {
+      gone.current = false;
+      setLeaving(undefined);
+      setPending(undefined);
+      setShown(null);
+      setPhase('arriving');
+    };
+    if (leaving === undefined) {
+      const paper = document.querySelector<HTMLElement>('[data-row][aria-busy] [data-paper]');
+      pickUp(paper, flightLayer());
+      next();
+      return;
     }
-    setPending(undefined);
-    setShown(null);
-    setPhase('arriving');
+    void whenIdle().then(() => {
+      setMode('read');
+      const { focusDocument, closeDocument, workspace } = workspaceStore.getState();
+      // A file dropped meanwhile is open: it is shown, not the opening screen.
+      const { activeDocument: active } = workspace;
+      focusDocument(null);
+      if (leaving.close) closeDocument(leaving.id);
+      if (active !== undefined && active !== leaving.id) focusDocument(active);
+      next();
+    });
   };
 
   // The pages: not laid out while the opening screen leaves, so nothing of the reader is there
   // (to see, to scroll, to reach by a key) before the frame is; coming in with the frame, going
   // out with the document as it closes.
   const scene: Phase | 'waiting' | undefined =
-    closing !== undefined
+    leaving !== undefined
       ? phase === 'leaving'
         ? 'leaving'
         : undefined
@@ -198,18 +262,31 @@ export function Shell() {
           : undefined;
   const report = (failure: OpenFailure | undefined) => setNotice(failure);
   // An open the pressed control waits for: it ends when the opening screen has left (`left`), or
-  // now when no document is open (a failure, a skipped password).
+  // now when no document is shown (a failure, a skipped password).
   const opened = (failure: OpenFailure | undefined) => {
     report(failure);
     if (workspaceStore.getState().workspace.activeDocument === undefined) setPending(undefined);
   };
+  // Leaves the text being typed in the document on screen, if one is, and waits for its changes:
+  // another document may be shown then. False when the editor still asks something.
+  const settled = async (): Promise<boolean> => {
+    if (mode === 'mark' && doc !== undefined) {
+      const { finishEditing } = await import('../edit');
+      if (!(await finishEditing())) return false;
+    }
+    await whenIdle();
+    return true;
+  };
+  // Opens files from "Open a PDF" or a drop, beside what is open.
+  const openChosen = async (chosen: readonly File[]) => {
+    if (chosen.length === 0 || !(await settled())) return;
+    if (doc !== undefined) void takeCover(doc.id);
+    press('open');
+    opened(await openFiles(chosen));
+  };
   const pick = () => {
     setNotice(undefined);
-    void pickPdfFiles(m.reader_file_type()).then((files) => {
-      if (files.length === 0) return;
-      press('open');
-      void openFiles(files).then(opened);
-    });
+    void pickPdfFiles(m.reader_file_type()).then(openChosen);
   };
   const sample = () => {
     if (pending !== undefined) return;
@@ -218,29 +295,104 @@ export function Shell() {
     void openTheSample().then(opened);
   };
   // Straight from the press: the browser's permission prompt needs its activation.
-  const reopen = (entry: RecentEntry) => {
-    if (pending !== undefined) return;
-    setNotice(undefined);
-    press({ recent: entry.id });
-    void reopenRecent(entry).then(async (result) => {
-      if (result.ok) opened(await openFiles([result.file]));
-      else if (result.reason === 'no-handle') {
-        // No handle in this browser (or a dropped file): the file dialog finds it again.
-        opened(await openFiles(await pickPdfFiles(m.reader_file_type())));
-      } else {
-        setPending(undefined);
-        if (result.reason === 'missing') {
-          setNotice({ kind: 'missing', name: documentName(entry.name) });
-        }
-        // Denied: the person said no to the browser; there is nothing to tell them.
-      }
-    });
+  const reopen = async (file: HomeFile): Promise<void> => {
+    const { entry } = file;
+    if (entry === undefined) return;
+    const result = await reopenRecent(entry);
+    if (!result.ok && result.reason !== 'no-handle') {
+      setPending(undefined);
+      if (result.reason === 'missing') setNotice({ kind: 'missing', name: file.name });
+      // Denied: the person said no to the browser; there is nothing to tell them.
+      return;
+    }
+    // No handle in this browser (or a dropped file): the file dialog finds it again.
+    const chosen = result.ok ? [result.file] : await pickPdfFiles(m.reader_file_type());
+    opened(await openFiles(chosen));
+    // The file has changed on the disk since: it is one file, and one sheet.
+    if (chosen.some(({ name, size }) => name === entry.name && size !== entry.size)) {
+      await removeRecent(entry.id);
+    }
   };
-  // The document fades out first; it is closed once it has gone (`left`).
-  const close = () => {
-    if (ws.activeDocument === undefined || closing !== undefined) return;
+  // A sheet of the opening screen: an open document as it was left, or the file opened again.
+  const openFile = (file: HomeFile) => {
+    if (pending !== undefined || leaving !== undefined) return;
+    setNotice(undefined);
+    press({ file: file.id });
+    const id = file.open;
+    if (id === undefined) void reopen(file);
+    else {
+      const shown = ws.documents[id];
+      const engine = getEngineService();
+      // One not shown for a while waits without the engine's copy of it (DSN-137).
+      void Promise.all(
+        shown === undefined
+          ? []
+          : documentSources(shown).map((source) => engine.ensureOpen(source)),
+      ).then(() => workspaceStore.getState().focusDocument(id));
+    }
+  };
+  // Asks before a document closes whose changes no file holds.
+  const mayClose = (id: DocumentId): Promise<boolean> => {
+    const now = workspaceStore.getState().workspace;
+    if (isInFile(now, id)) return Promise.resolve(true);
+    return new Promise((resolve) =>
+      setQuestion({
+        kind: 'close',
+        name: now.documents[id]?.title ?? '',
+        answer: (yes) => {
+          setQuestion(undefined);
+          resolve(yes);
+        },
+      }),
+    );
+  };
+  // Leaves the document for the opening screen: it fades out first, its page on its way to its
+  // sheet; then it is laid down open, or closed (`left`). False when it stays.
+  const leave = async (close: boolean): Promise<boolean> => {
+    // A press while the document is still coming in counts too: it turns round.
+    if (doc === undefined || leaving !== undefined || phase === 'leaving') return false;
+    if (question !== undefined || request !== undefined) return false;
+    const { id } = doc;
+    if (!(await settled()) || (close && !(await mayClose(id)))) return false;
+    const file = files.find(({ open }) => open === id);
+    const current = viewStore.getState().currentPage;
+    void takeCover(id);
+    if (mode !== 'pages') {
+      const sheet = document.querySelector<HTMLElement>(
+        `[data-reader-viewport] [data-page-index="${current}"]`,
+      );
+      pickUp(sheet, flightLayer());
+    }
+    setHome({
+      // The sample is no file of the person's: closed, it is the sample's own sheet again.
+      to: close && file?.entry === undefined ? (isSample(ws, id) ? 'sample' : undefined) : file?.id,
+      other: current !== 0 || file?.locked === true,
+    });
     setReturned(true);
-    setClosing(ws.activeDocument);
+    setNotice(undefined);
+    setLeaving({ id, close });
+    return true;
+  };
+  // Back from the opening screen to the document shown last, if one is open.
+  const back = () => {
+    const last = files.find((file) => file.open !== undefined);
+    if (last !== undefined) openFile(last);
+    return last !== undefined;
+  };
+  usePlace(
+    target === null ? undefined : target === 'opening' ? 'home' : 'document',
+    () => leave(false),
+    () => Promise.resolve(back()),
+  );
+  // From the opening screen: an open document closes, a file that is not open leaves the list.
+  const remove = (file: HomeFile) => {
+    const { open } = file;
+    if (open === undefined) void removeRecent(file.id);
+    else {
+      void mayClose(open).then((yes) => {
+        if (yes) workspaceStore.getState().closeDocument(open);
+      });
+    }
   };
   // Tries the same open again, without the person choosing it again: the file the engine failed
   // on, or the sample.
@@ -308,9 +460,18 @@ export function Shell() {
     onSaveCopy: doc === undefined ? undefined : copy,
     onPrint: doc === undefined ? undefined : print,
     onForget: () => setQuestion({ kind: 'forget' }),
-    onClose: doc === undefined ? undefined : close,
+    onClose: doc === undefined ? undefined : () => void leave(true),
     beforeReload: flush,
   });
+
+  // Its cover, once it is on screen and the first pages have had the engine to themselves; then
+  // those of the documents opened with it, or brought back, that have none yet.
+  const reading = shown === 'frame' && leaving === undefined ? doc?.id : undefined;
+  useEffect(() => {
+    if (reading === undefined) return;
+    const timer = window.setTimeout(() => void takeCovers(reading), COVER_MS);
+    return () => window.clearTimeout(timer);
+  }, [reading]);
 
   // Recents come from the device; the saved marks start before the first open (the export of
   // an unchanged file hands back its own bytes); locked files ask through the password queue.
@@ -347,13 +508,9 @@ export function Shell() {
   // A drop anywhere on the window opens what was dropped; Mod+O opens the picker, Mod+P prints;
   // Escape dismisses a state line.
   // A drop has no control of its own: "Open a PDF" waits for it.
-  const dropped = (files: Promise<File[]>) => {
+  const dropped = (list: Promise<File[]>) => {
     setNotice(undefined);
-    void files.then((list) => {
-      if (list.length === 0) return;
-      press('open');
-      void openFiles(list).then(opened);
-    });
+    void list.then(openChosen);
   };
   const live = useRef({ pick, save, print, notice, drop: dropped });
   useEffect(() => {
@@ -415,8 +572,9 @@ export function Shell() {
   }, []);
 
   /** The frame's pieces float 16 from the edges, T thick: the pages keep that room at both ends. */
-  const insetY = 2 * EDGE + s.T;
-  const card = openingCard(s, recents.length);
+  const insetY = barEnd(s) + EDGE;
+  const held = pending === undefined ? covers : { ...listedCovers, ...covers };
+  const shelved = pending === undefined ? files : listed;
   const action =
     notice?.kind === 'engine' || notice?.kind === 'sample'
       ? { label: m.notice_retry(), run: () => retry(notice) }
@@ -435,7 +593,7 @@ export function Shell() {
     notice === undefined ? null : (
       <NoticeLine
         notice={notice}
-        top={doc === undefined ? underCard(card) : undefined}
+        top={doc === undefined ? noticeTop(s, shelved, held) : undefined}
         action={action}
         onDismiss={() => setNotice(undefined)}
       />
@@ -459,6 +617,16 @@ export function Shell() {
         ]}
         primary={{ label: m.save_replace(), run: () => question.answer(true) }}
       />
+    ) : question?.kind === 'close' ? (
+      <QuestionCard
+        name="close"
+        icon={<IconFile />}
+        title={m.home_close_title({ name: question.name })}
+        text={m.home_close_text()}
+        answers={[{ label: m.home_close_cancel(), run: () => question.answer(false) }]}
+        primary={{ label: m.home_close_confirm(), run: () => question.answer(true) }}
+        careful
+      />
     ) : question?.kind === 'forget' ? (
       <QuestionCard
         name="forget"
@@ -474,15 +642,21 @@ export function Shell() {
   const screen =
     shown === 'opening' ? (
       <Opening
-        recents={pending === undefined ? recents : listed}
+        files={shelved}
+        sampleOpen={shelved.some(({ open }) => open !== undefined && isSample(ws, open))}
         covered={request !== undefined || question !== undefined}
         noticed={notice !== undefined}
+        covers={held}
         returned={returned}
+        home={home?.to}
+        onHome={(sheet, layer) => layDown(sheet, layer, noWake, home?.other)}
         pending={pending}
         menuRows={menuRows}
         onOpen={pick}
         onSample={sample}
-        onRecent={reopen}
+        onFile={openFile}
+        onRemove={remove}
+        onBack={back}
       />
     ) : shown === 'frame' && doc !== undefined ? (
       <ReadingFrame
@@ -493,6 +667,7 @@ export function Shell() {
         onMode={changeMode}
         save={saving ? 'saving' : isInFile(ws, doc.id, marks) ? 'saved' : 'changed'}
         onSave={save}
+        onHome={() => void leave(false)}
         menuRows={menuRows}
       />
     ) : null;
@@ -509,10 +684,11 @@ export function Shell() {
         width={w}
         height={h}
         ground="sky"
+        calm={doc !== undefined}
         backdrop={
           launching ? null : (
             <div className={styles.scene} data-phase={scene}>
-              {scene === 'waiting' ? null : doc !== undefined && mode === 'pages' ? (
+              {scene === 'waiting' || doc === undefined ? null : mode === 'pages' ? (
                 <PagesLayer insetY={insetY} onRead={() => changeMode('read')} />
               ) : (
                 <ReaderLayer insetY={insetY} links={mode === 'read'} />
@@ -645,6 +821,9 @@ function ReaderLayer({ insetY, links }: { readonly insetY: number; readonly link
         pages.set(Number(sheet.dataset.pageIndex), { sheet });
       }
     }
+    // A sheet of the opening screen grows into the page being read (DSN-133).
+    const current = pages.get(viewStore.getState().currentPage) ?? [...pages.values()][0];
+    if (layDown(current?.sheet ?? null, flightLayer(), wake)) return;
     land('read', stage.current?.querySelector('[data-flight]') ?? null, pages, wake);
   };
   return (

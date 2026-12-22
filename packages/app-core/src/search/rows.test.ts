@@ -8,7 +8,7 @@
 import type { Rect, SourceId } from '@pdf-editor/document-model';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
-import sampleUrl from '../../../../apps/recto/public/sample/recto-sample-tr.pdf?url';
+import sampleUrl from '../../../../apps/web/public/sample/recto-sample-tr.pdf?url';
 import { getEngineService } from '../engine';
 import { unionRect } from '../engine/clipped-repaint';
 import { bootTestEngine } from '../workspace/test-engine';

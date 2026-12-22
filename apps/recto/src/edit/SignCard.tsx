@@ -49,7 +49,7 @@ import {
   useState,
 } from 'react';
 
-import { Button, CARD_W, PAD, snap, useStage } from '../design';
+import { Button, CARD_W, ICON_LINE, PAD, snap, useStage } from '../design';
 import { m } from '../i18n';
 import { useStore } from '../reader/use-store';
 import { photoInk } from './clean-ink';
@@ -540,7 +540,7 @@ function Preview({ signature }: { readonly signature: SavedSignature }) {
         fill="none"
         stroke="currentColor"
         // A line the weight of the interface's icons, whatever the preview's scale.
-        strokeWidth={1.75}
+        strokeWidth={ICON_LINE}
         vectorEffect="non-scaling-stroke"
         strokeLinecap="round"
         strokeLinejoin="round"

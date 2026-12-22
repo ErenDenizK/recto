@@ -20,7 +20,7 @@ export function textWidth(text: string): number {
 export async function fontsReady(): Promise<void> {
   try {
     await Promise.all([
-      document.fonts.load('500 15px "Funnel Sans"', 'recto ğşİ'),
+      document.fonts.load('500 16px "Funnel Sans"', 'recto ğşİ'),
       document.fonts.load('600 24px "Funnel Display"', 'recto ğşİ'),
     ]);
   } catch {

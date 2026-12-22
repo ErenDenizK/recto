@@ -18,12 +18,18 @@
  *
  * Nothing here has words: the status and the outcomes carry codes the app words.
  */
-import type { DocumentId, History, SourceId } from '@pdf-editor/document-model';
+import {
+  DEFAULT_HISTORY_TAIL,
+  type DocumentId,
+  type History,
+  type SourceId,
+} from '@pdf-editor/document-model';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 
 import { getEngineService } from '../engine';
 import { fileFactsOf, isInFile, savedStore, watchSavedMarks } from '../save/saved-marks';
 import { viewStore } from '../viewer/view-store';
+import { joinHistory } from '../workspace/own-history';
 import { workspaceStore } from '../workspace/workspace-store';
 import {
   listSessions,
@@ -201,9 +207,10 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
   /** The page shown last in each document (the view store knows only the active one's). */
   const pages = new Map<DocumentId, number>();
   const snapshotState = (): SnapshotState => {
-    const { history, files, workspace } = workspaceStore.getState();
+    const { history, aside, files, workspace } = workspaceStore.getState();
     return {
-      history,
+      // The document on screen first, then the steps of the others (DSN-137).
+      history: joinHistory(history, aside, DEFAULT_HISTORY_TAIL),
       files,
       page: (id) =>
         id === workspace.activeDocument ? viewStore.getState().currentPage : (pages.get(id) ?? 0),
@@ -285,9 +292,11 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
           // replaced there by what is left of it: the documents that may open on another try.
           // Retired from the moment they are in the workspace, so a write during the replay
           // (the debounce, the leave) takes the session over too and never lists it twice.
-          const outcome = await restoreSession(storage, manifest, (remainder) =>
-            active.retire(id, remainder),
-          );
+          const outcome = await restoreSession(storage, manifest, (remainder) => {
+            active.retire(id, remainder);
+            // The pages of the documents not in view are known only from here (DSN-137).
+            for (const place of manifest.documents) pages.set(place.id, place.page);
+          });
           // The restored history is a change noted like any other: written by now if the replay
           // took longer than the settle (PF-31), and then not written again.
           if (outcome.ok) await active.flush();

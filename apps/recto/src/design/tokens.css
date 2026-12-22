@@ -21,10 +21,13 @@
   --accent: #1f5fc4;
   --accent-mid: #4a8fe0;
   --on-accent: #ffffff;
-  /* The selected control's fill and ink, a pointer's hover wash and a press's deeper one,
-     hairlines. */
-  --puck: #cfe1f9;
-  --puck-ink: #1f5fc4;
+  /* The accent as ink on the ground, the glass or a surface: 4.5:1 on each. */
+  --accent-ink: #1a55b4;
+  /* The selected control's fill and ink: the accent and white, so what is selected is told from
+     the glass by its body as well as its ink, over the sky and over paper alike, by day and by
+     night (DSN-138). A pointer's hover wash and a press's deeper one, hairlines. */
+  --puck: #1f5fc4;
+  --puck-ink: #ffffff;
   --hover: rgba(11, 26, 46, 0.06);
   --press: rgba(11, 26, 46, 0.13);
   --hair: rgba(11, 26, 46, 0.12);
@@ -51,13 +54,15 @@
      body with labels it holds 4.5:1 for --ink and --ink-2, 3:1 for --ink-off, GLS-31; --solid
      keeps the same), the rim light, the press light's whiteness. */
   --glass-tint: #f6f9fe;
-  --glass-tint-alpha: 0.36;
+  --glass-tint-alpha: 0.5;
   --glass-menu-alpha: 0.7;
   --glass-saturate: 1.05;
   --glass-brightness: 1.02;
   --glass-floor: #eef4fc;
   --glass-rim: 0.55;
   --glass-press: 0.28;
+  /* How far the sky steps back towards the ground while a document is open (DSN-138). */
+  --sky-veil: 0.5;
 }
 
 [data-theme='day'] {
@@ -76,8 +81,9 @@
   --accent: #1f5fc4;
   --accent-mid: #4a8fe0;
   --on-accent: #ffffff;
-  --puck: #1e3d68;
-  --puck-ink: #b6d3f7;
+  --accent-ink: #b6d3f7;
+  --puck: #2f6fd6;
+  --puck-ink: #ffffff;
   --hover: rgba(230, 237, 247, 0.08);
   --press: rgba(230, 237, 247, 0.17);
   --hair: rgba(230, 237, 247, 0.12);
@@ -101,20 +107,22 @@
   --glass-floor: #13253f;
   --glass-rim: 0.62;
   --glass-press: 0.14;
+  --sky-veil: 0.45;
 }
 
 :root {
   /* Type: Funnel Display for the wordmark and headings, Funnel Sans for the interface. */
   --font-brand: 'Funnel Display', ui-sans-serif, system-ui, sans-serif;
   --font-ui: 'Funnel Sans', ui-sans-serif, system-ui, sans-serif;
-  --type-ui: 500 15px / 20px var(--font-ui);
-  --type-small: 400 13px / 18px var(--font-ui);
+  /* Nothing in the interface is set smaller than 14 (DSN-138). */
+  --type-ui: 500 16px / 20px var(--font-ui);
+  --type-small: 450 14px / 18px var(--font-ui);
   --type-brand: 600 24px / 1 var(--font-brand);
   --type-brand-tracking: -0.03em;
-  /* The wordmark set in its line box sits low: its baseline was 4 px under the baseline of the
-     name and the labels beside it. Raised 4, it shares their baseline exactly (DSN-107, measured
+  /* The wordmark set in its line box sits low: its baseline was 3 px under the baseline of the
+     name and the labels beside it. Raised 3, it shares their baseline exactly (DSN-107, measured
      at 4x). Only its glyphs move: its box stays centred in the piece. */
-  --type-brand-shift: -4px;
+  --type-brand-shift: -3px;
   /* Motion: a quick fade (tooltips, a pressed button) and a short one; springs are in
      glass/look.ts. Reduced motion drops both. */
   --dur-quick: 120ms;

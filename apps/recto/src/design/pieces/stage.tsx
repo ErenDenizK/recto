@@ -4,7 +4,7 @@
  * pieces' shapes (`useGlassEntry`) and the page canvases behind them (`usePageSource`). Its
  * numbers come from system.ts (`cssVars`), its colours from tokens.css (`data-theme`), and it
  * says whether the pieces are glass or solid (`data-glass`). Its ground is flat (`--ground`) or the
- * drawn sky (`ground.ts`), one canvas under the backdrop that the glass refracts too. A mouse over
+ * drawn sky (`ground.ts`), a still picture under the backdrop that the glass refracts too. A mouse over
  * the stage lights the glass near it (`PointerLight`, GLS-32).
  *
  * Coordinates are stage CSS px. A stage wider than the room it is given is scaled down to fit,
@@ -48,7 +48,7 @@ import {
   type Sys,
   sys as makeSys,
 } from '../system';
-import { type Ground, paintSky } from '../ground';
+import { type Ground, Sky } from '../ground';
 import styles from './pieces.module.css';
 
 /** One piece's glass this frame. */
@@ -193,6 +193,8 @@ interface StageProps {
   backdrop?: ReactNode;
   /** What lies behind the pages: the flat `--ground` (the default) or the drawn sky. */
   ground?: Ground;
+  /** A document is open: the sky steps back behind it (`--sky-veil`, DSN-138). */
+  calm?: boolean;
   /** The pieces, over the glass. */
   children?: ReactNode;
   /** `data-stage` on the element, for tests and the system page. */
@@ -207,6 +209,7 @@ export function Stage({
   height,
   backdrop,
   ground = 'flat',
+  calm = false,
   children,
   name,
   label,
@@ -216,7 +219,7 @@ export function Stage({
   const outerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const groundRef = useRef<HTMLCanvasElement>(null);
+  const groundRef = useRef<HTMLDivElement>(null);
   const chromeRef = useRef<HTMLDivElement>(null);
   const [passages] = useState(() => new Passages());
   useLayoutEffect(() => {
@@ -227,6 +230,7 @@ export function Stage({
   const [mode, setMode] = useState<GlassMode>('solid');
   // The loop's state lives outside React: it runs every frame and writes the DOM itself.
   const [loop] = useState(() => new FrameLoop());
+  const [sky] = useState(() => new Sky((source) => loop.setGround(source)));
   const sys = useMemo(() => makeSys(size, { w, h }), [size, w, h]);
 
   // Fits the stage to the room it has (never larger than 1).
@@ -248,17 +252,17 @@ export function Stage({
     return loop.mount(canvas, setMode);
   }, [loop, solid]);
 
-  // The sky is painted at the device's resolution (at most 2) for this size and theme, and the
-  // glass takes the same canvas as its ground.
+  // The sky is drawn once for this size and theme, and the glass takes the same picture as its
+  // ground.
   useLayoutEffect(() => {
-    const canvas = groundRef.current;
-    if (ground !== 'sky' || !canvas) {
+    const el = groundRef.current;
+    if (ground !== 'sky' || !el) {
       loop.setGround(null);
       return;
     }
-    const dpr = Math.min(Math.max(globalThis.devicePixelRatio || 1, 1), 2);
-    loop.setGround(paintSky(canvas, theme, w, h, dpr, loop.groundRevision + 1));
-  }, [loop, ground, theme, w, h]);
+    sky.lay(el, theme, w, h, Math.max(globalThis.devicePixelRatio || 1, 1));
+  }, [loop, sky, ground, theme, w, h]);
+  useEffect(() => () => sky.stop(), [sky]);
 
   // A mouse over the stage lights the glass near it; a touch, or leaving, puts the light out.
   useEffect(() => {
@@ -328,9 +332,9 @@ export function Stage({
   }, [loop]);
 
   useLayoutEffect(() => {
-    // A new theme or glass mode changes the tokens the tone is read from.
+    // A new theme, glass mode or veil changes the tokens the tone is read from.
     loop.view(stageRef.current, scale);
-  }, [loop, scale, theme, mode]);
+  }, [loop, scale, theme, mode, calm]);
 
   useEffect(() => {
     const el: (HTMLDivElement & { inspect?: StageInspect }) | null = stageRef.current;
@@ -346,11 +350,11 @@ export function Stage({
       },
       optical: OPTICAL_GLASS_INSET,
       shadow: { y: OPTICS.shadowY, blur: OPTICS.shadowBlur, spread: OPTICS.shadowSpread },
-      settled: () => loop.settled(),
+      settled: () => loop.settled() && !sky.drawing,
       mode: () => loop.layer?.mode ?? 'solid',
     };
     return () => loop.stop();
-  }, [loop]);
+  }, [loop, sky]);
 
   const api = useMemo<StageApi>(
     () => ({
@@ -378,6 +382,7 @@ export function Stage({
         data-theme={theme}
         data-glass={mode}
         data-size={size}
+        data-calm={calm || undefined}
         role="region"
         aria-label={label}
         style={{
@@ -389,12 +394,7 @@ export function Stage({
       >
         <StageContext value={api}>
           {ground === 'sky' ? (
-            <canvas
-              ref={groundRef}
-              className={styles.ground}
-              data-ground="sky"
-              aria-hidden="true"
-            />
+            <div ref={groundRef} className={styles.ground} data-ground="sky" aria-hidden="true" />
           ) : null}
           <div className={styles.backdrop}>{backdrop}</div>
           {/* The glass draws on its canvas; where WebGL is software, the renderer hides it and
@@ -460,10 +460,6 @@ class FrameLoop {
       layer.destroy();
       if (this.layer === layer) this.layer = null;
     };
-  }
-
-  get groundRevision(): number {
-    return this.ground?.revision ?? 0;
   }
 
   /** The ground the glass refracts behind the pages (null: the flat `--ground`). */

@@ -79,6 +79,7 @@ import type {
 import { analyzeObject, type ObjectAnalysis, type ObjectFacts } from './analysis';
 import { type Entry, measure, type Metrics, type Sequence } from './apply';
 import { analyzePageParagraphs, type ParagraphCache } from './blocks';
+import { rewriteLosesColour } from './colour-loss';
 import { blockerOf, tier2Precheck } from './editability';
 import { textEditError } from './errors';
 import { type FaceCache, faceAdvance, familyName, missingInFace, readPanose } from './fonts';
@@ -438,12 +439,14 @@ function findBlock(
   const { access, pageIndex } = target;
   const page = access.doc.acquirePage(pageIndex);
   try {
+    const loses = rewriteLosesColour(access, pageIndex, target.source, target.sourcePageIndex);
     const blocks = analyzePageParagraphs(
       raw,
       page.pagePtr,
       target.source,
       target.sourcePageIndex,
       cache,
+      loses,
     );
     const block = blocks[ref.index];
     if (
@@ -461,7 +464,7 @@ function findBlock(
     // Located runs of the paragraph's objects only (not the whole page).
     const generated = new Set<number>();
     const runs = raw.withTextPage(page.pagePtr, (textPage) => {
-      const tree = objectTree(raw, page.pagePtr);
+      const tree = objectTree(raw, page.pagePtr, loses);
       const ids = fontIds(raw, tree);
       const byObject = charsByObject(raw, textPage);
       const wanted = new Set(block.ref.runs.map((r) => r.objectPath.join('/')));

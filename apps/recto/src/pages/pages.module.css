@@ -36,6 +36,9 @@
 
 .sizer {
   position: relative;
+  /* Never shorter than the grid, so the pages coming in from its edges are not cut (flight.ts). */
+  min-block-size: 100%;
+  isolation: isolate;
   overflow: clip;
 }
 
@@ -71,12 +74,20 @@
   outline-offset: 8px;
   transition:
     transform var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease),
     outline-color var(--dur) var(--ease),
     outline-offset var(--dur) var(--ease);
 }
 .cell[aria-selected='true'] .sheet {
   outline-color: var(--pages-ring);
   outline-offset: 4px;
+}
+/* On its way to its place or from it (flight.ts): only the flight moves it, and the focus ring
+   waits for the page. */
+.cell[data-moving],
+.cell[data-moving] .sheet {
+  transition: none;
+  outline-color: transparent;
 }
 /* A held finger has lifted the page. */
 .cell[data-lifted] .sheet {
@@ -112,7 +123,7 @@
   transition: none;
 }
 .cell[aria-selected='true'] .number {
-  color: var(--puck-ink);
+  color: var(--accent-ink);
 }
 
 /* Where dragged or inserted pages land: 2 px in the gutter, as tall as the pages. */
@@ -174,23 +185,31 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The grid's cells left behind as the reader comes, fading together (DSN-119). */
-.left {
+/* The grid's cells left behind as the reader comes, on their way back to the column under its
+   pages (flight.ts, DSN-132). */
+.under {
   position: absolute;
   inset: 0;
+  overflow: hidden;
+  isolation: isolate;
+  pointer-events: none;
 }
 
-/* A page in flight between reading and this mode (flight.ts, DSN-119): its pixels on paper,
-   with the paper's shadow, sized and moved by script. */
+/* The picture a page had, over the page in flight (flight.ts, DSN-132): on paper, with the
+   paper's shadow. */
 .flying {
   position: absolute;
-  left: 0;
-  top: 0;
+  /* It shows on a reader's page that is itself hidden until it has pixels. */
+  visibility: visible;
   background: var(--paper);
   box-shadow: var(--shadow-paper);
 }
+.sheet > .flying {
+  box-shadow: none;
+}
 .flying > canvas {
-  display: block;
+  position: absolute;
+  inset: 0;
   inline-size: 100%;
   block-size: 100%;
 }

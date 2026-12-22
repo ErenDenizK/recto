@@ -295,6 +295,7 @@ export class GlassRenderer {
     const groundTex = ground ? this.texture(ground) : null;
     gl.uniform1i(this.u('u_groundTex'), MAX_PAGES);
     gl.uniform2f(this.u('u_groundOn'), groundTex ? 1 : 0, ground ? Math.log2(ground.scale) : 0);
+    gl.uniform1f(this.u('u_groundVeil'), tone.veil);
     gl.uniform3f(this.u('u_paper'), 1, 1, 1);
     gl.uniform2f(this.u('u_lightDir'), Math.sin(OPTICS.light), -Math.cos(OPTICS.light));
     const [bound, light] = floorBound(tone);

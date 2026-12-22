@@ -4,18 +4,23 @@
  * open document its page and file facts, and the facts of every source the tail refers to.
  * Ported from the old app's `session/snapshot.ts` without kept records and blobs.
  * `buildSessionView` builds the view record alone, without touching the history (PF-28).
+ *
+ * A manifest never names a document whose source the workspace does not have (`sound`): that would
+ * be a fault of ours, and a reader that finds one cannot tell how much else to trust.
  */
 import {
+  closeDocument,
   DEFAULT_HISTORY_TAIL,
   type DocumentId,
   type History,
+  type HistoryEntry,
   type SourceId,
   serializeHistoryTail,
   type Workspace,
 } from '@pdf-editor/document-model';
 
 import type { FileFacts } from '../save/saved-marks';
-import type { SourceFileInfo } from '../workspace/workspace-store';
+import { documentSources, type SourceFileInfo } from '../workspace/workspace-store';
 import {
   type DocumentPlace,
   type SessionManifest,
@@ -56,6 +61,7 @@ export function sourcesOf(
         name: info?.name ?? source?.name ?? 'document.pdf',
         size: info?.size ?? source?.byteLength ?? 0,
         lastModified: info?.lastModified ?? 0,
+        bytes: info?.bytes,
       });
     }
   }
@@ -81,6 +87,35 @@ function placesOf(state: SnapshotState): DocumentPlace[] {
   });
 }
 
+/** The documents of `ws` that show a source it does not have. */
+const lacking = (ws: Workspace): DocumentId[] =>
+  ws.documentOrder.filter((id) => {
+    const doc = ws.documents[id];
+    return doc === undefined || documentSources(doc).some((s) => ws.sources[s] === undefined);
+  });
+
+/**
+ * `history` without what could not be read again: the undo steps up to the last broken one, the
+ * redo steps from the first, and the broken documents of the present.
+ */
+function sound(history: History): History {
+  const broken = ({ workspace: ws }: HistoryEntry) =>
+    lacking(ws).length > 0 || ws.engineEdits.some((edit) => ws.sources[edit.source] === undefined);
+  const { past, present, future } = history;
+  const next = future.findIndex(broken);
+  let ws = present.workspace;
+  if (broken(present)) {
+    console.warn('A document could not be kept: it shows a source that is not there');
+    for (const id of lacking(ws)) ws = closeDocument(ws, id);
+    ws = { ...ws, engineEdits: ws.engineEdits.filter((e) => ws.sources[e.source] !== undefined) };
+  }
+  return {
+    past: past.slice(past.findLastIndex(broken) + 1),
+    present: ws === present.workspace ? present : { ...present, workspace: ws },
+    future: next < 0 ? future : future.slice(0, next),
+  };
+}
+
 /** A tab's session manifest, or undefined when no document is open (nothing to keep). */
 export function buildSessionManifest(
   state: SnapshotState,
@@ -88,14 +123,15 @@ export function buildSessionManifest(
   savedAt: number,
   tail: number = DEFAULT_HISTORY_TAIL,
 ): SessionManifest | undefined {
-  if (state.history.present.workspace.documentOrder.length === 0) return undefined;
+  const history = sound(state.history);
+  if (history.present.workspace.documentOrder.length === 0) return undefined;
   return {
     format: SESSION_FORMAT,
     tabId,
     savedAt,
-    history: serializeHistoryTail(state.history, tail),
-    documents: placesOf(state),
-    sources: sourcesOf(entriesOf(state.history, tail), state.files),
+    history: serializeHistoryTail(history, tail),
+    documents: placesOf({ ...state, history }),
+    sources: sourcesOf(entriesOf(history, tail), state.files),
   };
 }
 
@@ -107,12 +143,6 @@ export function buildSessionView(state: SnapshotState, savedAt: number): Session
     format: SESSION_FORMAT,
     savedAt,
     active: present.activeDocument ?? null,
-    documents: placesOf(state).map(({ id, page, changed, origin, writtenOver }) => ({
-      id,
-      page,
-      changed,
-      origin,
-      writtenOver,
-    })),
+    documents: placesOf(state).map(({ title: _title, pages: _pages, ...place }) => place),
   };
 }

@@ -1,96 +1,138 @@
 /**
- * The ground behind the pages (DSN-106, DSN-107): the drawn sky, as the approved frame draws its
- * "Gökyüzü" ground (`docs/restart/shell-v2`): by day a blue sky lightening downwards with two
- * soft white glows, by night a deep blue sky with a low glow on the horizon and a few stars.
- * One canvas paints it; the stage shows that canvas under the pages and gives it to the glass
- * as its ground (`setGround`), so what shows through the glass is what lies behind it.
+ * The ground behind the pages (DSN-106, DSN-107, DSN-130): a sky worked out from the air itself,
+ * high cloud by day and stars by night (`sky/`, its settings in `sky/looks.ts`). It is drawn once
+ * per size and theme in a worker and laid as a still canvas; nothing runs while the person works.
+ * The stage gives the same picture to the glass as its ground (`setGround`), so what shows through
+ * the glass is what lies behind it; the glass frosts away the fine detail, so its copy is small
+ * (sky.worker.ts), and giving it to the GPU holds no frame.
  */
 import type { GroundSource } from '../glass';
+import { LOOKS, SKY } from './sky/looks';
+import type { SkyBitmaps, SkyOrder } from './sky/sky.worker';
 
 export type Ground = 'flat' | 'sky';
 
-/** The stars of the night sky: x, y (the top 62 %), radius, opacity; the prototype's seed. */
-function stars(w: number, h: number): [number, number, number, number][] {
-  let seed = 7;
-  const next = () => (seed = (seed * 16807) % 0x7fffffff) / 0x7fffffff;
-  const out: [number, number, number, number][] = [];
-  for (let i = 0; i < 18; i++) {
-    out.push([next() * w, next() * h * 0.62, 0.45 + next() * 0.35, 0.35 + next() * 0.4]);
-  }
-  return out;
-}
-
-function daySky(g: CanvasRenderingContext2D, w: number, h: number): void {
-  const sky = g.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, '#a9caf2');
-  sky.addColorStop(0.55, '#c9def8');
-  sky.addColorStop(1, '#e6effc');
-  g.fillStyle = sky;
-  g.fillRect(0, 0, w, h);
-  const glow = (x: number, y: number, r: number, a: number) => {
-    const light = g.createRadialGradient(x, y, 0, x, y, r);
-    light.addColorStop(0, `rgba(255, 255, 255, ${a})`);
-    light.addColorStop(0.5, `rgba(255, 255, 255, ${a * 0.45})`);
-    light.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    g.fillStyle = light;
-    g.fillRect(0, 0, w, h);
-  };
-  glow(w * 0.12, h * 0.08, w * 0.42, 0.42);
-  glow(w * 0.9, h * 0.62, w * 0.36, 0.3);
-}
+/** A window being resized is at rest after this long: one picture then, none on the way. */
+const RESIZE_REST = 150;
+/** Canvas px down the plain sky, which is laid until the drawn one is ready. */
+const PLAIN = 64;
 
 /**
- * The night sky, drawn. The owner wants a sky image at night (DSN-106); when one is approved it
- * is drawn here, covering the stage, in place of this function's body.
+ * The sky on its element. `show` takes each new ground for the glass: the plain colours of the
+ * theme's sky at once, then the drawn sky, when it has faded in over them (`.ground`,
+ * pieces.module.css). Where there is no worker the plain sky stays.
  */
-function nightSky(g: CanvasRenderingContext2D, w: number, h: number): void {
-  const sky = g.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, '#040a16');
-  sky.addColorStop(0.6, '#081529');
-  sky.addColorStop(1, '#0f2443');
-  g.fillStyle = sky;
-  g.fillRect(0, 0, w, h);
-  g.save();
-  g.translate(w / 2, h * 1.06);
-  g.scale(1, 0.32);
-  const horizon = g.createRadialGradient(0, 0, 0, 0, 0, w * 0.75);
-  horizon.addColorStop(0, 'rgba(46, 92, 156, 0.55)');
-  horizon.addColorStop(0.45, 'rgba(30, 64, 116, 0.25)');
-  horizon.addColorStop(1, 'rgba(20, 44, 82, 0)');
-  g.fillStyle = horizon;
-  g.fillRect(-w, -h * 4, w * 2, h * 8);
-  g.restore();
-  for (const [x, y, r, a] of stars(w, h)) {
-    g.fillStyle = `rgba(222, 232, 250, ${a})`;
-    g.beginPath();
-    g.arc(x, y, r, 0, Math.PI * 2);
-    g.fill();
+export class Sky {
+  private el: HTMLElement | null = null;
+  /** The picture on its way, until it has faded in. */
+  private order: SkyOrder | null = null;
+  private worker: Worker | null = null;
+  private timer = 0;
+  private revision = 0;
+  /** What is laid or on its way, so an order given twice is drawn once. */
+  private wanted = '';
+  private theme = '';
+
+  constructor(private readonly show: (ground: GroundSource) => void) {}
+
+  /** Whether a picture is on its way. */
+  get drawing(): boolean {
+    return this.order !== null;
+  }
+
+  /** Lays the sky for `theme` on `el`, `w` × `h` CSS px on a screen of `dpr` device px each. */
+  lay(el: HTMLElement, theme: 'day' | 'night', w: number, h: number, dpr: number): void {
+    // Cloud is soft: one px for each CSS px looks the same as two. Stars are finer, and one and a
+    // half looks the same: the fewer px, the shorter the frame that shows them first.
+    const scale = theme === 'night' ? Math.min(dpr, 1.5) : 1;
+    const wanted = `${theme} ${w}x${h}@${scale}`;
+    if (this.el === el && this.wanted === wanted) return;
+    // The picture on its way is for another size or theme: it never arrives.
+    this.stop();
+    const turned = this.el !== el || this.theme !== theme;
+    this.el = el;
+    this.theme = theme;
+    this.wanted = wanted;
+    if (turned) this.plain(el, theme, h);
+    if (typeof Worker === 'undefined') return;
+    const order: SkyOrder = { theme, w, h, scale };
+    this.order = order;
+    // A new theme is drawn at once; a new size, once it is at rest: until then the sky that is
+    // there is stretched to it, so nothing flickers.
+    if (turned) this.draw(el, order);
+    else this.timer = window.setTimeout(() => this.draw(el, order), RESIZE_REST);
+  }
+
+  /** Gives up the picture on its way, if any; what is laid stays. */
+  stop(): void {
+    clearTimeout(this.timer);
+    this.worker?.terminate();
+    this.worker = null;
+    this.order = null;
+    this.wanted = '';
+  }
+
+  private draw(el: HTMLElement, order: SkyOrder): void {
+    const worker = new Worker(new URL('./sky/sky.worker.ts', import.meta.url), { type: 'module' });
+    this.worker = worker;
+    worker.addEventListener('message', ({ data }: MessageEvent<SkyBitmaps>) => {
+      worker.terminate();
+      if (this.order === order) this.fade(el, order, data);
+    });
+    worker.addEventListener('error', () => {
+      worker.terminate();
+      // The plain sky stays.
+      if (this.order === order) this.order = null;
+    });
+    worker.postMessage(order);
+  }
+
+  /** The drawn sky comes over what is there; once it has, that goes and the glass turns to it. */
+  private fade(el: HTMLElement, order: SkyOrder, bitmaps: SkyBitmaps): void {
+    const shown = still(bitmaps.shown);
+    shown.dataset.sky = order.theme;
+    const glass = still(bitmaps.glass);
+    glass.hidden = true;
+    const before = [...el.children];
+    el.append(glass, shown);
+    const fades = shown.getAnimations().map((animation) => animation.finished);
+    void Promise.allSettled(fades).then(() => {
+      if (this.order === order) this.order = null;
+      // Another theme took its place while it came.
+      if (!shown.isConnected) return;
+      this.give(glass, glass.width / order.w);
+      for (const old of before) old.remove();
+    });
+  }
+
+  /** The theme's colours alone, drawn here and now: no first frame is blank. */
+  private plain(el: HTMLElement, theme: 'day' | 'night', h: number): void {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1;
+    canvas.height = PLAIN;
+    const g = canvas.getContext('2d');
+    if (g) {
+      const { rest } = LOOKS[theme][SKY[theme]];
+      const down = g.createLinearGradient(0, 0, 0, PLAIN);
+      rest.forEach((colour, i) => down.addColorStop(i / (rest.length - 1), colour));
+      g.fillStyle = down;
+      g.fillRect(0, 0, 1, PLAIN);
+    }
+    el.replaceChildren(canvas);
+    this.give(canvas, PLAIN / h);
+  }
+
+  /** The glass's ground from now on, `scale` px for each CSS px. */
+  private give(canvas: HTMLCanvasElement, scale: number): void {
+    this.show({ canvas, revision: ++this.revision, scale });
   }
 }
 
-/**
- * Paints the sky for `theme` on `canvas`, `w` × `h` CSS px at `scale` canvas px each, and
- * returns it as the glass's ground source (a new `revision` each paint).
- */
-export function paintSky(
-  canvas: HTMLCanvasElement,
-  theme: 'day' | 'night',
-  w: number,
-  h: number,
-  scale: number,
-  revision: number,
-): GroundSource {
-  const cw = Math.max(1, Math.round(w * scale));
-  const ch = Math.max(1, Math.round(h * scale));
-  if (canvas.width !== cw || canvas.height !== ch) {
-    canvas.width = cw;
-    canvas.height = ch;
-  }
-  const g = canvas.getContext('2d');
-  if (g) {
-    g.setTransform(scale, 0, 0, scale, 0, 0);
-    if (theme === 'night') nightSky(g, w, h);
-    else daySky(g, w, h);
-  }
-  return { canvas, revision, scale };
+/** A canvas showing `bitmap`, handed over without a copy. */
+function still(bitmap: ImageBitmap): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  canvas.getContext('bitmaprenderer')?.transferFromImageBitmap(bitmap);
+  return canvas;
 }

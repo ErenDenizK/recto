@@ -71,15 +71,17 @@
 /* The glass is one canvas, or a canvas for each group where WebGL runs in software (PF-35).
    Its pieces and their glass leave together, and come in together; the wordmark stands still,
    at the same place on both screens (DSN-107). */
-.screen[data-phase='leaving'] > :not([data-brand], [data-piece='brand']),
+.screen[data-phase='leaving'] > :not([data-brand], [data-piece='brand'], [data-shelf]),
+.screen[data-phase='leaving'] > [data-shelf] :is([data-row], [data-device]):not([aria-busy='true']),
+.screen[data-phase='leaving'] > [data-shelf] [aria-busy='true'] > :not([data-paper]),
 .screen[data-phase='leaving'] > [data-piece='brand'] > :not([data-wordmark]),
-.scene[data-phase='leaving'] > *,
+.scene[data-phase='leaving'] > :not([data-flight]),
 .app[data-phase='leaving'] :global(:is([data-glass-canvas], [data-glass-group])) {
   animation: leave var(--pop-out) var(--ease) forwards;
 }
-.screen[data-phase='arriving'] > :not([data-brand], [data-piece='brand']),
+.screen[data-phase='arriving'] > :not([data-brand], [data-piece='brand'], [data-landing]),
 .screen[data-phase='arriving'] > [data-piece='brand'] > :not([data-wordmark]),
-.scene[data-phase='arriving'] > *,
+.scene[data-phase='arriving'] > :not([data-flight]),
 .app[data-phase='arriving'] :global(:is([data-glass-canvas], [data-glass-group])) {
   animation: arrive var(--pop-in) var(--ease) backwards;
 }
@@ -94,19 +96,23 @@
   contain: strict;
 }
 
-/* The wordmark, and while reading a divider and the document's name, T tall, 16 from the edges. */
+/* The wordmark, plain on the sky of the opening screen (DSN-137): T tall, 16 from the edges, its
+   letters where they stand in the reading frame's piece (centred in a capsule of the same length),
+   so it stands still as the screens change. */
 .brand {
   position: absolute;
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-width: 0;
-  padding: 0 4px;
+  padding: 0 var(--pad);
   white-space: nowrap;
 }
 .wordmark {
+  display: flex;
   flex: none;
+  align-items: center;
+  justify-content: center;
+  height: var(--C);
   margin: 0;
   font: var(--type-brand);
   letter-spacing: var(--type-brand-tracking);
@@ -116,45 +122,20 @@
   position: relative;
   top: var(--type-brand-shift);
 }
-/* While reading, the brand block is a piece (`data-piece='brand'`) whose body shows only while a
-   page is beneath it (DSN-105). Without its body it reads as the plain block above: padding 4,
-   12 apart. With it, the wordmark and the name are capsules (12 a side, the wordmark's
-   capsule `--cap` long) 4 from the divider, as in any piece. Both ways move together. */
-.brandWord,
-.brandName {
-  padding-inline: 12px;
-  transition:
-    padding var(--dur) var(--ease),
-    min-width var(--dur) var(--ease);
-}
-.brandName {
-  flex: 1 1 auto;
-}
-.brandWord {
-  display: flex;
-  justify-content: center;
-  box-sizing: border-box;
-  min-width: var(--cap);
-}
-.brandWord + :global([data-divider]) {
-  transition: margin var(--dur) var(--ease);
-}
-:global([data-present='false']) > .brandWord,
-:global([data-present='false']) > .brandName {
-  min-width: 0;
-  padding-inline: 0;
-}
-:global([data-present='false']) > .brandWord + :global([data-divider]) {
-  margin-inline: calc(12px - var(--gap-in));
+/* While reading it is the control that goes home, in the piece with the document's name. */
+.home:is(button) {
+  font: var(--type-brand);
+  letter-spacing: var(--type-brand-tracking);
 }
 /* The name: cut with an ellipsis where the brand block ends (8 before the mode pill). C tall,
    so its tooltip sits where the pieces' tooltips do. */
 .title {
+  flex: 1 1 auto;
   box-sizing: border-box;
   min-width: 0;
   height: var(--C);
   margin: 0;
-  padding-block: calc((var(--C) - 20px) / 2);
+  padding: calc((var(--C) - 20px) / 2) var(--cap-side);
   overflow: hidden;
   font: var(--type-ui);
   text-overflow: ellipsis;
@@ -189,86 +170,206 @@
     var(--shadow-piece);
   color: var(--ink);
 }
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-in);
-  padding: var(--pad);
+/* The sheets of the opening screen (DSN-133, DSN-137): paper standing on the sky, as pages do
+   while reading, each one button with its words under it. Their box starts under the top bar;
+   when they are more than it holds it scrolls, and they fade as they go up to the bar. */
+.shelf {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.shelf[data-shelf='scrolls'] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  mask-image: linear-gradient(transparent, #000 24px);
+}
+.shelfRoom {
+  position: relative;
+}
+.sheets {
+  position: absolute;
 }
 .list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-in);
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.divider {
-  flex: none;
+.unseen {
+  position: absolute;
+  width: 1px;
   height: 1px;
-  margin: 0 calc(12px - var(--pad));
-  background: var(--hair);
+  overflow: hidden;
+  clip-path: inset(50%);
 }
-
-/* A row: an icon in a C-wide column, the name, and its pages and day. */
-.row {
-  box-sizing: border-box;
-  display: grid;
-  grid-template-columns: var(--C) minmax(0, 1fr) auto;
-  align-items: center;
-  width: 100%;
-  height: var(--C);
+.sheet {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: calc(var(--C) / 2);
   background: none;
   color: var(--ink);
+  text-align: center;
+  cursor: pointer;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+.paper {
+  position: relative;
+  flex: none;
+  align-self: center;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--paper);
+  box-shadow: var(--shadow-paper);
+  /* Paper is white by night too, and so is what lies on it: a plus, a file's sign, a lock. */
+  color: #5b6b84;
+  transition:
+    transform var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease);
+}
+.cover {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+.sheetName {
+  margin-top: 12px;
+  overflow: hidden;
   font: var(--type-ui);
-  text-align: start;
+  line-height: 20px;
   white-space: nowrap;
+}
+/* The quieter ink, a little nearer the full one: it stands on the sky's own blue here, not on the
+   glass, and keeps 4.5:1 where that blue is deepest. */
+.sheetMeta {
+  overflow: hidden;
+  color: color-mix(in srgb, var(--ink-2) 80%, var(--ink));
+  font: var(--type-small);
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Open: a dot before the words, hollow while there is something to save. */
+.sheet[data-open] .sheetMeta {
+  color: var(--ink);
+}
+.sheet[data-open] .sheetMeta::before {
+  content: '';
+  display: inline-block;
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 6px;
+  border: 2px solid var(--accent-mid);
+  border-radius: 50%;
+}
+.sheet[data-open='saved'] .sheetMeta::before {
+  background: var(--accent-mid);
+}
+.none {
+  margin: 0;
+  color: color-mix(in srgb, var(--ink-2) 80%, var(--ink));
+  font: var(--type-ui);
+  text-align: center;
+}
+/* The corner of a sheet closes it or takes it off the list: there for the pointer that is on the
+   sheet, for the finger that held it and for the key's focus, out of the way otherwise. */
+.corner {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: -16px 0 0 -16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--hair),
+    var(--shadow-piece);
+  color: var(--ink);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-quick) var(--ease);
+  -webkit-tap-highlight-color: transparent;
+}
+.item[data-held] .corner,
+.corner:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.item[data-held] .corner::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .sheet:hover .paper,
+  .item:hover .paper {
+    transform: translateY(-4px);
+  }
+  .item:hover .corner {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .corner:hover {
+    background: linear-gradient(var(--hover), var(--hover)), var(--surface);
+  }
+}
+.sheet:active .paper,
+.sheet[aria-busy='true'] .paper {
+  transform: scale(0.985);
+}
+.sheet:focus-visible .paper,
+.corner:focus-visible {
+  outline: 2px solid var(--accent-mid);
+  outline-offset: 4px;
+}
+/* The sample, once the person has files of their own: a quiet line in the bottom left corner. */
+.sampleLine {
+  position: absolute;
+  margin: 0;
+  padding: 0 calc(var(--pad) + var(--cap-side));
+  border: 0;
+  border-radius: calc(var(--T) / 2);
+  background: none;
+  color: var(--ink-2);
+  font: var(--type-ui);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-.row > svg {
-  justify-self: center;
-}
-.caption {
-  color: var(--ink-2);
-  cursor: default;
-}
-.name {
-  overflow: hidden;
-  padding-right: 16px;
-  text-overflow: ellipsis;
-}
-.meta {
-  display: flex;
-  gap: 24px;
-  padding-right: 16px;
-  color: var(--ink-2);
-  font-variant-numeric: tabular-nums;
-}
-.meta > span:last-child {
-  min-width: 88px;
-  text-align: end;
-}
-/* The row whose file is opening keeps the pressed wash until it is open (DSN-126). */
-.row[aria-busy='true'] {
+.sampleLine[aria-busy='true'] {
   background: var(--press);
   cursor: progress;
 }
 @media (hover: hover) and (pointer: fine) {
-  button.row:hover,
+  .sampleLine:hover {
+    background: var(--hover);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
   .dismiss:hover,
   .lineAction:hover,
   .quiet:hover {
     background: var(--hover);
   }
 }
-.row:focus-visible,
 .dismiss:focus-visible,
 .lineAction:focus-visible,
+.sampleLine:focus-visible,
 .quiet:focus-visible {
   outline: 2px solid var(--accent-mid);
   outline-offset: 2px;
@@ -408,7 +509,7 @@
   place-items: center;
   border: 2px dashed var(--accent-mid);
   border-radius: calc(var(--T) / 2);
-  color: var(--puck-ink);
+  color: var(--accent-ink);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--dur) var(--ease);
@@ -450,11 +551,17 @@
 .hint {
   text-align: center;
 }
+/* Nothing is dragged onto the window with a finger. */
+@media (pointer: coarse) {
+  .hint {
+    display: none;
+  }
+}
 .device {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 4px;
+  padding: 0 calc(var(--pad) + var(--cap-side));
 }
 
 /* A question card (DSN-110): its text, longer than a password card's, keeps 16 from the right

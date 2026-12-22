@@ -3,6 +3,35 @@
 Read this first. It holds the state of the December 2026 restart; the decisions log holds the
 full rows.
 
+## The owner's look of 2026-12-22, and the lanes it set
+
+He likes the whole ("looks really quite good") and allows several lanes at once. What he decided
+and asked, and where it stands:
+
+- **Into the pages mode: in place, together.** Not the deck, not one by one (it may tire); it must
+  hold with very many pages. Built, DSN-132; his phone is the judge of the wait before it moves.
+- **Legibility:** the dark selection was hard to read, worst by day over the sky; some type too
+  small; the sky took contrast from the page. Done, DSN-138.
+- **The sample is refused:** cheap, careless, everything too large, simple drawings that look
+  pasted on. Wanted: a real A4 page, great creativity, every page working for its purpose, fun.
+  Built as "Errata", DSN-136; his eye pending.
+- **Home:** it must be reachable without closing the document, and stay ordered and minimal with
+  twenty files. Built, DSN-137; his eye pending. Several documents stay open, so an independent
+  review went over undo, the kept session and Save: every document now keeps its own steps, its own
+  file and its own session, and an extracted document is its own.
+- **Phone: a Pocket Edition,** its own interface and not a port. Today: crowded, everything runs
+  into everything, glass over glass, the wordmark now in glass and now not, transitions that
+  stutter. Analysis and a prototype first (lane x4, `pocket.md`), the build once the systems above
+  have settled.
+- **Brand:** the show is Errata's five mistakes put right in the real app. Lane b1.
+- **Open to him:** the phone's direction (Akış or Sayfa; the lead picks Akış), and whether its
+  first release edits or only reads, finds, signs and shares.
+
+**A large file, measured 2026-12-22** (300 pages, 60 MB, desktop, no GPU): open 1.9 s, a far jump
+0.36 s at the median and 0.56 s at worst, save 2.9 s, longest stall 0.23 s. Memory of the whole
+browser: 324 MB at home, 756 open, 1430 at its peak in the pages mode, 1650 after a save, 1370 at
+rest. The time is good; the memory is what a phone will not give.
+
 ## The owner's look of 2026-12-21, and the packages it set
 
 He saw the live build and liked it: the motion, the glass turning, the search. His asks are
@@ -19,6 +48,26 @@ worked in packages, in this order, each with the live address and a few things t
 5. Measured performance of the interface and of editing, then the first layout for phones.
 6. A research report: what people need of such an app, where the engine is weak. It adds nothing
    to the scope.
+
+What he added on 2026-12-22:
+
+- **Into the pages mode:** every page comes from its own real place, in order, maybe one by one;
+  none waits ready in the grid. Four ways are built on the lane `restart/w2-deck` for his choice.
+- **Built for his look, 2026-12-22** (lane `restart/w3-home`, at `/recto/preview/`): the opening
+  screen as sheets that grow into their documents (DSN-133), the drawn sky (DSN-130) and the sky
+  notebook as the sample (DSN-134).
+- **Reported and repaired, 2026-12-22:** the mode buttons in a narrow window (DSN-135), and pages
+  whose colours an edit turned black (PF-38, refused for now). The engine starts early (PF-37).
+- **Studies, 2026-12-22:** `phone.md` (two directions, his choice; lead's pick A, one bar) and
+  `user-needs.md` (what people ask for, the engine's weak places, five recommendations).
+- **Phones:** the whole design system is reviewed and adapted to how a phone is used, not ported.
+- **Brand:** showcases, a stage show, and images and short clips for the README page. They need
+  the sample document first.
+- **The sample document:** every part of it thought out for the new concept and features, really
+  editable, never tiring.
+- **Scope:** modern, minimal, light, local, no stutter; the basic needs and a few hard features
+  with a great interface, grouped so that they stay easy. Too many features swell the app. Work
+  that may fall outside this vision is built so that it can be switched off.
 
 ## The night of 2026-12-18
 

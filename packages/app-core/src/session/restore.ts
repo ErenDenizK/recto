@@ -22,6 +22,9 @@
  *   otherwise bring back a page that cannot render), and the failed names are returned. What is
  *   left of the session (`remainder`) holds only the documents that may open on another try,
  *   never one that came back; one whose bytes are gone can never come back and is not kept.
+ * - A history that is not sound in some entry (a fault of ours) costs what is not: the redo steps,
+ *   else the undo steps too, else only the documents that cannot be read by themselves
+ *   (`readHistory`); the others come back. It is damaged only when nothing of it can be read.
  */
 import {
   closeDocument,
@@ -30,6 +33,7 @@ import {
   deserializeHistoryTail,
   type History,
   removeSourceIfUnreferenced,
+  type SerializedHistoryV1,
   type SourceId,
   serializeHistoryTail,
   type Workspace,
@@ -41,6 +45,7 @@ import { viewStore } from '../viewer/view-store';
 import { documentFingerprint, rememberPosition } from '../viewer/navigation';
 import { documentSources, workspaceStore } from '../workspace/workspace-store';
 import {
+  bytesOf,
   NewerFormatError,
   parseSessionManifest,
   parseSessionView,
@@ -154,16 +159,33 @@ export type RestoreOutcome =
     }
   | { readonly ok: false; readonly code: RestoreFailureCode; readonly failed: readonly string[] };
 
-/** Reads the kept sources into files the engine can open (missing ones fail). */
+/**
+ * Reads the kept sources into files the engine can open (missing ones fail). Of several over the
+ * same bytes one is read, and the others are `copies` of it: they open and fail with it.
+ */
 async function readSources(
   storage: SessionStorage,
   sources: readonly SourceFacts[],
-): Promise<{ files: File[]; ids: SourceId[]; failed: Set<SourceId> }> {
+): Promise<{
+  files: File[];
+  ids: SourceId[];
+  copies: Map<SourceId, SourceId>;
+  failed: Set<SourceId>;
+}> {
   const files: File[] = [];
   const ids: SourceId[] = [];
+  const copies = new Map<SourceId, SourceId>();
   const failed = new Set<SourceId>();
+  const readAs = new Map<SourceId, SourceId>();
   for (const facts of sources) {
-    const stored = await storage.readSource(facts.id).catch(() => undefined);
+    const first = readAs.get(bytesOf(facts));
+    if (first !== undefined) {
+      if (failed.has(first)) failed.add(facts.id);
+      else copies.set(facts.id, first);
+      continue;
+    }
+    readAs.set(bytesOf(facts), facts.id);
+    const stored = await storage.readSource(bytesOf(facts)).catch(() => undefined);
     if (stored === undefined) {
       failed.add(facts.id);
       continue;
@@ -173,7 +195,7 @@ async function readSources(
     );
     ids.push(facts.id);
   }
-  return { files, ids, failed };
+  return { files, ids, copies, failed };
 }
 
 /** The workspace without the documents that show a failed source. */
@@ -221,14 +243,85 @@ function remainderOf(
   };
 }
 
+/** The present of `history` with only the documents at `indices` of its table, and their parts. */
+function onlyDocuments(
+  history: SerializedHistoryV1,
+  indices: readonly number[],
+): SerializedHistoryV1 {
+  const { coalesceKey: _key, activeDocument, ...entry } = presentOf(history);
+  const pages: (typeof history.pages)[number][] = [];
+  const documents = indices.map((index) => {
+    const doc = history.documents[index] as (typeof history.documents)[number];
+    return {
+      ...doc,
+      pages: doc.pages.map((page) => pages.push(history.pages[page] as (typeof pages)[number]) - 1),
+    };
+  });
+  const shown = new Set(pages.map(({ ref }) => (ref.kind === 'source' ? ref.source : undefined)));
+  const sources = entry.sources.flatMap((index) => {
+    const source = history.sources[index];
+    return source !== undefined && shown.has(source.id) ? [source] : [];
+  });
+  const edits = entry.engineEdits.flatMap((index) => {
+    const edit = history.edits[index];
+    return edit !== undefined && shown.has(edit.source) ? [edit] : [];
+  });
+  const active = documents.find((doc) => doc.id === activeDocument)?.id;
+  const all = (list: readonly unknown[]) => list.map((_, i) => i);
+  const kept = {
+    ...entry,
+    sources: all(sources),
+    documents: all(documents),
+    engineEdits: all(edits),
+    ...(active === undefined ? {} : { activeDocument: active }),
+  };
+  return { ...history, sources, pages, documents, edits, entries: [kept], present: 0 };
+}
+
+const presentOf = (history: SerializedHistoryV1) =>
+  history.entries[history.present] as SerializedHistoryV1['entries'][number];
+
+/**
+ * The history of a manifest, and the ids of the documents that could not be read (see the module
+ * comment). Throws when none could.
+ */
+function readHistory(kept: SerializedHistoryV1): { history: History; broken: DocumentId[] } {
+  let reason: unknown;
+  for (const less of [
+    () => kept,
+    () => ({ ...kept, entries: kept.entries.slice(0, kept.present + 1) }),
+    () => ({ ...kept, entries: [presentOf(kept)], present: 0 }),
+  ]) {
+    try {
+      return { history: deserializeHistoryTail(less()), broken: [] };
+    } catch (error) {
+      reason ??= error;
+    }
+  }
+  console.warn('A kept session is not sound: what can be read of it is restored', reason);
+  let history: History | undefined;
+  const good: number[] = [];
+  const broken: DocumentId[] = [];
+  for (const index of presentOf(kept).documents) {
+    try {
+      history = deserializeHistoryTail(onlyDocuments(kept, [...good, index]));
+      good.push(index);
+    } catch {
+      const id = kept.documents[index]?.id;
+      if (id !== undefined) broken.push(id);
+    }
+  }
+  if (history === undefined) throw reason;
+  return { history, broken };
+}
+
 /** Puts each document back on its page, and the active one in view. */
 function applyPlaces(ws: Workspace, manifest: SessionManifest): void {
   const state = captureState();
   for (const place of manifest.documents) {
     const doc = ws.documents[place.id];
     if (doc === undefined) continue;
-    const facts = { origin: place.origin, writtenOver: place.writtenOver };
-    adoptFileFacts(place.id, facts, place.changed, state);
+    adoptFileFacts(place.id, place, place.changed, state);
     // The page view returns to the remembered page when it shows the document.
     const fingerprint = documentFingerprint(ws, doc);
     if (fingerprint !== undefined) rememberPosition(fingerprint, { page: place.page });
@@ -256,8 +349,11 @@ export async function restoreSession(
     return { ok: false, code: 'not-empty', failed: [] };
   }
   let history: History;
+  let broken: string[];
   try {
-    history = deserializeHistoryTail(manifest.history);
+    const read = readHistory(manifest.history);
+    history = read.history;
+    broken = manifest.documents.filter((d) => read.broken.includes(d.id)).map((d) => d.title);
   } catch (error) {
     console.warn('The kept session could not be read', error);
     return { ok: false, code: 'damaged', failed: manifest.documents.map((d) => d.title) };
@@ -279,6 +375,10 @@ export async function restoreSession(
       const { loaded } = await store.loadSources(read.files, lease, { sourceIds: read.ids });
       const opened = new Set(loaded.map((l) => l.source.id));
       for (const id of read.ids) if (!opened.has(id)) failed.add(id);
+      for (const [copy, id] of read.copies) {
+        if (opened.has(id)) store.shareSource(id, copy, lease);
+        else failed.add(copy);
+      }
     }
     let restored = history;
     let dropped: string[] = [];
@@ -296,7 +396,7 @@ export async function restoreSession(
     }
     const ws = restored.present.workspace;
     if (ws.documentOrder.length === 0)
-      return { ok: false, code: 'nothing-loaded', failed: dropped };
+      return { ok: false, code: 'nothing-loaded', failed: [...broken, ...dropped] };
     // A file opened while the sources loaded wins: a restore never merges.
     if (workspaceStore.getState().workspace.documentOrder.length > 0) {
       return { ok: false, code: 'not-empty', failed: [] };
@@ -307,7 +407,7 @@ export async function restoreSession(
     return {
       ok: true,
       restored: ws.documentOrder,
-      failed: dropped,
+      failed: [...broken, ...dropped],
       withHistory: failed.size === 0 && restored.past.length > 0,
       replayFailed: [],
     };

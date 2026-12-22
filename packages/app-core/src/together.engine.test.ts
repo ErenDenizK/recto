@@ -33,6 +33,7 @@ import {
 import { getEngineService } from './engine';
 import { openDocuments } from './files/open-documents';
 import { forgetEverything } from './forget';
+import { COVERS_DB_NAME, setCoversDatabase } from './files/covers';
 import {
   indexedDbRecentsBackend,
   loadRecents,
@@ -90,6 +91,7 @@ const suffix = `-together-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const SESSION_DB = `${SESSION_DB_NAME}${suffix}`;
 const SIGNATURES_DB = `${SAVED_SIGNATURES_DB}${suffix}`;
 const RECENTS_DB = `${RECENTS_DB_NAME}${suffix}`;
+const COVERS_DB = `${COVERS_DB_NAME}${suffix}`;
 
 /** The pen's pause timer, never fired: the three strokes come within it. */
 const noPause: Schedule = () => () => undefined;
@@ -137,6 +139,7 @@ interface PageLoad {
 
 async function pageLoad(): Promise<PageLoad> {
   setRecentsBackend(indexedDbRecentsBackend(indexedDB, RECENTS_DB));
+  setCoversDatabase(COVERS_DB);
   const opened = await openSessionStorage({ name: SESSION_DB });
   if (!opened.ok) throw new Error(`IndexedDB unavailable: ${opened.reason}`);
   const session = await openSession({ storage: opened.storage, debounceMs: 0, maxWaitMs: 0 });
@@ -252,8 +255,9 @@ afterEach(async () => {
   resetWorkspace();
   resetEditRunner();
   setRecentsBackend(undefined);
+  setCoversDatabase();
   sessionStorage.removeItem(TAB_ID_KEY);
-  for (const name of [SESSION_DB, SIGNATURES_DB, RECENTS_DB]) {
+  for (const name of [SESSION_DB, SIGNATURES_DB, RECENTS_DB, COVERS_DB]) {
     await new Promise((resolve) => {
       const req = indexedDB.deleteDatabase(name);
       req.onsuccess = req.onerror = req.onblocked = resolve;
@@ -557,7 +561,7 @@ it('a whole session: open, read, mark, edit, sign, arrange, reload, undo, save, 
     expect({ store, outcome }).toEqual({ store, outcome: { cleared: true } });
   }
   const touched = [...databases].filter((name) => name.startsWith(STORAGE_PREFIX)).sort();
-  expect(touched).toEqual([RECENTS_DB, SESSION_DB, SIGNATURES_DB].sort());
+  expect(touched).toEqual([COVERS_DB, RECENTS_DB, SESSION_DB, SIGNATURES_DB].sort());
   for (const name of touched) {
     expect({ name, records: await records(name) }).toEqual({ name, records: 0 });
   }

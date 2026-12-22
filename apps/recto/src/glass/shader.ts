@@ -62,6 +62,8 @@ uniform vec3 u_ground;
 // px per CSS px); otherwise the flat ground colour.
 uniform sampler2D u_groundTex;
 uniform vec2 u_groundOn;
+// How far that texture steps back towards the ground colour.
+uniform float u_groundVeil;
 uniform vec3 u_paper;
 
 uniform int u_count;
@@ -111,6 +113,7 @@ vec3 backdrop(vec2 p, float lodPx, float soft) {
   if (u_groundOn.x > 0.5) {
     vec2 uv = clamp(p * u_dpr / u_canvas, vec2(0.0), vec2(1.0));
     c = textureLod(u_groundTex, uv, max(lodPx + u_groundOn.y, 0.0)).rgb;
+    c = mix(c, u_ground, u_groundVeil);
   }
   for (int i = 0; i < MAX_PAGES; i++) {
     if (i >= u_pageCount) break;

@@ -1,14 +1,11 @@
 /**
- * The interface's icons (DSN-104): one family, drawn on a 24-unit grid and shown in a 20 px box,
- * so a 2.1-unit stroke renders 1.75 px. Outline only; a selected control changes its ink, not
+ * The interface's icons (DSN-104): one family, drawn on a 24-unit grid and shown in a 22 px box,
+ * its line 2 px wide as shown. Outline only; a selected control changes its ink, not
  * its icon. Decorative: the control that holds an icon carries the label.
  */
 import type { ReactNode } from 'react';
 
-import { ICON } from '../system';
-
-/** The stroke in grid units that renders 1.75 px at `ICON` px. */
-const STROKE = (1.75 * 24) / ICON;
+import { ICON, ICON_STROKE } from '../system';
 
 function Svg({ children }: { children: ReactNode }) {
   return (
@@ -18,7 +15,7 @@ function Svg({ children }: { children: ReactNode }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={STROKE}
+      strokeWidth={ICON_STROKE}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"

@@ -115,6 +115,8 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PF-34](decisions/product.md) | A moving thing's renders: page without it, it alone, what lies over an image; one task, bytes unchanged | In force | 2026-12-12 |
 | [PF-35](decisions/product.md) | With software WebGL the glass shows each group on its own canvas, copying only those changed; on a GPU, one canvas | In force | 2026-12-18 |
 | [PF-36](decisions/product.md) | Several annotations left out of a render together, and drawn alone together, in one task | In force | 2026-12-22 |
+| [PF-37](decisions/product.md) | The new app starts the engine before the first open | In force | 2026-12-22 |
+| [PF-38](decisions/product.md) | A page whose colours the content writer would turn black is not edited | In force | 2026-12-22 |
 
 ## Design
 
@@ -223,9 +225,9 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-102](decisions/design.md) | Frame approved: side rail with glass as in the second look; glass and solid pieces calibrated by eye; atmosphere shown as options | In force | 2026-12-10 |
 | [DSN-103](decisions/design.md) | New app's tokens in tokens.css, measures in system.ts; one shadow for glass and solid; Funnel self-hosted | In force; its glass inset changed by DSN-107 | 2026-12-10 |
 | [DSN-104](decisions/design.md) | The pieces: React components on Base UI, shown at #system; flyout placed by system.ts, not a Base UI popover | In force | 2026-12-10 |
-| [DSN-105](decisions/design.md) | First screen and reading frame at the root as the prototype; start at 100 % (fit width only when narrower); the name a piece only over a page; unbuilt modes and find disabled, never faked | In force; its disabled find changed by DSN-111 | 2026-12-10 |
+| [DSN-105](decisions/design.md) | First screen and reading frame at the root as the prototype; start at 100 % (fit width only when narrower); the name a piece only over a page; unbuilt modes and find disabled, never faked | In force; its disabled find changed by DSN-111, its name block by DSN-137 | 2026-12-10 |
 | [DSN-106](decisions/design.md) | Open and read approved; ground is the drawn sky by day and a sky image by night; the app says "siz"; glass answers the pointer even where it cannot be clicked; edges aligned by eye | In force | 2026-12-11 |
-| [DSN-107](decisions/design.md) | Edges levelled at 4x: glass at its box, wordmark on the name's baseline; drawn sky; Export solid; password card | In force | 2026-12-11 |
+| [DSN-107](decisions/design.md) | Edges levelled at 4x: glass at its box, wordmark on the name's baseline; drawn sky; Export solid; password card | In force; its sky redrawn by DSN-130 | 2026-12-11 |
 | [DSN-108](decisions/design.md) | Pages mode: windowed grid, one thumb size, glass selection bar, undo/redo/insert piece; each action one undo step | In force | 2026-12-11 |
 | [DSN-109](decisions/design.md) | Edit mode: rail with every phase 3–5 tool, only edit text works; undo walks content edits; piece shows notes only | In force; its piece stands in the bottom band; a page refused whole says so once (lane Q), now only when its text is pressed (DSN-124); images work (DSN-112) | 2026-12-11 |
 | [DSN-110](decisions/design.md) | Save is the one button (Save/Saved); more menu: copy, language, appearance, forget, close; restore is silent | In force | 2026-12-11 |
@@ -237,7 +239,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-116](decisions/design.md) | Select and text box: one marks layer, shared box, one pill each; boxes typed as the engine draws them; signatures marked | In force; its pill stands beside the selection (DSN-128) | 2026-12-12 |
 | [DSN-117](decisions/design.md) | Shapes: drag draws rectangle, ellipse, line, arrow in the pen's ink, live as the engine draws; select moves them | In force | 2026-12-12 |
 | [DSN-118](decisions/design.md) | An open paragraph's pill: the pen's four inks, B and I; a press restyles the whole paragraph, caret kept | In force | 2026-12-12 |
-| [DSN-119](decisions/design.md) | Modes move: rail slides in and out from its edge, pills hand over, pages fly to their cells; no scroll bars | In force | 2026-12-12 |
+| [DSN-119](decisions/design.md) | Modes move: rail slides in and out from its edge, pills hand over, pages fly to their cells; no scroll bars | In force; reading ⇄ pages by DSN-132 | 2026-12-12 |
 | [DSN-120](decisions/design.md) | Everything moves alone, old place shows the page without it; a picture first at 150 dpi, ≤ ½ wide, ⅓ high | In force | 2026-12-12 |
 | [DSN-121](decisions/design.md) | The more menu's last line: short commit and build time, quiet text, not an action | In force | 2026-12-12 |
 | [DSN-122](decisions/design.md) | Page end clears what rests at the bottom; shapes sized as drawn (line by ends); fling under drawing tools | In force | 2026-12-18 |
@@ -248,7 +250,15 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-126](decisions/design.md) | Open, close, zoom as one motion: press held, screens fade over, pages fade in drawn, readout per frame | In force | 2026-12-18 |
 | [DSN-128](decisions/design.md) | Selection pill stands beside the selection; undo carries a mark; pressed paragraph looks pressed; shapes kept on page | In force | 2026-12-19 |
 | [DSN-129](decisions/design.md) | Glass and content move as one: menu scales open, edge pieces show glass with icons; strokes draw no glass | In force | 2026-12-19 |
+| [DSN-130](decisions/design.md) | The ground is a simulated sky, drawn once per size and theme in a worker; looks a and b in sky/looks.ts | In force; the look is for the owner to confirm | 2026-12-22 |
+| [DSN-134](decisions/design.md) | The sample is a sky notebook: five pages, one thing to try on each | Superseded by DSN-136 | 2026-12-22 |
+| [DSN-135](decisions/design.md) | In a narrow window the mode pill has a row of its own | In force | 2026-12-22 |
+| [DSN-133](decisions/design.md) | The opening screen is sheets of paper: covers of recent files; a sheet grows into its document and back | In force; its four files and its sample sheet changed by DSN-137 | 2026-12-22 |
+| [DSN-136](decisions/design.md) | The sample is Errata: seven A4 pages of famous mistakes, each left to correct with one tool | In force; the content is for the owner to confirm | 2026-12-22 |
+| [DSN-137](decisions/design.md) | Home is a place: documents stay open there; one grid for any count; the wordmark always in glass while reading | In force | 2026-12-22 |
 | [DSN-131](decisions/design.md) | Eraser modes and sizes; select tool is a lasso; shapes grabbed by their line, sized by corners; 24 px paints | In force | 2026-12-22 |
+| [DSN-132](decisions/design.md) | Reading ⇄ pages: every page from its place in the column to its cell, all together, and back; far ones start nearer | In force; the feel is for the owner to confirm | 2026-12-22 |
+| [DSN-138](decisions/design.md) | Legible first: accent selection with a white icon, type 16 and 14, icons 22 with a 2 px line, the sky steps back behind a document | In force | 2026-12-22 |
 
 ## Motion
 

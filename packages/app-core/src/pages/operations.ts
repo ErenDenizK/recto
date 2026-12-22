@@ -56,6 +56,7 @@ import {
   type HistoryLabel,
   type LoadedSources,
   type OperationRefusalCode,
+  ownSources,
   workspaceStore,
 } from '../workspace';
 import { inDocumentOrder, pageSelectionStore } from './selection';
@@ -256,7 +257,7 @@ function select(ids: readonly PageId[]): void {
 function commitPlan<T extends { readonly workspace: Workspace }>(
   plan: (ws: Workspace, ids: IdGenerator) => T | PageRefusal,
   label: (planned: T) => HistoryLabel,
-  coalesceKey?: string,
+  options: { readonly coalesceKey?: string; readonly doneIn?: DocumentId | undefined } = {},
 ): T | PageRefusal {
   const run: { planned?: T | PageRefusal } = {};
   const result = model().applyOperation(
@@ -266,7 +267,7 @@ function commitPlan<T extends { readonly workspace: Workspace }>(
       return 'workspace' in planned ? planned.workspace : ws;
     },
     () => (run.planned !== undefined && 'workspace' in run.planned ? label(run.planned) : ''),
-    coalesceKey === undefined ? {} : { coalesceKey },
+    options,
   );
   if (run.planned !== undefined && !('workspace' in run.planned)) return run.planned;
   if (!result.ok) return refuse(result.code);
@@ -311,7 +312,7 @@ export function movePagesTo(
       position: plan.position,
       ...(plan.crossDocument ? { to: plan.workspace.documents[target.document]?.title ?? '' } : {}),
     }),
-    options.coalesceKey,
+    options,
   );
   if (!('workspace' in result)) return result;
   if (options.select !== false) select(result.placed);
@@ -447,8 +448,10 @@ export function insertBlankPage(target: PageTarget, size?: Size): PageResult {
  * Extract (S16): the pages (from one or several documents, in document order) into a new
  * document named `title` (worded by the app, e.g. "report – extract"), placed after the first
  * page's document's tab and made active. Without `keep` the pages move; with it they are copied
- * and their documents stay as they were. One undo step; the new document's pages are selected.
- * Answers with the new document.
+ * and their documents stay as they were. The new document has sources of its own (`ownSources`),
+ * with the marks and text edits its pages had: from here on neither changes the other. One undo
+ * step, done in the first page's document; the new document's pages are selected. Answers with
+ * the new document.
  */
 export function extractPages(
   pageIds: readonly PageId[],
@@ -457,9 +460,9 @@ export function extractPages(
   const keep = options.keep === true;
   const pages = livePages(pageIds);
   if (!Array.isArray(pages)) return pages;
+  const from = findPageLocation(model().workspace, pages[0] as PageId)?.document;
   const result = commitPlan(
     (ws, ids) => {
-      const from = findPageLocation(ws, pages[0] as PageId)?.document;
       const made = newEmptyDocument(ws, ids, {
         title: options.title,
         index: from === undefined ? ws.documentOrder.length : ws.documentOrder.indexOf(from) + 1,
@@ -468,9 +471,11 @@ export function extractPages(
       const workspace = keep
         ? duplicatePages(made.workspace, pages, ids, { target })
         : movePages(made.workspace, { pageIds: pages, target });
-      return { workspace, documentId: made.documentId };
+      const { documentId } = made;
+      return { workspace: ownSources(workspace, documentId, ids), documentId };
     },
     () => ({ kind: 'extract', count: pages.length, keep, title: options.title }),
+    { doneIn: from },
   );
   if (!('workspace' in result)) return result;
   const placed = model().workspace.documents[result.documentId]?.pages.map((p) => p.id) ?? [];

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 
 import { annotationStore, DEFAULT_STYLES } from '../annotations/annotation-store';
 import { OCR_PACK_STORAGE } from '../engine/worker-hosts';
+import { COVERS_DB_NAME, putCover } from '../files/covers';
 import { RECENTS_DB_NAME, recentsStore, recordRecent, setRecentsBackend } from '../files/recents';
 import { STORAGE_PREFIX } from '../index';
 import { createEraserStore } from '../ink/eraser';
@@ -143,7 +144,10 @@ it('leaves nothing with the prefix on the device, in storage or in the stores he
   // Every store keeps something, through its own surface.
   const root = await navigator.storage.getDirectory();
   const picked = await root.getFileHandle(`${OPFS_PREFIX}picked.pdf`, { create: true });
-  expect(await recordRecent({ name: 'picked.pdf', size: 8, handle: picked })).not.toBeNull();
+  const recent = await recordRecent({ name: 'picked.pdf', size: 8, handle: picked });
+  if (recent === null) throw new Error('not recorded');
+  const blob = new Blob(['x'], { type: 'image/webp' });
+  await putCover(recent.id, { blob, width: 3, height: 4 });
   await root.removeEntry(picked.name);
   expect(await stores.signatures.save({ kind: 'typed', text: 'Ada' })).not.toBeNull();
   rememberPosition('print', { page: 2, zoom: { zoom: 1.5, fit: null } });
@@ -160,7 +164,7 @@ it('leaves nothing with the prefix on the device, in storage or in the stores he
   const before = await device(ours);
   expect(before.local).toHaveLength(7);
   expect(Object.keys(before.databases).sort()).toEqual(
-    [RECENTS_DB_NAME, SAVED_SIGNATURES_DB, SESSION_DB_NAME].sort(),
+    [COVERS_DB_NAME, RECENTS_DB_NAME, SAVED_SIGNATURES_DB, SESSION_DB_NAME].sort(),
   );
   for (const [name, count] of Object.entries(before.databases)) {
     expect({ name, stored: count > 0 }).toEqual({ name, stored: true });

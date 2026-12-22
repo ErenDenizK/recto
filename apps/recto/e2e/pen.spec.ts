@@ -16,6 +16,7 @@ import { readFileSync } from 'node:fs';
 import { type CDPSession, expect, type Page, test } from '@playwright/test';
 
 import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
+import { sampleIsIssueSeven } from './issue-seven';
 
 /** Headless Chromium draws WebGL2 through SwiftShader. */
 const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
@@ -497,7 +498,8 @@ test('strokes come back after a reload and are ink in the saved file', async ({ 
   }
 });
 
-test('the sample’s cover, whose text keeps a clip, takes ink (PF-29)', async ({ page }) => {
+test('issue 07’s cover, whose text keeps a clip, takes ink (PF-29)', async ({ page }) => {
+  await sampleIsIssueSeven(page);
   await page.goto('./');
   await page.getByRole('button', { name: 'Open the sample' }).click();
   await expect(canvasOf(page)).toHaveAttribute('data-state', 'rendered', { timeout: 30_000 });

@@ -6,8 +6,8 @@
 import type { EngineEdit, SourceId } from '@pdf-editor/document-model';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
-import enUrl from '../../../../apps/recto/public/sample/recto-sample-en.pdf?url';
-import trUrl from '../../../../apps/recto/public/sample/recto-sample-tr.pdf?url';
+import enUrl from '../../../../apps/web/public/sample/recto-sample-en.pdf?url';
+import trUrl from '../../../../apps/web/public/sample/recto-sample-tr.pdf?url';
 import wordUrl from '../../../../test/fixtures/text-edit-corpus/word-tagged.pdf?url';
 import {
   applyEngineEditWithResult,

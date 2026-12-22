@@ -2133,12 +2133,13 @@ export function analyzePageParagraphs(
   source: SourceId,
   pageIndex: number,
   cache?: ParagraphCache,
+  losesColour = false,
 ): ParagraphBlock[] {
   return raw.withTextPage(pagePtr, (textPage) => {
     const digest = pageFingerprint(raw, pagePtr, textPage);
     const cached = cache?.get(source, pageIndex, digest);
     if (cached) return cached;
-    const runs = locatePage(raw, pagePtr, textPage, source, pageIndex);
+    const runs = locatePage(raw, pagePtr, textPage, source, pageIndex, losesColour);
     const tags = readParagraphTags(raw, pagePtr);
     const box = raw.pageBox(pagePtr);
     const blocks = detectParagraphs(

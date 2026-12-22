@@ -11,16 +11,47 @@ export function documentName(fileName: string): string {
   return fileName.replace(/\.pdf$/i, '').trim() || fileName;
 }
 
+/** The end of a name that tells it from its like: its last word, a short one with the one before. */
+function nameEnd(name: string): string {
+  const [, last = ''] = /(\S+)$/u.exec(name) ?? [];
+  const [, two = ''] = /(\S+\s+\S{1,3})$/u.exec(name) ?? [];
+  for (const end of [two, last]) if (end !== '' && Array.from(end).length <= 10) return end;
+  return Array.from(name).slice(-6).join('');
+}
+
+/**
+ * A name cut in its middle to fit `room`: "Kuzey… Protokol 1", so two files that differ in their
+ * end differ in what is read (DSN-137). `measure` gives a text's width.
+ */
+export function cutName(name: string, room: number, measure: (text: string) => number): string {
+  if (measure(name) <= room) return name;
+  // A Mac writes a letter and its mark apart: together, no mark is left alone at the cut.
+  const whole = name.normalize('NFC');
+  const end = nameEnd(whole);
+  const start = Array.from(whole.slice(0, whole.length - end.length));
+  const cut = (n: number) => `${start.slice(0, n).join('').trimEnd()}…${end}`;
+  let fits = 0;
+  for (let low = 1, high = start.length; low <= high; ) {
+    const n = Math.floor((low + high) / 2);
+    if (measure(cut(n)) <= room) {
+      fits = n;
+      low = n + 1;
+    } else high = n - 1;
+  }
+  return cut(fits);
+}
+
 /** The widest the name block grows on a wide window: two menus' width (DSN-105). */
 export const BRAND_MAX = 2 * MENU_W;
 
 /**
  * The widest the brand block (wordmark, divider, name) may be at the top left: `BRAND_MAX`, and
- * never closer than 8 to the mode pill, as pieces sit 8 apart. A longer name is cut with an
- * ellipsis there, plain or as a piece.
+ * never closer than 8 to the piece beside it (`besideX`: the mode pill, or find where that has a
+ * row of its own), as pieces sit 8 apart. A longer name is cut with an
+ * ellipsis there.
  */
-export function brandRoom(modeX: number): number {
-  return Math.min(BRAND_MAX, modeX - GAP_OUT - EDGE);
+export function brandRoom(besideX: number): number {
+  return Math.min(BRAND_MAX, besideX - GAP_OUT - EDGE);
 }
 
 /** "12 pages". */

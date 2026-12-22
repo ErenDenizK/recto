@@ -277,6 +277,27 @@ describe('SnapshotWriter', () => {
     expect(undo(restored).present.label).toBe('Open');
   });
 
+  it('a source whose bytes are not to be had costs only its own document; it is tried again', async () => {
+    const { ws, docs } = open(['a.pdf', 'b.pdf']);
+    const [a] = Object.keys(ws.sources) as SourceId[];
+    let gone = true;
+    const h = harness(createHistory(ws, 'Open', 0), {
+      sourceBytes: (id) => Promise.resolve(gone && id === a ? undefined : new Blob([`%PDF-${id}`])),
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    h.writer.noteChange('content');
+    await h.writer.flush();
+    expect((await manifest())?.documents.map((d) => d.id)).toEqual(docs);
+    expect((await storage.storedSources()).size).toBe(1);
+    // Not all of it is on the device: it is said, and the page asks before it is left.
+    expect(h.writer.pending).toBe(true);
+
+    gone = false;
+    await h.writer.flush();
+    expect((await storage.storedSources()).size).toBe(2);
+    expect(h.writer.pending).toBe(false);
+  });
+
   it('never waits for persist(): a prompt nobody answers (Firefox) blocks no write', async () => {
     const { ws } = open(['a.pdf']);
     const idle: boolean[] = [];

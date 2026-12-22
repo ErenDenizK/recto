@@ -145,11 +145,11 @@ describe('addRecentEntry', () => {
     expect(replaced.removed).toEqual(['a']);
   });
 
-  it('caps the list at 12, dropping the oldest', () => {
+  it('caps the list at 60, dropping the oldest', () => {
     const list = Array.from({ length: RECENTS_LIMIT }, (_, i) => entry(`e${i}`, i));
     const { entries, removed } = addRecentEntry(list, entry('new', 100));
-    expect(RECENTS_LIMIT).toBe(12);
-    expect(entries).toHaveLength(12);
+    expect(RECENTS_LIMIT).toBe(60);
+    expect(entries).toHaveLength(60);
     expect(entries[0]?.id).toBe('new');
     expect(removed).toEqual(['e0']);
   });
@@ -233,14 +233,18 @@ describe('the recents store', () => {
     setRecentsBackend(backend);
   });
 
-  it('loads valid entries newest first, at most 12, and deletes the rest', async () => {
-    const stored: unknown[] = Array.from({ length: 14 }, (_, i) => entry(`e${i}`, i));
+  it('loads valid entries newest first, at most the limit, and deletes the rest', async () => {
+    const stored: unknown[] = Array.from({ length: RECENTS_LIMIT + 2 }, (_, i) =>
+      entry(`e${i}`, i),
+    );
     stored.push({ id: 'broken', name: 42 }, 'not a record');
     backend = memoryRecentsBackend(stored);
     setRecentsBackend(backend);
     await loadRecents();
     const { entries } = recentsStore.getState();
-    expect(entries.map((e) => e.id)).toEqual(Array.from({ length: 12 }, (_, i) => `e${13 - i}`));
+    expect(entries.map((e) => e.id)).toEqual(
+      Array.from({ length: RECENTS_LIMIT }, (_, i) => `e${RECENTS_LIMIT + 1 - i}`),
+    );
     await recordRecent({ name: 'x.pdf', size: 1, now: 100 });
     const left = (await backend.list()).map((r) => (r as { id: string }).id);
     expect(left).not.toContain('broken');
@@ -278,10 +282,13 @@ describe('the recents store', () => {
   });
 
   it('opening the same file again moves it to the top instead of adding a row', async () => {
-    await recordRecent({ name: 'a.pdf', size: 10, now: 1 });
+    const first = await recordRecent({ name: 'a.pdf', size: 10, now: 1 });
     await recordRecent({ name: 'b.pdf', size: 10, now: 2 });
-    await recordRecent({ name: 'a.pdf', size: 10, now: 3 });
+    const again = await recordRecent({ name: 'a.pdf', size: 10, now: 3, locked: true });
     expect(recentsStore.getState().entries.map((e) => e.name)).toEqual(['a.pdf', 'b.pdf']);
+    // Under its own id, so its cover stays with it.
+    expect(again?.id).toBe(first?.id);
+    expect(parseRecentEntry((await backend.list())[0])).toMatchObject({ locked: true });
     expect(await backend.list()).toHaveLength(2);
   });
 

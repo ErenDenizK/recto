@@ -135,7 +135,9 @@ async function holdAt(page: Page, at: number): Promise<void> {
     (window as unknown as { go: () => void }).go = () => open();
     HTMLCanvasElement.prototype.toBlob = function (this: HTMLCanvasElement, ...args) {
       const call = () => toBlob.apply(this, args as unknown[]);
-      if (calls++ >= from) void gate.then(call);
+      // The document's cover is taken the same way, and is no page of the print (DSN-133).
+      if (args[1] === 'image/webp') call();
+      else if (calls++ >= from) void gate.then(call);
       else call();
     };
   }, at);

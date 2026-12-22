@@ -10,6 +10,7 @@ import { shapeOf } from './shapes';
 
 const DAY: Tone = {
   ground: '#dbe9fb',
+  veil: 0,
   label: '#0b1a2e',
   label2: '#44566e',
   labelOff: '#727c8d',
@@ -27,6 +28,7 @@ const DAY: Tone = {
 
 const NIGHT: Tone = {
   ground: '#0b1a2e',
+  veil: 0,
   label: '#e6edf7',
   label2: '#a3b4cc',
   labelOff: '#8c9bb2',
