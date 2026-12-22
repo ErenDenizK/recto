@@ -13,6 +13,7 @@ export {
   type VirtualPage,
   type Workspace,
 } from './pages';
+export { joinHistory } from './own-history';
 export {
   answerPassword,
   type PasswordRequest,

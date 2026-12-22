@@ -7,6 +7,8 @@
  *   left it open, so it comes back as it was: the newest kept session (this tab's own before a
  *   reload first), its documents, their changes and undo steps, the page and the zoom. Closing a
  *   document is how it is discarded, and the more menu's "Forget everything" discards it all.
+ *   Every document that was open is, and the screen is the one that was left: one of them, or
+ *   the opening screen (DSN-137).
  *   Only one session comes back, because a restore never merges into open documents; another
  *   one stays kept and comes back at the next launch with nothing open.
  * - **Said in one line** (the notice line): a document whose changes the engine could not show
@@ -51,6 +53,9 @@ export async function restoreKept(
   const first = kept.sessions[0];
   if (first !== undefined && workspaceStore.getState().workspace.documentOrder.length === 0) {
     const outcome = await session.restore(first.tabId);
+    // Each document's undo steps are its own again (DSN-137).
+    const { focusDocument, workspace } = workspaceStore.getState();
+    focusDocument(workspace.activeDocument ?? null);
     if (outcome.ok && outcome.replayFailed.length > 0) {
       const ws = workspaceStore.getState().workspace;
       const names = outcome.replayFailed.map((id) => ws.documents[id]?.title ?? '');

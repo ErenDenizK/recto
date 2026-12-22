@@ -5,6 +5,7 @@ import { EDGE, frame, ctls, sys } from '../design';
 import {
   BRAND_MAX,
   brandRoom,
+  cutName,
   documentName,
   nextPillZoom,
   openedText,
@@ -17,6 +18,17 @@ test('a file is named without its .pdf, whatever its case', () => {
   expect(documentName('scan.PDF')).toBe('scan');
   expect(documentName('notes.pdf.txt')).toBe('notes.pdf.txt');
   expect(documentName('.pdf')).toBe('.pdf');
+});
+
+test('a long name is cut in its middle and keeps the end that tells it from its like', () => {
+  const cut = (name: string, room: number) => cutName(name, room, (text) => text.length);
+  expect(cut('Kira Sözleşmesi', 16)).toBe('Kira Sözleşmesi');
+  expect(cut('Kuzey İnşaat Ek Protokol 1', 16)).toBe('Kuzey…Protokol 1');
+  expect(cut('Kuzey İnşaat Ek Protokol 2', 16)).toBe('Kuzey…Protokol 2');
+  expect(cut('Kira Sözleşmesi 2026', 16)).toBe('Kira Sözleş…2026');
+  expect(cut('20261112_scan_faturalar_ekim', 16)).toBe('20261112_…r_ekim');
+  // A letter and its mark written apart are never parted.
+  expect(cut('çığşöü çığşöü çığşöü'.normalize('NFD'), 12)).toBe('çığşö…çığşöü');
 });
 
 test('the name block is at most two menus wide, and ends 8 before the mode pill if that is nearer', () => {

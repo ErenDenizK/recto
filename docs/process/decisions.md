@@ -225,7 +225,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-102](decisions/design.md) | Frame approved: side rail with glass as in the second look; glass and solid pieces calibrated by eye; atmosphere shown as options | In force | 2026-12-10 |
 | [DSN-103](decisions/design.md) | New app's tokens in tokens.css, measures in system.ts; one shadow for glass and solid; Funnel self-hosted | In force; its glass inset changed by DSN-107 | 2026-12-10 |
 | [DSN-104](decisions/design.md) | The pieces: React components on Base UI, shown at #system; flyout placed by system.ts, not a Base UI popover | In force | 2026-12-10 |
-| [DSN-105](decisions/design.md) | First screen and reading frame at the root as the prototype; start at 100 % (fit width only when narrower); the name a piece only over a page; unbuilt modes and find disabled, never faked | In force; its disabled find changed by DSN-111 | 2026-12-10 |
+| [DSN-105](decisions/design.md) | First screen and reading frame at the root as the prototype; start at 100 % (fit width only when narrower); the name a piece only over a page; unbuilt modes and find disabled, never faked | In force; its disabled find changed by DSN-111, its name block by DSN-137 | 2026-12-10 |
 | [DSN-106](decisions/design.md) | Open and read approved; ground is the drawn sky by day and a sky image by night; the app says "siz"; glass answers the pointer even where it cannot be clicked; edges aligned by eye | In force | 2026-12-11 |
 | [DSN-107](decisions/design.md) | Edges levelled at 4x: glass at its box, wordmark on the name's baseline; drawn sky; Export solid; password card | In force; its sky redrawn by DSN-130 | 2026-12-11 |
 | [DSN-108](decisions/design.md) | Pages mode: windowed grid, one thumb size, glass selection bar, undo/redo/insert piece; each action one undo step | In force | 2026-12-11 |
@@ -253,8 +253,9 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-130](decisions/design.md) | The ground is a simulated sky, drawn once per size and theme in a worker; looks a and b in sky/looks.ts | In force; the look is for the owner to confirm | 2026-12-22 |
 | [DSN-134](decisions/design.md) | The sample is a sky notebook: five pages, one thing to try on each | Superseded by DSN-136 | 2026-12-22 |
 | [DSN-135](decisions/design.md) | In a narrow window the mode pill has a row of its own | In force | 2026-12-22 |
+| [DSN-133](decisions/design.md) | The opening screen is sheets of paper: covers of recent files; a sheet grows into its document and back | In force; its four files and its sample sheet changed by DSN-137 | 2026-12-22 |
 | [DSN-136](decisions/design.md) | The sample is Errata: seven A4 pages of famous mistakes, each left to correct with one tool | In force; the content is for the owner to confirm | 2026-12-22 |
-| [DSN-133](decisions/design.md) | The opening screen is sheets of paper: covers of recent files; a sheet grows into its document and back | In force | 2026-12-22 |
+| [DSN-137](decisions/design.md) | Home is a place: documents stay open there; one grid for any count; the wordmark always in glass while reading | In force | 2026-12-22 |
 | [DSN-131](decisions/design.md) | Eraser modes and sizes; select tool is a lasso; shapes grabbed by their line, sized by corners; 24 px paints | In force | 2026-12-22 |
 | [DSN-138](decisions/design.md) | Legible first: accent selection with a white icon, type 16 and 14, icons 22 with a 2 px line, the sky steps back behind a document | In force | 2026-12-22 |
 

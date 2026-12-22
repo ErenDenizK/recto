@@ -1,106 +1,151 @@
 /**
- * The opening screen (DSN-102, DSN-133): the wordmark at the top left, the one primary action
- * ("Open a PDF") at the top right where Export stands while reading, and in the middle the recent
- * files and the sample as sheets of paper, each showing its document's first page, with its name,
- * its pages and its day under it. No card holds them: they stand on the sky as the pages do. With
- * no recent file a blank sheet stands beside the sample and opens a file. Under them, the hint
- * that a drop on the window opens a file (the shell's drop does), or the state line in its place;
- * at the bottom right, T tall and 16 from the edges, "stays on this device".
+ * The opening screen (DSN-102, DSN-133, DSN-137): the wordmark at the top left, the one primary
+ * action ("Open a PDF") at the top right where Save stands while reading, and in the middle the
+ * person's files as sheets of paper, each showing its document's first page, with its name and
+ * its state under it. No card holds them: they stand on the sky as the pages do. With no file a
+ * blank sheet stands beside the sample and opens one; from the first file on, the sample steps
+ * back to a quiet line at the bottom left. At the bottom right, "stays on this device".
+ *
+ * - **The files** (`home-files.ts`): the open documents first, then the recent ones. An open one
+ *   says so where the others say their day, and says when it is not saved to its file yet.
+ * - **Many files** (`shelf.ts`): they stand smaller, and then the grid scrolls, going out of
+ *   sight under the top bar; the quiet lines are then at its end.
+ * - **Finding one.** Typing anywhere on the screen filters by name: a field takes the letters
+ *   at the top, where the modes stand while reading, and stands there by itself once the files
+ *   are more than an eye takes in (`MANY`). Enter opens the first one left.
+ * - **Letting one go.** The corner of a sheet pointed at, or held with a finger, closes an open
+ *   document (its file stays listed) and takes a file off the list; Delete does the same.
  *
  * The control whose file is opening keeps its pressed look until the file is open or has failed
  * (`pending`, DSN-126): a sheet, or "Open a PDF" for a file chosen or dropped. A pressed sheet
- * stays while the rest fades, and grows into the page it shows; closing brings the page back to
- * its sheet (`returned`, `pages/flight.ts`).
+ * stays while the rest fades, and grows into the page it shows; the page goes back to its sheet
+ * (`returned`, `pages/flight.ts`).
  */
-import type { Cover, RecentEntry } from '@pdf-editor/app-core/files';
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { Toolbar } from '@base-ui/react/toolbar';
+import { type Cover, matchesName } from '@pdf-editor/app-core/files';
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import { flushSync } from 'react-dom';
 
 import {
+  barEnd,
   Button,
   buttonLength,
   CARD_W,
   ctls,
   EDGE,
   GAP_OUT,
+  IconClose,
   IconFile,
   IconLock,
   IconMore,
+  IconSearch,
+  type Item,
   itemRect,
   Menu,
   type MenuRow,
+  PAD,
   Piece,
   type Rect,
   runLength,
   snap,
   type Sys,
   textWidth,
+  Tooltip,
   useStage,
 } from '../design';
+import findStyles from '../find/find.module.css';
 import { getLocale, m } from '../i18n';
+import type { HomeFile } from './home-files';
 import styles from './shell.module.css';
-import { FOOT, RECENTS_SHOWN, sheetShape, shelf } from './shelf';
-import { documentName, openedText, pagesText } from './words';
+import { FOOT, sheetShape, shelf } from './shelf';
+import { wordmarkCap } from './wordmark';
+import { cutName, openedText, pagesText } from './words';
 
-/** The control a file is opening from: "Open a PDF", the sample, or a recent file by its id. */
-export type Pending = 'open' | 'sample' | { readonly recent: string };
-
-/** What the closed document's page comes back to. */
-export type Home = 'sample' | { readonly recent: string };
+/** The control a file is opening from: "Open a PDF", the sample, or one of the files by its id. */
+export type Pending = 'open' | 'sample' | { readonly file: string };
 
 interface OpeningProps {
-  readonly recents: readonly RecentEntry[];
-  /** Their covers, by entry. */
+  readonly files: readonly HomeFile[];
+  /** Their covers, by `HomeFile.id`. */
   readonly covers: Readonly<Record<string, Cover>>;
-  /** A state card stands where the opening card would: "Open a PDF" is quiet behind it. */
+  /** The sample's open document has a sheet: its quiet line is not needed. */
+  readonly sampleOpen: boolean;
+  /** A state card stands where the sheets would: "Open a PDF" is quiet behind it. */
   readonly covered: boolean;
   /** A state line stands where the drop hint would. */
   readonly noticed: boolean;
   /**
-   * The screen came back from closing a document: its sheet takes focus, or "Open a PDF" when it
-   * has none here.
+   * The screen came back from a document: its sheet takes focus, or "Open a PDF" when it has none
+   * here.
    */
   readonly returned: boolean;
-  /** The sheet the closed document's page lands on, and the landing. */
-  readonly home?: Home | undefined;
+  /** The sheet the document's page lands on (a file's id, or the sample), and the landing. */
+  readonly home?: string | undefined;
   readonly onHome?: ((sheet: HTMLElement | null, layer: HTMLElement | null) => void) | undefined;
   /** The control whose file is opening, if any. */
   readonly pending?: Pending | undefined;
   readonly onOpen: () => void;
   readonly onSample: () => void;
-  readonly onRecent: (entry: RecentEntry) => void;
+  readonly onFile: (file: HomeFile) => void;
+  /** Closes an open document; takes a file that is not open off the list. */
+  readonly onRemove: (file: HomeFile) => void;
+  /** Escape, with nothing here to let go of: back to the document shown last. */
+  readonly onBack: () => void;
   /** The more menu's rows without a document. */
   readonly menuRows: readonly MenuRow[];
 }
 
+/** From this many files on the field to find one by name stands there by itself. */
+const MANY = 13;
+
 /** The more menu's piece: its control alone. */
 const MORE_ITEMS = ctls(1);
+/** The field to find a file by name: one capsule. */
+const FIELD_ITEMS: Item[] = [{ kind: 'cap', len: 304 }];
 
-/** The drop hint's line height, under the card. */
+/** The drop hint's line height, under the sheets. */
 const HINT_H = 20;
-/** Where the line under the card starts, the drop hint or a state line in its place: 16 under it. */
-export function underCard(card: Rect): number {
-  return card.y + card.h + EDGE;
-}
+/** Where the line under the sheets starts, the drop hint or a state line in its place. */
+const under = (sheets: Rect) => sheets.y + sheets.h + EDGE;
 
 /** An A4 page's shape: the sample's, a blank sheet's, and a file's whose cover is not known. */
 const A4 = 210 / 297;
 
-/** How the sheets stand for these recent files; a blank sheet beside the sample without any. */
-export function openingShelf(
+/** Kept clear at the sides and under the top bar, where sheets that scroll fade out. */
+const ROOM = 24;
+
+/** How the sheets stand for these files; `of` is how many there are without the filter. */
+function homeShelf(
   s: Sys,
-  recents: readonly RecentEntry[],
+  files: readonly HomeFile[],
   covers: Readonly<Record<string, Cover>>,
+  of: number,
 ) {
-  const shapes = recents.slice(0, RECENTS_SHOWN).map(({ id }) => {
+  const shapes = files.map(({ id }) => {
     const cover = covers[id];
     return cover === undefined ? A4 : sheetShape(cover.width, cover.height);
   });
-  return shelf(shapes.length === 0 ? [A4, A4] : [...shapes, A4], {
-    w: s.W,
-    h: s.H,
-    edge: EDGE + 8,
-    clear: 2 * EDGE + s.T,
-  });
+  // The bar has a second row for the field in a narrow window, as for the modes (DSN-135).
+  const top = (of >= MANY ? barEnd(s) : EDGE + s.T) + ROOM;
+  const room = { w: s.W, h: s.H, edge: ROOM, top, bottom: EDGE + s.T + GAP_OUT };
+  return of === 0 ? shelf([A4, A4], room) : shelf(shapes, room, of);
+}
+
+/** Where a state line stands: 16 under the sheets, or at the bottom when they leave no room. */
+export function noticeTop(
+  s: Sys,
+  files: readonly HomeFile[],
+  covers: Readonly<Record<string, Cover>>,
+): number | undefined {
+  const { rect } = homeShelf(s, files, covers, files.length);
+  return under(rect) + s.T + EDGE > s.H ? undefined : under(rect);
 }
 
 /** The cover as a picture the browser can show; its address is given back with the sheet. */
@@ -111,41 +156,174 @@ function CoverPicture({ cover }: { readonly cover: Cover }) {
     if (ref.current) ref.current.src = url;
     return () => URL.revokeObjectURL(url);
   }, [cover]);
-  return <img ref={ref} className={styles.cover} alt="" draggable={false} />;
+  // Read and drawn only once it is near the screen.
+  return (
+    <img
+      ref={ref}
+      className={styles.cover}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      draggable={false}
+    />
+  );
+}
+
+let ruler: CanvasRenderingContext2D | null = null;
+/** A sheet's name as wide as it is set; a canvas measures without a layout for each of sixty. */
+function nameWidth(text: string): number {
+  if (ruler === null) {
+    const probe = document.createElement('span');
+    probe.style.cssText = 'position:absolute;visibility:hidden;font:var(--type-ui)';
+    document.body.append(probe);
+    ruler = document.createElement('canvas').getContext('2d');
+    if (ruler) ruler.font = getComputedStyle(probe).font;
+    probe.remove();
+  }
+  return ruler?.measureText(text).width ?? 0;
 }
 
 interface SheetProps {
   readonly kind: 'recent' | 'sample' | 'blank';
   readonly id?: string;
-  readonly at: Rect;
+  readonly cell: Rect;
+  readonly paper: Rect;
   readonly name: string;
   /** What it is called where the name alone does not say what a press does. */
   readonly label?: string;
-  readonly meta?: string | undefined;
+  readonly meta: string;
+  readonly open?: 'saved' | 'changed' | undefined;
   readonly busy: boolean;
   readonly onPress: () => void;
+  readonly onKeyDown?: (event: ReactKeyboardEvent<HTMLElement>) => void;
+  /** The finger that holds the sheet has shown its corner: its lift is not a press. */
+  readonly held?: () => boolean;
   readonly children: ReactNode;
 }
 
 /** One sheet of paper with its words under it: one button. */
-function Sheet({ kind, id, at, name, label, meta, busy, onPress, children }: SheetProps) {
+function Sheet({
+  kind,
+  id,
+  cell,
+  paper,
+  name,
+  label,
+  meta,
+  open,
+  busy,
+  onPress,
+  onKeyDown,
+  held,
+  children,
+}: SheetProps) {
+  const shown = cutName(name, cell.w, nameWidth);
   return (
-    <button
-      type="button"
-      className={styles.sheet}
-      data-row={kind}
-      data-entry={id}
-      aria-label={label}
-      aria-busy={busy || undefined}
-      style={{ left: at.x, top: at.y, width: at.w, height: at.h + FOOT }}
-      onClick={onPress}
+    <Tooltip label={name} side="bottom" disabled={shown === name}>
+      <button
+        type="button"
+        className={styles.sheet}
+        data-row={kind}
+        data-entry={id}
+        data-open={open}
+        aria-label={label ?? `${name}, ${meta}`}
+        aria-busy={busy || undefined}
+        style={{ left: cell.x, top: cell.y, width: cell.w, height: cell.h + FOOT }}
+        onClick={() => {
+          if (held?.() !== true) onPress();
+        }}
+        onKeyDown={onKeyDown}
+      >
+        <span
+          className={styles.paper}
+          data-paper=""
+          style={{ width: paper.w, height: paper.h, marginTop: paper.y - cell.y }}
+        >
+          {children}
+        </span>
+        <span className={styles.sheetName}>{shown}</span>
+        <span className={styles.sheetMeta}>{meta}</span>
+      </button>
+    </Tooltip>
+  );
+}
+
+/** How long a finger holds a sheet until its corner shows, ms. */
+const HOLD_MS = 450;
+
+interface FileSheetProps extends Omit<SheetProps, 'kind' | 'id' | 'held' | 'children'> {
+  readonly file: HomeFile;
+  readonly cover: Cover | undefined;
+  readonly onRemove: () => void;
+}
+
+/** A file's sheet and its corner: close it, or take it off the list. */
+function FileSheet({ file, cover, onRemove, ...sheet }: FileSheetProps) {
+  const item = useRef<HTMLLIElement>(null);
+  const [held, setHeld] = useState(false);
+  const hold = useRef({ timer: 0, lift: false });
+  // A press anywhere else puts the corner away.
+  useEffect(() => {
+    if (!held) return;
+    const away = (event: PointerEvent) => {
+      if (event.target instanceof Node && item.current?.contains(event.target)) return;
+      setHeld(false);
+    };
+    window.addEventListener('pointerdown', away, true);
+    return () => window.removeEventListener('pointerdown', away, true);
+  }, [held]);
+  const letGo = () => window.clearTimeout(hold.current.timer);
+  const { paper } = sheet;
+  return (
+    <li
+      ref={item}
+      className={styles.item}
+      data-held={held || undefined}
+      onPointerDown={(event) => {
+        hold.current.lift = false;
+        if (event.pointerType === 'mouse') return;
+        letGo();
+        hold.current.timer = window.setTimeout(() => {
+          hold.current.lift = true;
+          setHeld(true);
+        }, HOLD_MS);
+      }}
+      onPointerUp={() => {
+        letGo();
+        // After the click this lift may make.
+        window.setTimeout(() => {
+          hold.current.lift = false;
+        });
+      }}
+      onPointerCancel={letGo}
+      onContextMenu={(event) => {
+        if (hold.current.lift) event.preventDefault();
+      }}
     >
-      <span className={styles.paper} data-paper="" style={{ height: at.h }}>
-        {children}
-      </span>
-      <span className={styles.sheetName}>{name}</span>
-      {meta === undefined ? null : <span className={styles.sheetMeta}>{meta}</span>}
-    </button>
+      <Sheet {...sheet} kind="recent" id={file.id} held={() => hold.current.lift}>
+        {file.locked ? (
+          <IconLock />
+        ) : cover === undefined ? (
+          <IconFile />
+        ) : (
+          <CoverPicture cover={cover} />
+        )}
+      </Sheet>
+      <button
+        type="button"
+        className={styles.corner}
+        tabIndex={-1}
+        aria-label={
+          file.open === undefined
+            ? m.home_remove({ name: file.name })
+            : m.home_close({ name: file.name })
+        }
+        style={{ left: paper.x + paper.w, top: paper.y }}
+        onClick={onRemove}
+      >
+        <IconClose />
+      </button>
+    </li>
   );
 }
 
@@ -156,9 +334,17 @@ const IconAdd = () => (
   </svg>
 );
 
+/** The focused sheet's neighbour an arrow goes to, by the grid's columns. */
+function step(key: string, at: number, columns: number, count: number): number | undefined {
+  const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[key];
+  const to = key === 'Home' ? 0 : key === 'End' ? count - 1 : by === undefined ? -1 : at + by;
+  return to >= 0 && to < count ? to : undefined;
+}
+
 export function Opening({
-  recents,
+  files,
   covers,
+  sampleOpen,
   covered,
   noticed,
   returned,
@@ -167,20 +353,40 @@ export function Opening({
   pending,
   onOpen,
   onSample,
-  onRecent,
+  onFile,
+  onRemove,
+  onBack,
   menuRows,
 }: OpeningProps) {
   const { sys: s } = useStage();
   const open = useRef<HTMLButtonElement>(null);
+  const field = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLDivElement>(null);
   /** Where the page lands from: over the sheets, which fade in under it. */
   const landing = useRef<HTMLDivElement>(null);
-  const shown = recents.slice(0, RECENTS_SHOWN);
-  const { rect: card, sheets: onStage } = openingShelf(s, recents, covers);
-  const sheets = onStage.map((at) => ({ ...at, x: at.x - card.x, y: at.y - card.y }));
-  // The closed document's page lands on its sheet, before the screen is painted; the sheet takes
-  // the focus the document held, or the one main action does. At start nothing is focused, so no
-  // ring shows before a key is pressed.
+  const locale = getLocale();
+
+  const [typed, setTyped] = useState('');
+  // The field came for the letters typed; it goes when it is left empty.
+  const [asked, setAsked] = useState(false);
+  const many = files.length >= MANY;
+  const finding = many || asked || typed !== '';
+  const left = files.filter((file) => matchesName(file.name, typed));
+
+  const shelved = homeShelf(s, left, covers, files.length);
+  const { rect: card, scrolls, columns } = shelved;
+  // The sheets' own box: they go out of sight at its top, under the bar.
+  const top = many ? barEnd(s) : EDGE + s.T;
+  const local = (at: Rect): Rect => ({ ...at, x: at.x - card.x, y: at.y - card.y });
+  const cells = shelved.cells.map(local);
+  const papers = shelved.papers.map(local);
+
+  const sheetsNow = () => [
+    ...(body.current?.querySelectorAll<HTMLElement>('[data-row="recent"]') ?? []),
+  ];
+  // The document's page lands on its sheet, before the screen is painted; the sheet takes the
+  // focus the document held, or the one main action does. At start nothing is focused, so no ring
+  // shows before a key is pressed.
   const landed = useRef(false);
   useLayoutEffect(() => {
     if (landed.current || !returned) return;
@@ -189,8 +395,9 @@ export function Opening({
       home === undefined
         ? null
         : (body.current?.querySelector<HTMLElement>(
-            home === 'sample' ? '[data-row="sample"]' : `[data-entry="${CSS.escape(home.recent)}"]`,
+            home === 'sample' ? '[data-row="sample"]' : `[data-entry="${CSS.escape(home)}"]`,
           ) ?? null);
+    row?.scrollIntoView({ block: 'nearest' });
     onHome?.(row?.querySelector<HTMLElement>('[data-paper]') ?? null, landing.current);
     (row ?? open.current)?.focus({ preventScroll: true });
   });
@@ -201,14 +408,84 @@ export function Opening({
   const more = { x: openX - GAP_OUT - moreW, y: EDGE, w: moreW, h: s.T };
   // The open menu's opener carries a fill, as in the reading frame.
   const [menuOpen, setMenuOpen] = useState(false);
-  // "Today" and "Yesterday" are as of when the screen arrived (it mounts anew after a close).
+  // "Today" and "Yesterday" are as of when the screen arrived (it mounts anew after a document).
   const [now] = useState(() => Date.now());
-  const locale = getLocale();
 
+  // Typing finds, Escape lets go of what was typed or goes back to the document. Heard before
+  // anything on the screen, so a menu that takes this Escape is still open here.
+  const clear = () => {
+    setTyped('');
+    if (document.activeElement === field.current) sheetsNow()[0]?.focus({ preventScroll: true });
+    setAsked(false);
+  };
+  const keys = useRef<(event: KeyboardEvent) => void>(() => undefined);
+  useEffect(() => {
+    keys.current = (event) => {
+      if (covered || menuOpen || pending !== undefined) return;
+      const inField = event.target === field.current;
+      if (event.key === 'Escape') {
+        if (finding && (typed !== '' || inField)) clear();
+        else if (!noticed) onBack();
+        return;
+      }
+      if (inField || event.key.length !== 1 || event.key === ' ' || files.length === 0) return;
+      if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+      // The field takes the letter itself: it is there, and focused, before the key's default.
+      flushSync(() => setAsked(true));
+      field.current?.focus({ preventScroll: true });
+    };
+  });
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => keys.current(event);
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, []);
+
+  const remove = (file: HomeFile, at: number) => {
+    onRemove(file);
+    // The focus stays in the grid: on the sheet that takes its place, or the one before it.
+    requestAnimationFrame(() => {
+      const rows = sheetsNow();
+      if (document.activeElement === document.body)
+        (rows[Math.min(at, rows.length - 1)] ?? open.current)?.focus({ preventScroll: true });
+    });
+  };
+  const onSheetKey = (event: ReactKeyboardEvent, file: HomeFile, at: number) => {
+    // A Mac's keyboard has no Delete: there it is what takes a file off a list everywhere.
+    if (event.key === 'Delete' || (event.key === 'Backspace' && event.metaKey)) {
+      event.preventDefault();
+      remove(file, at);
+      return;
+    }
+    const to = step(event.key, at, columns, left.length);
+    if (to !== undefined) {
+      event.preventDefault();
+      sheetsNow()[to]?.focus();
+    } else if (event.key === 'ArrowUp' && finding) {
+      event.preventDefault();
+      field.current?.focus();
+    }
+  };
+  const metaOf = (file: HomeFile): string => {
+    const state =
+      file.open === undefined
+        ? undefined
+        : file.changed
+          ? m.home_state_changed()
+          : m.home_state_open();
+    const day = file.openedAt === undefined ? undefined : openedText(file.openedAt, now, locale);
+    const first = state ?? day;
+    const pages = file.pages === undefined ? undefined : pagesText(file.pages);
+    // A small sheet has room for one thing.
+    const both = card.w === 0 || (cells[0]?.w ?? 0) >= 184 ? [first, pages] : [first ?? pages];
+    return both.filter((text) => text !== undefined).join(' · ');
+  };
+
+  const fieldW = runLength(s, FIELD_ITEMS);
   return (
     <>
       <div className={styles.brand} data-brand="" style={{ left: EDGE, top: EDGE, height: s.T }}>
-        <h1 className={styles.wordmark} data-wordmark="">
+        <h1 className={styles.wordmark} data-wordmark="" style={{ width: wordmarkCap() }}>
           <span className={styles.wordmarkText}>{m.wordmark()}</span>
         </h1>
       </div>
@@ -239,80 +516,162 @@ export function Opening({
       >
         {m.reader_open()}
       </Button>
-      {covered ? null : (
-        <div
-          ref={body}
-          className={styles.shelf}
-          data-card=""
-          style={{ left: card.x, top: card.y, width: card.w, height: card.h }}
+      {finding && !covered ? (
+        <Piece
+          name="names"
+          label={m.home_find()}
+          rect={{ x: snap((s.W - fieldW) / 2), y: barEnd(s) - s.T, w: fieldW, h: s.T }}
+          items={FIELD_ITEMS}
         >
-          {shown.length > 0 ? (
-            <>
-              <h2 className={styles.unseen} id="recents-title">
-                {m.recents_title()}
-              </h2>
-              <ul className={styles.list} aria-labelledby="recents-title">
-                {shown.map((entry, i) => {
-                  const cover = covers[entry.id];
-                  const at = sheets[i];
-                  return at === undefined ? null : (
-                    <li key={entry.id}>
-                      <Sheet
-                        kind="recent"
-                        id={entry.id}
-                        at={at}
-                        name={documentName(entry.name)}
-                        meta={[
-                          ...(entry.pages === undefined ? [] : [pagesText(entry.pages)]),
-                          openedText(entry.openedAt, now, locale),
-                        ].join(' · ')}
-                        busy={typeof pending === 'object' && pending.recent === entry.id}
-                        onPress={() => onRecent(entry)}
-                      >
-                        {cover === undefined ? <IconFile /> : <CoverPicture cover={cover} />}
-                      </Sheet>
-                    </li>
-                  );
-                })}
-              </ul>
-            </>
-          ) : sheets[0] === undefined ? null : (
-            <Sheet
-              kind="blank"
-              at={sheets[0]}
-              name={m.home_blank()}
-              meta={m.home_blank_hint()}
-              busy={false}
-              onPress={onOpen}
-            >
-              <IconAdd />
-            </Sheet>
-          )}
-          <Sheet
-            kind="sample"
-            at={sheets.at(-1) ?? card}
-            name={m.home_sample()}
-            label={m.reader_open_sample()}
-            meta={m.home_sample_hint()}
-            busy={pending === 'sample'}
-            onPress={onSample}
+          <label
+            className={findStyles.field}
+            htmlFor="names-field"
+            style={{ width: fieldW - 2 * PAD }}
           >
-            <img
-              className={styles.cover}
-              alt=""
-              draggable={false}
-              src={`${import.meta.env.BASE_URL}sample/cover-${locale}.webp`}
+            <span className={findStyles.lead}>
+              <IconSearch />
+            </span>
+            <Toolbar.Input
+              ref={field}
+              id="names-field"
+              className={findStyles.input}
+              data-names-field=""
+              type="text"
+              value={typed}
+              placeholder={m.home_find()}
+              aria-label={m.home_find()}
+              autoComplete="off"
+              spellCheck={false}
+              enterKeyHint="go"
+              onChange={(event) => setTyped(event.target.value)}
+              onBlur={() => setAsked(false)}
+              onKeyDown={(event) => {
+                const first = left[0];
+                if (event.key === 'Enter' && first !== undefined) onFile(first);
+                else if (event.key === 'ArrowDown') {
+                  event.preventDefault();
+                  sheetsNow()[0]?.focus();
+                }
+              }}
             />
-          </Sheet>
+          </label>
+        </Piece>
+      ) : null}
+      <div
+        className={styles.shelf}
+        data-shelf={scrolls ? 'scrolls' : 'fits'}
+        style={{ top, scrollPaddingTop: card.y - top }}
+      >
+        <div
+          className={styles.shelfRoom}
+          style={{ height: scrolls ? under(card) - top + s.T + EDGE : '100%' }}
+        >
+          {covered ? null : (
+            <div
+              ref={body}
+              className={styles.sheets}
+              data-card=""
+              style={{ left: card.x, top: card.y - top, width: card.w, height: card.h }}
+            >
+              {files.length > 0 ? (
+                <>
+                  <h2 className={styles.unseen} id="recents-title">
+                    {m.recents_title()}
+                  </h2>
+                  <ul className={styles.list} aria-labelledby="recents-title">
+                    {left.map((file, i) => {
+                      const cell = cells[i];
+                      const paper = papers[i];
+                      return cell === undefined || paper === undefined ? null : (
+                        <FileSheet
+                          key={file.id}
+                          file={file}
+                          cover={covers[file.id]}
+                          cell={cell}
+                          paper={paper}
+                          name={file.name}
+                          meta={metaOf(file)}
+                          open={
+                            file.open === undefined ? undefined : file.changed ? 'changed' : 'saved'
+                          }
+                          busy={typeof pending === 'object' && pending.file === file.id}
+                          onPress={() => onFile(file)}
+                          onKeyDown={(event) => onSheetKey(event, file, i)}
+                          onRemove={() => remove(file, i)}
+                        />
+                      );
+                    })}
+                  </ul>
+                  {typed === '' || left.length > 0 ? null : (
+                    <p className={styles.none} role="status">
+                      {m.home_find_none()}
+                    </p>
+                  )}
+                </>
+              ) : cells[0] === undefined || papers[0] === undefined ? null : (
+                <Sheet
+                  kind="blank"
+                  cell={cells[0]}
+                  paper={papers[0]}
+                  name={m.home_blank()}
+                  meta={m.home_blank_hint()}
+                  busy={false}
+                  onPress={onOpen}
+                >
+                  <IconAdd />
+                </Sheet>
+              )}
+              {files.length > 0 || cells[1] === undefined || papers[1] === undefined ? null : (
+                <Sheet
+                  kind="sample"
+                  cell={cells[1]}
+                  paper={papers[1]}
+                  name={m.home_sample()}
+                  label={m.reader_open_sample()}
+                  meta={m.home_sample_hint()}
+                  busy={pending === 'sample'}
+                  onPress={onSample}
+                >
+                  <img
+                    className={styles.cover}
+                    alt=""
+                    draggable={false}
+                    src={`${import.meta.env.BASE_URL}sample/cover-${locale}.webp`}
+                  />
+                </Sheet>
+              )}
+            </div>
+          )}
+          {files.length === 0 || sampleOpen || covered ? null : (
+            <button
+              type="button"
+              className={styles.sampleLine}
+              data-row="sample"
+              aria-label={m.reader_open_sample()}
+              aria-busy={pending === 'sample' || undefined}
+              style={{ left: EDGE, bottom: EDGE, height: s.T }}
+              onClick={onSample}
+            >
+              {m.home_sample()}
+            </button>
+          )}
+          <p
+            className={styles.device}
+            data-device=""
+            style={{ right: EDGE, bottom: EDGE, height: s.T }}
+          >
+            <IconLock />
+            {m.on_device()}
+          </p>
         </div>
-      )}
-      {covered || noticed ? null : (
+      </div>
+      {covered || noticed || files.length > 0 ? null : (
         <p
           className={styles.hint}
           data-hint=""
           style={{
             left: snap((s.W - CARD_W) / 2),
-            top: underCard(card),
+            top: under(card),
             width: CARD_W,
             height: HINT_H,
           }}
@@ -321,14 +680,6 @@ export function Opening({
         </p>
       )}
       <div ref={landing} className={styles.flight} data-landing="" aria-hidden="true" />
-      <p
-        className={styles.device}
-        data-device=""
-        style={{ right: EDGE, bottom: EDGE, height: s.T }}
-      >
-        <IconLock />
-        {m.on_device()}
-      </p>
     </>
   );
 }

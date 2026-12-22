@@ -11,7 +11,12 @@
  * Engine lifetime: a source stays open in the PDFium worker while any history entry
  * references it (undo can bring it back); it is closed once history no longer does. A source
  * that only history references (a closed document) is parked: closed in the worker with its
- * bytes kept, and opened again when undo shows it (PF-18).
+ * bytes kept, and opened again when undo shows it (PF-18). So is an open document that was not
+ * among the last few shown and has no engine edits (`restingSources`, DSN-137): many files may be
+ * open at once, and only their bytes are kept, not PDFium's copies.
+ *
+ * Several documents: `focusDocument` shows one of them, or none (the opening screen), and keeps
+ * each document's undo steps its own (`own-history.ts`, DSN-137).
  *
  * Composed operations (`applyComposed`) run an async prelude first (open files in the engine,
  * ask the user something) and then commit one model operation as a single history entry:
@@ -71,6 +76,7 @@ import {
 import { createStore } from 'zustand/vanilla';
 
 import { type EngineFailure, getEngineService, type OpenedSource } from '../engine';
+import { type Aside, NO_ASIDE, ownHistory, sourcesAside } from './own-history';
 
 export interface SourceFileInfo {
   readonly name: string;
@@ -186,6 +192,8 @@ export interface WorkspaceState {
   readonly history: History;
   /** Always `history.present.workspace`. */
   readonly workspace: Workspace;
+  /** The undo steps of the open documents `focusDocument` does not show (`own-history.ts`). */
+  readonly aside: Aside;
   /** File facts of every source the store holds (open, parked or protected). */
   readonly files: Readonly<Record<SourceId, SourceFileInfo>>;
   /** Files being read or opened by the engine right now. */
@@ -238,6 +246,11 @@ export interface WorkspaceState {
   closeDocument: (id: DocumentId) => void;
   /** Makes a document the active one (not a history step). */
   setActive: (id: DocumentId) => void;
+  /**
+   * Shows document `id`, first in `documentOrder`, with its own undo steps only; `null` shows
+   * none and keeps every document open as it is (DSN-137). Not a history step.
+   */
+  focusDocument: (id: DocumentId | null) => void;
   /**
    * Moves document `id` to position `to` of `documentOrder`. Order is UI state kept in the
    * snapshot, not a history step. Returns whether it moved.
@@ -393,6 +406,27 @@ export function documentSources(doc: VirtualDocument): SourceId[] {
   return [...seen];
 }
 
+/** The documents shown last keep their engine document, so going back to one is instant. */
+const KEPT_OPEN = 3;
+
+/**
+ * The sources of open documents that can wait parked: of none shown lately, and without engine
+ * edits, which a parked source would have to be given again.
+ */
+function restingSources(ws: Workspace): Set<SourceId> {
+  const resting = new Set<SourceId>();
+  if (ws.documentOrder.length <= KEPT_OPEN) return resting;
+  const kept = new Set<SourceId>(ws.engineEdits.map((edit) => edit.source));
+  for (const [i, id] of ws.documentOrder.entries()) {
+    const doc = ws.documents[id];
+    if (doc === undefined) continue;
+    const near = i < KEPT_OPEN || id === ws.activeDocument;
+    for (const source of documentSources(doc)) (near ? kept : resting).add(source);
+  }
+  for (const source of kept) resting.delete(source);
+  return resting;
+}
+
 /** Sources being opened again after an undo showed them (one reopen per source at a time). */
 const reopening = new Set<SourceId>();
 
@@ -449,6 +483,7 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
     for (const entry of [...history.past, history.present, ...history.future]) {
       for (const id of Object.keys(entry.workspace.sources)) live.add(id);
     }
+    for (const id of sourcesAside(get().aside)) live.add(id);
     return live;
   };
 
@@ -466,10 +501,17 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
     const engine = getEngineService();
     const live = liveSources();
     const shown = get().workspace.sources;
+    const resting = restingSources(get().workspace);
     for (const id of held) {
       if (protections.has(id)) continue;
-      if (!(id in shown)) {
-        if (live.has(id)) void engine.park(id);
+      if (!(id in shown) || resting.has(id)) {
+        // Shown again before the park landed: opened again at once, as one parked long ago is.
+        if (live.has(id)) {
+          void engine.park(id).then(() => {
+            const now = get().workspace;
+            if (id in now.sources && !restingSources(now).has(id)) syncParking();
+          });
+        }
       } else if (engine.isParked(id) && !reopening.has(id)) {
         reopening.add(id);
         void engine
@@ -556,6 +598,7 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
   return {
     history: initialHistory(),
     workspace: createWorkspace(),
+    aside: NO_ASIDE,
     files: {},
     opening: 0,
     dirtySources: new Set(),
@@ -603,7 +646,7 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
     loadSources,
 
     replaceHistory: (history) => {
-      set({ history, workspace: history.present.workspace });
+      set({ history, workspace: history.present.workspace, aside: NO_ASIDE });
       collectGarbage();
     },
 
@@ -635,6 +678,18 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
       const { workspace } = get();
       if (workspace.documents[id] === undefined) return;
       replacePresent(setActiveDocument(workspace, id));
+    },
+
+    focusDocument: (id) => {
+      if (id !== null) {
+        const { workspace } = get();
+        if (workspace.documents[id] === undefined) return;
+        const others = workspace.documentOrder.filter((other) => other !== id);
+        replacePresent({ ...workspace, documentOrder: [id, ...others] });
+      }
+      const own = ownHistory(get().history, get().aside, id ?? undefined);
+      set({ ...own, workspace: own.history.present.workspace });
+      collectGarbage();
     },
 
     reorderDocuments: (id, to) => {
@@ -779,6 +834,7 @@ export function resetWorkspace(): void {
   workspaceStore.setState({
     history: initialHistory(),
     workspace: createWorkspace(),
+    aside: NO_ASIDE,
     files: {},
     opening: 0,
     dirtySources: new Set(),

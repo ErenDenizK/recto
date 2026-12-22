@@ -65,7 +65,7 @@ describe('covers', () => {
     expect(parseCover(null)).toBeNull();
   });
 
-  it('go with their entry: removed, replaced by a new open, or left behind', async () => {
+  it('go with their entry, removed or left behind, and stay with a file opened again', async () => {
     const first = await recordRecent({ name: 'a.pdf', size: 1 });
     const other = await recordRecent({ name: 'b.pdf', size: 1 });
     if (!first || !other) throw new Error('not recorded');
@@ -75,7 +75,7 @@ describe('covers', () => {
     await recordRecent({ name: 'a.pdf', size: 1 });
     await removeRecent(other.id);
     await pruneCovers(() => recentsStore.getState().entries.map((e) => e.id));
-    expect(await stored()).toEqual([]);
+    expect(await stored()).toEqual([first.id]);
   });
 
   it('the prune at the start spares a file opened while it ran', async () => {

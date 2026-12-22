@@ -17,7 +17,12 @@
  * and the image bytes its edits carry (PF-27). The manifest stays whole and true by itself; a
  * view that cannot be read is ignored and the manifest's own facts are used.
  */
-import type { DocumentId, SerializedHistoryV1, SourceId } from '@pdf-editor/document-model';
+import type {
+  DocumentId,
+  SerializedHistoryEntryV1,
+  SerializedHistoryV1,
+  SourceId,
+} from '@pdf-editor/document-model';
 
 /**
  * 2 since a paragraph edit may carry a style change (PF-33): a build of format 1 would replay
@@ -202,7 +207,7 @@ export function parseSessionView(text: string): SessionView {
 
 /**
  * The manifest as it stood at the view's write: each document's view facts and the active
- * document taken from `view`. What the manifest's history does not hold (a document the view
+ * document (or that none was: the opening screen, DSN-137) taken from `view`. What the manifest's history does not hold (a document the view
  * names that it does not, an active one it does not open) is left as the manifest has it.
  */
 export function withView(manifest: SessionManifest, view: SessionView): SessionManifest {
@@ -213,19 +218,16 @@ export function withView(manifest: SessionManifest, view: SessionView): SessionM
   const entries: readonly unknown[] = Array.isArray(history.entries) ? history.entries : [];
   const present = entries[history.present];
   const activates =
-    active !== null &&
     typeof present === 'object' &&
     present !== null &&
-    manifest.documents.some((d) => d.id === active);
+    (active === null || manifest.documents.some((d) => d.id === active));
   return {
     ...manifest,
     savedAt: Math.max(manifest.savedAt, view.savedAt),
     history: activates
       ? {
           ...history,
-          entries: history.entries.map((e) =>
-            e === present ? { ...e, activeDocument: active } : e,
-          ),
+          entries: history.entries.map((e) => (e === present ? withActive(e, active) : e)),
         }
       : history,
     documents: manifest.documents.map((place) => {
@@ -234,6 +236,11 @@ export function withView(manifest: SessionManifest, view: SessionView): SessionM
       return { ...place, ...seen, page: Math.min(seen.page, Math.max(0, place.pages - 1)) };
     }),
   };
+}
+
+function withActive(entry: SerializedHistoryEntryV1, active: DocumentId | null) {
+  const { activeDocument: _was, ...rest } = entry;
+  return active === null ? rest : { ...rest, activeDocument: active };
 }
 
 function parseJson(text: string): unknown {

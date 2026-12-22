@@ -260,6 +260,46 @@ describe('the session', { timeout: 40_000 }, () => {
     expect((await rawCounts()).manifests).toBe(1);
   });
 
+  it('brings several documents back as they were left, on the opening screen, twice over', async () => {
+    const first = await load();
+    const [a, b] = (await openFixtures()) as [DocumentId, DocumentId];
+    model().focusDocument(a);
+    rotate(a, 2);
+    viewStore.getState().setCurrentPage(2);
+    model().focusDocument(b);
+    rotate(b, 1);
+    viewStore.getState().setCurrentPage(1);
+    // The opening screen, with both open (DSN-137): that is where a reload comes back to.
+    model().focusDocument(null);
+    await first.flush();
+
+    let session = first;
+    for (let time = 0; time < 2; time++) {
+      const kept = session.tabId;
+      session = await reload(session);
+      expect(await session.restore(kept)).toMatchObject({ ok: true, restored: [b, a] });
+      expect(model().workspace.activeDocument).toBeUndefined();
+      for (const [id, page] of [
+        [a, 2],
+        [b, 1],
+      ] as const) {
+        const doc = model().workspace.documents[id];
+        const print = doc && documentFingerprint(model().workspace, doc);
+        expect(print && recallPosition(print)).toMatchObject({ page });
+        expect(isInFile(model().workspace, id)).toBe(false);
+      }
+    }
+    // Each still undoes its own changes only.
+    model().focusDocument(a);
+    expect(model().undo()).toBe('Rotate 1');
+    expect(model().undo()).toBe('Rotate 0');
+    expect(model().undo()).toBeUndefined();
+    expect(model().workspace.documents[b]?.pages[0]?.rotation).toBe(90);
+    model().focusDocument(b);
+    expect(model().undo()).toBe('Rotate 0');
+    expect(model().undo()).toBeUndefined();
+  });
+
   it('a page turned or another document shown rewrites only the view record', async () => {
     const first = await load();
     const [a, b] = (await openFixtures()) as [DocumentId, DocumentId];

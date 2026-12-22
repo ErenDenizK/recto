@@ -4,11 +4,16 @@
  * size, page count and, where the browser gave one, its file handle. The sample stays out of
  * Recents (`isSampleFile`).
  *
+ * With documents open already (DSN-137), a file that is one of them is shown again rather than
+ * opened a second time, so its unsaved work is what the person finds; and the first document of
+ * the files opened is the one shown, with its own undo steps (`focusDocument`).
+ *
  * Ported from the old app's `rememberOpened` (`commands/app-commands.ts`); the document's save
  * handle (`rememberDocumentHandle`) belongs to the save lane, which reads `fileHandleOf`.
  */
 import type { DocumentId } from '@pdf-editor/document-model';
 
+import { originOf } from '../save/saved-marks';
 import { type OpenFilesReport, workspaceStore } from '../workspace/workspace-store';
 import { fileHandleOf } from './open-files';
 import { type RecentEntry, recentsStore, recordRecent } from './recents';
@@ -19,15 +24,31 @@ const entryOf = new Map<DocumentId, string>();
 
 /**
  * The Recents entry of an open document: the one recorded as it was opened, or, for a document
- * the session brought back, the newest with its file's name. Undefined for the sample and once
- * the entry has gone.
+ * the session brought back, the one of its file (its name and size). Undefined for a document that
+ * is no file's (the sample, extracted pages) and once the entry has gone.
  */
-export function recentOf(id: DocumentId, fileName: string): RecentEntry | undefined {
+export function recentOf(id: DocumentId): RecentEntry | undefined {
   const { entries } = recentsStore.getState();
   const recorded = entryOf.get(id);
-  return recorded === undefined
-    ? entries.find((entry) => entry.name === fileName)
-    : entries.find((entry) => entry.id === recorded);
+  if (recorded !== undefined) return entries.find((entry) => entry.id === recorded);
+  const ws = workspaceStore.getState().workspace;
+  const origin = originOf(ws, id);
+  const source = origin === undefined ? undefined : ws.sources[origin];
+  return entries.find((entry) => entry.name === source?.name && entry.size === source.byteLength);
+}
+
+/** The open document that is `file` as it is on the disk now, if one is. */
+function openAs(file: File): DocumentId | undefined {
+  const { workspace: ws, files } = workspaceStore.getState();
+  return ws.documentOrder.find((id) => {
+    const origin = originOf(ws, id);
+    const facts = origin === undefined ? undefined : files[origin];
+    return (
+      facts?.name === file.name &&
+      facts.size === file.size &&
+      facts.lastModified === file.lastModified
+    );
+  });
 }
 
 export async function openDocuments(
@@ -37,21 +58,26 @@ export async function openDocuments(
     readonly replaces?: string;
   } = {},
 ): Promise<OpenFilesReport> {
-  const report = await workspaceStore.getState().openFiles(files);
+  const open = files.map((file) => ({ file, documentId: openAs(file) }));
   // Matched to the files by name, in order.
-  const unused = [...files];
+  const unused = open.flatMap(({ file, documentId }) => (documentId === undefined ? [file] : []));
+  const report = await workspaceStore.getState().openFiles([...unused]);
   const records: Promise<unknown>[] = [];
   for (const { name, documentId } of report.opened) {
     const index = unused.findIndex((file) => file.name === name);
     const [file] = unused.splice(index < 0 ? 0 : index, 1);
     if (file === undefined || isSampleFile(file)) continue;
     const handle = fileHandleOf(file);
-    const pages = workspaceStore.getState().workspace.documents[documentId]?.pages.length;
+    const { documents, sources } = workspaceStore.getState().workspace;
+    const pages = documents[documentId]?.pages;
+    const first = pages?.[0]?.ref;
+    const locked = first?.kind === 'source' && sources[first.source]?.flags.encrypted === true;
     records.push(
       recordRecent({
         name: file.name,
         size: file.size,
-        ...(pages === undefined ? {} : { pages }),
+        locked,
+        ...(pages === undefined ? {} : { pages: pages.length }),
         ...(handle === undefined ? {} : { handle }),
         ...(options.replaces === undefined ? {} : { replaces: options.replaces }),
       }).then((entry) => {
@@ -59,6 +85,11 @@ export async function openDocuments(
       }),
     );
   }
+  const shown = open.flatMap(({ file, documentId }) =>
+    documentId === undefined ? [] : [{ name: file.name, documentId }],
+  );
+  const opened = [...report.opened, ...shown];
+  if (opened[0] !== undefined) workspaceStore.getState().focusDocument(opened[0].documentId);
   await Promise.all(records);
-  return report;
+  return { ...report, opened };
 }

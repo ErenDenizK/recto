@@ -125,6 +125,14 @@ export async function putCover(id: string, cover: Cover): Promise<void> {
   }).catch(() => undefined);
 }
 
+/**
+ * Shows `cover` under `id` until the tab closes, without keeping it: an open document that is no
+ * file in Recents (pages extracted from one, the sample) has no entry to keep it with (DSN-137).
+ */
+export function showCover(id: string, cover: Cover): void {
+  coversStore.setState((s) => ({ covers: { ...s.covers, [id]: cover } }));
+}
+
 /** Drops the covers of the entries `ids`. */
 export async function dropCovers(ids: readonly string[]): Promise<void> {
   if (ids.length === 0) return;
