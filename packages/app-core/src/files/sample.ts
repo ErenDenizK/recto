@@ -105,13 +105,18 @@ export type SampleOpen =
  * could not: `offline` before the first load with a connection, `failed` for any other fetch
  * failure, `open-failed` with the engine's failure.
  */
-export async function openSample(url: string, locale: SampleLocale): Promise<SampleOpen> {
+export async function openSample(
+  url: string,
+  locale: SampleLocale,
+  /** Aborted when the person gave the opening up: `open-failed` with `aborted`. */
+  signal?: AbortSignal,
+): Promise<SampleOpen> {
   const loaded = await fetchSampleBytes(url);
   if (!loaded.ok) return loaded;
   const file = sampleFile(locale, loaded.bytes, openTitles());
   const report: OpenFilesReport = await workspaceStore
     .getState()
-    .openFiles([file], { ready: whenIdle });
+    .openFiles([file], { ready: whenIdle, signal });
   const documentId = report.opened[0]?.documentId;
   if (documentId !== undefined) {
     workspaceStore.getState().focusDocument(documentId);

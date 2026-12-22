@@ -156,8 +156,15 @@ export type RestoreOutcome =
        * some of them, still changed and with their history, so nothing is lost.
        */
       readonly replayFailed: readonly DocumentId[];
+      /** Those of `failed` whose password was not given: kept as they are for another try. */
+      readonly locked?: readonly string[];
     }
-  | { readonly ok: false; readonly code: RestoreFailureCode; readonly failed: readonly string[] };
+  | {
+      readonly ok: false;
+      readonly code: RestoreFailureCode;
+      readonly failed: readonly string[];
+      readonly locked?: readonly string[];
+    };
 
 /**
  * Reads the kept sources into files the engine can open (missing ones fail). Of several over the
@@ -371,17 +378,28 @@ export async function restoreSession(
     // Bytes gone for good: the documents that show them can never come back.
     const missing = new Set(read.failed);
     const failed = read.failed;
+    const unanswered = new Set<SourceId>();
     if (read.files.length > 0) {
-      const { loaded } = await store.loadSources(read.files, lease, { sourceIds: read.ids });
+      const { loaded, skipped } = await store.loadSources(read.files, lease, {
+        sourceIds: read.ids,
+      });
       const opened = new Set(loaded.map((l) => l.source.id));
       for (const id of read.ids) if (!opened.has(id)) failed.add(id);
+      for (const { file, error } of skipped) {
+        const id = read.ids[read.files.indexOf(file)];
+        if (id !== undefined && error.code === 'password-cancelled') unanswered.add(id);
+      }
       for (const [copy, id] of read.copies) {
         if (opened.has(id)) store.shareSource(id, copy, lease);
-        else failed.add(copy);
+        else {
+          failed.add(copy);
+          if (unanswered.has(id)) unanswered.add(copy);
+        }
       }
     }
     let restored = history;
     let dropped: string[] = [];
+    let locked: string[] = [];
     let remainder: SessionManifest | undefined;
     if (failed.size > 0) {
       const result = withoutFailed(history.present.workspace, failed);
@@ -393,10 +411,16 @@ export async function restoreSession(
         return doc !== undefined && !documentSources(doc).some((s) => missing.has(s));
       });
       remainder = remainderOf(manifest, history, retry);
+      locked = retry.flatMap((id) => {
+        const doc = history.present.workspace.documents[id];
+        const waits = doc !== undefined && documentSources(doc).some((s) => unanswered.has(s));
+        return waits ? [doc.title] : [];
+      });
     }
+    const waiting = locked.length > 0 ? { locked } : {};
     const ws = restored.present.workspace;
     if (ws.documentOrder.length === 0)
-      return { ok: false, code: 'nothing-loaded', failed: [...broken, ...dropped] };
+      return { ok: false, code: 'nothing-loaded', failed: [...broken, ...dropped], ...waiting };
     // A file opened while the sources loaded wins: a restore never merges.
     if (workspaceStore.getState().workspace.documentOrder.length > 0) {
       return { ok: false, code: 'not-empty', failed: [] };
@@ -410,6 +434,7 @@ export async function restoreSession(
       failed: [...broken, ...dropped],
       withHistory: failed.size === 0 && restored.past.length > 0,
       replayFailed: [],
+      ...waiting,
     };
   });
   // The restored edits, on the sources just reopened: the runner follows the history from here.

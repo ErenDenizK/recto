@@ -243,6 +243,8 @@ export interface ZoomController {
   stop(commit?: boolean): void;
   /** Whether the layer is away from rest (a gesture or a settle). */
   readonly busy: boolean;
+  /** Where a settle is heading; undefined at rest and under a gesture. */
+  readonly heading: ZoomRest | undefined;
 }
 
 interface Pinching {
@@ -333,6 +335,9 @@ export function createZoomController(
   return {
     get busy() {
       return base !== null;
+    },
+    get heading() {
+      return settling?.rest;
     },
     ready() {
       if (base !== null) return;

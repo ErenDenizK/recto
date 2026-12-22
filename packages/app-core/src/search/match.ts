@@ -18,7 +18,7 @@
 import type { Rect } from '@pdf-editor/document-model';
 
 import { unionRect } from '../engine/clipped-repaint';
-import { type FindOptions, matchesIn } from '../text-edit/replace';
+import { type FindOptions, matchesIn } from '../text-edit/matches';
 import { assignRows } from '../viewer/text-model';
 
 /** What matching reads of an engine text run (`TextRun` of `@pdf-editor/engine` fits). */

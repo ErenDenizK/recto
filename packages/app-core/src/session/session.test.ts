@@ -973,6 +973,8 @@ describe('the session', { timeout: 40_000 }, () => {
         failed: ['locked'],
         withHistory: false,
         replayFailed: [],
+        // Not lost: its password was not given (DSN-149).
+        locked: ['locked'],
       });
       const third = await reload(second);
       const listed = await third.list();
