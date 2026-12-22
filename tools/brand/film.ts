@@ -10,7 +10,7 @@ import { rmSync, writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 
 import { type ActName, acts } from './acts.ts';
-import { ffmpeg, Hand, Recorder } from './hand.ts';
+import { ffmpeg, Hand, LOSSLESS, Recorder } from './hand.ts';
 import {
   launch,
   type Locale,
@@ -62,12 +62,13 @@ async function film(id: string, hand: Hand, act: (hand: Hand) => Promise<void>):
   await act(filmed);
   hand.at = filmed.at;
   const { list, seconds, gap } = recorder.finish();
-  const lossless = ['-c:v', 'libx264rgb', '-qp', '0', '-preset', 'veryfast'];
   ffmpeg(
-    ...['-f', 'concat', '-safe', '0', '-i', list, '-vf', 'fps=30', ...lossless],
+    ...['-f', 'concat', '-safe', '0', '-i', list, '-vf', 'fps=30', ...LOSSLESS],
     out('films', `${id}.mkv`),
   );
   writeFileSync(out('films', `${id}.mkv.txt`), String(seconds));
+  const { cuts, tools } = recorder;
+  if (cuts.length) writeFileSync(out('films', `${id}.json`), JSON.stringify({ cuts, tools }));
   if (!process.env.BRAND_KEEP) rmSync(recorder.dir, { recursive: true });
   console.log(id, `${seconds.toFixed(1)} s, ${recorder.shots.length} pictures, longest gap ${gap}`);
 }

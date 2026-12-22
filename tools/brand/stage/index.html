@@ -270,6 +270,106 @@
         object-position: 0 50%;
       }
 
+      /* The take: a film to be held. Pulled aside it runs forward and back; its line has the tools
+   in the order they are used, each with the same room, however long its part of the film is. */
+      #take {
+        --ground: #dbe9fb;
+        --ink: #0b1a2e;
+        --red: #c4281b;
+        grid-template: 1fr 84px / 15em 1fr;
+        grid-template-areas: "film film" "now line";
+        font-size: 16px;
+      }
+      [data-theme="night"] #take {
+        --ground: #0b1a2e;
+        --ink: #dbe9fb;
+        --red: #ff6f5b;
+      }
+      .held {
+        grid-area: film;
+        position: relative;
+        margin: 0;
+        overflow: hidden;
+        cursor: grab;
+        touch-action: pan-y pinch-zoom;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+      }
+      .pulled .held {
+        cursor: grabbing;
+      }
+      .held img {
+        position: absolute;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: 0 40%;
+      }
+      .held video {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .live .held video {
+        opacity: 1;
+      }
+      .now {
+        grid-area: now;
+        align-self: center;
+        padding-left: 40px;
+        font:
+          600 14px/20px "Funnel Sans",
+          sans-serif;
+      }
+      .line {
+        grid-area: line;
+        position: relative;
+        display: flex;
+        margin-right: 40px;
+        cursor: pointer;
+        touch-action: pan-y pinch-zoom;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .line:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: -4px;
+        border-radius: 6px;
+      }
+      .line svg {
+        flex: 1;
+        min-width: 0;
+        height: 22px;
+        margin-block: auto;
+        opacity: 0.42;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .line svg.on {
+        opacity: 1;
+      }
+      .line i {
+        position: absolute;
+        inset: auto 0 14px;
+        height: 3px;
+        border-radius: 2px;
+        background: var(--red);
+        width: calc(var(--at, 0) * 100%);
+      }
+      .line i::after {
+        content: "";
+        position: absolute;
+        right: -6px;
+        top: -4.5px;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: inherit;
+      }
+
       html[lang="en"] :lang(tr):not(html),
       html[lang="tr"] :lang(en):not(html) {
         display: none;
@@ -298,6 +398,22 @@
         :lang(tr) > .verso h2 {
           font-size: min(14cqi, 9svh);
         }
+        #take {
+          grid-template: 1fr min(125vw, 62svh) 84px / 1fr;
+          grid-template-areas: "now" "film" "line";
+        }
+        .now {
+          align-self: end;
+          padding: 0 20px 18px;
+          font:
+            400 min(12vw, 7svh) / 1.02 "Newsreader",
+            Georgia,
+            serif;
+          letter-spacing: -0.022em;
+        }
+        .line {
+          margin-inline: 14px;
+        }
         .foot p {
           font-size: 17px;
         }
@@ -313,7 +429,16 @@
     </style>
   </head>
   <body>
-    <main></main>
+    <main>
+      <section id="take">
+        <a class="now" href="https://erendenizk.github.io/recto/next/">Recto</a>
+        <figure class="held">
+          <img src="films/take.webp" alt="" draggable="false" />
+          <video muted playsinline loop preload="none"></video>
+        </figure>
+        <div class="line"></div>
+      </section>
+    </main>
     <script type="module">
       const ICON = {
         shapes: '<rect x="3" y="12" width="9" height="9" rx="1.5"/><circle cx="16" cy="8" r="5"/>',
@@ -322,6 +447,16 @@
           '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
         eraser:
           '<path d="M21 21H8a2 2 0 0 1-1.4-.6l-4-4a2 2 0 0 1 0-2.8l10-10a2 2 0 0 1 2.8 0l6 6a2 2 0 0 1 0 2.8L12.8 21M5.1 11.1l8.8 8.8"/>',
+        textbox: '<path d="M12 4v16M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2M9 20h6"/>',
+        find: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.9-3.9"/>',
+        highlighter:
+          '<path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>',
+        style: '<path d="M7 4h6a4 4 0 0 1 0 8H7zM7 12h7a4 4 0 0 1 0 8H7z"/>',
+        select:
+          '<path d="M7 14.9C4.6 13.9 3 12.1 3 10c0-3.3 4-6 9-6s9 2.7 9 6-4 6-9 6c-.7 0-1.3 0-2-.1"/><circle cx="8.3" cy="16" r="1.7"/><path d="M8.3 17.7c.1 1.5-.7 2.5-2.3 3.3"/>',
+        pen: '<path d="M21.2 6.8a2.8 2.8 0 0 0-4-4L3.8 16.2a2 2 0 0 0-.5.8L2 21.4a.5.5 0 0 0 .6.6L7 20.7a2 2 0 0 0 .8-.5zM15 5l4 4"/>',
+        sign: '<path d="m21 17-2.2-1.9a.5.5 0 0 0-.8.4v.5a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1c0-2.5-4-4-8.5-4a1 1 0 0 0 0 5c4.2 0 4.7-11.3 5.7-13.5a2.5 2.5 0 1 1 3.3 3.3M3 21h18"/>',
+        save: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
         pages:
           '<rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="14" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/>',
       };
@@ -401,6 +536,24 @@
           tr: ["5. sayfa|4’ten [önce]|{sonra} gelir", "Bu yanlış bizim.", "Sayfalar"],
         },
       ];
+      /* The tools of the take, by the app's own names for them. */
+      const NAMES = {
+        text: ["Edit text", "Metni düzenle"],
+        shapes: ["Shapes", "Şekil"],
+        textbox: ["Text", "Metin"],
+        find: ["Find", "Bul"],
+        highlighter: ["Highlighter", "Fosforlu kalem"],
+        pages: ["Pages", "Sayfalar"],
+        image: ["Images", "Görseller"],
+        style: ["Bold", "Kalın"],
+        eraser: ["Eraser", "Silgi"],
+        select: ["Select", "Seçim"],
+        pen: ["Pen", "Kalem"],
+        sign: ["Sign", "İmzala"],
+        save: ["Save", "Kaydet"],
+      };
+      /* By film: its length, when each tool is taken up, and what a narrow screen keeps in sight. */
+      const TAKE = /*TAKE*/ {};
       const APP = "https://erendenizk.github.io/recto/next/";
       const stroke =
         '<svg viewBox="0 0 100 20" preserveAspectRatio="none"><path d="M0 12C18 7 34 11 52 9S84 5 100 8"/></svg>';
@@ -422,6 +575,7 @@
         '<button data-night class="to-night"><span lang="en">Night</span><span lang="tr">Gece</span></button><button data-night class="to-day"><span lang="en">Day</span><span lang="tr">Gündüz</span></button></span>';
 
       const main = document.querySelector("main");
+      const take = document.getElementById("take");
       main.innerHTML =
         scenes
           .map(
@@ -441,8 +595,9 @@
     <p lang="tr">Bir de PDF düzenleyici. Tarayıcıda çalışır, dosya cihazda kalır.</p>
     <a href="${APP}"><span lang="en">Open Recto</span><span lang="tr">Recto’yu aç</span></a></div>
   </div>${film}</section>` +
-        [...scenes, 0].map((_, i) => `<i class="stop" style="top:${i * 100}svh"></i>`).join("");
-      if (CSS.supports("height: 100svh")) main.style.height = `${(scenes.length + 1) * 100}svh`;
+        [...scenes, 0, 0].map((_, i) => `<i class="stop" style="top:${i * 100}svh"></i>`).join("");
+      document.getElementById("title").before(take);
+      if (CSS.supports("height: 100svh")) main.style.height = `${(scenes.length + 2) * 100}svh`;
 
       const html = document.documentElement;
       const asked = new URLSearchParams(location.search);
@@ -461,19 +616,23 @@
         document.createElement("video").canPlayType('video/webm; codecs="vp9"') === "probably"
           ? "webm"
           : "mp4";
-      function source(id) {
+      function filmOf(id) {
         const name = `${id}-${html.lang}-${html.dataset.theme === "night" ? "night" : "light"}`;
-        const packed = document.getElementById(`film-${name}`);
+        return id !== "take" || TAKE[name] ? name : Object.keys(TAKE)[0];
+      }
+      function source(id) {
+        const name = filmOf(id);
+        const packed = document.getElementById(`film-${name}-${kind}`);
         if (!packed) return `films/${name}.${kind}`;
         if (!unpacked.has(name)) {
           const bytes = Uint8Array.from(atob(packed.textContent.trim()), (c) => c.charCodeAt(0));
-          unpacked.set(name, URL.createObjectURL(new Blob([bytes], { type: "video/webm" })));
+          unpacked.set(name, URL.createObjectURL(new Blob([bytes], { type: `video/${kind}` })));
         }
         return unpacked.get(name);
       }
-      function load(i) {
+      function load(i, asked = false) {
         const section = sections[i];
-        if (!section) return;
+        if (!section || (section === take && still.matches && !asked)) return;
         const video = section.querySelector("video");
         const src = source(section.id);
         if (video.dataset.src === src) return;
@@ -484,6 +643,10 @@
       function play(i) {
         const section = sections[i];
         const video = section.querySelector("video");
+        if (section === take) {
+          holding.show();
+          return;
+        }
         if (still.matches) {
           section.classList.add("right");
           const last = () => {
@@ -506,7 +669,7 @@
         load(i + 1);
         // The one left behind goes back to its mistake, out of sight.
         sections.forEach((section, k) => {
-          if (Math.abs(k - i) !== 1 || still.matches) return;
+          if (Math.abs(k - i) !== 1 || still.matches || section === take) return;
           const video = section.querySelector("video");
           setTimeout(() => {
             if (k === active) return;
@@ -516,6 +679,7 @@
         });
       }
       sections.forEach((section, i) => {
+        if (section === take) return;
         const video = section.querySelector("video");
         const end = scenes[i]?.end ?? 0;
         const watch = () => {
@@ -526,6 +690,168 @@
         video.addEventListener("play", watch);
         video.addEventListener("click", () => play(i));
       });
+
+      const holding = hold();
+      function hold() {
+        const index = sections.indexOf(take);
+        const film = take.querySelector(".held");
+        const video = film.querySelector("video");
+        const line = take.querySelector(".line");
+        const now = document.createElement("span");
+        now.className = "now";
+        take.querySelector(".now").replaceWith(now);
+        /** A film's width pulled is this long, s: about one correction. */
+        const SPAN = 7;
+        const NEAR = 5;
+        let tools = [];
+        let length = 1;
+        let cuts = [];
+        /** Where the film is wanted; it follows as fast as it can seek. */
+        let want = null;
+        line.role = "slider";
+        line.tabIndex = 0;
+        line.ariaValueMin = "0";
+
+        const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+        const until = (i) => tools[i + 1]?.t ?? length;
+        const toolAt = (t) => Math.max(0, tools.findLastIndex((tool) => tool.t <= t + 0.01));
+        const time = () => want ?? video.currentTime;
+
+        function paint() {
+          if (!tools.length) return;
+          const t = clamp(time(), 0, length);
+          const i = toolAt(t);
+          const share = (t - tools[i].t) / (until(i) - tools[i].t);
+          line.style.setProperty("--at", (i + clamp(share, 0, 1)) / tools.length);
+          [...line.querySelectorAll("svg")].forEach((icon, k) => icon.classList.toggle("on", k === i));
+          const name = NAMES[tools[i].id][html.lang === "tr" ? 1 : 0];
+          if (now.textContent !== name) now.textContent = name;
+          line.ariaValueNow = t.toFixed(1);
+          line.ariaValueText = name;
+          // What the picture on screen is about stays in sight where the film is cut to fit.
+          const cut = cuts.findLast((c) => c.t <= video.currentTime + 0.01) ?? cuts[0];
+          const [w, h] = [film.clientWidth, film.clientHeight];
+          const k = Math.max(w / 16, h / 10);
+          const place = (f, whole, seen) =>
+            whole - seen < 1 ? 50 : (clamp(f * whole - seen / 2, 0, whole - seen) / (whole - seen)) * 100;
+          video.style.objectPosition = `${place(cut.focus[0], 16 * k, w)}% ${place(cut.focus[1], 10 * k, h)}%`;
+        }
+        function run() {
+          paint();
+          if (!video.paused) requestAnimationFrame(run);
+        }
+        function seek(t) {
+          load(index, true);
+          want = clamp(t, 0, length - 0.04);
+          if (video.readyState > 0 && !video.seeking) video.currentTime = want;
+          paint();
+        }
+        function follow() {
+          if (want === null) return;
+          if (Math.abs(video.currentTime - want) > 0.017) video.currentTime = want;
+          else {
+            take.classList.add("live");
+            if (!pull) want = null;
+          }
+          paint();
+        }
+        video.addEventListener("loadeddata", follow);
+        video.addEventListener("seeked", follow);
+        video.addEventListener("playing", () => {
+          take.classList.add("live");
+          run();
+        });
+        const start = () => {
+          load(index, true);
+          want = null;
+          void video.play().catch(() => {});
+        };
+
+        /** The hand on the film or on its line: where it took hold, and whether it has moved. */
+        let pull = null;
+        const spot = (x) => {
+          const box = line.getBoundingClientRect();
+          const at = clamp((x - box.left) / box.width, 0, 1) * tools.length;
+          const i = Math.min(tools.length - 1, Math.floor(at));
+          return { i, t: tools[i].t + (at - i) * (until(i) - tools[i].t) };
+        };
+        for (const part of [film, line]) {
+          part.addEventListener("pointerdown", (e) => {
+            if (!e.isPrimary || e.button !== 0) return;
+            pull = { part, x: e.clientX, t: time(), ran: !video.paused, moved: false };
+            part.setPointerCapture(e.pointerId);
+            // The keys go on from where the hand was; the browser's own answer would take them away.
+            e.preventDefault();
+            line.focus({ preventScroll: true, focusVisible: false });
+            video.pause();
+          });
+          part.addEventListener("pointermove", (e) => {
+            if (pull?.part !== part) return;
+            const by = e.clientX - pull.x;
+            if (!pull.moved && Math.abs(by) < NEAR) return;
+            if (!pull.moved) take.classList.add("pulled");
+            pull.moved = true;
+            seek(part === line ? spot(e.clientX).t : pull.t + (by / film.clientWidth) * SPAN);
+          });
+          const over = (e) => {
+            if (pull?.part !== part) return;
+            const { moved, ran } = pull;
+            pull = null;
+            take.classList.remove("pulled");
+            if (e.type === "pointercancel") {
+              if (ran) start();
+              return;
+            }
+            // Pulled, it stays where it was left. Pressed, a tool shows its part, the film goes on or rests.
+            if (moved) seek(time());
+            else if (part === line) pick(spot(e.clientX).i);
+            else if (!ran) start();
+          };
+          part.addEventListener("pointerup", over);
+          part.addEventListener("pointercancel", over);
+        }
+        function pick(i) {
+          const k = clamp(i, 0, tools.length - 1);
+          if (still.matches) seek(until(k) - 0.1);
+          else {
+            seek(tools[k].t);
+            void video.play().catch(() => {});
+          }
+        }
+        line.addEventListener("keydown", (e) => {
+          if (e.metaKey || e.ctrlKey || e.altKey) return;
+          const i = toolAt(time());
+          const does = {
+            ArrowRight: () => seek(time() + (e.shiftKey ? 1 : 0.1)),
+            ArrowLeft: () => seek(time() - (e.shiftKey ? 1 : 0.1)),
+            PageDown: () => pick(i + 1),
+            PageUp: () => pick(i - 1),
+            Home: () => seek(0),
+            End: () => seek(length),
+            " ": () => (video.paused ? start() : video.pause()),
+          }[e.key];
+          if (!does) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.key !== " ") video.pause();
+          does();
+        });
+        addEventListener("resize", paint);
+
+        return {
+          show() {
+            const film = TAKE[filmOf("take")];
+            if (!film) return;
+            ({ tools, length, cuts } = film);
+            line.innerHTML = `${tools.map(({ id }) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[id]}</svg>`).join("")}<i></i>`;
+            line.ariaLabel = "Film";
+            line.ariaValueMax = length.toFixed(1);
+            if (still.matches) want = film.poster;
+            else start();
+            paint();
+          },
+        };
+      }
 
       const height = () => sections[0].offsetHeight;
       const go = (i) =>

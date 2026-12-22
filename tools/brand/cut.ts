@@ -3,11 +3,19 @@
  * inside, and the same page with its films beside it, for a server); `cut.ts readme` the README's
  * loops. Needs an ffmpeg with libvpx-vp9 and libwebp_anim.
  */
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
-import { ffmpeg } from './hand.ts';
+import { ffmpeg, LOSSLESS, type Recorder } from './hand.ts';
 import { OUT, out, ROOT } from './lib.ts';
+import { take } from './take.ts';
 
 const mb = (file: string) => `${(statSync(file).size / 1e6).toFixed(2)} MB`;
 const films = join(OUT, 'films');
@@ -25,16 +33,79 @@ const CODECS = {
   mp4: '-c:v libx264 -crf 21 -preset slow -movflags +faststart'.split(' '),
 } as const;
 
+/** A film that is pulled by hand starts at every few pictures, to be anywhere at once. */
+const HELD = {
+  webm: ['-g', '12', '-crf', '41'],
+  mp4: ['-g', '12', '-bf', '0', '-crf', '25'],
+};
+
+/** The take's picture when it stands still: the drop over Saturn's rings, s into that beat. */
+const POSTER = { beat: 'ring', at: 1.22 };
+interface Take {
+  length: number;
+  poster: number;
+  tools: { t: number; id: string }[];
+  cuts: { t: number; focus: readonly number[] }[];
+}
+
+/** Joins the beats of a take as its camera cut them, and says when what happens in it. */
+function joinTake(id: string): Take | undefined {
+  const film: Take = { length: 0, poster: 0, tools: [], cuts: [] };
+  const inputs: string[] = [];
+  const parts: string[] = [];
+  for (const { name } of take) {
+    const file = join(films, `take-${name}-${id}`);
+    if (!existsSync(`${file}.json`)) continue;
+    const beat = JSON.parse(readFileSync(`${file}.json`, 'utf8')) as Pick<
+      Recorder,
+      'cuts' | 'tools'
+    >;
+    // Whole pictures, so that the parts add up to what is said of them.
+    const at = (ms: number) => Math.round((ms / 1000) * 30) / 30;
+    const long = at(Number(readFileSync(`${file}.mkv.txt`, 'utf8')) * 1000);
+    if (name === POSTER.beat) film.poster = film.length + POSTER.at;
+    for (const { t, id } of beat.tools) film.tools.push({ t: film.length + at(t), id });
+    beat.cuts.forEach(({ t, crop: [x, y, w], focus }, i) => {
+      const from = i === 0 ? 0 : at(t);
+      const to = beat.cuts[i + 1] ? at(beat.cuts[i + 1]?.t ?? 0) : long;
+      film.cuts.push({ t: film.length + from, focus });
+      parts.push(
+        `[${inputs.length / 2}]trim=${from}:${to},setpts=PTS-STARTPTS,crop=${w * 2}:${w * 1.25}:${x * 2}:${y * 2},scale=1600:1000:flags=lanczos,setsar=1[p${parts.length}]`,
+      );
+    });
+    inputs.push('-i', `${file}.mkv`);
+    film.length += long;
+  }
+  if (!parts.length) return undefined;
+  const whole = `${parts.join(';')};${parts.map((_, i) => `[p${i}]`).join('')}concat=n=${parts.length},fps=30`;
+  ffmpeg(...inputs, '-filter_complex', whole, ...LOSSLESS, join(films, `take-${id}.mkv`));
+  return film;
+}
+
 function stage(): void {
+  const takes: Record<string, Take> = {};
+  for (const id of ['en-light', 'en-night', 'tr-light', 'tr-night']) {
+    const film = joinTake(id);
+    if (film) takes[`take-${id}`] = film;
+  }
+  const [first] = Object.keys(takes);
+  if (!first) throw new Error('no beat of the take is filmed');
+  const poster = out('out/stage/films/take.webp');
+  const still = ['-frames:v', '1', '-c:v', 'libwebp', '-quality', '84'];
+  ffmpeg('-ss', String(takes[first]?.poster), '-i', join(films, `${first}.mkv`), ...still, poster);
   const names = readdirSync(films)
-    .filter((f) => f.endsWith('.mkv'))
+    .filter((f) => /^(?!take-)[a-z]+-(en|tr)-(light|night)\.mkv$|^take-(en|tr)-\w+\.mkv$/.test(f))
     .map((f) => f.slice(0, -4));
   for (const name of names) {
     for (const [kind, codec] of Object.entries(CODECS)) {
       const file = out('out/stage/films', `${name}.${kind}`);
       const film = join(films, `${name}.mkv`);
       if (existsSync(file) && statSync(file).mtimeMs > statSync(film).mtimeMs) continue;
-      ffmpeg('-i', film, ...BT709, ...codec, file);
+      const held = name.startsWith('take-') ? HELD[kind as keyof typeof HELD] : [];
+      // Under its own name only when whole: a run that is stopped goes on where it was.
+      const half = out('out/stage', `half.${kind}`);
+      ffmpeg('-i', film, ...BT709, ...codec, ...held, half);
+      renameSync(half, file);
       console.log(name, kind, mb(file));
     }
   }
@@ -59,22 +130,29 @@ function stage(): void {
       'font-weight:300 800;unicode-range:U+011E-011F,U+0130-0131,U+015E-015F',
     ),
   ].join('\n');
-  const page = readFileSync(join(ROOT, 'tools/brand/stage/index.html'), 'utf8').replace(
-    '/*FONTS*/',
-    () => fonts,
-  );
+  const page = readFileSync(join(ROOT, 'tools/brand/stage/index.html'), 'utf8')
+    .replace('/*FONTS*/', () => fonts)
+    .replace('/*TAKE*/ {}', () =>
+      JSON.stringify(takes, (_, v: unknown) =>
+        typeof v === 'number' ? Math.round(v * 1000) / 1000 : v,
+      ),
+    );
   writeFileSync(out('out/stage/index.html'), page.replace('<!--FILMS-->', ''));
   const packed = names
+    .flatMap((name) => Object.keys(CODECS).map((kind) => `${name}.${kind}`))
     .map(
-      (n) =>
-        `<script type="text/plain" id="film-${n}">${b64(out('out/stage/films', `${n}.webm`))}</script>`,
+      (file) =>
+        `<script type="text/plain" id="film-${file.replace('.', '-')}">${b64(out('out/stage/films', file))}</script>`,
     )
     .join('\n');
   // Before the page's own script, which looks for them as it starts.
   const whole = out('out/stage.html');
   writeFileSync(
     whole,
-    page.replace('<!--FILMS-->', '').replace('<main></main>', () => `<main></main>\n${packed}`),
+    page
+      .replace('<!--FILMS-->', '')
+      .replace('films/take.webp', () => `data:image/webp;base64,${b64(poster)}`)
+      .replace('</main>', () => `</main>\n${packed}`),
   );
   console.log('stage.html', mb(whole));
 }

@@ -18,6 +18,11 @@ import {
   tool,
 } from './lib.ts';
 
+const WIDE = [0, 0, 1120] as const;
+/** Where the hand waits as the cover is opened, and again when it is closed: the take is a loop. */
+const REST = { x: 1040, y: 460 };
+const COVER = [0.42, 0] as const;
+
 export const SIZE = { width: 1120, height: 700 };
 
 export interface Beat {
@@ -74,25 +79,12 @@ async function slide(hand: Hand, from: string, to: string): Promise<void> {
 
 /** A note is taken hold of and goes, whole (each is one annotation). */
 async function off(hand: Hand, at: Place): Promise<void> {
-  await hand.click(tool(hand.page, 'select'));
+  const lasso = tool(hand.page, 'select');
+  if ((await lasso.getAttribute('aria-pressed')) !== 'true') await hand.click(lasso);
   await hand.click(await onPage(hand.page, at));
   await hand.hold(130);
   await hand.page.keyboard.press('Delete');
-  await hand.hold(260);
-}
-
-/** The same out of the picture. */
-async function clear(hand: Hand, ...at: Place[]): Promise<void> {
-  const { page } = hand;
-  await tool(page, 'select').click();
-  for (const place of at) {
-    await view(hand, place, { x: 560, y: 350 }, zoom);
-    const p = await onPage(page, place);
-    await page.mouse.click(p.x, p.y);
-    await page.locator('[data-selection-box]').waitFor();
-    await page.keyboard.press('Delete');
-    await page.locator('[data-selection-box]').waitFor({ state: 'detached' });
-  }
+  await hand.hold(240);
 }
 
 /** A letter of the note over the last globe. */
@@ -102,8 +94,24 @@ const RING = { en: [1, 522.6, 447.3], tr: [1, 531.9, 450.3] } as const;
 export async function begin(hand: Hand, locale: Locale): Promise<void> {
   await button(hand.page, MODES[locale].edit).click();
   await tool(hand.page, 'text').waitFor();
-  await tool(hand.page, 'pen').click();
+  await tool(hand.page, 'select').click();
   hand.pace = 0.55;
+}
+
+/** A reader's signature: the book's own letters, written faster, leaning and running small. */
+function signature(locale: Locale): readonly (readonly Point[])[] {
+  const { strokes, end } = write(locale === 'tr' ? 'bir okur' : 'a reader', 0, 0, {
+    size: 100,
+    nib: 1,
+    seed: locale === 'tr' ? 23 : 3,
+    rise: 0.1,
+  });
+  return strokes.map(({ points }) =>
+    points.map(([x, y]) => {
+      const far = x / end;
+      return { x: (x * (1 - 0.16 * far) - y * 0.28) / end, y: (y * (1 - 0.3 * far)) / end };
+    }),
+  );
 }
 
 export const take: readonly Beat[] = [
@@ -111,15 +119,16 @@ export const take: readonly Beat[] = [
     name: 'title',
     async before(hand) {
       await view(hand, [0, 297, 0], { x: 560, y: 56 }, 0);
-      await hand.move({ x: 860, y: 520 });
+      await hand.move(REST);
     },
     async act(hand, locale) {
       const { page } = hand;
-      await hand.hold(400);
+      await hand.cut(WIDE, COVER);
+      await hand.takes('text');
+      await hand.hold(500);
       await hand.click(tool(page, 'text'));
       await hand.hold(80);
-      const at = await onPage(page, [0, 130, 110]);
-      await hand.click(at);
+      await hand.click(await onPage(page, [0, 130, 110]));
       await page.locator('[data-edit-editor]').waitFor();
       await hand.hold(100);
       for (const count of [1, 2]) {
@@ -139,20 +148,24 @@ export const take: readonly Beat[] = [
     name: 'ring',
     async before(hand) {
       const { page } = hand;
-      // The engraver's own thin line; which shape is left for the hand.
+      // The engraver's own thin line.
       await tool(page, 'shapes').click();
       await page.locator('[data-piece="shapes"] [data-width]').first().click();
+      await shape(hand, 'ellipse').click();
       await tool(page, 'select').click();
       await view(hand, [1, 510, 478], { x: 640, y: 440 }, 3);
-      await hand.move({ x: 420, y: 560 });
+      await hand.move({ x: 200, y: 460 });
     },
     async act(hand, locale) {
       const { page } = hand;
-      await hand.hold(250);
+      await hand.cut([0, 55, 750], [0, 0.4]);
+      await hand.takes('shapes');
+      await hand.hold(200);
       await slide(hand, 'select', 'shapes');
-      await hand.hold(420);
-      await hand.click(shape(hand, 'ellipse'));
-      await hand.hold(80);
+      await hand.hold(380);
+      const from = await onPage(page, [1, 471, 467.5]);
+      await hand.cut([370, 167, 750], [0.68, 0.6]);
+      hand.at = { x: from.x - 150, y: from.y + 90 };
       await drag(
         hand,
         [
@@ -161,43 +174,36 @@ export const take: readonly Beat[] = [
         ],
         1100,
       );
-      await page.keyboard.press('Escape');
-      await hand.hold(120);
-      await off(hand, RING[locale]);
       await hand.hold(500);
-    },
-  },
-  {
-    name: 'sea',
-    async before(hand) {
-      await view(hand, [2, 40, 415], { x: 104, y: 420 }, 3);
-      await hand.move({ x: 660, y: 520 });
-    },
-    async act(hand) {
-      const { page } = hand;
-      await hand.click(tool(page, 'textbox'));
-      await hand.click(await onPage(page, [2, 214, 404]));
-      await hand.hold(120);
-      await hand.type('MARMARA');
-      await hand.hold(120);
       await page.keyboard.press('Escape');
-      await hand.hold(260);
+      await hand.cut(WIDE, [0.68, 0.6]);
+      await off(hand, RING[locale]);
+      await hand.hold(400);
     },
   },
   {
-    name: 'arrow',
-    async before(hand, locale) {
+    // One breath: the sea is named and the lower water turned without a move of the page.
+    name: 'strait',
+    async before(hand) {
       const { page } = hand;
-      await clear(hand, locale === 'tr' ? [2, 249.7, 440.2] : [2, 230.4, 440]);
       await tool(page, 'shapes').click();
       await page.locator('[data-piece="shapes"] [data-width]').nth(1).click();
       await shape(hand, 'arrow').click();
-      await tool(page, 'textbox').click();
-      await view(hand, [2, 300, 700], { x: 560, y: 350 }, 2);
-      await hand.move({ x: 240, y: 470 });
+      await tool(page, 'select').click();
+      // The sea clear of the bar above, the lower water clear of the pill below.
+      await view(hand, [2, 297, 588], { x: 560, y: 350 }, 0);
+      await hand.move({ x: 300, y: 260 });
     },
     async act(hand) {
       const { page } = hand;
+      await hand.cut([0, 60, 800], [0.6, 0]);
+      await hand.takes('textbox');
+      await hand.click(tool(page, 'textbox'));
+      await hand.click(await onPage(page, [2, 214, 404]));
+      await hand.type('MARMARA');
+      await hand.hold(60);
+      await page.keyboard.press('Escape');
+      await hand.cut([0, 200, 800], [0.72, 0.6]);
       await hand.click(tool(page, 'shapes'));
       await drag(
         hand,
@@ -205,29 +211,32 @@ export const take: readonly Beat[] = [
           [2, 200, 706],
           [2, 425, 703],
         ],
-        560,
+        420,
       );
       await page.keyboard.press('Escape');
-      await hand.hold(260);
+      await hand.hold(240);
     },
   },
   {
     name: 'find',
-    async before(hand, locale) {
-      await clear(hand, locale === 'tr' ? [2, 325.4, 755.6] : [2, 326.2, 764]);
+    async before(hand) {
+      await tool(hand.page, 'select').click();
       await view(hand, [3, 40, 803], { x: 104, y: 520 }, 2);
       await hand.move({ x: 700, y: 600 });
     },
     async act(hand) {
       const { page } = hand;
+      await hand.cut(WIDE, [0.3, 0.5]);
+      await hand.takes('find');
       await page.keyboard.press('Control+f');
       await page.locator('[data-find-field]').waitFor();
       await hand.hold(120);
       await hand.type('dord');
-      await hand.hold(450);
+      await hand.hold(400);
       const word = await page.locator('[data-find-marks="3"] [data-current]').boundingBox();
       if (!word) throw new Error('dord was not found');
       await page.keyboard.press('Escape');
+      await hand.takes('highlighter');
       await hand.click(tool(page, 'highlighter'));
       const y = word.y + word.height / 2;
       await hand.move({ x: word.x + 2, y });
@@ -239,20 +248,16 @@ export const take: readonly Beat[] = [
   },
   {
     name: 'pages',
-    async before(hand, locale) {
-      await clear(
-        hand,
-        locale === 'tr' ? [3, 227.3, 255.2] : [3, 228.1, 263.2],
-        [3, 56.2, 643],
-        locale === 'tr' ? [3, 463.2, 833.6] : [3, 463.9, 825.6],
-        [4, 575.8, 71.2],
-      );
+    async before(hand) {
       await view(hand, [3, 297, 0], { x: 560, y: 56 }, 0);
+      // The grid's pictures are made ahead while the page rests (DSN-132).
       await pause(9000);
       await hand.move({ x: 760, y: 420 });
     },
     async act(hand, locale) {
       const { page } = hand;
+      await hand.cut(WIDE, [0.5, 0.4]);
+      await hand.takes('pages');
       await hand.click(button(page, MODES[locale].pages));
       await hand.hold(620);
       const mid = async (n: number, x = 0.5): Promise<Point> => {
@@ -260,12 +265,14 @@ export const take: readonly Beat[] = [
         if (!box) throw new Error(`page ${n} is not shown`);
         return { x: box.x + box.width * x, y: box.y + box.height * 0.45 };
       };
+      await hand.cut(WIDE, [0.85, 0.2]);
       await hand.move(await mid(4));
       await hand.down();
       await hand.move(await mid(5, 0.7), 560);
       await hand.hold(100);
       await hand.up();
       await hand.hold(260);
+      await hand.cut(WIDE, [0.24, 0.8]);
       await hand.click(await mid(6));
       await hand.hold(320);
       const turn = button(page, locale === 'tr' ? 'Döndür' : 'Rotate');
@@ -273,8 +280,9 @@ export const take: readonly Beat[] = [
       await hand.hold(120);
       await hand.click();
       await hand.hold(380);
+      await hand.cut([0, 187, 820], [0.42, 0.5]);
       await hand.click(await mid(7));
-      await hand.hold(250);
+      await hand.hold(450);
       await page.keyboard.press('Delete');
       await hand.hold(900);
     },
@@ -287,10 +295,12 @@ export const take: readonly Beat[] = [
       await tool(page, 'image').click();
       await view(hand, [3, 280, 720], { x: 560, y: 500 }, 2);
       await picture(hand, 3).waitFor();
-      await hand.move({ x: 700, y: 480 });
+      await hand.move({ x: 420, y: 400 });
     },
     async act(hand, locale) {
       const { page } = hand;
+      await hand.cut([130, 200, 800], [0.2, 0.6]);
+      await hand.takes('image');
       const box = await picture(hand, 3).boundingBox();
       if (!box) throw new Error('no skull');
       const from = { x: box.x + box.width * 0.45, y: box.y + box.height * 0.5 };
@@ -299,6 +309,7 @@ export const take: readonly Beat[] = [
       await hand.hold(120);
       const a = await onPage(page, [3, 93.2, 756 - 34 * 0.8]);
       const b = await onPage(page, [3, 326, 723]);
+      await hand.cut([130, 200, 800], [0.7, 0.6]);
       await hand.move({ x: from.x + b.x - a.x, y: from.y + b.y - a.y }, 1300);
       await hand.hold(80);
       await hand.up();
@@ -312,8 +323,11 @@ export const take: readonly Beat[] = [
       const k = (b.x - a.x) / (326 - 93.2);
       await hand.move({ x: grip.x + 14 * k, y: grip.y + 15.2 * k }, 420);
       await hand.up();
-      await hand.hold(300);
+      await hand.hold(80);
       await page.keyboard.press('Escape');
+      await hand.hold(600);
+      await hand.cut(WIDE, [0.75, 0.7]);
+      await hand.takes('style');
       await hand.click(tool(page, 'text'));
       await hand.click(await onPage(page, [3, 395, 637]));
       await page.locator('[data-edit-field]').waitFor();
@@ -321,9 +335,9 @@ export const take: readonly Beat[] = [
       await hand.hold(320);
       const pill = page.locator('[data-piece="edit"]');
       await hand.click(pill.getByRole('button', { name: locale === 'tr' ? /^Kalın/ : /^Bold/ }));
-      await hand.hold(120);
+      await hand.hold(100);
       await hand.click(pill.getByRole('button', { name: locale === 'tr' ? /^Kırmızı/ : /^Red/ }));
-      await hand.hold(300);
+      await hand.hold(200);
       await page.keyboard.press('Escape');
       await hand.hold(300);
     },
@@ -332,31 +346,34 @@ export const take: readonly Beat[] = [
     name: 'island',
     async before(hand) {
       const { page } = hand;
-      await clear(hand, [3, 158.7, 776.9], [3, 404.8, 658.5]);
       await tool(page, 'eraser').click();
       await page.locator('[data-eraser-size]').last().click();
       await tool(page, 'select').click();
       await view(hand, [5, 410, 429], { x: 600, y: 330 }, 3);
-      await hand.move({ x: 700, y: 560 });
+      await hand.move({ x: 200, y: 400 });
     },
     async act(hand, locale) {
+      await hand.cut(WIDE, [0.4, 0.5]);
+      await hand.takes('eraser');
       await slide(hand, 'select', 'eraser');
       // Over the island and on over the words, each stroke gone as it is met.
       const to = locale === 'tr' ? 556 : 530;
       const rubbed: Place[] = [];
       for (let x = 292, up = 1; x <= to; x += 13, up = -up) rubbed.push([5, x, 428 + 15 * up]);
-      await drag(hand, rubbed, 1400);
-      await hand.hold(500);
+      await drag(hand, rubbed, 1300);
+      await hand.hold(400);
     },
   },
   {
     name: 'slip',
     async before(hand) {
       await view(hand, [6, 297, 440], { x: 560, y: 350 }, 1);
-      await hand.move({ x: 760, y: 420 });
+      await hand.move({ x: 240, y: 420 });
     },
     async act(hand) {
       const { page } = hand;
+      await hand.cut(WIDE, [0.25, 0.8]);
+      await hand.takes('select');
       await hand.click(tool(page, 'select'));
       const [l, r, t, d] = [86, 318, 538, 571];
       await drag(
@@ -369,70 +386,68 @@ export const take: readonly Beat[] = [
           [6, l + 4, d],
           [6, l, (t + d) / 2],
         ],
-        900,
+        620,
       );
-      await hand.hold(200);
+      await hand.hold(120);
       await drag(
         hand,
         [
           [6, 110.3, 564.9],
           [6, 52.3, 564.9],
         ],
-        500,
+        380,
       );
       await page.keyboard.press('Escape');
+      await off(hand, [6, 195.9, 597]);
+      await hand.cut(WIDE, [0.95, 0.2]);
+      await hand.takes('pen');
       await hand.click(tool(page, 'pen'));
       for (const row of [3, 4, 5, 6, 7]) {
         const y = 192 + 24.4 * row + 12.2;
-        await drag(
-          hand,
-          [
-            [6, 541, y - 1],
-            [6, 545, y + 5],
-            [6, 556, y - 9],
-          ],
-          130,
-        );
+        const tick = [
+          [6, 541, y - 1],
+          [6, 545, y + 5],
+          [6, 556, y - 9],
+        ] as const;
+        const [from, ...rest] = await Promise.all(tick.map((p) => onPage(page, p)));
+        await hand.move(from as Point, row === 3 ? undefined : 110);
+        await hand.down();
+        await hand.follow(rest, 120);
+        await hand.up();
       }
-      await hand.hold(300);
+      await hand.hold(250);
     },
   },
   {
     name: 'sign',
     async before(hand) {
-      await clear(hand, [6, 195.9, 597]);
-      await tool(hand.page, 'pen').click();
       await view(hand, [6, 200, 690], { x: 440, y: 470 }, 2);
-      await hand.move({ x: 420, y: 480 });
+      await hand.move({ x: 300, y: 480 });
     },
     async act(hand, locale) {
       const { page } = hand;
+      await hand.cut(WIDE, [0.4, 0.5]);
+      await hand.takes('sign');
       await hand.click(tool(page, 'sign'));
       const pad = await page.locator('[data-sign-pad]').boundingBox();
       if (!pad) throw new Error('no pad');
-      await hand.hold(260);
-      // Whoever holds it: "a reader", in the hand the book's notes are written in.
-      const { strokes, end } = write(locale === 'tr' ? 'bir okur' : 'a reader', 0, 0, {
-        size: 1,
-        nib: 1,
-        seed: 11,
-        rise: 0.06,
-      });
-      const k = (pad.width * 0.62) / end;
-      for (const { points } of strokes) {
-        const [from, ...rest] = points.map(([x, y]) => ({
-          x: pad.x + pad.width * 0.19 + x * k,
-          y: pad.y + pad.height * 0.64 + y * k,
+      await hand.hold(240);
+      await hand.cut([240, 150, 680], [0.45, 0.5]);
+      const k = pad.width * 0.66;
+      for (const points of signature(locale)) {
+        const [from, ...rest] = points.map(({ x, y }) => ({
+          x: pad.x + pad.width * 0.18 + x * k,
+          y: pad.y + pad.height * 0.66 + y * k,
         }));
         if (!from) continue;
-        await hand.move(from, 60);
+        await hand.move(from, 70);
         await hand.down();
-        await hand.follow(rest, 60 + points.length * 9, (t) => t);
+        await hand.follow(rest, 50 + points.length * 5, (t) => t);
         await hand.up();
       }
-      await hand.hold(160);
+      await hand.hold(140);
       await hand.click(page.locator('[data-sign-card] button').last());
-      await hand.hold(120);
+      await hand.hold(100);
       await hand.click(await onPage(page, [6, 215, 686]));
       await hand.hold(500);
     },
@@ -441,22 +456,24 @@ export const take: readonly Beat[] = [
     name: 'print',
     async before(hand) {
       await hand.page.keyboard.press('Escape');
-      await clear(hand, [6, 65, 699]);
-      await tool(hand.page, 'sign').click();
-      await hand.page.keyboard.press('Escape');
+      await tool(hand.page, 'select').click();
       await view(hand, [0, 297, 0], { x: 560, y: 56 }, 0);
-      await hand.move({ x: 900, y: 560 });
+      await hand.move(REST);
     },
     async act(hand, locale) {
       const { page } = hand;
+      await hand.cut(WIDE, [0.75, 0.3]);
+      await hand.takes('save');
       await hand.click(tool(page, 'image'));
       await hand.click(await onPage(page, [0, 490, locale === 'tr' ? 269 : 215]));
       await hand.hold(120);
       await page.keyboard.press('Delete');
-      await hand.hold(200);
+      await hand.hold(120);
       await off(hand, locale === 'tr' ? [0, 441.5, 331] : [0, 439.2, 264.1]);
       await hand.click(button(page, locale === 'tr' ? 'Kaydet' : 'Save'));
-      await hand.hold(1500);
+      await hand.cut(WIDE, COVER);
+      await hand.move(REST);
+      await hand.hold(900);
     },
   },
 ];

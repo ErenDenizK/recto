@@ -67,8 +67,19 @@ interface Shot {
   file: string;
 }
 
+/** How the camera stands from `t` ms on: what it shows (left, top, width, in window px), and the
+ * point of that, 0 to 1, which a narrow screen keeps in sight. */
+export interface Cut {
+  t: number;
+  crop: readonly [x: number, y: number, w: number];
+  focus: readonly [x: number, y: number];
+}
+
 export class Recorder {
   readonly shots: Shot[] = [];
+  readonly cuts: Cut[] = [];
+  /** When each tool is taken up, ms. */
+  readonly tools: { t: number; id: string }[] = [];
   readonly dir: string;
   private readonly size: { width: number; height: number };
   private readonly page: Page;
@@ -97,6 +108,12 @@ export class Recorder {
     const file = join(this.dir, `${String(this.shots.length).padStart(4, '0')}.png`);
     writeFileSync(file, Buffer.from(data, 'base64'));
     this.shots.push({ t, file });
+  }
+
+  /** Now, ms from the first picture. */
+  async clock(): Promise<number> {
+    const now = await this.page.evaluate(() => performance.now());
+    return this.shots[0] ? now - this.shots[0].t : 0;
   }
 
   /** The list ffmpeg's concat reader plays: each picture for as long as it stood. */
@@ -128,6 +145,15 @@ export class Hand {
   constructor(page: Page, recorder?: Recorder) {
     this.page = page;
     this.recorder = recorder;
+  }
+
+  /** The camera cuts to `crop`. */
+  async cut(crop: Cut['crop'], focus: Cut['focus']): Promise<void> {
+    if (this.recorder) this.recorder.cuts.push({ t: await this.recorder.clock(), crop, focus });
+  }
+  /** The part of the take that belongs to a tool begins. */
+  async takes(id: string): Promise<void> {
+    if (this.recorder) this.recorder.tools.push({ t: await this.recorder.clock(), id });
   }
 
   private now = () => this.page.evaluate(() => performance.now());
@@ -226,6 +252,8 @@ export class Hand {
     }
   }
 }
+
+export const LOSSLESS = ['-c:v', 'libx264rgb', '-qp', '0', '-preset', 'veryfast'];
 
 /** Runs ffmpeg, or says what it said. */
 export function ffmpeg(...args: string[]): void {
