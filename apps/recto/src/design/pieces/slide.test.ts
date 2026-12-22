@@ -94,3 +94,38 @@ test('let go, it waits at its choice until that is taken, and goes back if it ne
   expect(puck.at.x).toBeCloseTo(80, 1);
   taken.end();
 });
+
+test('landing, it lies under the controls as soon as its fill is whole, and settles there', () => {
+  row([choice, choice], [0]);
+  const el = document.body.firstElementChild as HTMLElement;
+  const node = el.querySelector('span');
+  const puck: Puck = { at: new Spring(0, SPEC), shown: true, home: 0 };
+  const grip = gripAt(el, [puck], [node], false, 20);
+  if (!grip) throw new Error('nothing to pick up');
+  const drop = new Drop(el, false, grip);
+  drop.take(grip, 20, true);
+  drop.follow(60);
+  for (let i = 0; i < 30; i++) drop.step(1 / 60, null);
+  expect(drop.drop(0)).toBe(el.querySelectorAll('button')[1]);
+  // The choice is taken.
+  puck.home = 40;
+  const over = () => el.querySelector(':scope > canvas') !== null;
+  const wide = () => {
+    drop.paint();
+    return Number(/scale\(([\d.]+)/.exec(node?.style.transform ?? '')?.[1]);
+  };
+  let t = 0;
+  while (over() && t < 5) {
+    drop.step(1 / 60, null);
+    t += 1 / 60;
+  }
+  // Its picture has gone from over the icon while the fill is still a little large...
+  expect(drop.laid).toBe(true);
+  expect(node?.hasAttribute('data-slid')).toBe(false);
+  expect(el.querySelector('[data-passed]')).toBeNull();
+  expect(wide()).toBeGreaterThan(1.05);
+  // ...and it goes on to its size.
+  while (drop.step(1 / 60, null) && t < 5) t += 1 / 60;
+  expect(t).toBeLessThan(5);
+  expect(wide()).toBeCloseTo(1, 2);
+});
