@@ -6,7 +6,7 @@
  * dialog and by dropping a file on a gap), each undone and redone; and how the grid moves as it
  * changes (DSN-125): a dragged page lifts from its place and comes down from the preview, a
  * turned page turns on the spring and back, a copy takes off from its page and goes back into it,
- * and Escape goes back to the page the grid opened on.
+ * a deleted page is turned out like a leaf before the gap closes, and back in (DSN-151), and Escape goes back to the page the grid opened on.
  *
  * The engine opens the files; nothing here waits on its pixels. Pages are told apart by their
  * cells' page ids and their shapes, not by what is drawn. A motion is read against its own
@@ -805,5 +805,127 @@ test('a copy takes off from its page and fades in; undone, it goes back into it'
   await expect(page.locator('[data-gone] > *')).toHaveCount(0);
   const leaving = await stopFrames(page);
   expect(leaving.some((f) => (f.boxes.first?.gone ?? 0) > 0)).toBe(true);
+  expect(await order(page)).toEqual(ids);
+});
+
+/** A moment of a page's leaving or coming back, on its animations' own clock. */
+interface Moment {
+  readonly t: number;
+  /** The leaf's right edge and width, the left edge of the page after it, client px. */
+  readonly edge: number;
+  readonly width: number;
+  readonly next: number;
+}
+
+/**
+ * Presses `action` and reads the leaf (a selector) and the page `after` it at every 10 ms of
+ * their motion: the animations are held and set to each time, so no frame's timing matters. Then
+ * lets them end.
+ */
+async function turnOf(
+  page: Page,
+  action: string,
+  leaf: string,
+  after: string,
+): Promise<{ moments: Moment[]; opaque: boolean; marks: number }> {
+  return button(page, action).evaluate(
+    async (el: HTMLElement, { leaf, after }) => {
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      const find = () => document.querySelector<HTMLElement>(leaf);
+      const moving = (el: Element | null) => (el === null ? [] : el.getAnimations());
+      el.click();
+      while (moving(find()).length === 0) await frame();
+      const sheet = find();
+      const next = document.querySelector<HTMLElement>(`[data-page-id="${after}"]`);
+      const page = next?.querySelector('[data-sheet]');
+      const cell = sheet?.parentElement;
+      if (!sheet || !next || !page || !cell) throw new Error('not shown');
+      const all = [...moving(sheet), ...moving(next)];
+      const moments: Moment[] = [];
+      let opaque = true;
+      for (const a of all) a.pause();
+      for (let t = 0; t <= 400; t += 10) {
+        for (const a of all) a.currentTime = t;
+        const box = sheet.getBoundingClientRect();
+        moments.push({
+          t,
+          edge: box.right,
+          width: box.width,
+          next: page.getBoundingClientRect().left,
+        });
+        opaque &&=
+          getComputedStyle(sheet).opacity === '1' && getComputedStyle(cell).opacity === '1';
+      }
+      const marks = [...cell.children].filter(
+        (el) => el !== sheet && getComputedStyle(el).opacity !== '0',
+      ).length;
+      for (const a of all) a.finish();
+      return { moments, opaque, marks };
+    },
+    { leaf, after },
+  );
+}
+
+test('a deleted page is turned out before the gap closes, and an undo turns it back in', async ({
+  page,
+}) => {
+  await start(page);
+  await toPages(page);
+  const ids = await order(page);
+  const [, second = '', third = ''] = ids;
+  await cell(page, 2).click();
+  await gridAtRest(page);
+  const place = await sheet(page, 2).boundingBox();
+  const width = place?.width ?? 0;
+
+  const out = await turnOf(page, 'Delete', '[data-gone] > * > div', third);
+  // Whole at first, on edge at the end, never faded, and its number and ring gone at once...
+  expect(out.moments[0]?.width).toBeCloseTo(width, 0);
+  expect(out.moments.at(-1)?.width).toBeLessThan(1);
+  expect(out.opaque).toBe(true);
+  expect(out.marks).toBe(0);
+  // ...and at no moment is the page after it on the leaf, though it sets off before that is gone.
+  for (const m of out.moments) expect(m.next, `at ${m.t} ms`).toBeGreaterThan(m.edge - 1);
+  expect(out.moments.some((m) => m.width > 10 && m.next < (out.moments[0]?.next ?? 0) - 10)).toBe(
+    true,
+  );
+  await expect(page.locator('[data-gone] > *')).toHaveCount(0);
+  await gridAtRest(page);
+  expect(Math.abs(((await sheet(page, 2).boundingBox())?.x ?? 0) - (place?.x ?? 0))).toBeLessThan(
+    1,
+  );
+
+  const back = await turnOf(page, 'Undo', `[data-page-id="${second}"] [data-sheet]`, third);
+  expect(back.moments[0]?.width).toBeLessThan(1);
+  expect(back.moments.at(-1)?.width).toBeCloseTo(width, 0);
+  expect(back.opaque).toBe(true);
+  for (const m of back.moments) expect(m.next, `at ${m.t} ms`).toBeGreaterThan(m.edge - 1);
+  await gridAtRest(page);
+  expect(await order(page)).toEqual(ids);
+  await expect(cell(page, 2).locator('span')).toHaveCSS('opacity', '1');
+});
+
+test('under reduced motion a deleted page is simply gone, and back at once', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await start(page);
+  await toPages(page);
+  const ids = await order(page);
+  await cell(page, 2).click();
+  /** What moved or was left over the grid just after `action`. */
+  const after = (action: string) =>
+    button(page, action).evaluate(async (el: HTMLElement) => {
+      const count = () => document.querySelector('[role="option"]')?.getAttribute('aria-setsize');
+      const before = count();
+      el.click();
+      while (count() === before) await new Promise((resolve) => requestAnimationFrame(resolve));
+      const cells = [...document.querySelectorAll('[role="option"]')];
+      return (
+        document.querySelectorAll('[data-gone] > *').length +
+        cells.flatMap((c) => c.getAnimations({ subtree: true })).length
+      );
+    });
+  expect(await after('Delete')).toBe(0);
+  expect(await order(page)).toEqual(ids.filter((_, i) => i !== 1));
+  expect(await after('Undo')).toBe(0);
   expect(await order(page)).toEqual(ids);
 });
