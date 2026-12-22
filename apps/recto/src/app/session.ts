@@ -9,6 +9,8 @@
  *   document is how it is discarded, and the more menu's "Forget everything" discards it all.
  *   Every document that was open is, and the screen is the one that was left: one of them, or
  *   the opening screen (DSN-137).
+ *   On the phone only the one in view opens; the others wait with their changes until they are
+ *   shown (`wake`, DSN-150).
  *   Only one session comes back by itself. Another one stays kept; while it holds changes that
  *   are in no file it is work that waits (`waitingWork`): it is offered at every start and stands
  *   among the files as not saved, until the person brings it back beside what is open
@@ -27,8 +29,9 @@ import {
   type Session,
   openSession,
   type SessionRestoreOutcome,
+  wakeDocument,
 } from '@pdf-editor/app-core/session';
-import { workspaceStore } from '@pdf-editor/app-core/workspace';
+import { type DocumentId, workspaceStore } from '@pdf-editor/app-core/workspace';
 
 import { getLocale, m } from '../i18n';
 
@@ -53,9 +56,12 @@ export function appSession(): Promise<Session> {
   return opened;
 }
 
-/** The launch's restore, run once per page load whoever asks (React's strict mode asks twice). */
-export function launch(): Promise<LaunchNotice | undefined> {
-  launched ??= appSession().then(restoreKept);
+/**
+ * The launch's restore, run once per page load whoever asks (React's strict mode asks twice).
+ * `quiet`: only the document that was in view opens, and nothing asks for a password (DSN-150).
+ */
+export function launch(quiet = false): Promise<LaunchNotice | undefined> {
+  launched ??= appSession().then((session) => restoreKept(session, quiet));
   return launched;
 }
 
@@ -160,14 +166,31 @@ function namesOf(work: readonly WaitingFile[]): string {
   );
 }
 
+/**
+ * Opens a document of this session a quiet start left unopened, its changes with it, before it is
+ * shown (DSN-150). Answers whether to show it, and what the person must know: a password not given
+ * is no loss, and changes that could not be shown again are still kept.
+ */
+export async function wake(
+  id: DocumentId,
+): Promise<{ readonly show: boolean; readonly said?: LaunchNotice }> {
+  const woken = await wakeDocument(id);
+  if (woken.ok) return { show: true };
+  const name = workspaceStore.getState().workspace.documents[id]?.title ?? '';
+  if (woken.code === 'not-replayed') return { show: true, said: { kind: 'session-replay', name } };
+  if (woken.error.code === 'password-cancelled') return { show: false };
+  return { show: false, said: { kind: 'session-failed', name, lost: [name] } };
+}
+
 /** Restores the first kept session into an empty workspace; says what the person must know. */
 export async function restoreKept(
   session: Pick<Session, 'list' | 'restore'>,
+  quiet = false,
 ): Promise<LaunchNotice | undefined> {
   const kept = await session.list();
   const first = kept.sessions[0];
   if (first !== undefined && workspaceStore.getState().workspace.documentOrder.length === 0) {
-    const outcome = await session.restore(first.tabId);
+    const outcome = await session.restore(first.tabId, { quiet });
     // Each document's undo steps are its own again (DSN-137).
     const { focusDocument, workspace } = workspaceStore.getState();
     focusDocument(workspace.activeDocument ?? null);

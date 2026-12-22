@@ -47,6 +47,7 @@ import {
   launch,
   throwAway,
   type WaitingFile,
+  wake,
   waitingWork,
 } from '../app/session';
 import { Sky } from '../design/ground';
@@ -130,6 +131,8 @@ export function Pocket() {
   /** Changed work kept here that is not open: said at each start, and on its sheet (DSN-150). */
   const [kept, setKept] = useState<readonly WaitingFile[]>([]);
   const [keptClosed, setKeptClosed] = useState(false);
+  /** The home page was there, and its sheets said it: over a document it is said at a start only. */
+  const [homeSeen, setHomeSeen] = useState(false);
   /** Whether a sheet of it was out of view as the home page came (undefined: not looked at yet). */
   const [keptAway, setKeptAway] = useState<boolean | undefined>(undefined);
   /** What the person is asked about before it is thrown away. */
@@ -151,6 +154,7 @@ export function Pocket() {
   const doc =
     launching || ws.activeDocument === undefined ? undefined : ws.documents[ws.activeDocument];
   const reading = doc !== undefined && !leaving;
+  if (!launching && !reading && !homeSeen) setHomeSeen(true);
   const files = homeFiles(ws, recents, marks, kept);
   const changed = doc !== undefined && !isInFile(ws, doc.id, marks);
   const share = useShare(reading ? doc.id : undefined, changed);
@@ -321,12 +325,16 @@ export function Pocket() {
       void reopen(file, signal);
       return true;
     }
-    // One not shown for a while waits without the engine's copy of it (DSN-137).
+    // One not shown since the start, or for a while, waits without the engine's copy of it
+    // (DSN-150, DSN-137).
     const engine = getEngineService();
-    void Promise.all(documentSources(shown).map((source) => engine.ensureOpen(source))).then(() => {
+    void wake(id).then(async ({ show, said }) => {
+      if (show) await Promise.all(documentSources(shown).map((one) => engine.ensureOpen(one)));
       if (signal.aborted) return;
-      workspaceStore.getState().focusDocument(id);
-      setOpened(id);
+      if (show) workspaceStore.getState().focusDocument(id);
+      setNotice(said);
+      if (show) setOpened(id);
+      else setPending(undefined);
     });
     return true;
   };
@@ -429,7 +437,7 @@ export function Pocket() {
     !launching &&
     !fullShown &&
     pending === undefined &&
-    (reading || keptAway === true);
+    (reading ? !homeSeen : keptAway === true);
   const open = (
     [
       reading && 'document',
@@ -766,7 +774,7 @@ function useLaunch(
     const unwatch = watchSavedMarks();
     let live = true;
     let stopFull: (() => void) | undefined;
-    const waiting = launch().then(async (said) => ({
+    const waiting = launch(true).then(async (said) => ({
       said,
       work: await waitingWork(await appSession()),
     }));

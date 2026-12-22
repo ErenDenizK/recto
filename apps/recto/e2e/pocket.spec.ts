@@ -15,6 +15,7 @@ import { sampleIsIssueSeven } from './issue-seven';
 import {
   addBox,
   bar,
+  boxTexts,
   broken,
   button,
   finger,
@@ -23,6 +24,7 @@ import {
   form,
   goSmall,
   keptAt,
+  keptChanges,
   keptCount,
   keyboard,
   noPicker,
@@ -677,7 +679,7 @@ test('a locked file whose password is not given at the start waits on the home p
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-test('changed work whose password was not given is offered until it is opened', async ({
+test('a start asks for no password: changed work behind one waits on its sheet', async ({
   page,
 }) => {
   page.on('dialog', (dialog) => void dialog.accept());
@@ -685,48 +687,91 @@ test('changed work whose password was not given is offered until it is opened', 
   await addBox(page, 'kept');
   await goSmall(page);
   const password = page.getByLabel('Password', { exact: true });
-  await password.waitFor();
-  await button(page, 'Cancel').tap();
-  // Its sheet says it, in view: the bar has nothing to add (DSN-150).
-  await expect(page.locator('[data-sheet]')).toContainText('Not saved');
-  await still(page);
-  await expect(form(page, 'home')).toBeVisible();
-  await openFixture(page, 'simple-text.pdf');
-  await form(page, 'reading').waitFor();
-  const before = await keptAt(page);
-  await reader(page).evaluate((el) => el.scrollBy(0, 1200));
-  await expect.poll(() => keptAt(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(before);
-  await expect.poll(() => keptCount(page), { timeout: 10_000 }).toBe(2);
-  // Another document has the newest session now. The changed one is still offered.
-  await page.reload();
-  await form(page, 'waiting').waitFor();
-  await expect(password).toHaveCount(0);
-  await still(page);
-  expect(await broken(page)).toEqual([]);
-  await expect(bar(page)).toContainText('encrypted-aes-256');
-  // Asked before it goes for good; a press beside the question, or closing it all, deletes nothing.
-  await button(page, 'Discard').tap();
-  await form(page, 'discard').waitFor();
-  await still(page);
-  expect(await broken(page)).toEqual([]);
-  await page.touchscreen.tap(200, 120);
-  await form(page, 'waiting').waitFor();
-  await button(page, 'Close').tap();
-  await form(page, 'reading').waitFor();
-  await page.reload();
-  await form(page, 'waiting').waitFor();
-  await still(page);
-  await button(page, 'Open').tap();
+  const sheet = page.locator('[data-sheet]').filter({ hasText: 'encrypted-aes-256' });
+  for (let start = 0; start < 2; start++) {
+    await form(page, 'home').waitFor();
+    await expect(sheet).toContainText('Not saved');
+    await expect(password).toHaveCount(0);
+    // Asked as it is pressed; not given, it goes on waiting, also over the next start.
+    await sheet.tap();
+    await password.waitFor();
+    await button(page, 'Cancel').tap();
+    await form(page, 'home').waitFor();
+    await expect(sheet).toContainText('Not saved');
+    await expect.poll(() => keptChanges(page), { timeout: 10_000 }).toBe(1);
+    await page.reload();
+  }
+  await sheet.tap();
   await password.fill('user');
   await passwordForm(page).getByRole('button', { name: 'Open' }).tap();
-  await expect(page.locator('header')).toContainText('encrypted-aes-256');
-  await expect(page.locator('header')).toContainText('Not saved');
   await form(page, 'reading').waitFor();
-  // Both are there, in one session from here on.
+  await expect(page.locator('header')).toContainText('Not saved');
+});
+
+test('a start loads only the document read last; another opens with its changes', async ({
+  page,
+}) => {
+  page.on('dialog', (dialog) => void dialog.accept());
+  await openLarge(page, 'simple-text.pdf');
+  await addBox(page, 'first');
+  await openLarge(page, 'markdown-source.pdf');
+  await addBox(page, 'second');
+  await goSmall(page, 2);
+  await expect(page.locator('header')).toContainText('markdown-source');
+  await form(page, 'reading').waitFor();
   await page.goBack();
   await form(page, 'home').waitFor();
-  await expect(page.locator('[data-sheet]')).toHaveCount(2);
-  await expect.poll(() => keptCount(page), { timeout: 10_000 }).toBe(1);
+  const sheet = page.locator('[data-sheet]').filter({ hasText: 'simple-text' });
+  await expect(sheet).toContainText('Not saved');
+  await sheet.tap();
+  await expect(page.locator('header')).toContainText('simple-text');
+  await form(page, 'reading').waitFor();
+  await expect.poll(() => keptChanges(page), { timeout: 10_000 }).toBe(2);
+  // What was kept is what is there: read in the large shell.
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await page.reload();
+  expect(await boxTexts(page)).toEqual(['first']);
+});
+
+test('work left in another tab is offered at a start until it is opened', async ({ page }) => {
+  await openLarge(page, 'simple-text.pdf');
+  await addBox(page, 'left behind');
+  await expect.poll(() => keptChanges(page), { timeout: 10_000 }).toBe(1);
+  const other = await page.context().newPage();
+  await openLarge(other, 'markdown-source.pdf');
+  await addBox(other, 'read last');
+  await expect.poll(() => keptChanges(other), { timeout: 10_000 }).toBe(2);
+  const phone = await page.context().newPage();
+  await page.close();
+  await other.close();
+  await phone.setViewportSize(PHONE);
+  await phone.goto('./');
+  await form(phone, 'waiting').waitFor();
+  await still(phone);
+  expect(await broken(phone)).toEqual([]);
+  await expect(bar(phone)).toContainText('simple-text is not saved yet.');
+  // Asked before it goes for good; a press beside the question, and closing the tray, delete
+  // nothing.
+  await button(phone, 'Discard').tap();
+  await form(phone, 'discard').waitFor();
+  await still(phone);
+  expect(await broken(phone)).toEqual([]);
+  await phone.touchscreen.tap(200, 120);
+  await form(phone, 'waiting').waitFor();
+  await button(phone, 'Close').tap();
+  await form(phone, 'reading').waitFor();
+  expect(await keptChanges(phone)).toBe(2);
+  await phone.reload();
+  await form(phone, 'waiting').waitFor();
+  await still(phone);
+  await button(phone, 'Open').tap();
+  await expect(phone.locator('header')).toContainText('simple-text');
+  await form(phone, 'reading').waitFor();
+  // Both are there, in one session from here on; its sheet says the rest.
+  await phone.goBack();
+  await form(phone, 'home').waitFor();
+  await expect(phone.locator('[data-sheet]')).toHaveCount(2);
+  await expect.poll(() => keptCount(phone), { timeout: 10_000 }).toBe(1);
 });
 
 test('an opening given up as its document comes leaves what was there', async ({ page }) => {

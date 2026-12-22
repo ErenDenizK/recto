@@ -46,11 +46,10 @@ async function home(page: Page): Promise<void> {
   await sheet(page, 'simple-text').waitFor();
 }
 
-test('said over a document at every start; only an answered question deletes it', async ({
+test('said over a document at every start; it goes by itself, and nothing with it', async ({
   page,
 }) => {
   const next = await leave(page, ['simple-text.pdf', 'markdown-source.pdf']);
-  // It goes by itself, and nothing with it.
   await expect(line(next)).toContainText('simple-text is not saved yet.');
   await next.mouse.move(20, 400);
   await expect(line(next)).toHaveCount(0, { timeout: 15_000 });
@@ -60,9 +59,13 @@ test('said over a document at every start; only an answered question deletes it'
   await line(next).getByRole('button', { name: 'Close' }).click();
   await expect(line(next)).toHaveCount(0);
   expect(await keptChanges(next)).toBe(2);
-
-  // The question is answered by "Cancel" whichever way it is left, and first by Enter.
   await start(next);
+  await expect(line(next)).toBeVisible();
+});
+
+test('only an answered question deletes it', async ({ page }) => {
+  const next = await leave(page, ['simple-text.pdf', 'markdown-source.pdf']);
+  // The question is answered by "Cancel" whichever way it is left, and first by Enter.
   const discard = line(next).getByRole('button', { name: 'Discard' });
   const cancels = [
     () => next.keyboard.press('Enter'),

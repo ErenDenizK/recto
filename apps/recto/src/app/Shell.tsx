@@ -286,6 +286,8 @@ export function Shell() {
     else setPhase('leaving');
   }
   if (shown !== 'opening' && waitingAway) setWaitingAway(false);
+  // Over a document it is said at a start only: the opening screen's sheets have said it since.
+  if (shown === 'opening' && waitingClosed === undefined) setWaitingClosed('frame');
   // The screen that left is gone: the document is laid down (its last change done, so the change
   // is not taken back as the history moves under it), and closed if it closes; the next screen
   // comes in.
