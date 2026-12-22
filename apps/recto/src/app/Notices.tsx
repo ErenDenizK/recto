@@ -31,6 +31,7 @@ import {
   IconInfo,
   IconLock,
   snap,
+  textWidth,
   useStage,
 } from '../design';
 import { fromOmega } from '../glass';
@@ -38,8 +39,9 @@ import { m } from '../i18n';
 import type { OpenFailure } from '../reader/open';
 import { leaveCopy } from './leave';
 import { type Offer, offers } from './offer';
-import type { LaunchNotice } from './session';
+import { type LaunchNotice, type WaitingFile, waitingText } from './session';
 import styles from './shell.module.css';
+import { cutName } from './words';
 
 /** A failure, or what the launch brought back, the frame says in one line. */
 export type Notice =
@@ -132,6 +134,8 @@ const ARRIVES = fromOmega({ omega: 16, zeta: 0.6 });
 const RETURNS = fromOmega({ omega: 24, zeta: 1 });
 /** As wide as an offer gets. */
 export const OFFER_W = 560;
+/** The line that waits, with two answers: a file's name and the sentence are one row of it. */
+const WAITING_W = 600;
 /** As wide as a question. */
 const QUESTION_W = 400;
 const OUT_MS = 150;
@@ -210,6 +214,107 @@ export function OfferLine({ offer, raised }: { readonly offer: Offer; readonly r
   );
 }
 
+/** Over a document the work that waits is said for this long: reading goes on under it. */
+const PASSING_MS = 10_000;
+
+/**
+ * Work kept here that is in no file and not open (DSN-150), said at each start for all of it at
+ * once, in the offer's paper and place. On the opening screen it stays until it is answered or
+ * closed; over a document (`passing`) it goes by itself, its clock still under the pointer, with
+ * the focus in it and while the tab is hidden, and the opening screen still has it.
+ */
+export function WaitingLine({
+  work,
+  passing,
+  raised,
+  onOpen,
+  onDiscard,
+  onClose,
+}: {
+  readonly work: readonly WaitingFile[];
+  readonly passing: boolean;
+  readonly raised: boolean;
+  readonly onOpen: () => void;
+  readonly onDiscard: () => void;
+  readonly onClose: () => void;
+}) {
+  const { sys: s } = useStage();
+  // One row: a long name is cut, never the sentence.
+  const answers = textWidth(m.waiting_discard()) + textWidth(m.waiting_open()) + 4 * 16 + 12;
+  const room = Math.min(WAITING_W, s.W - 2 * EDGE) - 20 - answers - 3 * GAP_OUT - s.C;
+  const text = waitingText(work, (name, words) =>
+    cutName(name, room - textWidth(words), textWidth),
+  );
+  const line = useRef<HTMLDivElement>(null);
+  const [holds, setHolds] = useState({ pointer: false, focus: false, hidden: document.hidden });
+  const hold = (why: Partial<typeof holds>) => setHolds((was) => ({ ...was, ...why }));
+  const held = holds.pointer || holds.focus || holds.hidden;
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
+  useEffect(() => {
+    const seen = () => setHolds((was) => ({ ...was, hidden: document.hidden }));
+    document.addEventListener('visibilitychange', seen);
+    return () => document.removeEventListener('visibilitychange', seen);
+  }, []);
+  useEffect(() => {
+    if (!passing || held) return;
+    const timer = window.setTimeout(() => close.current(), PASSING_MS);
+    return () => window.clearTimeout(timer);
+  }, [passing, held]);
+  useLayoutEffect(() => {
+    const el = line.current;
+    if (!el) return;
+    let swiped = false;
+    if (!reducedMotion()) {
+      animateStyle(el, 'transform', [0, 0, 0.8], [0, 0, 1], { spring: ARRIVES });
+    }
+    const stop = pushDown(el, () => {
+      swiped = true;
+      close.current();
+    });
+    return () => {
+      stop();
+      if (!swiped) leaveCopy(el, OUT_MS);
+    };
+  }, []);
+  return (
+    <div
+      ref={line}
+      className={`${styles.line} ${styles.offer} ${styles.waiting}`}
+      data-waiting=""
+      style={{
+        bottom: raised ? EDGE + s.T + GAP_OUT : EDGE,
+        maxWidth: WAITING_W,
+        minHeight: s.T,
+      }}
+      onPointerEnter={() => hold({ pointer: true })}
+      onPointerLeave={() => hold({ pointer: false })}
+      onFocus={() => hold({ focus: true })}
+      onBlur={() => hold({ focus: false })}
+    >
+      <p className={styles.lineText} role="status">
+        {text}
+      </p>
+      <button type="button" className={styles.lineAction} onClick={onDiscard}>
+        {m.waiting_discard()}
+      </button>
+      <button type="button" className={styles.lineAction} data-main="" onClick={onOpen}>
+        {m.waiting_open()}
+      </button>
+      <button
+        type="button"
+        className={styles.dismiss}
+        aria-label={m.notice_close()}
+        onClick={onClose}
+      >
+        <IconClose />
+      </button>
+    </div>
+  );
+}
+
 /**
  * Lets a finger push `el` down: it follows the finger, and gives a little when pulled up. Let go
  * past half its height, or in a flick, it goes on down past the edge and `away` is called;
@@ -281,6 +386,8 @@ interface CardProps {
   readonly onSubmit: () => void;
   /** The quiet way out, which Escape takes. */
   readonly onEscape: () => void;
+  /** A press beside the card, where it is an answer. */
+  readonly onOutside?: (() => void) | undefined;
   /** The field or the answer that has the focus first, by its `data-first`. */
   readonly children: ReactNode;
 }
@@ -290,7 +397,7 @@ interface CardProps {
  * makes it inert), and the card comes on its spring; both go at once when it is answered. The
  * focus goes back to what asked. Paper, not glass: it is read.
  */
-function Card({ name, title, icon, text, onSubmit, onEscape, children }: CardProps) {
+function Card({ name, title, icon, text, onSubmit, onEscape, onOutside, children }: CardProps) {
   const card = useRef<HTMLFormElement>(null);
   const dim = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -331,7 +438,7 @@ function Card({ name, title, icon, text, onSubmit, onEscape, children }: CardPro
   }, []);
   return (
     <>
-      <div ref={dim} className={styles.dim} data-dim="" />
+      <div ref={dim} className={styles.dim} data-dim="" aria-hidden="true" onClick={onOutside} />
       <form
         ref={card}
         className={styles.form}
@@ -445,7 +552,10 @@ interface QuestionCardProps {
   /** Quiet answers, in order; Escape takes the first. */
   readonly answers: readonly [Answer, ...Answer[]];
   readonly primary: Answer;
-  /** The quiet first answer takes focus (a question whose primary cannot be undone). */
+  /**
+   * Its primary cannot be undone: the quiet first answer takes focus, and a press beside the card
+   * is that answer too (DSN-150).
+   */
   readonly careful?: boolean;
 }
 
@@ -456,7 +566,12 @@ interface QuestionCardProps {
  */
 export function QuestionCard({ answers, primary, careful = false, ...asked }: QuestionCardProps) {
   return (
-    <Card {...asked} onSubmit={primary.run} onEscape={answers[0].run}>
+    <Card
+      {...asked}
+      onSubmit={primary.run}
+      onEscape={answers[0].run}
+      onOutside={careful ? answers[0].run : undefined}
+    >
       <div className={styles.answers}>
         {answers.map((answer, i) => (
           <button

@@ -193,6 +193,15 @@
   display: flex;
   gap: 8px;
 }
+/* What is said, and beside its first line the way to be rid of it for now. */
+.closable {
+  display: flex;
+  align-items: flex-start;
+}
+.closable > .said {
+  flex: 1;
+  min-width: 0;
+}
 
 /* A field in the bar: 17 px, so Safari does not zoom the page into it. */
 .field {

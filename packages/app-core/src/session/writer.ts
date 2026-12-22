@@ -84,7 +84,7 @@ export interface WriterStatus {
 }
 
 /** A manifest as the store keeps it. */
-function record(manifest: SessionManifest) {
+export function record(manifest: SessionManifest) {
   return {
     tabId: manifest.tabId,
     text: JSON.stringify(manifest),

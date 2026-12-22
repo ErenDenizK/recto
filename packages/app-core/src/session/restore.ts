@@ -65,12 +65,51 @@ export interface KeptSession {
   readonly savedAt: number;
   /** This tab's session before a reload. */
   readonly previous: boolean;
-  readonly documents: readonly {
-    readonly id: DocumentId;
-    readonly title: string;
-    readonly pages: number;
-    readonly changed: boolean;
-  }[];
+  readonly documents: readonly KeptDocument[];
+}
+
+/** A document of a kept session. */
+export interface KeptDocument {
+  readonly id: DocumentId;
+  readonly title: string;
+  readonly pages: number;
+  readonly changed: boolean;
+  /** The file it was opened from, by the name and size Recents knows it by; none for a part. */
+  readonly file?: { readonly name: string; readonly size: number } | undefined;
+  /** It is asked for its password when it comes back. */
+  readonly locked: boolean;
+}
+
+/**
+ * The documents of `history` that show a locked source. The history is only checked as it is
+ * restored: one that is not sound says nothing here, and never keeps the others from the list.
+ */
+function lockedIn(history: SerializedHistoryV1): ReadonlySet<DocumentId> {
+  try {
+    const locked = new Set(history.sources.filter((s) => s.flags.encrypted).map((s) => s.id));
+    const shows = (page: number) => {
+      const ref = history.pages[page]?.ref;
+      return ref?.kind === 'source' && locked.has(ref.source);
+    };
+    return new Set(
+      presentOf(history).documents.flatMap((index) => {
+        const doc = history.documents[index];
+        return doc?.pages.some(shows) === true ? [doc.id] : [];
+      }),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+/** What the list says of the documents of `manifest`. */
+function keptDocuments({ documents, sources, history }: SessionManifest): KeptDocument[] {
+  const locked = lockedIn(history);
+  return documents.map(({ id, title, pages, changed, origin }) => {
+    const facts = sources.find((s) => s.id === origin);
+    const file = facts && { name: facts.name, size: facts.size };
+    return { id, title, pages, changed, file, locked: locked.has(id) };
+  });
 }
 
 export interface SessionList {
@@ -128,12 +167,7 @@ export async function listSessions(
       tabId: m.tabId,
       savedAt: m.savedAt,
       previous: m.tabId === previous,
-      documents: m.documents.map(({ id, title, pages, changed }) => ({
-        id,
-        title,
-        pages,
-        changed,
-      })),
+      documents: keptDocuments(m),
     })),
     damaged,
     newer,
@@ -267,6 +301,25 @@ function remainderOf(
     documents: manifest.documents.filter((d) => keep.has(d.id)),
     sources: manifest.sources.filter((s) => ws.sources[s.id] !== undefined),
   };
+}
+
+/**
+ * `manifest` once the person has thrown away the documents `gone`: the others as they are, without
+ * the undo steps, which could bring those back. Undefined when no other has changes: what is in a
+ * file is not kept for its own sake. Throws when the session cannot be read.
+ */
+export function withoutDocuments(
+  manifest: SessionManifest,
+  gone: readonly DocumentId[],
+): SessionManifest | undefined {
+  const rest = manifest.documents.filter(({ id }) => !gone.includes(id));
+  if (!rest.some(({ changed }) => changed)) return undefined;
+  const { history } = readHistory(manifest.history);
+  return remainderOf(
+    manifest,
+    history,
+    rest.flatMap(({ id }) => (history.present.workspace.documents[id] ? [id] : [])),
+  );
 }
 
 /** The present of `history` with only the documents at `indices` of its table, and their parts. */

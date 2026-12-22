@@ -10,8 +10,9 @@
  *   Every document that was open is, and the screen is the one that was left: one of them, or
  *   the opening screen (DSN-137).
  *   Only one session comes back by itself. Another one stays kept; while it holds changes that
- *   are in no file it is work that waits (`waitingWork`), which a shell can offer at every start
- *   and bring back beside what is open (`bringBack`, DSN-149).
+ *   are in no file it is work that waits (`waitingWork`): it is offered at every start and stands
+ *   among the files as not saved, until the person brings it back beside what is open
+ *   (`bringBack`) or throws it away (`throwAway`, DSN-150).
  * - **Said in one line** (the notice line): a document whose changes the engine could not show
  *   again (`replayFailed`: kept, not lost), documents that could not be brought back (`failed`:
  *   their bytes are gone, or their password was not given again), work kept by a newer build
@@ -22,12 +23,14 @@
  *   pressure); otherwise leaving loses nothing, so nothing asks.
  */
 import {
+  type KeptDocument,
   type Session,
   openSession,
   type SessionRestoreOutcome,
 } from '@pdf-editor/app-core/session';
-import { isInFile } from '@pdf-editor/app-core/save';
 import { workspaceStore } from '@pdf-editor/app-core/workspace';
+
+import { getLocale, m } from '../i18n';
 
 /** What the launch has to say, if anything. */
 export type LaunchNotice =
@@ -68,47 +71,93 @@ function noticeOf(outcome: SessionRestoreOutcome): LaunchNotice | undefined {
   return { kind: 'session-failed', name: outcome.failed.join(', '), lost };
 }
 
-/** Kept work that did not come back and has changes no file holds. */
-export interface WaitingWork {
-  readonly tabIds: readonly string[];
-  /** Its changed documents. */
-  readonly names: readonly string[];
+/** A document kept on this device, with changes no file holds, that is not open here. */
+export interface WaitingFile extends KeptDocument {
+  readonly tabId: string;
 }
 
-/** The work that waits, of every kept session; undefined when there is none. */
-export async function waitingWork(
-  session: Pick<Session, 'list'>,
-): Promise<WaitingWork | undefined> {
+/**
+ * The work that waits, of every kept session, the newest first (DSN-150). A document leaves it by
+ * coming back or by being thrown away, never by itself.
+ */
+export async function waitingWork(session: Pick<Session, 'list'>): Promise<WaitingFile[]> {
   const { sessions } = await session.list();
-  const waiting = sessions.filter(({ documents }) => documents.some(({ changed }) => changed));
-  if (waiting.length === 0) return undefined;
-  return {
-    tabIds: waiting.map(({ tabId }) => tabId),
-    names: waiting.flatMap(({ documents }) =>
-      documents.flatMap(({ changed, title }) => (changed ? [title] : [])),
-    ),
-  };
+  return sessions.flatMap(({ tabId, documents }) =>
+    documents.filter(({ changed }) => changed).map((doc) => ({ ...doc, tabId })),
+  );
 }
 
-/** Brings `work` back beside what is open, a changed document of it in view. */
+/**
+ * Brings the sessions of `work` back beside what is open, the first of `work` that came in view.
+ */
 export async function bringBack(
   session: Pick<Session, 'restore'>,
-  work: WaitingWork,
-  signal: AbortSignal,
+  work: readonly WaitingFile[],
+  signal?: AbortSignal,
 ): Promise<LaunchNotice | undefined> {
   let said: LaunchNotice | undefined;
-  for (const id of work.tabIds) {
-    if (signal.aborted) break;
-    const outcome = await session.restore(id, { join: true, signal });
-    const notice = noticeOf(outcome);
+  const { focusDocument } = workspaceStore.getState();
+  const before = workspaceStore.getState().workspace.activeDocument;
+  for (const tabId of new Set(work.map((file) => file.tabId))) {
+    if (signal?.aborted === true) break;
+    const notice = noticeOf(
+      await session.restore(tabId, { join: true, ...(signal ? { signal } : {}) }),
+    );
     // A password not given is no loss: it goes on waiting.
     if (notice?.kind !== 'session-failed' || notice.lost.length > 0) said ??= notice;
-    if (!outcome.ok || signal.aborted) continue;
-    const { focusDocument, workspace } = workspaceStore.getState();
-    const changed = outcome.restored.find((doc) => !isInFile(workspace, doc));
-    if (changed !== undefined) focusDocument(changed);
   }
+  if (signal?.aborted === true) return said;
+  const { documents, activeDocument } = workspaceStore.getState().workspace;
+  const first = work.find(({ id }) => documents[id] !== undefined)?.id ?? before;
+  if (activeDocument !== first) focusDocument(first ?? null);
   return said;
+}
+
+/** Throws `work` away for good, and nothing else that has changes. */
+export async function throwAway(
+  session: Pick<Session, 'discard'>,
+  work: readonly WaitingFile[],
+): Promise<void> {
+  for (const tabId of new Set(work.map((file) => file.tabId))) {
+    await session.discard(
+      tabId,
+      work.filter((file) => file.tabId === tabId).map(({ id }) => id),
+    );
+  }
+}
+
+/**
+ * What is said of the work that waits: one file by its name, more by their number. `fit` cuts a
+ * name to the room beside the other `words`.
+ */
+export function waitingText(
+  work: readonly WaitingFile[],
+  fit: (name: string, words: string) => string = (name) => name,
+): string {
+  const [only, ...others] = work;
+  if (only === undefined || others.length > 0) return m.waiting_many({ count: work.length });
+  return m.waiting_named({ name: fit(only.title, m.waiting_named({ name: '' })) });
+}
+
+/**
+ * What goes with `work`, every file by name: the changes of what is in a file, and all of what is
+ * in none (pages taken out of another document).
+ */
+export function discardText(work: readonly WaitingFile[]): string {
+  const filed = work.filter(({ file }) => file !== undefined);
+  const loose = work.filter(({ file }) => file === undefined);
+  return [
+    ...(filed.length > 0 ? [m.waiting_discard_changes({ name: namesOf(filed) })] : []),
+    ...(loose.length > 0 ? [m.waiting_discard_whole({ name: namesOf(loose) })] : []),
+    m.waiting_discard_final(),
+  ].join(' ');
+}
+
+/** The files of `work` as a person lists them. */
+function namesOf(work: readonly WaitingFile[]): string {
+  return new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(
+    work.map(({ title }) => title),
+  );
 }
 
 /** Restores the first kept session into an empty workspace; says what the person must know. */

@@ -106,7 +106,15 @@ import { PrintLine } from '../print/PrintLine';
 import { Reader, readerCanvases } from '../reader';
 import { type OpenFailure, openFiles, openTheSample } from '../reader/open';
 import { useStore } from '../reader/use-store';
-import { type Notice, NoticeLine, OFFER_W, OfferLine, PasswordCard, QuestionCard } from './Notices';
+import {
+  type Notice,
+  NoticeLine,
+  OFFER_W,
+  OfferLine,
+  PasswordCard,
+  QuestionCard,
+  WaitingLine,
+} from './Notices';
 import { offers } from './offer';
 import { takeCover } from './cover';
 import { type HomeFile, homeFiles, isSample } from './home-files';
@@ -114,7 +122,15 @@ import { noticeTop, Opening, type Pending } from './Opening';
 import { usePlace } from './place';
 import { type FrameMode, ReadingFrame } from './ReadingFrame';
 import { useSize, useTheme, useWindowSize } from './screen';
-import { appSession, launch } from './session';
+import {
+  appSession,
+  bringBack,
+  launch,
+  discardText,
+  throwAway,
+  type WaitingFile,
+  waitingWork,
+} from './session';
 import styles from './shell.module.css';
 
 // Lengths that come from text are measured in the loaded faces, so the shell waits for them.
@@ -147,11 +163,16 @@ const flightLayer = () => document.querySelector<HTMLElement>('[data-flight]');
 
 /**
  * A question in a card: replace the file Save writes over, close a document whose changes are in
- * no file, or forget everything.
+ * no file, throw away work that waits (DSN-150), or forget everything.
  */
 type Question =
   | { readonly kind: 'replace'; readonly name: string; readonly answer: (yes: boolean) => void }
   | { readonly kind: 'close'; readonly name: string; readonly answer: (yes: boolean) => void }
+  | {
+      readonly kind: 'discard';
+      readonly work: readonly WaitingFile[];
+      readonly answer: (yes: boolean) => void;
+    }
   | { readonly kind: 'forget' };
 
 /** What the stage shows: the opening screen or the reading frame. */
@@ -201,10 +222,18 @@ export function Shell() {
   // What is being taken off the opening screen is out of sight while the way back is offered.
   const removed = useStore(removedStore, (state) => state);
   const offer = useSyncExternalStore(offers.subscribe, offers.get);
+  // Changed work kept here that is not open: said at each start, and on its sheet until the person
+  // brings it back or throws it away (DSN-150).
+  const [waiting, setWaiting] = useState<readonly WaitingFile[]>([]);
+  // Where it was closed: over a document it goes by itself, and the opening screen still says it.
+  const [waitingClosed, setWaitingClosed] = useState<ScreenKind | undefined>(undefined);
+  // On the opening screen: whether a sheet of it is out of view, where alone a line says it.
+  const [waitingAway, setWaitingAway] = useState(false);
   const files = homeFiles(
     { ...ws, documentOrder: ws.documentOrder.filter((id) => id !== removed.document) },
     recents.filter(({ id }) => id !== removed.entry),
     marks,
+    waiting,
   );
   // The control whose file is being opened, and the files as they were listed when it was
   // pressed: the list holds still under the pressed sheet until the screen has gone (DSN-126).
@@ -235,6 +264,8 @@ export function Shell() {
   // The pages on screen board as reading and the pages mode give way to each other.
   const changeMode = (next: FrameMode) => {
     if ((next === 'pages') !== (mode === 'pages')) board(mode === 'pages' ? 'pages' : 'read');
+    // Work begun is no time to be asked about other work: the opening screen still says it.
+    if (next !== 'read') setWaitingClosed((was) => was ?? 'frame');
     setMode(next);
   };
   // A restored document shows once its edits are replayed: never first as it was opened.
@@ -254,6 +285,7 @@ export function Shell() {
     if (shown === null) setShown(target);
     else setPhase('leaving');
   }
+  if (shown !== 'opening' && waitingAway) setWaitingAway(false);
   // The screen that left is gone: the document is laid down (its last change done, so the change
   // is not taken back as the history moves under it), and closed if it closes; the next screen
   // comes in.
@@ -352,9 +384,44 @@ export function Shell() {
       await removeRecent(entry.id);
     }
   };
+  // Work that waits comes back beside what is open, or goes for good (DSN-150).
+  const lookAgain = async () => setWaiting(await waitingWork(await appSession()));
+  const openWaiting = async (work: readonly WaitingFile[], control: Pending) => {
+    if (pending !== undefined || leaving !== undefined || !(await settled())) return;
+    if (doc !== undefined) void takeCover(doc.id);
+    setNotice(undefined);
+    press(control);
+    const said = await bringBack(await appSession(), work);
+    await lookAgain();
+    setNotice(said);
+    // It ends when its document comes in; a password not given leaves the screen as it was.
+    const { activeDocument } = workspaceStore.getState().workspace;
+    if (activeDocument === undefined || activeDocument === doc?.id) setPending(undefined);
+  };
+  const discardWaiting = (work: readonly WaitingFile[]) =>
+    new Promise<void>((resolve) => {
+      setQuestion({
+        kind: 'discard',
+        work,
+        answer: (yes) => {
+          setQuestion(undefined);
+          if (!yes) resolve();
+          else {
+            void appSession()
+              .then((session) => throwAway(session, work))
+              .then(lookAgain)
+              .finally(resolve);
+          }
+        },
+      });
+    });
   // A sheet of the opening screen: an open document as it was left, or the file opened again.
   const openFile = (file: HomeFile) => {
     if (pending !== undefined || leaving !== undefined) return;
+    if (file.waiting !== undefined) {
+      void openWaiting([file.waiting], { file: file.id });
+      return;
+    }
     setNotice(undefined);
     press({ file: file.id });
     const id = file.open;
@@ -427,6 +494,7 @@ export function Shell() {
   // Either can be put back as it was for a moment (DSN-146).
   const remove = async (file: HomeFile) => {
     const { open, name } = file;
+    if (file.waiting !== undefined) return discardWaiting([file.waiting]);
     if (open !== undefined && !(await mayClose(open))) return;
     setNotice(undefined);
     // Before the next one begins: an offer that ends clears what it held.
@@ -548,7 +616,12 @@ export function Shell() {
       await finishRemovals().catch(() => undefined);
       if (!live) return;
       setLaunching(false);
-      if (said !== undefined) setNotice(said);
+      // A password not given is no loss: the file is among the others, and changes of it wait.
+      if (said !== undefined && !(said.kind === 'session-failed' && said.lost.length === 0)) {
+        setNotice(said);
+      }
+      const work = await waitingWork(await appSession());
+      if (live) setWaiting(work);
     });
     void appSession().then((session) => {
       if (!live) return;
@@ -700,6 +773,16 @@ export function Shell() {
         primary={{ label: m.home_close_confirm(), run: () => question.answer(true) }}
         careful
       />
+    ) : question?.kind === 'discard' ? (
+      <QuestionCard
+        name="discard"
+        icon={<IconFile />}
+        title={m.waiting_discard_title()}
+        text={discardText(question.work)}
+        answers={[{ label: m.waiting_discard_cancel(), run: () => question.answer(false) }]}
+        primary={{ label: m.waiting_discard_confirm(), run: () => question.answer(true) }}
+        careful
+      />
     ) : question?.kind === 'forget' ? (
       <QuestionCard
         name="forget"
@@ -711,6 +794,17 @@ export function Shell() {
         careful
       />
     ) : null;
+
+  // Quiet, and out of the way of all that is going on: only while a screen stands still, over a
+  // document only while it is read, on the opening screen only while its sheet is out of view.
+  const waitingShown =
+    waiting.length > 0 &&
+    shown !== null &&
+    phase === undefined &&
+    pending === undefined &&
+    (shown === 'opening'
+      ? waitingAway && waitingClosed !== 'opening'
+      : waitingClosed === undefined && mode === 'read');
 
   const screen =
     shown === 'opening' ? (
@@ -729,6 +823,7 @@ export function Shell() {
         onSample={sample}
         onFile={openFile}
         onRemove={remove}
+        onAway={setWaitingAway}
         onBack={back}
       />
     ) : shown === 'frame' && doc !== undefined ? (
@@ -793,7 +888,21 @@ export function Shell() {
         ) : (
           (asking ??
           line ??
-          (offered ? <OfferLine offer={offer} raised={s.W < OFFER_ROOM} /> : <PrintLine />))
+          (offered ? (
+            <OfferLine offer={offer} raised={s.W < OFFER_ROOM} />
+          ) : waitingShown ? (
+            <WaitingLine
+              key={shown}
+              work={waiting}
+              passing={shown === 'frame'}
+              raised={s.W < OFFER_ROOM}
+              onOpen={() => void openWaiting(waiting, 'open')}
+              onDiscard={() => void discardWaiting(waiting)}
+              onClose={() => setWaitingClosed(shown)}
+            />
+          ) : (
+            <PrintLine />
+          )))
         )}
         <div className={styles.drop} data-dropping={dragging || undefined} aria-hidden="true">
           <span>{m.drop_release()}</span>

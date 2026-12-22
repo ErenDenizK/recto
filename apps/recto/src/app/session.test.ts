@@ -5,7 +5,15 @@ import type { SessionList, SessionRestoreOutcome } from '@pdf-editor/app-core/se
 import type { DocumentId } from '@pdf-editor/app-core/workspace';
 import { expect, test } from 'vitest';
 
-import { bringBack, restoreKept, waitingWork } from './session';
+import {
+  bringBack,
+  discardText,
+  restoreKept,
+  throwAway,
+  type WaitingFile,
+  waitingText,
+  waitingWork,
+} from './session';
 
 const kept = (tabId: string) => ({ tabId, savedAt: 1, previous: false, documents: [] });
 
@@ -55,28 +63,64 @@ test('one that waits for its password is no loss, also beside a lost one of its 
   });
 });
 
+const doc = (title: string, changed: boolean) => ({
+  id: title as DocumentId,
+  title,
+  pages: 1,
+  changed,
+  locked: false,
+});
+
 test('every kept session with changes waits, however many, and is asked for itself', async () => {
-  const doc = (title: string, changed: boolean) => ({
-    id: title as DocumentId,
-    title,
-    pages: 1,
-    changed,
-  });
   const { session, restored } = fake({
     sessions: [
       { ...kept('a'), documents: [doc('Read', false)] },
-      { ...kept('b'), documents: [doc('Report', true), doc('Plain', false)] },
+      { ...kept('b'), documents: [doc('Report', true), doc('Plain', false), doc('More', true)] },
       { ...kept('c'), documents: [doc('Notes', true)] },
     ],
     damaged: [],
     newer: [],
   });
   const work = await waitingWork(session);
-  expect(work).toEqual({ tabIds: ['b', 'c'], names: ['Report', 'Notes'] });
-  if (work === undefined) return;
-  await bringBack(session, work, new AbortController().signal);
+  expect(work.map(({ tabId, title }) => [tabId, title])).toEqual([
+    ['b', 'Report'],
+    ['b', 'More'],
+    ['c', 'Notes'],
+  ]);
+  await bringBack(session, work);
+  // A session once, whatever waits in it.
   expect(restored).toEqual(['b', 'c']);
-  expect(await waitingWork(fake({ sessions: [], damaged: [], newer: [] }).session)).toBeUndefined();
+  expect(await waitingWork(fake({ sessions: [], damaged: [], newer: [] }).session)).toEqual([]);
+
+  const gone: unknown[] = [];
+  await throwAway(
+    { discard: (...what) => Promise.resolve(gone.push(what) > 0) },
+    work.filter(({ title }) => title !== 'More'),
+  );
+  expect(gone).toEqual([
+    ['b', ['Report']],
+    ['c', ['Notes']],
+  ]);
+});
+
+test('names the one file, and counts more', () => {
+  const work = ['Report', 'Notes', 'Plan'].map((title) => ({ ...doc(title, true), tabId: 'a' }));
+  expect(waitingText(work.slice(0, 1))).toBe('Report is not saved yet.');
+  expect(waitingText(work.slice(0, 1), (name) => name.slice(0, 3))).toBe('Rep is not saved yet.');
+  expect(waitingText(work)).toMatch(/^3 /);
+});
+
+test('says of every file by name what goes: its changes, or all of what is in no file', () => {
+  const [report, notes, part] = ['Report', 'Notes', 'Part'].map((title) => ({
+    ...doc(title, true),
+    file: title === 'Part' ? undefined : { name: `${title}.pdf`, size: 1 },
+    tabId: 'a',
+  })) as [WaitingFile, WaitingFile, WaitingFile];
+  expect(discardText([report])).toBe('The changes in Report are deleted. This cannot be undone.');
+  expect(discardText([report, notes, part])).toBe(
+    'The changes in Report and Notes are deleted. ' +
+      'Never saved to a file, and deleted entirely: Part. This cannot be undone.',
+  );
 });
 
 test('work from a newer build is said, unreadable work offered to discard', async () => {

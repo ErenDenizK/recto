@@ -41,7 +41,14 @@ import { flushSync } from 'react-dom';
 import { takeCover } from '../app/cover';
 import { type HomeFile, homeFiles, isSample } from '../app/home-files';
 import { useTheme, useWindowSize } from '../app/screen';
-import { appSession, bringBack, launch, type WaitingWork, waitingWork } from '../app/session';
+import {
+  appSession,
+  bringBack,
+  launch,
+  throwAway,
+  type WaitingFile,
+  waitingWork,
+} from '../app/session';
 import { Sky } from '../design/ground';
 import { IconMore, IconSearch } from '../design/icons';
 import { LOOKS, SKY } from '../design/sky/looks';
@@ -55,6 +62,7 @@ import bar from './bar/bar.module.css';
 import { Action, Control, PageNumber } from './bar/controls';
 import {
   againForm,
+  discardForm,
   forgetForm,
   Menu,
   type Notice,
@@ -119,8 +127,13 @@ export function Pocket() {
   // Until the launch has looked for kept work and the recent files are read, only the sky shows.
   const [launching, setLaunching] = useState(true);
   const [notice, setNotice] = useState<Notice | undefined>(undefined);
-  /** Changed work that waits for its password, until it is opened or closed (DSN-149). */
-  const [kept, setKept] = useState<WaitingWork | undefined>(undefined);
+  /** Changed work kept here that is not open: said at each start, and on its sheet (DSN-150). */
+  const [kept, setKept] = useState<readonly WaitingFile[]>([]);
+  const [keptClosed, setKeptClosed] = useState(false);
+  /** Whether a sheet of it was out of view as the home page came (undefined: not looked at yet). */
+  const [keptAway, setKeptAway] = useState<boolean | undefined>(undefined);
+  /** What the person is asked about before it is thrown away. */
+  const [discarding, setDiscarding] = useState<readonly WaitingFile[] | undefined>(undefined);
   /** The device is full, and where that was closed last. */
   const [full, setFull] = useState(false);
   const [fullClosed, setFullClosed] = useState<string | undefined>(undefined);
@@ -138,7 +151,7 @@ export function Pocket() {
   const doc =
     launching || ws.activeDocument === undefined ? undefined : ws.documents[ws.activeDocument];
   const reading = doc !== undefined && !leaving;
-  const files = homeFiles(ws, recents, marks);
+  const files = homeFiles(ws, recents, marks, kept);
   const changed = doc !== undefined && !isInFile(ws, doc.id, marks);
   const share = useShare(reading ? doc.id : undefined, changed);
   // The list holds still under the pressed sheet until the document is there.
@@ -153,6 +166,7 @@ export function Pocket() {
   if (shownDoc !== doc?.id) {
     setShownDoc(doc?.id);
     setArrived(undefined);
+    setKeptAway(undefined);
     setPanel(undefined);
     setFolded(false);
     setAim(undefined);
@@ -245,13 +259,19 @@ export function Pocket() {
     const signal = press(control);
     settle(signal, await openFiles(chosen, signal, replaces));
   };
-  const openKept = async (work: WaitingWork) => {
-    const signal = press('open');
-    setKept(undefined);
+  const openKept = async (work: readonly WaitingFile[], control: Pending) => {
+    const signal = press(control);
     const session = await appSession();
     const said = await bringBack(session, work, signal);
     setKept(await waitingWork(session));
     settle(signal, said);
+  };
+  const discardKept = async (work: readonly WaitingFile[]) => {
+    setDiscarding(undefined);
+    const session = await appSession();
+    await throwAway(session, work);
+    setKeptAway(undefined);
+    setKept(await waitingWork(session));
   };
   // While a file is being chosen the engine starts, so its first page does not wait for that; it
   // never starts before (its worker is large, `engine/boot.ts`).
@@ -290,6 +310,10 @@ export function Pocket() {
   /** Answers whether it is being opened: not while another is, or one is being left. */
   const openFile = (file: HomeFile): boolean => {
     if (pending !== undefined || leaving) return false;
+    if (file.waiting !== undefined) {
+      void openKept([file.waiting], { file: file.id });
+      return true;
+    }
     const signal = press({ file: file.id });
     const id = file.open;
     const shown = id === undefined ? undefined : ws.documents[id];
@@ -399,7 +423,13 @@ export function Pocket() {
     !launching &&
     pending === undefined &&
     (atStake ? fullClosed !== place : fullClosed === undefined);
-  const keptShown = kept !== undefined && !launching && !fullShown && pending === undefined;
+  const keptShown =
+    kept.length > 0 &&
+    !keptClosed &&
+    !launching &&
+    !fullShown &&
+    pending === undefined &&
+    (reading || keptAway === true);
   const open = (
     [
       reading && 'document',
@@ -407,6 +437,7 @@ export function Pocket() {
       panel === 'forget' && 'forget',
       again !== undefined && 'again',
       keptShown && 'kept',
+      discarding !== undefined && 'discard',
       fullShown && 'full',
       sharing !== undefined && share.now?.kind !== 'saved' && 'share',
       notice !== undefined && 'notice',
@@ -419,7 +450,8 @@ export function Pocket() {
     else if (name === 'panel') setPanel(undefined);
     else if (name === 'forget') setPanel('more');
     else if (name === 'again') setAgain(undefined);
-    else if (name === 'kept') setKept(undefined);
+    else if (name === 'kept') setKeptClosed(true);
+    else if (name === 'discard') setDiscarding(undefined);
     else if (name === 'full') setFullClosed(place);
     else if (name === 'notice') setNotice(undefined);
     else if (name === 'opening') giveUp();
@@ -521,12 +553,19 @@ export function Pocket() {
       const said: Notice = { kind: 'session-full', changed: atStake };
       return noticeForm(said, remedy(said), () => setFullClosed(place));
     }
-    if (keptShown) {
-      return waitingForm(
-        kept.names,
-        () => void openKept(kept),
-        () => setKept(undefined),
+    if (discarding !== undefined) {
+      return discardForm(
+        discarding,
+        () => void discardKept(discarding),
+        () => setDiscarding(undefined),
       );
+    }
+    if (keptShown) {
+      return waitingForm(kept, {
+        open: () => void openKept(kept, 'open'),
+        discard: () => setDiscarding(kept),
+        close: () => setKeptClosed(true),
+      });
     }
     if (panel === 'forget') return forgetForm(forget, () => setPanel('more'));
     if (panel === 'more') {
@@ -668,6 +707,8 @@ export function Pocket() {
           inert={doc !== undefined || covered}
           onFile={openFile}
           onSample={sample}
+          // Only as it comes: a tray that rose while the page scrolls would stop it.
+          onAway={(away) => setKeptAway((was) => was ?? away)}
         />
       )}
       {doc === undefined ? null : (
@@ -693,7 +734,9 @@ export function Pocket() {
           />
         </div>
       )}
-      {panel === 'more' ? (
+      {discarding !== undefined ? (
+        <div className={styles.away} aria-hidden="true" onClick={() => setDiscarding(undefined)} />
+      ) : panel === 'more' ? (
         <div className={styles.away} aria-hidden="true" onClick={() => setPanel(undefined)} />
       ) : null}
       {over === undefined ? null : (
@@ -714,7 +757,7 @@ export function Pocket() {
 function useLaunch(
   setLaunching: (launching: boolean) => void,
   setNotice: (notice: Notice) => void,
-  setKept: (work: WaitingWork | undefined) => void,
+  setKept: (work: readonly WaitingFile[]) => void,
   setFull: (full: boolean) => void,
 ): void {
   useEffect(() => {

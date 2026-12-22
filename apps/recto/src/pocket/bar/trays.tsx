@@ -6,7 +6,8 @@ import { engineArrived } from '@pdf-editor/app-core/engine';
 import { answerPassword, type PasswordRequest } from '@pdf-editor/app-core/workspace';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
-import type { LaunchNotice } from '../../app/session';
+import { discardText, type LaunchNotice, type WaitingFile, waitingText } from '../../app/session';
+import { cutName } from '../../app/words';
 import { buildLine } from '../../build';
 import { IconClose, IconFile } from '../../design/icons';
 import { getLocale, m } from '../../i18n';
@@ -83,28 +84,56 @@ export const noticeForm = (
   ),
 });
 
-/** Work kept here that did not come back (its password was not given) and is in no file. */
+/** Changed work kept here that is not open, said for all of it at once (DSN-150). */
 export const waitingForm = (
-  names: readonly string[],
-  onOpen: () => void,
-  onClose: () => void,
+  work: readonly WaitingFile[],
+  answer: { readonly open: () => void; readonly discard: () => void; readonly close: () => void },
 ): Form => {
-  const text = m.pocket_waiting({ name: names.join(', ') });
+  // A name takes two rows of the tray at most.
+  const text = waitingText(work, (name) => cutName(name, 48, (part) => part.length));
   return {
     name: 'waiting',
     label: text,
     tray: true,
     wide: true,
     content: (
-      <Said text={text} alert>
-        <Action quiet onClick={onClose}>
-          {m.notice_close()}
-        </Action>
-        <Action onClick={onOpen}>{m.reader_password_open()}</Action>
-      </Said>
+      <>
+        <div className={styles.closable}>
+          <Said text={text} alert />
+          <Control label={m.notice_close()} onClick={answer.close}>
+            <IconClose />
+          </Control>
+        </div>
+        <div className={styles.answers}>
+          <Action quiet onClick={answer.discard}>
+            {m.waiting_discard()}
+          </Action>
+          <Action onClick={answer.open}>{m.waiting_open()}</Action>
+        </div>
+      </>
     ),
   };
 };
+
+/** Asked once, with the files named, before the changes go for good. */
+export const discardForm = (
+  work: readonly WaitingFile[],
+  onDiscard: () => void,
+  onClose: () => void,
+): Form => ({
+  name: 'discard',
+  label: m.waiting_discard_title(),
+  tray: true,
+  wide: true,
+  content: (
+    <Said title={m.waiting_discard_title()} text={discardText(work)}>
+      <Action quiet onClick={onClose}>
+        {m.waiting_discard_cancel()}
+      </Action>
+      <Action onClick={onDiscard}>{m.waiting_discard_confirm()}</Action>
+    </Said>
+  ),
+});
 
 export const againForm = (name: string, onChoose: () => void, onClose: () => void): Form => ({
   name: 'again',

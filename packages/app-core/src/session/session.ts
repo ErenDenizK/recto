@@ -38,6 +38,7 @@ import {
   type RestoreOutcome,
   restoreSession,
   type SessionList,
+  withoutDocuments,
 } from './restore';
 import type { SessionManifest } from './format';
 import { buildSessionManifest, buildSessionView, type SnapshotState } from './snapshot';
@@ -49,7 +50,7 @@ import {
   type StorageUsage,
 } from './storage';
 import { claimTabLock, claimThisTab, liveTabIds, type ReleaseLock } from './tabs';
-import { SnapshotWriter } from './writer';
+import { record, SnapshotWriter } from './writer';
 
 export interface SessionStatus {
   /** `on` once the store opened; `off` where the browser refused it (`reason`). */
@@ -85,8 +86,12 @@ export interface Session {
    * manifest goes once this tab's holds it. With `join`, beside documents that are open.
    */
   restore(tabId: string, options?: RestoreOptions): Promise<SessionRestoreOutcome>;
-  /** Deletes one kept session and the bytes only it needed. False when another tab holds it. */
-  discard(tabId: string): Promise<boolean>;
+  /**
+   * Deletes one kept session and the bytes only it needed, or only `documents` of it: then what
+   * else in it has changes stays kept, with what is beside it (DSN-150). False when another tab
+   * holds it, or it could not be done.
+   */
+  discard(tabId: string, documents?: readonly DocumentId[]): Promise<boolean>;
   /** Deletes every kept session of every tab. False when the store could not be cleared. */
   forgetEverything(): Promise<boolean>;
   /** What is stored now, in bytes. */
@@ -271,6 +276,14 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
     return task(release);
   };
 
+  /** What is left of the kept session `id` without `gone`; throws when it cannot be read. */
+  const restOf = async (id: string, gone: readonly DocumentId[]) => {
+    const { manifests } = await readKeptManifests(storage, new Set(), previous);
+    const manifest = manifests.find((m) => m.tabId === id);
+    if (manifest === undefined) throw new Error(`The kept session ${id} could not be read`);
+    return withoutDocuments(manifest, gone);
+  };
+
   return {
     tabId,
     status,
@@ -316,11 +329,14 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
       return result === 'taken' ? { ok: false, code: 'taken', failed: [] } : result;
     },
 
-    discard: async (id) => {
+    discard: async (id, documents) => {
       if (id === tabId) return false;
       const result = await withClaim(id, (release) =>
         active
-          .enqueue(() => storage.commit({ remove: [id] }))
+          .enqueue(async () => {
+            const rest = documents && (await restOf(id, documents));
+            await storage.commit(rest === undefined ? { remove: [id] } : { put: [record(rest)] });
+          })
           .then(
             () => true,
             (error: unknown) => {

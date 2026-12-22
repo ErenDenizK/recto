@@ -10,6 +10,7 @@ export {
   type SourceFacts,
 } from './format';
 export {
+  type KeptDocument,
   type KeptSession,
   type RestoreFailureCode,
   type RestoreOptions,

@@ -63,6 +63,7 @@ import {
 import findStyles from '../find/find.module.css';
 import { getLocale, m } from '../i18n';
 import type { HomeFile } from './home-files';
+import { useWaitingAway } from './in-view';
 import styles from './shell.module.css';
 import { FOOT, sheetShape, shelf } from './shelf';
 import { wordmarkCap } from './wordmark';
@@ -96,6 +97,8 @@ interface OpeningProps {
   readonly onFile: (file: HomeFile) => void;
   /** Closes an open document; takes a file that is not open off the list. */
   readonly onRemove: (file: HomeFile) => Promise<void>;
+  /** Whether work that waits is out of view (DSN-150). */
+  readonly onAway: (away: boolean) => void;
   /** Escape, with nothing here to let go of: back to the document shown last. */
   readonly onBack: () => void;
   /** The more menu's rows without a document. */
@@ -314,7 +317,7 @@ function FileSheet({ file, cover, onRemove, ...sheet }: FileSheetProps) {
         className={styles.corner}
         tabIndex={-1}
         aria-label={
-          file.open === undefined
+          file.open === undefined && file.waiting === undefined
             ? m.home_remove({ name: file.name })
             : m.home_close({ name: file.name })
         }
@@ -355,6 +358,7 @@ export function Opening({
   onSample,
   onFile,
   onRemove,
+  onAway,
   onBack,
   menuRows,
 }: OpeningProps) {
@@ -372,6 +376,9 @@ export function Opening({
   const many = files.length >= MANY;
   const finding = many || asked || typed !== '';
   const left = files.filter((file) => matchesName(file.name, typed));
+
+  // Those a search leaves out are not looked for.
+  useWaitingAway(body, left, 'data-entry', typed !== '', onAway);
 
   const shelved = homeShelf(s, left, covers, files.length);
   const { rect: card, scrolls, columns } = shelved;
@@ -470,7 +477,7 @@ export function Opening({
   };
   const metaOf = (file: HomeFile): string => {
     const state =
-      file.open === undefined
+      file.open === undefined && file.waiting === undefined
         ? undefined
         : file.changed
           ? m.home_state_changed()
@@ -593,7 +600,7 @@ export function Opening({
                         name={file.name}
                         meta={metaOf(file)}
                         open={
-                          file.open === undefined ? undefined : file.changed ? 'changed' : 'saved'
+                          file.changed ? 'changed' : file.open === undefined ? undefined : 'saved'
                         }
                         busy={typeof pending === 'object' && pending.file === file.id}
                         onPress={() => onFile(file)}

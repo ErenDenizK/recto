@@ -891,6 +891,42 @@ describe('the session', { timeout: 40_000 }, () => {
     expect((await second.list()).sessions).toEqual([]);
   });
 
+  it('throws away one document of a kept session and keeps the changes of the others', async () => {
+    const first = await load();
+    const [a, b] = (await openFixtures()) as [DocumentId, DocumentId];
+    rotate(a, 1);
+    model().focusDocument(b);
+    rotate(b, 1);
+    const second = await reload(first);
+    const { sessions: listed } = await second.list();
+    expect(listed[0]?.documents).toMatchObject([
+      { id: b, changed: true, locked: false, file: { name: 'outline.pdf' } },
+      { id: a, changed: true, locked: false, file: { name: 'simple-text.pdf' } },
+    ]);
+    expect(await second.discard(first.tabId, [a])).toBe(true);
+    const rest = (await second.list()).sessions;
+    expect(rest.map((s) => s.documents.map((d) => [d.id, d.changed]))).toEqual([[[b, true]]]);
+    // The bytes of the other went with it, and what is left comes back whole.
+    expect(await rawCounts()).toEqual({ manifests: 1, sources: 1 });
+    expect(await second.restore(first.tabId)).toMatchObject({
+      ok: true,
+      restored: [b],
+      failed: [],
+    });
+    expect(model().workspace.documents[b]?.pages[0]?.rotation).toBe(90);
+    expect(isInFile(model().workspace, b)).toBe(false);
+  });
+
+  it('keeps nothing of a session once none of its changes are wanted', async () => {
+    const first = await load();
+    const [a] = (await openFixtures()) as [DocumentId];
+    rotate(a, 1);
+    const second = await reload(first);
+    expect(await second.discard(first.tabId, [a])).toBe(true);
+    expect(await second.list()).toEqual({ sessions: [], damaged: [], newer: [] });
+    expect(await rawCounts()).toEqual({ manifests: 0, sources: 0 });
+  });
+
   it('lists a damaged session so it can be discarded, and restores none of it', async () => {
     const first = await load();
     await openFixtures();
@@ -1139,7 +1175,7 @@ describe('the session', { timeout: 40_000 }, () => {
     // Its manifest says the file now holds it.
     await second.flush();
     const third = await reload(second);
-    expect((await third.list()).sessions[0]?.documents).toEqual([
+    expect((await third.list()).sessions[0]?.documents).toMatchObject([
       { id: doc, title: 'simple-text', pages, changed: false },
     ]);
     expect(await third.restore(second.tabId)).toMatchObject({ ok: true });

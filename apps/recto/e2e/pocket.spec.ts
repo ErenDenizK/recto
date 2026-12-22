@@ -687,13 +687,10 @@ test('changed work whose password was not given is offered until it is opened', 
   const password = page.getByLabel('Password', { exact: true });
   await password.waitFor();
   await button(page, 'Cancel').tap();
-  // Said at once, and closed for now.
-  await form(page, 'waiting').waitFor();
+  // Its sheet says it, in view: the bar has nothing to add (DSN-150).
+  await expect(page.locator('[data-sheet]')).toContainText('Not saved');
   await still(page);
-  expect(await broken(page)).toEqual([]);
-  await expect(bar(page)).toContainText('encrypted-aes-256');
-  await button(page, 'Close').tap();
-  await form(page, 'home').waitFor();
+  await expect(form(page, 'home')).toBeVisible();
   await openFixture(page, 'simple-text.pdf');
   await form(page, 'reading').waitFor();
   const before = await keptAt(page);
@@ -704,6 +701,20 @@ test('changed work whose password was not given is offered until it is opened', 
   await page.reload();
   await form(page, 'waiting').waitFor();
   await expect(password).toHaveCount(0);
+  await still(page);
+  expect(await broken(page)).toEqual([]);
+  await expect(bar(page)).toContainText('encrypted-aes-256');
+  // Asked before it goes for good; a press beside the question, or closing it all, deletes nothing.
+  await button(page, 'Discard').tap();
+  await form(page, 'discard').waitFor();
+  await still(page);
+  expect(await broken(page)).toEqual([]);
+  await page.touchscreen.tap(200, 120);
+  await form(page, 'waiting').waitFor();
+  await button(page, 'Close').tap();
+  await form(page, 'reading').waitFor();
+  await page.reload();
+  await form(page, 'waiting').waitFor();
   await still(page);
   await button(page, 'Open').tap();
   await password.fill('user');
