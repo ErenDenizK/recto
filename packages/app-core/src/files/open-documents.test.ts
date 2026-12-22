@@ -6,11 +6,13 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { getEngineService } from '../engine';
 import { STORAGE_PREFIX } from '../index';
+import { resetSavedMarks, watchSavedMarks } from '../save/saved-marks';
 import { resetPasswords } from '../workspace/password';
 import { bootTestEngine, fixtureFile } from '../workspace/test-engine';
-import { resetWorkspace } from '../workspace/workspace-store';
-import { openDocuments } from './open-documents';
+import { resetWorkspace, workspaceStore } from '../workspace/workspace-store';
+import { openDocuments, recentOf } from './open-documents';
 import { rememberFileHandle } from './open-files';
 import {
   clearRecents,
@@ -79,6 +81,44 @@ describe('openDocuments', () => {
     expect(await clearRecents()).toBe(true);
     expect(recentsStore.getState().entries).toEqual([]);
     expect(await storedNames()).toEqual([]);
+  });
+
+  it('a file that is open already is shown again, with its work; changed on the disk it is another', async () => {
+    const unwatch = watchSavedMarks();
+    const model = () => workspaceStore.getState();
+    const file = await fixtureFile('simple-text.pdf', 'a.pdf');
+    const [a] = (await openDocuments([file])).opened;
+    if (a === undefined) throw new Error('not opened');
+    const page = model().workspace.documents[a.documentId]?.pages[0];
+    if (page === undefined) throw new Error('no page');
+    model().rotatePages([page.id], 90);
+    await openDocuments([await fixtureFile('page-labels.pdf', 'b.pdf')]);
+    expect(model().workspace.activeDocument).not.toBe(a.documentId);
+
+    // The same file chosen again, alone or among others: the open one, its turned page kept.
+    const again = await openDocuments([file]);
+    expect(again.opened).toEqual([{ name: 'a.pdf', documentId: a.documentId }]);
+    expect(model().workspace.activeDocument).toBe(a.documentId);
+    expect(model().workspace.documents[a.documentId]?.pages[0]?.rotation).toBe(90);
+    expect(model().workspace.documentOrder).toHaveLength(2);
+    expect(recentOf(a.documentId)?.name).toBe('a.pdf');
+
+    const saved = new File([await file.arrayBuffer()], 'a.pdf', {
+      type: 'application/pdf',
+      lastModified: file.lastModified + 1000,
+    });
+    await openDocuments([saved]);
+    expect(model().workspace.documentOrder).toHaveLength(3);
+    unwatch();
+    resetSavedMarks();
+  });
+
+  it('says of a file that asked for a password that it is locked', async () => {
+    const service = getEngineService();
+    service.setPasswordPrompt(() => Promise.resolve('user'));
+    await openDocuments([await fixtureFile('encrypted-aes-256.pdf', 'locked.pdf')]);
+    service.setPasswordPrompt(undefined);
+    expect(recentsStore.getState().entries[0]).toMatchObject({ name: 'locked.pdf', locked: true });
   });
 
   it('a reopen from Recents moves its row rather than adding one', async () => {

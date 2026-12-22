@@ -3,8 +3,8 @@
  *
  * Stored in IndexedDB, database `recto2:recents:v1` (`STORAGE_PREFIX`: the old app's
  * `pdf-editor:recents:v1` lives on the same origin), one record per entry
- * `{ id, name, size, pages?, openedAt, handleStored? }`, at most `RECENTS_LIMIT` (the oldest go
- * first). No file bytes are stored; an entry's cover is `covers.ts`'s and goes with the entry
+ * `{ id, name, size, pages?, locked?, openedAt, handleStored? }`, at most `RECENTS_LIMIT` (the
+ * oldest go first). No file bytes are stored; an entry's cover is `covers.ts`'s and goes with the entry
  * (DSN-133). The browser's `FileSystemFileHandle`
  * is kept only when the browser handed one out (Chromium's `showOpenFilePicker` and a drop's
  * `getAsFileSystemHandle()`); elsewhere an entry is a name and the file is chosen again in the
@@ -37,8 +37,8 @@ export const RECENTS_DB_NAME = `${STORAGE_PREFIX}recents:v1`;
 const RECENTS_DB_VERSION = 1;
 const RECENTS_STORE = 'entries';
 const HANDLES_STORE = 'handles';
-/** At most this many entries are kept. */
-export const RECENTS_LIMIT = 12;
+/** At most this many entries are kept: as many as the opening screen is made to hold (DSN-137). */
+export const RECENTS_LIMIT = 60;
 const MAX_NAME_LENGTH = 1024;
 
 /**
@@ -59,6 +59,8 @@ export interface RecentEntry {
   /** Bytes, as opened. */
   readonly size: number;
   readonly pages?: number;
+  /** It asked for a password: its sheet shows a lock, never its first page (DSN-133). */
+  readonly locked?: true;
   /** When it was last opened (ms since the epoch). */
   readonly openedAt: number;
   /** The handle, when this session holds it (recorded or read back on a click). */
@@ -133,7 +135,7 @@ const isCount = (value: unknown): value is number =>
  */
 export function parseRecentEntry(value: unknown): RecentEntry | null {
   if (!isRecord(value)) return null;
-  const { id, name, size, pages, openedAt, handle, handleStored } = value;
+  const { id, name, size, pages, locked, openedAt, handle, handleStored } = value;
   if (typeof id !== 'string' || id.length === 0 || id.length > 128) return null;
   if (typeof name !== 'string' || name.length === 0 || name.length > MAX_NAME_LENGTH) return null;
   if (!isCount(size)) return null;
@@ -143,6 +145,7 @@ export function parseRecentEntry(value: unknown): RecentEntry | null {
     name,
     size,
     ...(isCount(pages) && pages > 0 ? { pages } : {}),
+    ...(locked === true ? { locked } : {}),
     openedAt,
     ...(isFileHandle(handle) ? { handle } : {}),
     ...(handleStored === true ? { handleStored } : {}),
@@ -489,30 +492,39 @@ export interface RecordRecentInput {
   readonly name: string;
   readonly size: number;
   readonly pages?: number;
+  readonly locked?: boolean;
   readonly handle?: RecentFileHandle;
   /** The entry this open came from (a reopen), replaced even if the size changed. */
   readonly replaces?: string;
   readonly now?: number;
 }
 
-/** Records that a file was opened: it moves to the top of Recents. */
+/**
+ * Records that a file was opened: it moves to the top of Recents. A file already there keeps its
+ * id, so its cover and its sheet stay its own.
+ */
 export async function recordRecent(input: RecordRecentInput): Promise<RecentEntry | null> {
   if (input.name.length === 0 || !isCount(input.size)) return null;
-  const entry: RecentEntry = {
-    id: ids(),
-    name: input.name.slice(0, MAX_NAME_LENGTH),
-    size: input.size,
-    ...(input.pages !== undefined && isCount(input.pages) && input.pages > 0
-      ? { pages: input.pages }
-      : {}),
-    openedAt: input.now ?? Date.now(),
-    ...(input.handle === undefined ? {} : { handle: input.handle }),
-  };
   const generation = clears;
   await loadRecents();
   // Recents were cleared since this open: it is forgotten with the rest.
   if (clears !== generation) return null;
   const state = recentsStore.getState();
+  const name = input.name.slice(0, MAX_NAME_LENGTH);
+  const known =
+    state.entries.find((existing) => existing.id === input.replaces) ??
+    state.entries.find((existing) => sameRecentFile(existing, { name, size: input.size }));
+  const entry: RecentEntry = {
+    id: known?.id ?? ids(),
+    name,
+    size: input.size,
+    ...(input.pages !== undefined && isCount(input.pages) && input.pages > 0
+      ? { pages: input.pages }
+      : {}),
+    ...(input.locked === true ? { locked: true } : {}),
+    openedAt: input.now ?? Date.now(),
+    ...(input.handle === undefined ? {} : { handle: input.handle }),
+  };
   const { entries, removed } = addRecentEntry(state.entries, entry, {
     ...(input.replaces === undefined ? {} : { replaces: input.replaces }),
   });
