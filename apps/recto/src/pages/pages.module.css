@@ -157,7 +157,7 @@
 }
 
 /* The pictures under pages settling in their places (motion.ts). */
-.under {
+.settled {
   position: absolute;
   inset: 0;
   z-index: -1;

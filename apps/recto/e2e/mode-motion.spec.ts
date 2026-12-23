@@ -831,6 +831,33 @@ test('turned back mid-flight, every page goes on from where it is', async ({ pag
   expect(Math.min(...moved)).toBeGreaterThan(20);
 });
 
+test('back to reading, the pages left behind are on the screen as they go', async ({ page }) => {
+  await openSample(page);
+  await button(page, 'Pages').click();
+  await grid(page).waitFor();
+  await still(page);
+  // The flight is held 50 ms into its own clock: no page is far from its place in the grid yet.
+  await page.evaluate(async () => {
+    document.querySelector<HTMLElement>('button[aria-label="Read"]')?.click();
+    await new Promise(requestAnimationFrame);
+    for (const a of document.getAnimations()) {
+      a.pause();
+      a.currentTime = 50;
+    }
+  });
+  const leaving = page.locator('[data-flying="2"]');
+  const box = await leaving.boundingBox();
+  if (box === null) throw new Error('page 3 does not fly');
+  const shown = (await page.screenshot()).toString('base64');
+  await leaving.evaluate((el) => {
+    el.style.visibility = 'hidden';
+  });
+  const without = (await page.screenshot()).toString('base64');
+  const { x, y, width: w, height: h } = box;
+  // Read from the screen: a box says where a page is, not that anyone sees it.
+  expect(await difference(page, shown, without, { x, y, w, h })).toBeGreaterThan(10);
+});
+
 test('from the last page, the pages above unroll from behind it', async ({ page }) => {
   await start(page);
   await drop(page, 'eleven.pdf', manyPages(11));
