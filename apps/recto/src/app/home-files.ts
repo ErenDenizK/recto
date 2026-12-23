@@ -2,12 +2,14 @@
  * The files on the opening screen (DSN-137): the open documents, the one shown last first, then
  * the recent files by when they were opened. An open document is one sheet with its Recents entry;
  * one that is no file there (the sample, pages extracted from a file) has a sheet of its own while
- * it is open, so nothing that is open is ever out of reach.
+ * it is open, so nothing that is open is ever out of reach. So has work kept here that is not open
+ * and in no file (DSN-150), where the list has no sheet for its file.
  */
 import { type RecentEntry, recentOf, SAMPLE_TITLES } from '@pdf-editor/app-core/files';
 import { isInFile, type SavedState } from '@pdf-editor/app-core/save';
 import type { DocumentId, Workspace } from '@pdf-editor/app-core/workspace';
 
+import type { WaitingFile } from './session';
 import { documentName } from './words';
 
 export interface HomeFile {
@@ -21,7 +23,9 @@ export interface HomeFile {
   readonly locked: boolean;
   /** The open document it is. */
   readonly open?: DocumentId | undefined;
-  /** It is open with changes its file does not hold. */
+  /** It is not open, and changes of it are kept here: opening it brings those back (DSN-150). */
+  readonly waiting?: WaitingFile | undefined;
+  /** It has changes its file does not hold. */
   readonly changed: boolean;
   readonly entry?: RecentEntry | undefined;
 }
@@ -37,6 +41,7 @@ export function homeFiles(
   ws: Workspace,
   recents: readonly RecentEntry[],
   marks: SavedState['marks'],
+  waiting: readonly WaitingFile[] = [],
 ): HomeFile[] {
   const shown = new Set<string>();
   const open = ws.documentOrder.flatMap((id): HomeFile[] => {
@@ -59,6 +64,24 @@ export function homeFiles(
       },
     ];
   });
+  // Kept changes stand on the sheet of their file; where that is taken (the file was opened again
+  // as it is on the disk) or gone from the list, on one of their own, before the files.
+  const kept = new Map<string, WaitingFile>();
+  const alone: HomeFile[] = [];
+  for (const file of waiting) {
+    if (ws.documents[file.id] !== undefined) continue;
+    const { id, title, pages, locked } = file;
+    const entry = recents.find(
+      (one) =>
+        !shown.has(one.id) &&
+        !kept.has(one.id) &&
+        one.name === file.file?.name &&
+        one.size === file.file.size,
+    );
+    if (entry === undefined) {
+      alone.push({ id, name: title, pages, locked, changed: true, waiting: file });
+    } else kept.set(entry.id, file);
+  }
   const rest = recents.flatMap((entry): HomeFile[] =>
     shown.has(entry.id)
       ? []
@@ -66,13 +89,14 @@ export function homeFiles(
           {
             id: entry.id,
             name: documentName(entry.name),
-            pages: entry.pages,
+            pages: kept.get(entry.id)?.pages ?? entry.pages,
             openedAt: entry.openedAt,
             locked: entry.locked === true,
-            changed: false,
+            changed: kept.has(entry.id),
+            waiting: kept.get(entry.id),
             entry,
           },
         ],
   );
-  return [...open, ...rest];
+  return [...open, ...alone, ...rest];
 }

@@ -129,3 +129,28 @@ test('landing, it lies under the controls as soon as its fill is whole, and sett
   expect(t).toBeLessThan(5);
   expect(wide()).toBeCloseTo(1, 2);
 });
+
+test('sent by a tap, the fill glides flat to its choice, never larger nor past it (DSN-154)', () => {
+  row([choice, choice, choice], [0]);
+  const el = document.body.firstElementChild as HTMLElement;
+  const node = el.querySelector('span');
+  const puck: Puck = { at: new Spring(0, SPEC), shown: true, home: 0 };
+  const grip = gripAt(el, [puck], [node], false, 20);
+  if (!grip) throw new Error('nothing to send');
+  puck.home = 80;
+  const drop = new Drop(el, false, grip);
+  drop.travel();
+  const ats = [0];
+  let t = 0;
+  while (drop.step(1 / 60, null) && t < 5) {
+    t += 1 / 60;
+    drop.paint();
+    expect(node?.style.transform).toMatch(/scale\(1, 1\)$/);
+    // Lying under the controls again, it is all but there: the chosen icon is covered whole.
+    if (drop.laid) expect(80 - puck.at.x).toBeLessThan(3);
+    ats.push(puck.at.x);
+  }
+  expect(puck.at.x).toBe(80);
+  expect(ats).toEqual([...ats].sort((a, b) => a - b));
+  expect(drop.laid).toBe(true);
+});

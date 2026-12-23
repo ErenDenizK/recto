@@ -51,6 +51,7 @@ import { type Dock, ICON, type Item, PAD, type Rect, run, type Side, type Sys } 
 import styles from './pieces.module.css';
 import {
   Drop,
+  GLIDE,
   type Grip,
   gripAt,
   gripOf,
@@ -646,7 +647,7 @@ class PieceMotion implements Sliding {
     for (const p of travelling) this.send(p);
   }
 
-  /** Sends a puck to where the selection is now: as a drop, or flat where nothing clears. */
+  /** Sends a puck to where the selection is now (DSN-154): over the row, so its icons turn in it. */
   private send(p: Puck): void {
     const before = this.open(p);
     if (before) {
@@ -654,9 +655,9 @@ class PieceMotion implements Sliding {
       return;
     }
     if (p.at.target === p.home) return;
-    p.at.to(p.home, SLIDE);
+    p.at.to(p.home, GLIDE);
     const el = this.live?.el;
-    if (!el || el.dataset.glassMode === 'solid' || reducedMotion() || this.absent()) return;
+    if (!el || reducedMotion() || this.absent()) return;
     const grip = gripOf(el, this.pucks, this.live?.pucks ?? [], this.vertical(), p);
     if (grip) this.drops.set(p, new Drop(el, this.vertical(), grip));
   }

@@ -2,8 +2,9 @@
  * Sliding the selection (DSN-140), on the system page's frame: the puck of the mode pill, the tool
  * rail and a row of inks is picked up by a mouse or a finger, stays under it, resists past the
  * ends and is let go into the nearest choice; Escape, a second finger or leaving the piece lets it
- * go back; held on another choice it opens there; a tap, the keys and the rail's own move are as they
- * were; under reduced motion it still follows, with nothing swelling.
+ * go back; held on another choice it opens there; a tap or a key only sends the flat fill (DSN-154);
+ * the rail's own move is as it was; under reduced motion the puck still follows, with nothing
+ * swelling, and a tap has it there at once.
  */
 import { type CDPSession, expect, type Locator, type Page, test } from '@playwright/test';
 
@@ -113,6 +114,21 @@ async function expectPuckAt(page: Page, name: string, p: Point, i = 0): Promise<
       return Math.max(Math.abs(x - p[0]), Math.abs(y - p[1]));
     })
     .toBeLessThan(1);
+}
+
+/** Notes where the puck of `name` is, along it, and how large, at every frame from now on. */
+async function watch(page: Page, name: string): Promise<() => Promise<[number, number][]>> {
+  await puck(page, name).evaluate((el) => {
+    const seen: [number, number][] = [];
+    (window as unknown as { __seen: typeof seen }).__seen = seen;
+    const note = () => {
+      const b = el.getBoundingClientRect();
+      seen.push([Math.round((b.x + b.width / 2) * 10) / 10, Math.max(b.width, b.height)]);
+      requestAnimationFrame(note);
+    };
+    note();
+  });
+  return () => page.evaluate(() => (window as unknown as { __seen: [number, number][] }).__seen);
 }
 
 const slid = (page: Page) => frame(page).locator('[data-slid], [data-passed]');
@@ -331,6 +347,59 @@ test('a short press that hardly moves is a tap, and the keys choose as before', 
   await pressed(page, 'rail', 3);
 });
 
+test('a tap and a key send the flat fill there, no larger, straight and once', async ({ page }) => {
+  await open(page);
+  const size = (await puck(page, 'mode').boundingBox())?.width ?? 0;
+  const xs = await Promise.all(
+    [0, 1, 2].map(async (i) => (await centre(control(page, 'mode', i)))[0]),
+  );
+  const sent = async (from: number, to: number, send: () => Promise<void>) => {
+    const seen = await watch(page, 'mode');
+    await send();
+    await pressed(page, 'mode', to);
+    await settled(page);
+    const frames = await seen();
+    const ats = frames.map(([at]) => at);
+    expect(ats[0]).toBeCloseTo(xs[from] ?? 0, 0);
+    expect(ats.at(-1)).toBeCloseTo(xs[to] ?? 0, 0);
+    // Never past it, nor back.
+    expect(ats).toEqual([...ats].sort((a, b) => (to > from ? a - b : b - a)));
+    expect(Math.max(...frames.map(([, w]) => w))).toBeLessThan(size + 0.1);
+    await expect(slid(page)).toHaveCount(0);
+  };
+  await sent(1, 2, () => control(page, 'mode', 2).dispatchEvent('click'));
+  await control(page, 'mode', 0).focus();
+  await sent(2, 0, () => page.keyboard.press('Enter'));
+});
+
+test('the chosen control opens the drop too once it is held, and not before', async ({ page }) => {
+  await open(page);
+  const chosen = control(page, 'mode', 1);
+  const [x, y] = await centre(chosen);
+  // In one go, so it is surely shorter than a hold.
+  const opened = await chosen.evaluate(
+    (el, [clientX, clientY]) => {
+      const init = { bubbles: true, isPrimary: true, pointerId: 1, clientX, clientY };
+      el.dispatchEvent(new PointerEvent('pointerdown', init));
+      const drops = document.querySelectorAll('[data-slid]').length;
+      el.dispatchEvent(new PointerEvent('pointerup', init));
+      return drops;
+    },
+    [x, y] as const,
+  );
+  expect(opened).toBe(0);
+  const hand = mouse(page);
+  await hand.down([x, y]);
+  await expect(piece(page, 'mode').locator(':scope > canvas')).toBeVisible();
+  await expect
+    .poll(async () => (await puck(page, 'mode').boundingBox())?.height ?? 0)
+    .toBeGreaterThan(46);
+  await hand.up();
+  await settled(page);
+  await pressed(page, 'mode', 1);
+  await expect(slid(page)).toHaveCount(0);
+});
+
 test('held on another choice the drop opens there, the pill keeps still, and letting go chooses', async ({
   page,
 }) => {
@@ -417,4 +486,9 @@ test('under reduced motion the puck follows and lands at once, with no swelling'
   await pressed(page, 'mode', 0);
   await expectPuckAt(page, 'mode', to);
   await expect(slid(page)).toHaveCount(0);
+  // A tap: from one place to the other, and nowhere between.
+  const seen = await watch(page, 'mode');
+  await control(page, 'mode', 1).click();
+  await expect.poll(async () => (await seen()).at(-1)?.[0]).toBeCloseTo(from[0], 0);
+  expect(new Set((await seen()).map(([at]) => at)).size).toBe(2);
 });
