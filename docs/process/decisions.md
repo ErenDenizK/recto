@@ -272,6 +272,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-150](decisions/design.md) | Unsaved work kept here waits on its sheet, said at a start, until opened or thrown away; a phone's start asks no password | In force | 2026-12-22 |
 | [DSN-151](decisions/design.md) | A deleted page is turned out like a leaf before the gap closes, back in on undo; the glass drop lands sharp | In force; the look is for the owner to confirm | 2026-12-22 |
 | [DSN-152](decisions/design.md) | A rewritten paragraph keeps its first line's and later lines' edges and the wide space after a list marker | In force | 2026-12-22 |
+| [DSN-155](decisions/design.md) | On the phone a sheet grows into its page and back; held it offers share and remove; search past two screens | In force; the look is for the owner to confirm | 2026-12-23 |
 
 ## Motion
 

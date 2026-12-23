@@ -544,6 +544,25 @@ for (const wait of [80, 140, 200]) {
   });
 }
 
+/**
+ * The list of recent files is written after its document is on screen: from here on it never says it
+ * is done, and no opening ends.
+ */
+function neverRecorded(): void {
+  const begin = Reflect.get(IDBDatabase.prototype, 'transaction') as (
+    ...args: unknown[]
+  ) => IDBTransaction;
+  Object.assign(IDBDatabase.prototype, {
+    transaction(this: IDBDatabase, ...args: unknown[]): IDBTransaction {
+      const tx = begin.apply(this, args);
+      if (this.name.includes('recents') && args[1] === 'readwrite') {
+        tx.addEventListener('complete', (event) => event.stopImmediatePropagation());
+      }
+      return tx;
+    },
+  });
+}
+
 test('a file opened while another is read takes its place', async ({ page }) => {
   // The engine fails on the second file it is given, once.
   await page.addInitScript(() => {
@@ -562,9 +581,15 @@ test('a file opened while another is read takes its place', async ({ page }) => 
   const chooser = page.waitForEvent('filechooser');
   await button(page, 'Open a PDF').tap();
   await (await chooser).setFiles([FIXTURES + 'simple-text.pdf', FIXTURES + 'many-pages.pdf']);
+  await button(page, 'Try again').waitFor();
+  // Either may have been the second to reach the engine: the one that did not fail is on screen.
+  const first = (await page.locator('header h1').textContent()) ?? '';
+  const other = first === 'simple-text' ? 'many-pages' : 'simple-text';
+  await page.evaluate(neverRecorded);
   await button(page, 'Try again').tap();
+  await expect(page.locator('header h1')).toHaveText(other);
   await form(page, 'reading').waitFor();
-  await expect(button(page, /^Page 1 of (?!1,)\d{2,}/)).toBeVisible();
+  // It is on screen, and its opening has not ended: Back is home, and not the one read before.
   await page.goBack();
   await expect(form(page, 'home')).toBeVisible();
   await expect(page.locator('[data-sheet]')).toHaveCount(2);
@@ -776,21 +801,7 @@ test('work left in another tab is offered at a start until it is opened', async 
 });
 
 test('an opening given up as its document comes leaves what was there', async ({ page }) => {
-  // The list of recent files is written after the document is there: here it never says it is done.
-  await page.addInitScript(() => {
-    const begin = Reflect.get(IDBDatabase.prototype, 'transaction') as (
-      ...args: unknown[]
-    ) => IDBTransaction;
-    Object.assign(IDBDatabase.prototype, {
-      transaction(this: IDBDatabase, ...args: unknown[]): IDBTransaction {
-        const tx = begin.apply(this, args);
-        if (this.name.includes('recents') && args[1] === 'readwrite') {
-          tx.addEventListener('complete', (event) => event.stopImmediatePropagation());
-        }
-        return tx;
-      },
-    });
-  });
+  await page.addInitScript(neverRecorded);
   await page.goto('./');
   await openFixture(page, 'simple-text.pdf');
   // The document is there, and its opening has not ended.
