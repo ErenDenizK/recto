@@ -303,5 +303,11 @@
   "pocket_full_changed": "This device is full, so your changes cannot be kept here. Share the file so you do not lose them.",
   "pocket_full": "This device is full. The files you open cannot be kept here, so you may have to choose them again.",
   "pocket_unkept": "Your changes could not be kept on this device. Share the file so you do not lose them.",
-  "pocket_full_show": "Open the file"
+  "pocket_full_show": "Open the file",
+  "pocket_sign": "Sign",
+  "pocket_sign_place": "Place it",
+  "pocket_sign_done": "Done",
+  "pocket_sign_smaller": "Smaller",
+  "pocket_sign_larger": "Larger",
+  "pocket_sign_failed": "The signature could not be put on the page. The document is as it was."
 }

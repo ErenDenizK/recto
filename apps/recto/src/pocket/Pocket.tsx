@@ -10,7 +10,7 @@
  *   opened from a phone's files cannot be read again without being chosen again, so closing it on
  *   the way home would lose it.
  * - **Back** closes the innermost thing that is open (`back.ts`).
- * - Reading only, for now (PRD-45): there is no control for what this shell cannot do yet.
+ * - What this shell cannot do yet has no control (PRD-45).
  */
 import '../design/tokens.css';
 
@@ -56,7 +56,7 @@ import {
   waitingWork,
 } from '../app/session';
 import { Sky } from '../design/ground';
-import { IconMore, IconSearch } from '../design/icons';
+import { IconMore, IconSearch, IconUndo } from '../design/icons';
 import { LOOKS, SKY } from '../design/sky/looks';
 import { cutName } from '../app/words';
 import { fetchEngineWhenIdle } from '../engine/boot';
@@ -87,7 +87,7 @@ import {
 import { Flight } from './flight';
 import { Home, type Pending } from './home/Home';
 import { Search } from './home/Search';
-import { IconDocuments, IconKeep, IconShare } from './icons';
+import { IconDocuments, IconKeep, IconShare, IconSign } from './icons';
 import { useEdges } from './keyboard';
 import styles from './pocket.module.css';
 import { Find } from './read/Find';
@@ -96,6 +96,7 @@ import { Ruler, rulerWay } from './read/Ruler';
 import { useSlide } from './read/slide';
 import { SmallPage } from './read/SmallPage';
 import { useShare } from './share';
+import { useSign } from './use-sign';
 
 /** An opening shorter than this is not said: the pressed sheet is enough. */
 const SOON_MS = 350;
@@ -422,6 +423,13 @@ export function Pocket() {
   const count = doc?.pages.length ?? 0;
   const page = Math.min(aim ?? currentPage, Math.max(0, count - 1));
   const barHeight = barRest(edges) + BAR;
+  const signing = useSign(() => ({ handle: handle.current, top: edges.top, foot: barHeight }));
+  // What is on its way into the document is a change of it already, and is waited for.
+  const isNew = changed || signing.writing;
+  const shareNow = () => {
+    if (signing.writing) void whenIdle().then(share.press);
+    else share.press();
+  };
   const goTo = (to: number) => {
     setAim(to);
     const land = Math.max(10, edges.top);
@@ -456,10 +464,11 @@ export function Pocket() {
     if (doc === undefined || leaving) return;
     dropSlide();
     dropRuled();
+    signing.leave();
     setListed(files);
     setPanel(undefined);
     setLeaving(true);
-    void takeCover(doc.id);
+    void whenIdle().then(() => takeCover(doc.id));
     const sheet = files.find(({ open }) => open === doc.id)?.id;
     const out = here ? flight.leave(viewStore.getState().currentPage, sheet) : undefined;
     // Its last change is done before the history moves under it.
@@ -531,6 +540,7 @@ export function Pocket() {
     [
       reading && 'document',
       panel !== undefined && 'panel',
+      (signing.mode !== 'off' || signing.failed) && 'sign',
       panel === 'forget' && 'forget',
       held !== undefined && 'held',
       holding?.asked === true && 'remove',
@@ -549,7 +559,8 @@ export function Pocket() {
     else if (name === 'panel') {
       setPanel(undefined);
       setTyped('');
-    } else if (name === 'held') setHolding(undefined);
+    } else if (name === 'sign') signing.close();
+    else if (name === 'held') setHolding(undefined);
     else if (name === 'remove') setHolding((was) => was && { ...was, asked: false });
     else if (name === 'forget') setPanel('more');
     else if (name === 'again') setAgain(undefined);
@@ -739,6 +750,8 @@ export function Pocket() {
         ),
       };
     }
+    if (signing.failed) return noticeForm({ kind: 'sign' }, undefined, signing.close);
+    if (signing.mode !== 'off') return signing.form(signing.mode);
     if (panel === 'find') {
       return {
         name: 'find',
@@ -812,19 +825,27 @@ export function Pocket() {
           >
             <PageNumber number={shown} />
           </Control>
+          {signing.undo === undefined ? null : (
+            <Control label={m.undo()} onClick={signing.undo}>
+              <IconUndo />
+            </Control>
+          )}
+          <Control label={m.pocket_sign()} onPointerDown={signing.load} onClick={signing.start}>
+            <IconSign />
+          </Control>
           <Control
             label={
               share.sheet
-                ? changed
+                ? isNew
                   ? m.pocket_share_new()
                   : m.pocket_share()
-                : changed
+                : isNew
                   ? m.pocket_keep_new()
                   : m.pocket_keep()
             }
-            next={changed}
-            onPointerDown={share.begin}
-            onClick={share.press}
+            next={isNew}
+            onPointerDown={signing.writing ? undefined : share.begin}
+            onClick={shareNow}
           >
             {share.sheet ? <IconShare /> : <IconKeep />}
           </Control>
@@ -874,15 +895,22 @@ export function Pocket() {
             changed={changed}
             top={edges.top}
             foot={barHeight}
+            held={signing.mode === 'held'}
             onHandle={(next) => {
               handle.current = next;
             }}
             onFold={(next) => {
-              if (panel === undefined && slide === undefined) setFolded(next);
+              if (panel === undefined && slide === undefined && signing.mode === 'off') {
+                setFolded(next);
+              }
             }}
-            onTap={() => {
+            onTap={(at) => {
               if (panel === 'ruler') setPanel(undefined);
-              else if (panel === undefined) setFolded(!folded);
+              else if (panel === undefined) {
+                void signing.grab(at).then((held) => {
+                  if (!held) setFolded(!folded);
+                });
+              }
             }}
           />
         </div>

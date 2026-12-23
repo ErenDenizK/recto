@@ -71,6 +71,7 @@ import {
   type Card,
   type Way,
 } from './signing';
+import { paintStroke } from './stroke';
 
 /** CSS px per pad unit: the pad is the card's inner width. */
 const PAD_SCALE = (CARD_W - 2 * PAD) / PAD_WIDTH;
@@ -364,38 +365,6 @@ function NewSignature() {
       />
     </>
   );
-}
-
-/** A line's width at `pressure`, as the signature core draws it (`widthFromPressure`). */
-const lineAt = (pressure: number) =>
-  SIGNATURE_LINE * (1 + 0.5 * (2 * Math.min(1, Math.max(0, pressure)) - 1));
-
-/**
- * One stroke as the core traces it (`traceSmooth`: curves through the midpoints), each piece in
- * the width of its point's pressure, so the pad shows what the page will.
- */
-function paintStroke(g: CanvasRenderingContext2D, points: readonly StrokePoint[], k: number) {
-  const first = points[0];
-  if (!first) return;
-  if (points.length === 1) {
-    g.beginPath();
-    g.arc(first.x * k, first.y * k, (lineAt(first.pressure) * k) / 2, 0, 2 * Math.PI);
-    g.fill();
-    return;
-  }
-  let from = first;
-  for (let i = 1; i < points.length; i += 1) {
-    const p = points[i] as StrokePoint;
-    const next = points[i + 1];
-    const to = next ? { ...p, x: (p.x + next.x) / 2, y: (p.y + next.y) / 2 } : p;
-    g.beginPath();
-    g.moveTo(from.x * k, from.y * k);
-    if (next) g.quadraticCurveTo(p.x * k, p.y * k, to.x * k, to.y * k);
-    else g.lineTo(to.x * k, to.y * k);
-    g.lineWidth = lineAt(p.pressure) * k;
-    g.stroke();
-    from = to;
-  }
 }
 
 /**
