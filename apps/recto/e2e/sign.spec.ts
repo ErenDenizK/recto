@@ -7,7 +7,9 @@
  * placed signature moves, resizes from a corner (its ratio kept), nudges and deletes, each one
  * undo step; it comes back after a reload and is in the saved file; a page that keeps a text clip
  * takes one too (PF-29: an annotation never rewrites the page); on a tablet a finger draws on the
- * pad without scrolling, and moves a selected signature. The typed face (PRC-47) is fetched when
+ * pad without scrolling, and moves a selected signature. By the keyboard alone (DSN-158) a
+ * signature is made, comes to the page's empty line or the middle of the view, is moved, sized,
+ * let go and removed. The typed face (PRC-47) is fetched when
  * the card opens, never at launch, and the placed typed signature is drawn in it.
  *
  * Placing and listing signatures is the engine's work, so this spec runs it.
@@ -17,6 +19,7 @@ import { readFileSync } from 'node:fs';
 import { type CDPSession, expect, type Locator, type Page, test } from '@playwright/test';
 
 import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
+import { rawPdf } from './raw-pdf.ts';
 
 /** Headless Chromium draws WebGL2 through SwiftShader. */
 const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
@@ -652,6 +655,97 @@ test('a page that keeps a text clip takes a signature (PF-29)', async ({ page })
   await page.keyboard.press('Escape');
   await expect(targets(page)).toHaveCount(1, { timeout: 20_000 });
   await expect(note(page)).toHaveText('Choose where to sign.');
+});
+
+test('by the keyboard alone a signature comes to its line, is moved, sized and let go (DSN-158)', async ({
+  page,
+}) => {
+  const { keyboard } = page;
+  // A page with a line to sign on, 300 points from the left and 370 from its foot.
+  const body = `BT /F1 12 Tf 60 770 Td (Rental agreement) Tj 240 -400 Td (${'_'.repeat(28)}) Tj 0 -16 Td (Signature) Tj ET`;
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Open the sample' }).waitFor();
+  await drop(
+    page,
+    'contract.pdf',
+    rawPdf([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R /Resources << /Font << /F1 4 0 R >> >> >>',
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+      `<< /Length ${body.length} >>\nstream\n${body}\nendstream`,
+    ]),
+  );
+  await page.getByRole('button', { name: 'Edit', exact: true }).focus();
+  await keyboard.press('Enter');
+  const tool = (name: string) => rail(page).locator(`[data-tool="${name}"]`);
+  await tool('sign').focus();
+  await keyboard.press('Enter');
+  await expect(card(page)).toBeFocused();
+  // Draw, then Type.
+  await keyboard.press('Tab');
+  await keyboard.press('Tab');
+  await keyboard.press('Enter');
+  const name = card(page).getByRole('textbox', { name: 'Your name as a signature' });
+  await expect(name).toBeFocused();
+  await keyboard.type('Ada Lovelace');
+  // Past the three ways and Clear to Save.
+  for (let i = 0; i < 5; i++) await keyboard.press('Tab');
+  await expect(save(page)).toBeFocused();
+  await keyboard.press('Enter');
+
+  // It stands on the line, held, and says so.
+  const held = page.getByRole('application', { name: 'Selected signature' });
+  await expect(held).toBeFocused({ timeout: 20_000 });
+  await expect(held).toHaveAccessibleDescription(/^On the signature line of page 1\. Move/);
+  await expect(card(page)).toHaveCount(0);
+  const [x = 0, y = 0, w = 0, h = 0] = await rectOf(page);
+  expect(Math.abs(y - 367)).toBeLessThan(6);
+  expect(x).toBeGreaterThanOrEqual(299);
+  expect(x + w).toBeLessThan(490);
+
+  await keyboard.press('ArrowRight');
+  await expectRect(page, [x + 1, y, w, h], 0.2);
+  await keyboard.press('Shift+ArrowUp');
+  await expectRect(page, [x + 1, y + 10, w, h], 0.2);
+  const [dx, dy] = [w * 0.025, h * 0.025];
+  await keyboard.press('+');
+  await expectRect(page, [x + 1 - dx, y + 10 - dy, w * 1.05, h * 1.05], 0.2);
+  await keyboard.press('-');
+  await expectRect(page, [x + 1, y + 10, w, h], 0.2);
+  // Down to the line again, so that it is signed.
+  await keyboard.press('Shift+ArrowDown');
+  await expectRect(page, [x + 1, y, w, h], 0.2);
+  await keyboard.press('Enter');
+  await expect(selection(page)).toHaveCount(0);
+  await expect(targets(page)).toHaveCount(1);
+  await expect(page.getByRole('group', { name: 'Signatures on page 1' })).toBeFocused();
+
+  // Another, from the list: the line is signed, so it comes to the middle; Delete removes it.
+  await choices(page).filter({ hasText: 'Signatures' }).focus();
+  await keyboard.press('Enter');
+  await expect(card(page)).toBeFocused();
+  await keyboard.press('Tab');
+  await keyboard.press('Enter');
+  await expect(held).toBeFocused({ timeout: 20_000 });
+  await expect(held).toHaveAccessibleDescription(/^In the middle of the view, on page 1\./);
+  await expect(targets(page)).toHaveCount(1);
+  await keyboard.press('Delete');
+  await expect(selection(page)).toHaveCount(0);
+
+  // With one saved, the tool turned on by a key brings it at once; Escape lets it go there.
+  await tool('text').focus();
+  await keyboard.press('Enter');
+  await expect(tool('text')).toHaveAttribute('aria-pressed', 'true');
+  await tool('sign').focus();
+  await keyboard.press('Enter');
+  await expect(held).toBeFocused({ timeout: 20_000 });
+  await keyboard.press('Escape');
+  await expect(selection(page)).toHaveCount(0);
+  await expect(targets(page)).toHaveCount(2);
+  // One step of the history each.
+  await keyboard.press('Control+z');
+  await expect(targets(page)).toHaveCount(1);
 });
 
 test.describe('on a tablet', () => {

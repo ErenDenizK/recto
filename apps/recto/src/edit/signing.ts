@@ -11,6 +11,9 @@
  * - **Placing.** A tap on a page places the default signature (`defaultSignature`) at its natural
  *   size, centred on the tap and kept inside the page, and selects it. A drawn signature is an
  *   Ink annotation (sharp at every zoom), a typed or uploaded one a picture (signature core).
+ * - **By the keyboard** (DSN-158) nothing is asked: what a tap would wait for (the tool turned on
+ *   with a signature saved, a new one kept, one of the list chosen) brings the default signature
+ *   to the empty line in view at once, or to the middle of the view, selected (`landing.ts`).
  * - **A signature on a page** is what the tool can select again: one the tool placed, known by
  *   the core's mark (`isPlacedSignature`, DSN-116), never a picture or a pen stroke in the same
  *   ink. Signatures placed before the mark existed are pictures and inks to the other tools.
@@ -53,6 +56,7 @@ import type { Annotation } from '@pdf-editor/engine';
 
 import { cssBox, cssToUser } from './geometry';
 import type { ImagePlace } from './images';
+import { byKeys, landOn, type LandingPage } from './landing';
 import { chooseTool, editStore } from './state';
 
 /** A page of the open document, and its source page. */
@@ -74,6 +78,8 @@ export interface SignSelected {
   readonly mark: PlacedSignature;
   /** The page's revision the signature was known at; an older listing cannot judge it. */
   readonly revision: number;
+  /** Where the keyboard's signature came, until it is changed there: said with its name. */
+  readonly landed?: 'line' | 'middle' | undefined;
 }
 
 /** The typed face: not asked for yet, on its way, loaded, or failed (the fallback draws). */
@@ -198,12 +204,17 @@ export const faceSettled = (face: Face): boolean => face === 'ready' || face ===
 /** Bumped by every start and reset: a read begun for an earlier start opens nothing. */
 let started = 0;
 
-/** The tool is on: reads the saved signatures, and opens the card to make one when none is. */
+/**
+ * The tool is on: reads the saved signatures, and opens the card to make one when none is. Turned
+ * on by a key with one saved, that one comes to the page.
+ */
 export async function startSigning(): Promise<void> {
   const run = ++started;
+  const keys = byKeys();
   await saved().load();
   if (run !== started || editStore.getState().tool !== 'sign') return;
   if (saved().store.getState().signatures.length === 0) set({ card: 'new' });
+  else if (keys) await land();
 }
 
 export function openCard(card: Card): void {
@@ -237,20 +248,28 @@ export function cardGone(): void {
   }
 }
 
-/** Keeps a new signature, makes it the default and closes the card; false when not kept. */
+/**
+ * Keeps a new signature, makes it the default and closes the card; false when not kept. Kept with
+ * a key, it comes to the page.
+ */
 export async function keepSignature(ink: SignatureInk): Promise<boolean> {
+  const keys = byKeys();
   const kept = await saved().save(ink);
   if (kept === null) return false;
   // The one just made is the one meant for the next tap.
   await saved().setDefault(kept.id);
-  if (state.card !== null) set({ card: null });
+  if (state.card === null) return true;
+  set({ card: null });
+  if (keys) void land();
   return true;
 }
 
-/** A row tapped: it becomes the default, and the card closes. */
+/** A row chosen: it becomes the default, and the card closes; with a key, it comes to the page. */
 export async function chooseDefault(id: string): Promise<void> {
+  const keys = byKeys();
   await saved().setDefault(id);
   set({ card: null });
+  if (keys) await land();
 }
 
 /** Removes a saved signature; with none left, the card goes on to make one. */
@@ -314,7 +333,7 @@ export function noteListed(
   if (selected?.place.pageId !== place.pageId || revision < selected.revision) return;
   if (marks.includes(selected.mark)) return;
   const found = marks.find((m) => m.id === selected.mark.id);
-  set({ selected: found ? { place, mark: found, revision } : null });
+  set({ selected: found ? { ...selected, place, mark: found, revision } : null });
 }
 
 /** The signatures on a source page, as the engine lists them now (the annotations core's page). */
@@ -339,11 +358,58 @@ function serial<T>(change: () => Promise<T>): Promise<T> {
 }
 
 /** The signature an action gave back, selected at the page's revision now. */
-function keep(place: SignPlace, marks: readonly Annotation[] | undefined): boolean {
+function keep(
+  place: SignPlace,
+  marks: readonly Annotation[] | undefined,
+  landed?: SignSelected['landed'],
+): boolean {
   const mark = marks?.[0];
   if (!mark || !isPlacedSignature(mark)) return false;
-  set({ selected: { place, mark, revision: revisionOf(place) } });
+  set({ selected: { place, mark, revision: revisionOf(place), landed } });
   return true;
+}
+
+/** The mounted pages, as their layers show them, and what waits for the first of them. */
+const pages = new Map<string, LandingPage<SignPlace>>();
+let firstPage: (() => void) | undefined;
+
+/** A page's layer offers its page to land on, for as long as it is shown so. */
+export function offerPage(page: LandingPage<SignPlace>): () => void {
+  const { pageId } = page.place;
+  pages.set(pageId, page);
+  // With the others laid in the same frame.
+  queueMicrotask(() => firstPage?.());
+  return () => {
+    if (pages.get(pageId) === page) pages.delete(pageId);
+  };
+}
+
+/** Brings the default signature to the line in view, or to the middle of it, and selects it. */
+async function land(): Promise<void> {
+  const run = started;
+  const signature = defaultSignature(saved().store.getState());
+  if (!signature) return;
+  const appearance = await appearanceOf(signature);
+  // The tool has just come on: its layers are laid in a moment.
+  if (pages.size === 0) await new Promise<void>((there) => (firstPage = there));
+  firstPage = undefined;
+  if (run !== started) return;
+  const size = naturalSignatureSize(appearance);
+  const to = await landOn([...pages.values()], size, listSignatures);
+  if (to === null) return;
+  await serial(async () => {
+    // Left, or something was opened or selected meanwhile.
+    if (run !== started || state.card !== null || state.selected !== null) return;
+    const { place, frame } = to.page;
+    const rotation = frame.intrinsicRotation ?? 0;
+    const draft = placeSignature(
+      appearance,
+      { pageIndex: place.index, rotation },
+      { at: to.at, width: to.width },
+    );
+    const created = await createAnnotations(target(place), [draft], { labelKind: 'signature' });
+    keep(place, created, to.on);
+  });
 }
 
 /**

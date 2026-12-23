@@ -359,8 +359,8 @@ export class Lens {
       }
       for (const { canvas, box: b } of scene.pages) {
         ctx.fillStyle = '#ffffff';
-        ctx.fillRect(b.x, b.y, b.w, b.h);
         if (canvas.width > 0 && canvas.height > 0) ctx.drawImage(canvas, b.x, b.y, b.w, b.h);
+        else ctx.fillRect(b.x, b.y, b.w, b.h);
       }
       scene.glass(ctx);
       // The drop's body: a little lighter than what it lies on, more towards its top. Under the

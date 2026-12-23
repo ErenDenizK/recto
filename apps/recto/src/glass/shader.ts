@@ -99,11 +99,12 @@ uniform sampler2D u_p3;
 
 out vec4 o;
 
-vec3 pageTexel(int i, vec2 uv, float lod) {
-  if (i == 0) return textureLod(u_p0, uv, lod).rgb;
-  if (i == 1) return textureLod(u_p1, uv, lod).rgb;
-  if (i == 2) return textureLod(u_p2, uv, lod).rgb;
-  return textureLod(u_p3, uv, lod).rgb;
+// Premultiplied: where a picture has nothing, what is behind it shows.
+vec4 pageTexel(int i, vec2 uv, float lod) {
+  if (i == 0) return textureLod(u_p0, uv, lod);
+  if (i == 1) return textureLod(u_p1, uv, lod);
+  if (i == 2) return textureLod(u_p2, uv, lod);
+  return textureLod(u_p3, uv, lod);
 }
 
 // What lies under the glass at p: the pages over the ground. lodPx: log2 of the read's footprint
@@ -122,12 +123,12 @@ vec3 backdrop(vec2 p, float lodPx, float soft) {
     float e = min(d.x, d.y);
     if (e < -soft - 0.5) continue;
     float cover = smoothstep(-soft - 0.5, soft + 0.5, e);
-    vec3 pc = u_paper;
+    vec4 pc = vec4(u_paper, 1.0);
     if (u_pageInfo[i].y > 0.5) {
       vec2 uv = clamp((p - r.xy) / r.zw, vec2(0.0), vec2(1.0));
       pc = pageTexel(i, uv, max(lodPx + log2(u_pageInfo[i].x), 0.0));
     }
-    c = mix(c, pc, cover);
+    c = mix(c, pc.rgb + c * (1.0 - pc.a), cover);
   }
   return c;
 }
