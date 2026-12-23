@@ -22,7 +22,7 @@ import type { PageFrame } from '../viewer/geometry';
 import {
   type AnnotationSelection,
   annotationStore,
-  isListed,
+  listedEdits,
   pageKey,
   type PageTarget,
   patchAfterEdit,
@@ -86,20 +86,25 @@ function plain(a: NewAnnotation | Annotation): object {
 }
 
 /**
- * The marks of a page as `ws` has them, without asking the engine: the list shown, with the edits
- * laid over it that it does not hold yet: those under way (no inverse, PF-39) and, while it is
- * read again, all of them. Such an edit has the box it was given, not the engine's own, which may
- * be half a point smaller.
+ * The marks of a page as `ws` has them, without asking the engine: the list shown, brought to the
+ * edits of `ws` as the runner brings the engine to them: what an undo has taken out is undone,
+ * newest first, and what the list does not hold yet is laid over it. Such an edit has the box it
+ * was given, not the engine's own, which may be half a point smaller.
  */
-function marksIn(ws: Workspace, target: PageTarget): Annotation[] {
-  const shown = annotationStore.getState().pages[pageKey(target.source, target.pageIndex)];
+function marksIn(ws: Workspace, { source, pageIndex }: PageTarget): Annotation[] {
+  const ofPage = (edits: readonly EngineEdit[]) =>
+    edits.filter((e) => e.source === source && e.pageIndex === pageIndex);
+  const held = ofPage(listedEdits(source, pageIndex));
+  const wanted = ofPage(ws.engineEdits);
+  let common = 0;
+  while (common < held.length && held[common]?.id === wanted[common]?.id) common += 1;
+  const undone = held.slice(common).reverse();
+
+  const shown = annotationStore.getState().pages[pageKey(source, pageIndex)];
   const marks = new Map((shown?.annotations ?? []).map((a) => [a.id, a]));
-  const listed = isListed(target.source, target.pageIndex);
-  for (const e of ws.engineEdits) {
-    if (e.source !== target.source || e.pageIndex !== target.pageIndex) continue;
-    if (listed && e.inverse !== undefined) continue;
-    const id = editAnnotationId(e);
-    if (id === undefined) continue;
+  for (const e of [...undone.map((edit) => edit.inverse), ...wanted.slice(common)]) {
+    const id = e && editAnnotationId(e);
+    if (e === undefined || id === undefined) continue;
     const { annotation } = e.payload as { annotation?: Annotation };
     if (e.kind === 'annotation.delete') marks.delete(id);
     else if (annotation) marks.set(id, { ...annotation, id });

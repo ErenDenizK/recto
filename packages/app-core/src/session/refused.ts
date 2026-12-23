@@ -9,6 +9,7 @@ import type { DocumentId, History, HistoryEntry, SourceId } from '@pdf-editor/do
 
 import { appliedEditIds, scheduleReconcile } from '../annotations/edit-runner';
 import { getEngineService } from '../engine';
+import { joinHistory, NO_ASIDE } from '../workspace/own-history';
 import { documentSources, workspaceStore } from '../workspace/workspace-store';
 
 /** `history` without the step that made edit `id`: its edits go from every later entry too. */
@@ -68,8 +69,11 @@ export async function dropRefused(documents: readonly DocumentId[]): Promise<{
     for (const source of sources) {
       for (let edit = await refusedOf(source); edit !== undefined; edit = await refusedOf(source)) {
         console.warn(`An edit kept before the engine had it was refused: ${edit}`);
-        const { history, replaceHistory } = workspaceStore.getState();
-        replaceHistory(withoutStepOf(history, edit));
+        // In one line, as the step may be of a document that is not shown, and apart again (DSN-137).
+        const { history, aside, workspace, replaceHistory, focusDocument } =
+          workspaceStore.getState();
+        replaceHistory(withoutStepOf(joinHistory(history, aside, Infinity), edit));
+        if (aside !== NO_ASIDE) focusDocument(workspace.activeDocument ?? null);
         lost.add(id);
         await scheduleReconcile();
       }

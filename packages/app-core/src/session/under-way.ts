@@ -8,7 +8,7 @@
  * - It ends in the step that puts it in the history, or when it comes to nothing: it is in the
  *   manifest once, whichever of the two a write sees. Beginning and ending are changes to keep, so
  *   the write after the end replaces one that held it.
- * - They are laid over the history in the order they began.
+ * - They are laid over the history in the order they began, the text of an open editor last.
  * - An open editor is under way too (`beginTyping`): it names the edit that leaving it would make now.
  *   Its keys are no changes to keep, so typing writes nothing; the leave asks for the text there is.
  * - An edit named here has no inverse: the engine, which gives it, has not taken the edit yet. That
@@ -89,7 +89,9 @@ export function beginClosing(id: DocumentId): () => void {
 /** `history` as it will be once everything under way is done. */
 export function withUnderWay(history: History): History {
   let next = history;
-  for (const thing of all) {
+  // An open editor is left after whatever was begun while it is open: its text comes last.
+  const inOrder = [...all].sort((a, b) => Number('typed' in a) - Number('typed' in b));
+  for (const thing of inOrder) {
     try {
       if ('typed' in thing) {
         const edits = thing.typed(next.present.workspace);

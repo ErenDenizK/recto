@@ -82,6 +82,7 @@ import {
   ownHistory,
   redoAside,
   sourcesAside,
+  withEdit,
 } from './own-history';
 
 export { documentSources };
@@ -263,6 +264,11 @@ export interface WorkspaceState {
    * must be loaded and protected first.
    */
   replaceHistory: (history: History) => void;
+  /**
+   * Notes that the engine has taken an edit the history holds without an inverse (PF-39): `edit`,
+   * with the inverse it gave, takes its place in every undo step. No step is added.
+   */
+  confirmEdit: (edit: EngineEdit) => void;
   /**
    * Runs `task` with a fresh protection lease (for `loadSources` outside an `applyComposed`),
    * released after it, when garbage collection runs.
@@ -738,6 +744,11 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
     replaceHistory: (history) => {
       set({ history, workspace: history.present.workspace, aside: NO_ASIDE });
       collectGarbage();
+    },
+
+    confirmEdit: (edit) => {
+      const next = withEdit(get().history, get().aside, edit);
+      set({ ...next, workspace: next.history.present.workspace });
     },
 
     withLease: async (task) => {

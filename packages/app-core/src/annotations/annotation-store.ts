@@ -18,7 +18,7 @@
  * and the in-place editors' drafts (the interface's). The author is given by the app
  * (`setAuthor`); the store does not keep it on the device.
  */
-import type { PageId, SourceId } from '@pdf-editor/document-model';
+import type { EngineEdit, PageId, SourceId } from '@pdf-editor/document-model';
 import type { Annotation } from '@pdf-editor/engine';
 import { createStore } from 'zustand/vanilla';
 
@@ -150,6 +150,8 @@ const overlays = new Map<
   string,
   { readonly token: number; readonly byId: Map<string, Annotation> }
 >();
+/** The engine's edits of the source each page's list was read with, or patched up to (PF-39). */
+const readWith = new Map<string, readonly EngineEdit[]>();
 /** Per page: the annotation the next change notification puts in place (`patchAfterEdit`). */
 const patches = new Map<string, { readonly annotation: Annotation; readonly editId: string }>();
 
@@ -199,13 +201,14 @@ function applyPatch(
     const annotations = current.annotations.map((a) => (a.id === annotation.id ? annotation : a));
     return { pages: { ...s.pages, [key]: { ...current, annotations } } };
   });
+  // While it is read again the list may still show what came before: that load says what it holds.
+  if (token === undefined) readWith.set(key, appliedEdits(source));
   return true;
 }
 
-/** Whether the page's list holds every edit the engine has made: it is there, not being read. */
-export function isListed(source: SourceId, pageIndex: number): boolean {
-  const key = pageKey(source, pageIndex);
-  return annotationStore.getState().pages[key] !== undefined && !running.has(key);
+/** The edits the page's list holds, oldest first, whatever the engine has done since. */
+export function listedEdits(source: SourceId, pageIndex: number): readonly EngineEdit[] {
+  return readWith.get(pageKey(source, pageIndex)) ?? [];
 }
 
 const watched = new WeakSet<EngineService>();
@@ -217,7 +220,7 @@ function watchEngine(): void {
   watched.add(service);
   service.onSourceClosed((source) => {
     const prefix = `${source}:`;
-    for (const map of [loads, running, overlays, patches]) {
+    for (const map of [loads, running, overlays, patches, readWith]) {
       for (const key of [...map.keys()]) if (key.startsWith(prefix)) map.delete(key);
     }
     annotationStore.setState((s) => {
@@ -250,6 +253,7 @@ export const annotationStore = createStore<AnnotationState>()((set, get) => ({
     loads.set(key, token);
     running.set(key, token);
     let annotations: readonly Annotation[];
+    let edits = appliedEdits(source);
     try {
       watchEngine();
       annotations = await readAnnotations(source, pageIndex);
@@ -263,7 +267,9 @@ export const annotationStore = createStore<AnnotationState>()((set, get) => ({
     overlays.delete(key);
     if (overlay?.token === token) {
       annotations = annotations.map((a) => overlay.byId.get(a.id) ?? a);
+      edits = appliedEdits(source);
     }
+    readWith.set(key, edits);
     set((s) => {
       const pages = { ...s.pages, [key]: { annotations, loaded: true } };
       // Drop selected ids that no longer exist on that page (undo of a create).
@@ -322,6 +328,7 @@ export function resetAnnotationStore(): void {
   running.clear();
   overlays.clear();
   patches.clear();
+  readWith.clear();
   annotationStore.setState({
     pages: {},
     selection: null,

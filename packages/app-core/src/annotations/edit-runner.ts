@@ -369,23 +369,45 @@ export function registerEditPreparer(kind: string, prepare: EditPreparer): () =>
   };
 }
 
-/** Runs `edit` through the engine; false (after a warning) when the engine refused it. */
-async function tryEdit(ctx: EngineContext, edit: EngineEdit | undefined): Promise<boolean> {
-  if (!edit) return false;
+/**
+ * Runs `edit` through the engine and resolves to it with its inverse; undefined (after a warning)
+ * when the engine refused it.
+ */
+async function tryEdit(
+  ctx: EngineContext,
+  edit: EngineEdit | undefined,
+): Promise<EngineEdit | undefined> {
+  if (!edit) return undefined;
   try {
     const prepare = preparers.get(edit.kind);
-    await executeEdit(ctx, prepare ? await prepare(edit) : edit);
-    return true;
+    const { recorded } = await executeEdit(ctx, prepare ? await prepare(edit) : edit);
+    return edit.inverse || !recorded.inverse ? edit : { ...edit, inverse: recorded.inverse };
   } catch (error) {
     console.warn(`Replaying ${edit.kind} ${edit.id} failed`, error);
-    return false;
+    return undefined;
   }
+}
+
+/**
+ * Replays an edit of the history. One kept while it was under way has no inverse until now (PF-39):
+ * the history gets it too, so that no inverse always means the engine never took the edit.
+ */
+async function replayEdit(ctx: EngineContext, edit: EngineEdit): Promise<EngineEdit | undefined> {
+  const done = await tryEdit(ctx, edit);
+  if (done !== undefined && done !== edit) {
+    committing = true;
+    try {
+      workspaceStore.getState().confirmEdit(done);
+    } finally {
+      committing = false;
+    }
+  }
+  return done;
 }
 
 /** Whether undoing `edits` needs a reopen: one of them has a replay-required inverse. */
 async function needsReopen(edits: readonly EngineEdit[]): Promise<boolean> {
-  // An edit kept while it was under way has no inverse, a mark's neither (PF-39).
-  if (edits.every((edit) => isAnnotationEdit(edit) && edit.inverse !== undefined)) return false;
+  if (edits.every(isAnnotationEdit)) return false;
   const { isReplayRequired } = await import('@pdf-editor/engine/client');
   return edits.some((edit) => edit.inverse === undefined || isReplayRequired(edit.inverse));
 }
@@ -410,8 +432,9 @@ async function rebuild(
   }
   let state: readonly EngineEdit[] = [];
   for (const edit of edits) {
-    if (!(await tryEdit(ctx, edit))) return { state, ok: false };
-    state = [...state, edit];
+    const done = await replayEdit(ctx, edit);
+    if (!done) return { state, ok: false };
+    state = [...state, done];
   }
   return { state, ok: true };
 }
@@ -472,14 +495,15 @@ async function reconcileNow(ctx: EngineContext): Promise<boolean> {
     for (let i = current.length - 1; i >= common && ok; i--) {
       const edit = current[i] as EngineEdit;
       touched.push(edit);
-      ok = await tryEdit(ctx, edit.inverse);
+      ok = (await tryEdit(ctx, edit.inverse)) !== undefined;
       if (ok) state = current.slice(0, i);
     }
     for (let i = common; i < wanted.length && ok; i++) {
       const edit = wanted[i] as EngineEdit;
       touched.push(edit);
-      ok = await tryEdit(ctx, edit);
-      if (ok) state = wanted.slice(0, i + 1);
+      const done = await replayEdit(ctx, edit);
+      ok = done !== undefined;
+      if (done) state = [...state, done];
     }
     if (!ok && !getEngineService().isParked(source)) failed = true;
     setApplied(source, state);

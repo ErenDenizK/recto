@@ -262,6 +262,12 @@ describe('the last moments', { timeout: 40_000 }, () => {
       // A mark made takes another id than the one the leave gave it.
       const live = await marks(target.source, false);
       expect(live).not.toEqual(before);
+      // An ordinary undo on the page that went (none of it is kept): a deleted mark returns on top.
+      model().undo();
+      await whenIdle();
+      const undone = await marks(target.source);
+      expect(undone).toHaveLength(before.length);
+      expect(undone).toEqual(expect.arrayContaining(before));
 
       const { outcome, second } = await restart(first);
       expect(outcome).toMatchObject({ ok: true, replayFailed: [], refused: [] });
@@ -274,7 +280,7 @@ describe('the last moments', { timeout: 40_000 }, () => {
       expect(second.shouldWarnBeforeUnload()).toBe(true);
       model().undo();
       await whenIdle();
-      expect(await marks(target.source)).toEqual(before);
+      expect(await marks(target.source)).toEqual(undone);
     });
   }
 
@@ -477,6 +483,140 @@ describe('the last moments', { timeout: 40_000 }, () => {
     expect(await marks(target.source)).toMatchObject([{ id: 'before' }]);
   });
 
+  /** An erase right across the strokes `ink(100)` draws. */
+  const eraseAt100 = (target: PageTarget) =>
+    commitErase(
+      target,
+      {
+        points: [
+          { x: 125, y: 590 },
+          { x: 125, y: 620 },
+        ],
+        radius: 4,
+      },
+      'stroke',
+    );
+
+  /** A stroke kept by a leave and brought back by a restart, on the page as the reader lists it. */
+  async function broughtBack(): Promise<{ session: Session; target: PageTarget }> {
+    const first = await load();
+    const target = (await openFixture('simple-text.pdf')).target(0);
+    await first.flush();
+    const done = createAnnotations(target, [ink(100, { id: 'kept' })]);
+    leave();
+    await dies();
+    await done;
+    const { second } = await restart(first);
+    await shownMarks(target);
+    return { session: second, target };
+  }
+
+  /** What `act`, left before the engine answers, comes to: as the page shows it and as restored. */
+  async function leftDuring(session: Session, target: PageTarget, act: () => Promise<unknown>) {
+    const done = act();
+    leave();
+    await dies();
+    await done;
+    await whenIdle();
+    const live = await marks(target.source, false);
+    const { outcome } = await restart(session);
+    expect(outcome).toMatchObject({ ok: true, replayFailed: [], refused: [] });
+    expect(await marks(target.source, false)).toEqual(live);
+    return live;
+  }
+
+  const recoloured = (target: PageTarget, id: string) =>
+    updateAnnotations(target, [id], (a) => ({ ...a, color: '#AA0000' }), { action: 'color' });
+  const moved = (target: PageTarget, id: string) =>
+    updateAnnotations(target, [id], () => ({ ...ink(300), id }), { action: 'move' });
+
+  it('a mark kept by an earlier leave stays where it was moved since', async () => {
+    const { session, target } = await broughtBack();
+    await moved(target, 'kept');
+    await shownMarks(target);
+    await session.flush();
+    const live = await leftDuring(session, target, () => recoloured(target, 'kept'));
+    expect(live).toMatchObject([{ color: '#AA0000', paths: [[{ x: 300 }, {}]] }]);
+  });
+
+  it('a mark kept by an earlier leave and deleted since is not erased again', async () => {
+    const { session, target } = await broughtBack();
+    await deleteAnnotations(target, ['kept']);
+    await createAnnotations(target, [ink(100)]);
+    await shownMarks(target);
+    await session.flush();
+    expect(await leftDuring(session, target, () => eraseAt100(target))).toEqual([]);
+  });
+
+  it('a mark kept by an earlier leave is not dropped when a later replay fails', async () => {
+    const { session, target } = await broughtBack();
+    await session.flush();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const off = registerEditPreparer('annotation.create', () =>
+      Promise.reject(new Error('failed')),
+    );
+    const { outcome } = await restart(session);
+    off();
+    const [id] = model().workspace.documentOrder;
+    expect(outcome).toMatchObject({ ok: true, replayFailed: [id], refused: [] });
+    expect(model().workspace.engineEdits).toHaveLength(1);
+    expect(target.source).toBe(model().workspace.engineEdits[0]?.source);
+  });
+
+  it('a change made right after an undo starts from what the undo left', async () => {
+    const first = await load();
+    const target = (await openFixture('simple-text.pdf')).target(0);
+    await createAnnotations(target, [ink(100, { id: 'one' })]);
+    await moved(target, 'one');
+    await shownMarks(target);
+    await first.flush();
+    model().undo();
+    const live = await leftDuring(first, target, () => recoloured(target, 'one'));
+    expect(live).toMatchObject([{ color: '#AA0000', paths: [[{ x: 100 }, {}]] }]);
+  });
+
+  it('a change made before the page is listed again after an undo does too', async () => {
+    const first = await load();
+    const target = (await openFixture('simple-text.pdf')).target(0);
+    await createAnnotations(target, [ink(100)]);
+    await createAnnotations(target, [ink(100, { id: 'undone' })]);
+    await shownMarks(target);
+    await first.flush();
+    model().undo();
+    await whenIdle();
+    expect(await leftDuring(first, target, () => eraseAt100(target))).toEqual([]);
+  });
+
+  it('a refused edit leaves the undo steps of the other documents alone', async () => {
+    const first = await load();
+    const a = await openFixture('simple-text.pdf');
+    const b = await openFixture('images.pdf');
+    await createAnnotations(a.target(0), [ink(100, { id: 'in-a' })]);
+    await first.flush();
+    const done = createAnnotations(b.target(0), [ink(200, { id: 'refused' })]);
+    leave();
+    await dies();
+    await done;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    // A document is chosen while the marks are still being replayed.
+    const off = registerEditPreparer('annotation.create', (edit) => {
+      if (edit.source === a.source) model().focusDocument(b.doc as DocumentId);
+      return edit.source === b.source
+        ? Promise.reject(new Error('refused'))
+        : Promise.resolve(edit);
+    });
+    const { outcome } = await restart(first);
+    off();
+    expect(outcome).toMatchObject({ ok: true, replayFailed: [], refused: [b.doc] });
+    expect(model().history.past).toEqual([]);
+    expect(model().workspace.activeDocument).toBe(b.doc);
+    model().focusDocument(a.doc as DocumentId);
+    expect(model().history.past).toHaveLength(1);
+    model().undo();
+    await whenIdle();
+    expect(await marks(a.source)).toEqual([]);
+  });
+
   /** The first paragraph of the page open, with `text` typed at its start. */
   async function typedInto(source: SourceId, text: string): Promise<ParagraphSession> {
     const pages = new TextEditPages(getEngineService());
@@ -509,6 +649,23 @@ describe('the last moments', { timeout: 40_000 }, () => {
     model().undo();
     await whenIdle();
     expect(await pageText(source)).toBe(before);
+  });
+
+  it('a style given while the paragraph is open comes before its words', async () => {
+    const first = await load();
+    const { source } = await openFixture('simple-text.pdf');
+    const session = await typedInto(source, 'Typed ');
+    await first.flush();
+    const end = beginTyping(() => typedParagraph(session));
+    const done = commitParagraphStyle(session.block, { bold: true }, label);
+    leave();
+    await dies();
+    end();
+    expect(await done).toMatchObject({ ok: true });
+    const { outcome } = await restart(first);
+    expect(outcome).toMatchObject({ ok: true, replayFailed: [], refused: [] });
+    expect(await pageText(source)).toContain('Typed ');
+    expect(model().workspace.engineEdits).toHaveLength(2);
   });
 
   it('the words in an open line are too, before the engine has checked them', async () => {
