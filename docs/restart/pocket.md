@@ -141,7 +141,7 @@ screen.
 ### Rules
 
 1. **One piece of glass.** It is at the bottom and changes shape. Nothing opens over it.
-2. **At most six buttons**, 48 px each; the widest row is 336, which fits 360.
+2. **At most six buttons**, 44 px each; the widest row is 278, which fits 360.
 3. **The page is the full width**, 390 of 390.
 4. **The bar gets out of the way.** Scrolling down folds it to "3 / 5"; scrolling up or a tap brings
    it back. It leaves while a stroke comes near it.
