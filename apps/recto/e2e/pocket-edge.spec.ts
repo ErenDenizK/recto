@@ -1,7 +1,8 @@
 /**
  * The phone's screen from edge to edge (DSN-161), and the app on a Home Screen (PF-42): what
  * Chromium can show of it. In Safari's shape the window is shorter than the screen by what the
- * browser's bars take; on an iPhone's Home Screen it is all of the screen below the clock.
+ * browser's bars take; on an iPhone's Home Screen it is all of the screen below the clock. A Safari
+ * whose bars float shows the page behind the status bar too, once it is scrolled there.
  */
 import { expect, type Page, test } from '@playwright/test';
 
@@ -10,6 +11,7 @@ import {
   form,
   keyboard,
   noPicker,
+  onPage,
   ON_PHONE,
   openSample,
   reader,
@@ -21,6 +23,10 @@ const SCREEN = { width: 393, height: 852 };
 const IN_SAFARI = { width: 393, height: 709 };
 const CLOCK = 59;
 const HOME_BAR = 34;
+/** What of the screen the browser's bars take. */
+const BARS = SCREEN.height - IN_SAFARI.height;
+const SAFARI_26 =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1';
 
 test.use({ ...ON_PHONE, contextOptions: { screen: SCREEN }, viewport: IN_SAFARI });
 test.skip(({ browserName }) => browserName !== 'chromium', 'Touches go through Chromium.');
@@ -62,13 +68,14 @@ const told = (page: Page) =>
 const apart = (a: Rgb, b: Rgb) =>
   Math.max(...[0, 1, 2].map((i) => Math.abs((a[i] ?? 999) - (b[i] ?? 0))));
 
-/** The colour over the page passes into the page's first row; the sky and the veil have come. */
-async function seamless(page: Page, what: string): Promise<void> {
+/** The colour over the page passes into the first `width` px of its first row; the sky and the veil
+ * have come. */
+async function seamless(page: Page, what: string, width = 8): Promise<void> {
   await expect
     .poll(
       async () => {
         const { root, theme } = await told(page);
-        const edge = await rows(page, 0, 1, 0, 8);
+        const edge = await rows(page, 0, 1, 0, width);
         return Math.max(apart(root, edge), apart(theme, edge));
       },
       { message: what, timeout: 15_000 },
@@ -78,7 +85,7 @@ async function seamless(page: Page, what: string): Promise<void> {
 
 /**
  * The boxes from which Safari would take a flat colour for the room behind its bars: at the middle
- * of either edge, a fixed or sticky one at least nine tenths of the window wide with a background
+ * of either edge, a fixed or sticky one at least nine tenths of the window wide
  * (WebKit's `LocalFrameView::fixedContainerEdges`).
  */
 const flatBoxes = (page: Page) =>
@@ -86,11 +93,10 @@ const flatBoxes = (page: Page) =>
     [4, window.innerHeight - 4].flatMap((y) =>
       document.elementsFromPoint(window.innerWidth / 2, y).flatMap((el) => {
         for (let at: Element | null = el; at; at = at.parentElement) {
-          const { position, backgroundColor } = getComputedStyle(at);
+          const { position } = getComputedStyle(at);
           if (
             (position === 'fixed' || position === 'sticky') &&
-            at.getBoundingClientRect().width >= window.innerWidth * 0.9 &&
-            !backgroundColor.endsWith(', 0)')
+            at.getBoundingClientRect().width >= window.innerWidth * 0.9
           ) {
             return [`${y}: ${at.className}`];
           }
@@ -107,8 +113,9 @@ async function safeAreas(page: Page, top: number): Promise<void> {
   });
 }
 
+/** To a whole px: the bar's spring ends within a hundredth of one. */
 const bottomOf = (page: Page, selector: string) =>
-  page.locator(selector).evaluate((el) => el.getBoundingClientRect().bottom);
+  page.locator(selector).evaluate((el) => Math.round(el.getBoundingClientRect().bottom));
 
 for (const theme of ['light', 'dark'] as const) {
   test(`the ${theme} sky and the page have no edge at the browser's bars`, async ({ page }) => {
@@ -142,14 +149,16 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
-test('nothing scrolls the document itself', async ({ page }) => {
+/** Where the document stands, whatever scrolls it. */
+async function standsAt(page: Page, at: number): Promise<void> {
   const stands = (what: string) =>
-    expect.poll(() => page.evaluate(() => window.scrollY), { message: what }).toBe(0);
+    expect.poll(() => page.evaluate(() => window.scrollY), { message: what }).toBe(at);
   await openSample(page);
-  // It has room to: what is under the browser's bar.
+  // It has room to go: what is under the browser's bar.
   expect(
     await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight),
-  ).toBe(SCREEN.height - IN_SAFARI.height);
+  ).toBe(at + BARS);
+  await stands('as it opens');
 
   await button(page, 'Find').tap();
   await stands('the field');
@@ -171,8 +180,99 @@ test('nothing scrolls the document itself', async ({ page }) => {
   await stands('the flight home');
 
   // What Safari does by itself as a field low on the screen takes the focus.
-  await page.evaluate(() => window.scrollTo(0, 100));
+  await page.evaluate((to) => window.scrollTo(0, to), at + 100);
   await stands('a scroll of the browser itself');
+}
+
+test('nothing scrolls the document itself', ({ page }) => standsAt(page, 0));
+
+test.describe('in a Safari whose bars float', () => {
+  test.use({ userAgent: SAFARI_26 });
+
+  test('nothing scrolls the document from its place', ({ page }) => standsAt(page, BARS));
+
+  test('the page goes on behind the status bar, and what is read stays in the window', async ({
+    page,
+  }) => {
+    const topOf = (selector: string) =>
+      page.locator(selector).evaluate((el) => el.getBoundingClientRect().top);
+    await page.goto('./');
+    await page.locator('[data-sheet="sample"]').waitFor();
+    for (const whole of ['[data-pocket]', '[data-pocket-home]', '[data-sky]']) {
+      await expect.poll(() => topOf(whole), { message: whole }).toBe(-BARS);
+      expect(await bottomOf(page, whole), whole).toBe(SCREEN.height);
+    }
+    expect(await topOf('[data-pocket-home] h1')).toBe(18);
+    // What is told is the sky's own row at the window's edge, not the one above the glass.
+    await seamless(page, 'home', IN_SAFARI.width);
+    await page.locator('[data-sheet="sample"]').tap();
+    await form(page, 'reading').waitFor();
+    await still(page);
+    expect(await topOf('[data-reader-viewport]')).toBe(-BARS);
+    expect((await headline(page))?.y).toBeGreaterThan(0);
+    const first = page.locator('[data-page-index="0"]');
+    await expect.poll(async () => (await first.boundingBox())?.y).toBe(84);
+    expect(await flatBoxes(page)).toEqual([]);
+
+    // The document's name on its way out: no bar of the page's own.
+    await reader(page).evaluate((el) => (el.scrollTop = 40));
+    expect(await flatBoxes(page)).toEqual([]);
+    // A page gone to begins in the window; the one before it lies behind the status bar.
+    await button(page, /^Page 1 /).tap();
+    // The focus may move the document, which comes back to its place.
+    await page.getByRole('slider').focus();
+    await still(page);
+    await page.keyboard.press('ArrowRight');
+    const second = page.locator('[data-page-index="1"]');
+    await expect.poll(async () => (await second.boundingBox())?.y).toBeCloseTo(10, 0);
+    const gone = await first.boundingBox();
+    expect((gone?.y ?? 0) + (gone?.height ?? 0)).toBeCloseTo(0, 0);
+
+    // The bar is as high as Safari's, and ends a little past the window: 12 over that one.
+    await page.goBack();
+    await form(page, 'reading').waitFor();
+    await still(page);
+    const box = await page.locator('[data-pocket-bar]').boundingBox();
+    expect(box?.height).toBeCloseTo(48, 1);
+    expect(await bottomOf(page, '[data-pocket-bar]')).toBe(IN_SAFARI.height + 4);
+  });
+
+  test('a tap on the clock goes to the top, and a turned phone does not', async ({ page }) => {
+    const down = () => reader(page).evaluate((el) => Math.round(el.scrollTop));
+    const clock = () => page.evaluate(() => window.scrollTo(0, 0));
+    await openSample(page);
+    await still(page);
+    await reader(page).evaluate((el) => (el.scrollTop = 1200));
+    // The reader has noted where it is: that is what it keeps as the window changes.
+    await onPage(page, 2);
+    // As the window changes the browser moves the page itself.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: IN_SAFARI.width,
+      height: IN_SAFARI.height - 40,
+      screenWidth: SCREEN.width,
+      screenHeight: SCREEN.height,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await clock();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(BARS + 40);
+    // It stays so for as long as a tap would take to be heard.
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) => {
+          let left = 30;
+          const frame = () => (left-- > 0 ? requestAnimationFrame(frame) : done());
+          frame();
+        }),
+    );
+    expect(await down()).toBeGreaterThan(1000);
+    await expect(async () => {
+      await clock();
+      expect(await down()).toBe(0);
+    }).toPass();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(BARS + 40);
+  });
 });
 
 const headline = (page: Page) => page.locator('[data-pocket-read] h1').boundingBox();

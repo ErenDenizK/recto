@@ -1,4 +1,4 @@
-/** The controls the bar's forms are made of (DSN-141): 48 px round ones, and one with words. */
+/** The controls the bar's forms are made of (DSN-141): 44 px round ones, and one with words. */
 import type { ComponentProps, ReactNode } from 'react';
 
 import styles from './bar.module.css';
