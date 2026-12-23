@@ -1,7 +1,7 @@
 /** The Pocket Edition's own icons, of the interface's one family (`design/icons`, DSN-104). */
 import type { ReactNode } from 'react';
 
-function Svg({ children }: { children: ReactNode }) {
+export function Svg({ children }: { children: ReactNode }) {
   return (
     <svg
       width={24}
@@ -61,5 +61,13 @@ export const IconLeft = () => (
 export const IconRight = () => (
   <Svg>
     <path d="m9 6 6 6-6 6" />
+  </Svg>
+);
+
+/** A signature on its line. */
+export const IconSign = () => (
+  <Svg>
+    <path d="m21 17-2.2-1.9a.5.5 0 0 0-.8.4v.5a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1c0-2.5-4-4-8.5-4a1 1 0 0 0 0 5c4.2 0 4.7-11.3 5.7-13.5a2.5 2.5 0 1 1 3.3 3.3" />
+    <path d="M3 21h18" />
   </Svg>
 );

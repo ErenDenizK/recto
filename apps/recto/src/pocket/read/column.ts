@@ -20,7 +20,7 @@ const NEAREST = 2.4;
 const WORTH = 1.12;
 
 /** The page's frame at one px for a point, and its size as displayed. */
-function pointsOf(index: number): { frame: PageFrame; w: number; h: number } | undefined {
+export function pointsOf(index: number): { frame: PageFrame; w: number; h: number } | undefined {
   const ws = workspaceStore.getState().workspace;
   const page = activeDocument(ws)?.pages[index];
   if (page?.ref.kind !== 'source') return undefined;

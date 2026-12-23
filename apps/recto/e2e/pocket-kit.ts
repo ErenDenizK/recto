@@ -354,3 +354,43 @@ export function keptChanges(page: Page): Promise<number> {
     all.reduce((sum, { history }) => sum + history.edits.length, 0),
   );
 }
+
+interface Sheet {
+  /** What the sheet does with a file: takes it, or fails with this error's name. */
+  answer: string;
+  /** Whether the person's last press still counts. */
+  fresh: boolean;
+  readonly given: { readonly name: string; readonly bytes: string }[];
+}
+export type WithSheet = Window & { sheet: Sheet };
+
+/** The system's sheet, stood in for; `files` false for a browser whose sheet takes none. */
+export async function putSheet(page: Page, files = true): Promise<void> {
+  await page.addInitScript((files) => {
+    const sheet: Sheet = { answer: '', fresh: false, given: [] };
+    (window as unknown as WithSheet).sheet = sheet;
+    const press = (event: Event) => {
+      if (event.isTrusted) sheet.fresh = true;
+    };
+    window.addEventListener('pointerup', press, { capture: true });
+    Object.defineProperty(navigator, 'userActivation', {
+      get: () => ({ isActive: sheet.fresh, hasBeenActive: true }),
+    });
+    Object.assign(Navigator.prototype, {
+      canShare: () => files,
+      share: async (data: { files: File[] }) => {
+        const [file] = data.files;
+        if (!sheet.fresh) throw new DOMException('no press', 'NotAllowedError');
+        if (file === undefined || Object.keys(data).length > 1) throw new TypeError('not a file');
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        let text = '';
+        for (const byte of bytes) text += String.fromCharCode(byte);
+        sheet.given.push({ name: file.name, bytes: btoa(text) });
+        if (sheet.answer !== '') throw new DOMException('', sheet.answer);
+      },
+    });
+  }, files);
+}
+/** What the sheet was handed. */
+export const given = (page: Page) =>
+  page.evaluate(() => (window as unknown as WithSheet).sheet.given.map((one) => ({ ...one })));

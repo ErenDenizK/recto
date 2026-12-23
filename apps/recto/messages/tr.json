@@ -302,5 +302,11 @@
   "pocket_full_changed": "Bu cihazda yer kalmadı; değişiklikleriniz burada saklanamıyor. Kaybetmemek için dosyayı paylaşın.",
   "pocket_full": "Bu cihazda yer kalmadı. Açtığınız dosyalar burada saklanamıyor, onları yeniden seçmeniz gerekebilir.",
   "pocket_unkept": "Değişiklikleriniz bu cihazda saklanamadı. Kaybetmemek için dosyayı paylaşın.",
-  "pocket_full_show": "Dosyayı aç"
+  "pocket_full_show": "Dosyayı aç",
+  "pocket_sign": "İmzala",
+  "pocket_sign_place": "Yerleştir",
+  "pocket_sign_done": "Bitti",
+  "pocket_sign_smaller": "Küçült",
+  "pocket_sign_larger": "Büyüt",
+  "pocket_sign_failed": "İmza sayfaya eklenemedi. Belge olduğu gibi duruyor."
 }

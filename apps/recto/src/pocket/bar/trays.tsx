@@ -36,7 +36,9 @@ export type Notice =
   /** The device is full: whether a changed document is at stake, or only what is kept for later. */
   | { readonly kind: 'session-full'; readonly changed: boolean }
   /** A change is not on the device, for another reason than its room. */
-  | { readonly kind: 'session-unkept' };
+  | { readonly kind: 'session-unkept' }
+  /** A signature did not come onto its page (DSN-156). */
+  | { readonly kind: 'sign' };
 
 function noticeText(notice: Notice): string {
   switch (notice.kind) {
@@ -48,6 +50,8 @@ function noticeText(notice: Notice): string {
       return m.reader_failed_sample();
     case 'engine':
       return m.reader_failed_engine();
+    case 'sign':
+      return m.pocket_sign_failed();
     case 'missing':
       return m.recent_missing({ name: notice.name });
     case 'session-replay':

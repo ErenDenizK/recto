@@ -38,7 +38,7 @@ const RUNNING_MS = 60;
 const NEAR = 1.04;
 
 /** How the reader is taken somewhere, and who may listen. */
-export type ReadHandle = Pick<ReaderHandle, 'show' | 'times'>;
+export type ReadHandle = ReaderHandle;
 
 interface ReadProps {
   readonly name: string;
@@ -51,15 +51,17 @@ interface ReadProps {
   readonly foot: number;
   readonly onHandle: (handle: ReadHandle | null) => void;
   readonly onFold: (folded: boolean) => void;
-  /** A tap on the paper. */
-  readonly onTap: () => void;
+  /** A tap on the paper, and where in the window. */
+  readonly onTap: (at: { readonly x: number; readonly y: number }) => void;
+  /** Something is held over the pages, and the taps are its own (DSN-156). */
+  readonly held: boolean;
 }
 
 export function Read(props: ReadProps) {
-  const { name, pages, page, changed, top, foot, onHandle, onFold, onTap } = props;
-  const live = useRef({ onHandle, onFold, onTap });
+  const { name, pages, page, changed, top, foot, onHandle, onFold, onTap, held } = props;
+  const live = useRef({ onHandle, onFold, onTap, held });
   useEffect(() => {
-    live.current = { onHandle, onFold, onTap };
+    live.current = { onHandle, onFold, onTap, held };
   });
   const detach = useRef<(() => void) | undefined>(undefined);
   const onReady = useCallback((handle: ReaderHandle | null) => {
@@ -84,13 +86,18 @@ export function Read(props: ReadProps) {
       () => own,
       (folded) => live.current.onFold(folded),
     );
-    const tapping = watchTaps(handle, show, () => live.current.onTap());
+    const tapping = watchTaps(
+      handle,
+      show,
+      () => live.current.held,
+      (at) => live.current.onTap(at),
+    );
     detach.current = () => {
       for (const type of THEIRS) handle.viewport.removeEventListener(type, theirs);
       folding();
       tapping();
     };
-    live.current.onHandle({ show, times: handle.times });
+    live.current.onHandle({ ...handle, show });
   }, []);
 
   // The text of the page being read, for the double tap that may come.
@@ -159,7 +166,8 @@ function watchFold(
 function watchTaps(
   handle: ReaderHandle,
   show: ReaderHandle['show'],
-  onTap: () => void,
+  held: () => boolean,
+  onTap: (at: { readonly x: number; readonly y: number }) => void,
 ): () => void {
   const el = handle.viewport;
   let moved = 0;
@@ -170,16 +178,17 @@ function watchTaps(
   };
   const down = (event: PointerEvent) => {
     const link = event.target instanceof Element && event.target.closest('a, button') !== null;
-    other = link || performance.now() - moved < RUNNING_MS;
+    other = link || held() || performance.now() - moved < RUNNING_MS;
   };
   el.addEventListener('scroll', scrolled, { passive: true });
   el.addEventListener('pointerdown', down, { capture: true, passive: true });
   const taps = attachTaps(el, {
     exclusive: true,
-    onTap: () => {
-      if (!other) onTap();
+    onTap: ({ clientX, clientY }) => {
+      if (!other) onTap({ x: clientX, y: clientY });
     },
     onDoubleTap: ({ clientX, clientY }) => {
+      if (held()) return;
       const at = { x: clientX, y: clientY };
       const { page, x, y } = handle.under(at);
       if (handle.times() > NEAR) {
