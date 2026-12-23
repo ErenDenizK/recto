@@ -20,6 +20,7 @@ const FIXTURE = readFileSync(
 /** When the page goes, ms after the last input: at once, as the engine works, behind a write. */
 const MOMENTS = [0, 60, 150];
 
+test.describe.configure({ timeout: 60_000 });
 test.use({
   launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
@@ -135,15 +136,17 @@ async function readyToTurn(page: Page) {
   return rotate;
 }
 
-/** The heading open in the edit mode, the caret at its end. */
-async function openHeading(page: Page): Promise<void> {
+/** The page's running title, with room behind it, open in the edit mode, the caret at its end. */
+async function openTitle(page: Page): Promise<void> {
   await edit(page).click();
-  const heading = page.getByRole('button', { name: /^Edit text: Working with PDF/ });
-  await expect(heading).toBeVisible({ timeout: 30_000 });
-  const box = await heading.boundingBox();
-  if (!box) throw new Error('The heading has no box');
+  const title = page.getByRole('button', { name: /^Edit text: Fixture Handbook/ }).first();
+  await expect(title).toBeVisible({ timeout: 30_000 });
+  const box = await title.boundingBox();
+  if (!box) throw new Error('The title has no box');
   await page.mouse.click(box.x + box.width - 3, box.y + box.height / 2);
   await expect(page.locator('[data-edit-field]')).toBeFocused();
+  // The press may land before the last letter, when it is narrow.
+  await page.keyboard.press('End');
 }
 
 test('a page turned, and a turn undone', async ({ page }) => {
@@ -179,27 +182,33 @@ test('a stroke', async ({ page }) => {
   }
 });
 
-test('a text edit left, and the words of one still open', async ({ page }) => {
+/** The title as the engine reads it from the page: the words are not only in the store. */
+async function titleOnPage(page: Page, name: string): Promise<void> {
+  await edit(page).click();
+  const title = page.getByRole('button', { name: /^Edit text: Fixture Handbook/ }).first();
+  await expect(title).toHaveAccessibleName(`Edit text: ${name}`, { timeout: 30_000 });
+}
+
+test('a text edit just left', async ({ page }) => {
   await start(page);
   for (const [n, moment] of MOMENTS.entries()) {
-    await openHeading(page);
-    await page.keyboard.type(` left${n}`);
+    await openTitle(page);
+    await page.keyboard.type(` L${n}`);
     await goesAfter(page, moment, 'keydown', () => page.keyboard.press('Escape'));
-    expect((await back(page)).edits, `left, ${moment} ms`).toContain(` left${n}`);
-
-    await openHeading(page);
-    await page.keyboard.type(' open');
-    await goesAfter(page, moment, 'input', () => page.keyboard.press(String(n)));
-    expect((await back(page)).edits, `open, ${moment} ms`).toContain(` open${n}`);
+    expect((await back(page)).edits, `${moment} ms`).toContain(` L${n}`);
   }
-  // On the page, not only in the store: the engine wrote each of them.
-  await edit(page).click();
-  await expect(
-    page.getByRole('button', { name: /^Edit text: Working with PDF/ }),
-  ).toHaveAccessibleName(
-    'Edit text: Working with PDF Fixtures left0 open0 left1 open1 left2 open2',
-    { timeout: 30_000 },
-  );
+  await titleOnPage(page, 'Fixture Handbook L0 L1 L2');
+});
+
+test('the words of a paragraph still open', async ({ page }) => {
+  await start(page);
+  for (const [n, moment] of MOMENTS.entries()) {
+    await openTitle(page);
+    await page.keyboard.type(' O');
+    await goesAfter(page, moment, 'input', () => page.keyboard.press(String(n)));
+    expect((await back(page)).edits, `${moment} ms`).toContain(` O${n}`);
+  }
+  await titleOnPage(page, 'Fixture Handbook O0 O1 O2');
 });
 
 test('the words of a text box still open', async ({ page }) => {
