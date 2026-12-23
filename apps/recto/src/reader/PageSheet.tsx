@@ -78,9 +78,10 @@ function arrival(canvas: HTMLCanvasElement): (() => void) | undefined {
   const ms = Number.parseFloat(time) * (time.endsWith('ms') ? 1 : 1000);
   if (!(ms > 0)) return undefined;
   const timing = { duration: ms, easing: style.getPropertyValue('--ease').trim() || 'ease' };
-  const quiet = style.opacity;
+  const { opacity: quiet, backgroundColor: paper } = style;
   return () => {
-    sheet.animate({ opacity: [quiet, '1'] }, timing);
+    // The paper stays under it until it is all there (`.sheet`, Reader.module.css).
+    sheet.animate({ opacity: [quiet, '1'], backgroundColor: [paper, paper] }, timing);
     canvas.animate({ opacity: [0, 1] }, timing);
   };
 }
