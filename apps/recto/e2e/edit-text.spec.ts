@@ -573,11 +573,17 @@ test('the keyboard opens a paragraph, and text no font has is refused in one lin
   await expect(page.getByRole('status').filter({ hasText: 'This font cannot write' })).toHaveCount(
     1,
   );
-  // Escape cannot write it: the editor stays, with the line. Undo drops the draft instead.
+  const discard = page.getByRole('button', { name: 'Discard', exact: true });
+  await expect(discard).toHaveCount(0);
+  // Escape cannot write it, and no more can undo: the editor stays, with the line, until the
+  // person throws the words away (DSN-157).
   await page.keyboard.press('Escape');
-  await expect(editor(page)).toHaveCount(1);
+  await expect(discard).toBeVisible();
   await page.keyboard.press('Control+Z');
+  await expect(page.locator('[data-edit-field]')).toHaveValue(/漢/);
+  await discard.click();
   await committed(page);
+  await expect(body).toBeFocused();
   await expect(body).toHaveAccessibleName(/^Edit text: Test fixtures are small/);
   await expect(page.locator('[data-edit-note]')).toHaveCount(0);
 });
@@ -654,7 +660,7 @@ test('what cannot be written is said in the pause after typing, and stays whatev
   await expect(page.locator('[data-edit-preview]')).toBeVisible();
 });
 
-test('what was typed shows while the question of running over stands', async ({ page }) => {
+test('what was typed shows as the line says that it runs into what is below', async ({ page }) => {
   await openFixture(page);
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   const body = page.getByRole('button', { name: /^Edit text: Test fixtures are small/ });
@@ -663,13 +669,13 @@ test('what was typed shows while the question of running over stands', async ({ 
   if (!box) throw new Error('The paragraph has no box');
   await page.mouse.click(box.x + box.width - 3, box.y + box.height - 4);
   await expect(page.locator('[data-edit-field]')).toBeFocused();
-  // The moment the question comes, the engine's preview of the text and the editor's laid-out
+  // The moment the line comes, the engine's preview of the text and the editor's laid-out
   // lines, as boxes.
   const asked = page.evaluate(
     () =>
       new Promise<{ preview: DOMRect | null; area: DOMRect | null }>((resolve) => {
         const read = () => {
-          if (!document.querySelector('[data-edit-note]')?.textContent?.includes('runs into')) {
+          if (!document.querySelector('[data-offer]')?.textContent?.includes('runs into')) {
             return false;
           }
           observer.disconnect();
@@ -684,15 +690,15 @@ test('what was typed shows while the question of running over stands', async ({ 
         observer.observe(document.body, { subtree: true, childList: true, characterData: true });
       }),
   );
-  await page.keyboard.type(' and then some more words to make it run long'.repeat(4));
+  await page.keyboard.insertText(' and then some more words to make it run long'.repeat(4));
   await page.keyboard.press('Escape');
-  await expect(page.locator('[data-edit-note]')).toContainText('The text runs into what is below.');
+  await expect(page.locator('[data-offer]')).toContainText('The text runs into what is below.');
   const { preview, area } = await asked;
   if (!area) throw new Error('No editor');
   // The preview reaches the last laid-out line: it is the text as typed, not an older one.
   expect(preview).not.toBeNull();
   expect((preview?.bottom ?? 0) + 6).toBeGreaterThanOrEqual(area.bottom);
-  await expect(editor(page)).toHaveCount(1);
+  await committed(page);
 });
 
 test('a page whose text cannot be changed says why only when its text is pressed (PF-29)', async ({

@@ -29,6 +29,14 @@ test('a damaged PDF, a file that is not one, and a skipped password', async () =
   });
 });
 
+test('a file without a page is named for that, not as a damaged one (DSN-157)', async () => {
+  const empty = new File([bytes('%PDF-1.7\n')], 'empty.pdf');
+  expect(await failureOf(empty, { code: 'no-pages', message: 'none' })).toEqual({
+    kind: 'empty',
+    name: 'empty.pdf',
+  });
+});
+
 test("the engine's own failure is ours, not the file's, and keeps the file to try again", async () => {
   const good = new File([bytes('%PDF-1.7\n')], 'report.pdf');
   const notes = new File([bytes('Just some notes')], 'notes.pdf');

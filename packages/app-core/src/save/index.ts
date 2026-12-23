@@ -10,6 +10,8 @@ export {
   type ExportResult,
   prepareExport,
   type PreparedExport,
+  saveLosses,
+  type SaveLosses,
   type SourceNotes,
 } from './export';
 export { copyName, exportFileName } from './filename';

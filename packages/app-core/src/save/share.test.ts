@@ -12,6 +12,7 @@ import { getEngineService } from '../engine';
 import { fixtureFile } from '../workspace/test-engine';
 import { resetWorkspace, workspaceStore } from '../workspace/workspace-store';
 
+import { saveLosses } from './export';
 import { isInFile, resetSavedMarks, watchSavedMarks } from './saved-marks';
 import {
   canShareFiles,
@@ -110,6 +111,23 @@ describe('what is handed over', () => {
     const again = await getEngineService().open(file);
     expect(again.ok).toBe(true);
     if (again.ok) await getEngineService().close(again.value.id);
+  });
+
+  it('what a save would lose of a file can be said before it is written (DSN-157)', async () => {
+    getEngineService().setPasswordPrompt(() => Promise.resolve('user'));
+    const none = { password: false, signature: false };
+    const plain = await open('simple-text.pdf');
+    turnFirstPage(plain);
+    expect(saveLosses(plain)).toEqual(none);
+    // Save a copy writes a locked file anew even when nothing changed.
+    const locked = await open('encrypted-aes-256.pdf');
+    expect(saveLosses(locked)).toEqual({ password: true, signature: false });
+    // It only restricts what may be done with it, and opens without a password.
+    expect(saveLosses(await open('encrypted-owner-only-aes-256.pdf'))).toEqual(none);
+    const signed = await open('signed-approval.pdf');
+    expect(saveLosses(signed)).toEqual(none);
+    turnFirstPage(signed);
+    expect(saveLosses(signed)).toEqual({ password: false, signature: true });
   });
 
   it('of an untouched file that cannot be written anew is the file itself', async () => {

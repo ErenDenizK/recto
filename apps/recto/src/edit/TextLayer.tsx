@@ -19,7 +19,7 @@
  *   The caret, the selection and the box are those of the text drawn, so they never run ahead
  *   of the letters: all move in the frame that brings the new text.
  *   Escape and the focus leaving commit once the preview shows the text as typed (at most
- *   `SETTLE_MAX_MS` later), so a question the commit asks (the text runs into what is below)
+ *   `SETTLE_MAX_MS` later), so what the commit has to say (the text cannot be written)
  *   stands beside what was typed, never beside the page's old text or an older dry run (lane
  *   Q2: the first dry run of a paragraph took half a second, and the question came at once).
  *   Up, Down, Home and End move by the laid-out lines, not the field's.
@@ -30,10 +30,13 @@
  * - **Line editor.** A line outside paragraphs is typed in place in a field on paper; the
  *   engine checks the line a moment after typing stops (fallback face, refusal) and on leaving.
  * - **Leaving.** Escape, the focus leaving (a press outside), or Enter in a line commits
- *   (`state.ts`); the window losing focus does not.
+ *   (`state.ts`); the window losing focus does not. An editor that goes with the keyboard in it
+ *   gives it back to its block, as the page now has it, and typed text that grew over another
+ *   block leaves that block's own places to it (DSN-157).
  */
 import { getEngineService } from '@pdf-editor/app-core/engine';
 import {
+  type CaretLine,
   checkParagraph,
   checkRun,
   moveLineEdge,
@@ -52,12 +55,13 @@ import {
 } from '@pdf-editor/app-core/text-edit';
 import { lineAngle, orientedPlacement, type PageFrame } from '@pdf-editor/app-core/viewer';
 import type { SourceId } from '@pdf-editor/app-core/workspace';
-import type { ParagraphBlock } from '@pdf-editor/engine';
+import type { LocatedRun, ParagraphBlock } from '@pdf-editor/engine';
 import {
   type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
+  type RefObject,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -82,6 +86,7 @@ import {
   changeLine,
   changeParagraph,
   commit,
+  commitOf,
   type Editor,
   editStore,
   leaveRefused,
@@ -98,7 +103,7 @@ import {
   textPages,
   typeWhileOpening,
 } from './state';
-import { type Target, targetText } from './targets';
+import { boxOf, lineKey, paragraphKey, type Target, targetText } from './targets';
 
 type Rect = ParagraphBlock['box'];
 
@@ -125,13 +130,17 @@ export function TextLayer(props: PageOverlayProps) {
  * Leaving the editor when the focus goes elsewhere in the window (not to its piece), once
  * `ready` (the paragraph's preview of the text as typed).
  */
-function leaveOnBlur(event: FocusEvent, ready?: () => Promise<void>): void {
+function leaveOnBlur(
+  event: FocusEvent,
+  text: ParagraphBlock | LocatedRun,
+  ready?: () => Promise<void>,
+): void {
   const to = event.relatedTarget;
   if (to instanceof Element && to.closest('[data-piece="edit"]')) return;
   // The window lost focus (another app): the editor waits for the person to come back.
   if (!document.hasFocus()) return;
-  if (ready) void ready().then(() => commit());
-  else void commit();
+  if (ready) void ready().then(() => commitOf(text));
+  else void commitOf(text);
 }
 
 /**
@@ -174,6 +183,37 @@ function SourceTextLayer({
       live = false;
     };
   }, [sourceId, index, revision]);
+
+  /**
+   * The block whose editor went with the keyboard in it: it has the focus again, once more where
+   * the page is read anew (another key for the same place), until the focus goes on.
+   */
+  const back = useRef<{ readonly key: string; readonly x: number; readonly y: number } | null>(
+    null,
+  );
+  useLayoutEffect(() => {
+    if (open !== null) back.current = null;
+    if (back.current === null) return;
+    const el = layer.current;
+    const at = document.activeElement;
+    if (at !== null && at !== document.body && at !== el) {
+      if (!el?.contains(at)) back.current = null;
+      return;
+    }
+    const { key, x, y } = back.current;
+    const over = (target: Target) => {
+      const r = boxOf(target);
+      return x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height;
+    };
+    const there = targets.filter(over);
+    const now = there.find((target) => target.key === key) ?? there[0];
+    const block = now && el?.querySelector<HTMLElement>(`[data-key="${CSS.escape(now.key)}"]`);
+    (block ?? el)?.focus({ preventScroll: true });
+  }, [open, targets]);
+  const goBack = (key: string, box: Rect) => {
+    // Its first letters: where text grows, it grows from there.
+    back.current = { key, x: box.x + 1, y: box.y + box.height - 2 };
+  };
 
   // The target pressed, outlined until its editor opens or the press goes elsewhere.
   const [pressed, setPressed] = useState<string | null>(null);
@@ -242,8 +282,7 @@ function SourceTextLayer({
       tabIndex={-1}
     >
       {targets.map((target) => {
-        const rect: Rect = target.kind === 'paragraph' ? target.block.box : target.run.lineBox;
-        const b = cssBox(frame, rect, PAD);
+        const b = cssBox(frame, boxOf(target), PAD);
         const refusal = target.kind === 'line' ? target.refusal : undefined;
         return (
           <div
@@ -255,6 +294,7 @@ function SourceTextLayer({
             // It lies on the paper, which is white by night too: its washes are the day's.
             data-theme="day"
             data-edit-target={target.kind}
+            data-key={target.key}
             data-refused={refusal !== undefined ? '' : undefined}
             data-pressed={pressed === target.key || undefined}
             style={{ left: b.left, top: b.top, width: b.width, height: b.height }}
@@ -289,12 +329,14 @@ function SourceTextLayer({
           frame={frame}
           dpr={dpr}
           toUser={toUser}
+          onGone={() => goBack(paragraphKey(open.session.block), open.session.block.box)}
         />
       ) : open?.kind === 'line' ? (
         <LineEditor
           key={`${open.session.run.charStart}:${open.session.revision}`}
           editor={open}
           frame={frame}
+          onGone={() => goBack(lineKey(open.session.run), open.session.run.lineBox)}
         />
       ) : null}
     </div>
@@ -315,10 +357,56 @@ function RefusedMark({
   );
 }
 
+/**
+ * Calls `gone` when the editor goes with the focus in its field: read as its effects end, before
+ * the field leaves the page.
+ */
+function useFocusBack(field: RefObject<HTMLElement | null>, gone: () => void): void {
+  const call = useRef(gone);
+  useLayoutEffect(() => {
+    call.current = gone;
+  });
+  useLayoutEffect(() => {
+    const el = field.current;
+    return () => {
+      if (document.activeElement === el) call.current();
+    };
+  }, [field]);
+}
+
 /** The open paragraph editor, from the store (fresh within an event, before React renders). */
 function currentParagraph(): (Editor & { kind: 'paragraph' }) | null {
   const editor = editStore.getState().editor;
   return editor?.kind === 'paragraph' && !editor.settling && !editor.busy ? editor : null;
+}
+
+/**
+ * The other block a press on the open paragraph's box is meant for: the box covers what the text
+ * has grown over, so a press that is on none of its own letters (`at`, in its text space) and on
+ * another block (`client`) is that block's.
+ */
+function blockUnder(
+  block: ParagraphBlock,
+  lines: readonly CaretLine[],
+  at: { readonly x: number; readonly y: number },
+  client: { readonly x: number; readonly y: number },
+): HTMLElement | undefined {
+  const own = lines.some(
+    ({ xs, baseline, size }) =>
+      at.x >= (xs[0] ?? 0) &&
+      at.x <= (xs[xs.length - 1] ?? 0) &&
+      at.y >= baseline - size * 0.25 &&
+      at.y <= baseline + size * 0.9,
+  );
+  if (own) return undefined;
+  return document
+    .elementsFromPoint(client.x, client.y)
+    .find(
+      (el): el is HTMLElement =>
+        el instanceof HTMLElement &&
+        el.dataset.editTarget !== undefined &&
+        el.dataset.key !== paragraphKey(block),
+    );
 }
 
 /** The field's selection as the model's anchor and focus. */
@@ -342,15 +430,19 @@ function ParagraphEditor({
   frame,
   dpr,
   toUser,
+  onGone,
 }: {
   readonly editor: Editor & { kind: 'paragraph' };
   readonly frame: PageFrame;
   readonly dpr: number;
   readonly toUser: ToUser;
+  /** It goes with the focus in it. */
+  readonly onGone: () => void;
 }) {
   const { session, settling, busy, source, index, pageIndex } = editor;
   const { block } = session;
   const field = useRef<HTMLTextAreaElement>(null);
+  useFocusBack(field, onGone);
   const canvas = useRef<HTMLCanvasElement>(null);
   const composing = useRef(false);
   const dragging = useRef<number | null>(null);
@@ -643,6 +735,21 @@ function ParagraphEditor({
     if (!open || (event.pointerType === 'mouse' && event.button !== 0)) return;
     // The field keeps the focus; the page's own selection never starts here.
     event.preventDefault();
+    const other = blockUnder(
+      block,
+      lines,
+      toTextSpace(block, toUser(event.clientX, event.clientY)),
+      {
+        x: event.clientX,
+        y: event.clientY,
+      },
+    );
+    if (other !== undefined) {
+      const { clientX, clientY } = event;
+      other.focus({ preventScroll: true });
+      other.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX, clientY }));
+      return;
+    }
     field.current?.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture(event.pointerId);
     dragging.current = event.pointerId;
@@ -746,7 +853,7 @@ function ParagraphEditor({
         data-edit-field=""
         onInput={onInput}
         onKeyDown={onKeyDown}
-        onBlur={(event) => leaveOnBlur(event, ready)}
+        onBlur={(event) => leaveOnBlur(event, block, ready)}
         onCompositionStart={() => {
           composing.current = true;
         }}
@@ -768,13 +875,16 @@ function familyOf(font: { readonly monospace: boolean; readonly serif: boolean }
 function LineEditor({
   editor,
   frame,
+  onGone,
 }: {
   readonly editor: Editor & { kind: 'line' };
   readonly frame: PageFrame;
+  readonly onGone: () => void;
 }) {
   const { session, settling, busy, pageIndex } = editor;
   const { run } = session;
   const field = useRef<HTMLInputElement>(null);
+  useFocusBack(field, onGone);
 
   // Opened: the field holds the line, with what was typed while it opened, and the focus.
   useLayoutEffect(() => {
@@ -863,7 +973,7 @@ function LineEditor({
       }}
       onInput={onInput}
       onKeyDown={onKeyDown}
-      onBlur={leaveOnBlur}
+      onBlur={(event) => leaveOnBlur(event, session.run)}
     />
   );
 }

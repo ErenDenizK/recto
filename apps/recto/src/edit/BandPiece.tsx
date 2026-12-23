@@ -152,6 +152,7 @@ export function BandPiece({
   message,
   actions,
   anchored,
+  insist = false,
   beside = false,
 }: {
   readonly pill: Rect;
@@ -159,6 +160,8 @@ export function BandPiece({
   readonly message: string | null;
   readonly actions: readonly BandAction[];
   readonly anchored: boolean;
+  /** Shown with its anchor out of view too: it says why something pressed did not happen. */
+  readonly insist?: boolean;
   /** It answers a selected thing and stands beside it (DSN-128). */
   readonly beside?: boolean;
 }) {
@@ -209,7 +212,7 @@ export function BandPiece({
       <p className={styles.status} role="status">
         {message ?? ''}
       </p>
-      {!beside && showing && (anchor !== null || !anchored) ? (
+      {!beside && showing && (anchor !== null || !anchored || insist) ? (
         <Piece
           name="edit"
           label={label}

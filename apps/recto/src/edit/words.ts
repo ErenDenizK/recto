@@ -17,15 +17,15 @@ export type Note =
   /** Written in a bundled face: `chars` the ones the document's font lacks (none: all of it). */
   | { readonly kind: 'fallback'; readonly chars: readonly string[]; readonly family: string }
   | { readonly kind: 'off-page' }
-  /** A paragraph runs into what is below: overlap, or tighten when that fits. */
+  /** A paragraph runs into what is below; tighten when that fits. */
   | { readonly kind: 'overflow'; readonly tighten: boolean }
-  /** A line is wider than its free space: overlap, or shrink when the floor allows. */
+  /** A line is wider than its free space; shrink when the floor allows. */
   | { readonly kind: 'too-wide'; readonly shrink: boolean }
   | { readonly kind: 'failed' }
   /** A style change the paragraph cannot take (PF-33), by the engine's refusal. */
   | { readonly kind: 'style'; readonly refusal: string | null };
 
-export type Choice = 'tighten' | 'shrink' | 'overlap';
+export type Choice = 'tighten' | 'shrink';
 
 /** What the core's verdict on the typed text says; nothing when the document's font writes it. */
 export function noteOfVerdict(verdict: TextVerdict): Note | null {
@@ -82,18 +82,12 @@ export function noteWords(note: Note): {
     case 'overflow':
       return {
         message: m.edit_overflow(),
-        choices: [
-          ...(note.tighten ? [{ id: 'tighten' as const, label: m.edit_tighten() }] : []),
-          { id: 'overlap', label: m.edit_overlap() },
-        ],
+        choices: note.tighten ? [{ id: 'tighten', label: m.edit_tighten() }] : [],
       };
     case 'too-wide':
       return {
         message: m.edit_too_wide(),
-        choices: [
-          ...(note.shrink ? [{ id: 'shrink' as const, label: m.edit_shrink() }] : []),
-          { id: 'overlap', label: m.edit_overlap() },
-        ],
+        choices: note.shrink ? [{ id: 'shrink', label: m.edit_shrink() }] : [],
       };
     case 'failed':
       return { message: m.edit_failed(), choices: [] };

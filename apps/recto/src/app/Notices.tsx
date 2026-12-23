@@ -60,6 +60,8 @@ export function noticeText(notice: Notice): string {
       return m.reader_failed_broken({ name: notice.name });
     case 'not-pdf':
       return m.reader_failed_not_pdf({ name: notice.name });
+    case 'empty':
+      return m.reader_failed_empty({ name: notice.name });
     case 'sample':
       return m.reader_failed_sample();
     case 'engine':
@@ -158,10 +160,16 @@ const SLOP = 6;
 
 /**
  * The offer to undo (DSN-146): the line's paper, as wide as its words, 16 above the bottom edge
- * (`raised`: above the piece that stands there). It arrives, and goes where it stands. A finger can
+ * (`raised`: above the piece that stands there, or that many of them). It arrives, and goes where it stands. A finger can
  * push it down to be rid of it; the close button does the same.
  */
-export function OfferLine({ offer, raised }: { readonly offer: Offer; readonly raised: boolean }) {
+export function OfferLine({
+  offer,
+  raised,
+}: {
+  readonly offer: Offer;
+  readonly raised: boolean | number;
+}) {
   const { sys: s } = useStage();
   const line = useRef<HTMLDivElement>(null);
   const swiped = useRef(false);
@@ -190,7 +198,7 @@ export function OfferLine({ offer, raised }: { readonly offer: Offer; readonly r
       className={`${styles.line} ${styles.offer}`}
       data-offer=""
       style={{
-        bottom: raised ? EDGE + s.T + GAP_OUT : EDGE,
+        bottom: EDGE + Number(raised) * (s.T + GAP_OUT),
         maxWidth: OFFER_W,
         minHeight: s.T,
       }}

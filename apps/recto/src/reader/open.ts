@@ -12,6 +12,7 @@ import { getLocale } from '../i18n';
 export type OpenFailure =
   | { readonly kind: 'broken'; readonly name: string }
   | { readonly kind: 'not-pdf'; readonly name: string }
+  | { readonly kind: 'empty'; readonly name: string }
   | { readonly kind: 'sample' }
   /**
    * The engine itself failed (it did not start, or broke): our side, not the file (DSN-105).
@@ -32,8 +33,8 @@ export function hasPdfHeader(bytes: Uint8Array): boolean {
 /**
  * What the person is told about a file that did not open: a skipped password or an opening given
  * up is no failure (they chose it); the engine's own failure (`internal`: its worker or wasm did not start, or it
- * broke) is ours, not the file's; a file without a PDF header is "not a PDF"; anything else, a
- * damaged file.
+ * broke) is ours, not the file's; a file without a PDF header is "not a PDF"; one without a page
+ * says so; anything else, a damaged file.
  */
 export async function failureOf(
   file: File,
@@ -41,6 +42,7 @@ export async function failureOf(
 ): Promise<OpenFailure | undefined> {
   if (error.code === 'password-cancelled' || error.code === 'aborted') return undefined;
   if (error.code === 'internal') return { kind: 'engine', file };
+  if (error.code === 'no-pages') return { kind: 'empty', name: file.name };
   if (error.code === 'corrupt' || error.code === 'read-failed') {
     try {
       const head = new Uint8Array(await file.slice(0, HEADER_REACH + HEADER.length).arrayBuffer());
