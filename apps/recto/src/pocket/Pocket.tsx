@@ -44,8 +44,10 @@ import { useTheme, useWindowSize } from '../app/screen';
 import {
   appSession,
   bringBack,
+  discardOf,
   launch,
   throwAway,
+  unkept,
   type WaitingFile,
   wake,
   waitingWork,
@@ -137,10 +139,10 @@ export function Pocket() {
   const [keptAway, setKeptAway] = useState<boolean | undefined>(undefined);
   /** What the person is asked about before it is thrown away. */
   const [discarding, setDiscarding] = useState<readonly WaitingFile[] | undefined>(undefined);
-  /** The device is full, and where that was closed last. */
-  const [full, setFull] = useState(false);
+  /** Why the device does not keep what is open, if it does not, and where that was closed last. */
+  const [full, setFull] = useState<ReturnType<typeof unkept>>(undefined);
   const [fullClosed, setFullClosed] = useState<string | undefined>(undefined);
-  if (!full && fullClosed !== undefined) setFullClosed(undefined);
+  if (full === undefined && fullClosed !== undefined) setFullClosed(undefined);
   const [again, setAgain] = useState<HomeFile | undefined>(undefined);
   const [panel, setPanel] = useState<Panel>(undefined);
   const [folded, setFolded] = useState(false);
@@ -270,12 +272,14 @@ export function Pocket() {
     setKept(await waitingWork(session));
     settle(signal, said);
   };
+  const saidAfter = async (said: Notice | undefined) => {
+    setKeptAway(undefined);
+    setKept(await waitingWork(await appSession()));
+    if (said !== undefined) setNotice(said);
+  };
   const discardKept = async (work: readonly WaitingFile[]) => {
     setDiscarding(undefined);
-    const session = await appSession();
-    await throwAway(session, work);
-    setKeptAway(undefined);
-    setKept(await waitingWork(session));
+    await saidAfter(await throwAway(await appSession(), work));
   };
   // While a file is being chosen the engine starts, so its first page does not wait for that; it
   // never starts before (its worker is large, `engine/boot.ts`).
@@ -427,10 +431,10 @@ export function Pocket() {
   const atStake = ws.documentOrder.some((id) => !isInFile(ws, id, marks));
   const place = readingId ?? 'home';
   const fullShown =
-    full &&
+    full !== undefined &&
     !launching &&
     pending === undefined &&
-    (atStake ? fullClosed !== place : fullClosed === undefined);
+    (atStake ? fullClosed !== place : full === 'full' && fullClosed === undefined);
   const keptShown =
     kept.length > 0 &&
     !keptClosed &&
@@ -492,18 +496,20 @@ export function Pocket() {
   }, []);
 
   const remedy = (failure: Notice): Remedy | undefined => {
-    if (failure.kind === 'session-damaged') {
+    const discard =
+      failure.kind === 'session-damaged' || failure.kind === 'session-failed'
+        ? discardOf(failure)
+        : undefined;
+    if (discard !== undefined) {
       return {
         label: m.session_discard(),
         run: () => {
           setNotice(undefined);
-          void appSession().then((session) =>
-            Promise.all(failure.tabIds.map((id) => session.discard(id))),
-          );
+          void appSession().then(discard).then(saidAfter);
         },
       };
     }
-    if (failure.kind === 'session-full') {
+    if (failure.kind === 'session-full' || failure.kind === 'session-unkept') {
       // What is at stake can leave from here, or is brought up first.
       const at = changed ? undefined : files.find((file) => file.changed);
       if (!changed && at === undefined) return undefined;
@@ -558,7 +564,8 @@ export function Pocket() {
     if (waiting && slow !== undefined) return openingForm();
     if (launching) return undefined;
     if (fullShown) {
-      const said: Notice = { kind: 'session-full', changed: atStake };
+      const said: Notice =
+        full === 'full' ? { kind: 'session-full', changed: atStake } : { kind: 'session-unkept' };
       return noticeForm(said, remedy(said), () => setFullClosed(place));
     }
     if (discarding !== undefined) {
@@ -766,7 +773,7 @@ function useLaunch(
   setLaunching: (launching: boolean) => void,
   setNotice: (notice: Notice) => void,
   setKept: (work: readonly WaitingFile[]) => void,
-  setFull: (full: boolean) => void,
+  setFull: (full: ReturnType<typeof unkept>) => void,
 ): void {
   useEffect(() => {
     const recents = loadRecents();
@@ -789,7 +796,7 @@ function useLaunch(
     });
     void appSession().then((session) => {
       if (!live) return;
-      const look = () => setFull(session.status.getState().writeFailed === 'quota');
+      const look = () => setFull(unkept(session.status.getState()));
       look();
       stopFull = session.status.subscribe(look);
     });

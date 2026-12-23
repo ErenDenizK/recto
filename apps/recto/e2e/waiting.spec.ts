@@ -5,7 +5,16 @@
  */
 import { expect, type Page, test } from '@playwright/test';
 
-import { addBox, boxTexts, keptChanges, ON_PHONE, openLarge } from './pocket-kit';
+import {
+  addBox,
+  boxTexts,
+  keptChanges,
+  keptCount,
+  loseBytes,
+  ON_PHONE,
+  openLarge,
+  writes,
+} from './pocket-kit';
 
 test.use({
   ...ON_PHONE,
@@ -20,6 +29,7 @@ const line = (page: Page) => page.locator('[data-waiting]');
 const question = (page: Page) => page.getByRole('form', { name: 'Discard unsaved changes?' });
 const sheet = (page: Page, name: string) =>
   page.locator('[data-row="recent"]').filter({ hasText: name });
+const notice = (page: Page, kind: string) => page.locator(`[data-notice="${kind}"]`);
 const action = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
 /** A tab for each of `names`, each left with its own change; answers the next start. */
@@ -135,4 +145,42 @@ test('on the opening screen the line is there only while a sheet is out of view'
     if (list) list.style.transform = '';
   });
   await expect(line(next)).toHaveCount(0);
+});
+
+test('a change that could not be kept is said, whatever the reason, until it is kept', async ({
+  page,
+}) => {
+  await openLarge(page, 'simple-text.pdf');
+  await expect.poll(() => keptCount(page), { timeout: 10_000 }).toBe(1);
+  await writes(page, false);
+  await addBox(page, 'first');
+  await expect(notice(page, 'session-unkept')).toContainText('Save the file to keep them.');
+  await writes(page, true);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(notice(page, 'session-unkept')).toHaveCount(0);
+});
+
+test('a file whose bytes are gone is named at a start, and thrown away from there', async ({
+  page,
+}) => {
+  await openLarge(page, 'simple-text.pdf');
+  await expect.poll(() => keptCount(page), { timeout: 10_000 }).toBe(1);
+  await loseBytes(page);
+  await start(page);
+  const failed = notice(page, 'session-failed');
+  await expect(failed).toContainText('simple-text could not be brought back.');
+  // Refused by the device, that is said too, and it is named again at the next start.
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.delete = () => {
+      throw new Error('not deleted');
+    };
+  });
+  await failed.getByRole('button', { name: 'Discard' }).click();
+  await expect(notice(page, 'session-undeleted')).toBeVisible();
+  await start(page);
+  await failed.getByRole('button', { name: 'Discard' }).click();
+  await expect.poll(() => keptCount(page)).toBe(0);
+  await start(page);
+  await sheet(page, 'simple-text').waitFor();
+  await expect(page.locator('[data-notice]')).toHaveCount(0);
 });

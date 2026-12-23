@@ -134,6 +134,8 @@
   "session_damaged": "Some kept work could not be read.",
   "session_discard": "Discard",
   "session_full": "This device is full: your latest changes are not kept here. Save the file to keep them.",
+  "session_unkept": "Your latest changes could not be kept on this device. Save the file to keep them.",
+  "session_undeleted": "This could not be deleted. It is still kept on this device.",
   "session_password": "Enter the password of {name} again to bring back your work.",
   "waiting_named": "{name} is not saved yet.",
   "waiting_many": "{count} documents are not saved yet.",
@@ -296,5 +298,6 @@
   "pocket_saved": "Saved to device",
   "pocket_full_changed": "This device is full, so your changes cannot be kept here. Share the file so you do not lose them.",
   "pocket_full": "This device is full. The files you open cannot be kept here, so you may have to choose them again.",
+  "pocket_unkept": "Your changes could not be kept on this device. Share the file so you do not lose them.",
   "pocket_full_show": "Open the file"
 }

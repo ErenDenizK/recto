@@ -32,7 +32,9 @@ export type Notice =
   | LaunchNotice
   | { readonly kind: 'missing'; readonly name: string }
   /** The device is full: whether a changed document is at stake, or only what is kept for later. */
-  | { readonly kind: 'session-full'; readonly changed: boolean };
+  | { readonly kind: 'session-full'; readonly changed: boolean }
+  /** A change is not on the device, for another reason than its room. */
+  | { readonly kind: 'session-unkept' };
 
 function noticeText(notice: Notice): string {
   switch (notice.kind) {
@@ -54,6 +56,10 @@ function noticeText(notice: Notice): string {
       return m.session_newer();
     case 'session-damaged':
       return m.session_damaged();
+    case 'session-undeleted':
+      return m.session_undeleted();
+    case 'session-unkept':
+      return m.pocket_unkept();
     case 'session-full':
       return notice.changed ? m.pocket_full_changed() : m.pocket_full();
   }

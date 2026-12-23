@@ -51,7 +51,6 @@ import {
   coversStore,
   dragHasFiles,
   filesFromDataTransfer,
-  finishRemovals,
   loadRecents,
   pickPdfFiles,
   recentsStore,
@@ -125,9 +124,11 @@ import { useSize, useTheme, useWindowSize } from './screen';
 import {
   appSession,
   bringBack,
+  discardOf,
   launch,
   discardText,
   throwAway,
+  unkept,
   type WaitingFile,
   waitingWork,
 } from './session';
@@ -387,6 +388,10 @@ export function Shell() {
     }
   };
   // Work that waits comes back beside what is open, or goes for good (DSN-150).
+  const saidAfter = async (said: Notice | undefined) => {
+    await lookAgain();
+    if (said !== undefined) setNotice(said);
+  };
   const lookAgain = async () => setWaiting(await waitingWork(await appSession()));
   const openWaiting = async (work: readonly WaitingFile[], control: Pending) => {
     if (pending !== undefined || leaving !== undefined || !(await settled())) return;
@@ -411,7 +416,7 @@ export function Shell() {
           else {
             void appSession()
               .then((session) => throwAway(session, work))
-              .then(lookAgain)
+              .then(saidAfter)
               .finally(resolve);
           }
         },
@@ -613,9 +618,7 @@ export function Shell() {
     // fails for it.
     let live = true;
     let stopFull: (() => void) | undefined;
-    // So does what a closed tab was still removing: it is finished before anything shows.
     void launch().then(async (said) => {
-      await finishRemovals().catch(() => undefined);
       if (!live) return;
       setLaunching(false);
       // A password not given is no loss: the file is among the others, and changes of it wait.
@@ -628,9 +631,16 @@ export function Shell() {
     void appSession().then((session) => {
       if (!live) return;
       stopFull = session.status.subscribe((now, was) => {
-        if (now.writeFailed === 'quota' && was.writeFailed !== 'quota') {
-          setNotice({ kind: 'session-full' });
+        const why = unkept(now);
+        if (why === unkept(was)) return;
+        if (why !== undefined) {
+          setNotice({ kind: why === 'full' ? 'session-full' : 'session-unkept' });
+          return;
         }
+        // Kept after all: the line would no longer be true.
+        setNotice((said) =>
+          said?.kind === 'session-full' || said?.kind === 'session-unkept' ? undefined : said,
+        );
       });
     });
     const service = getEngineService();
@@ -723,17 +733,19 @@ export function Shell() {
   const insetY = barEnd(s) + EDGE;
   const held = pending === undefined ? covers : { ...listedCovers, ...covers };
   const shelved = pending === undefined ? files : listed;
+  const discard =
+    notice?.kind === 'session-damaged' || notice?.kind === 'session-failed'
+      ? discardOf(notice)
+      : undefined;
   const action =
     notice?.kind === 'engine' || notice?.kind === 'sample'
       ? { label: m.notice_retry(), run: () => retry(notice) }
-      : notice?.kind === 'session-damaged'
+      : discard !== undefined
         ? {
             label: m.session_discard(),
             run: () => {
               setNotice(undefined);
-              void appSession().then((session) =>
-                Promise.all(notice.tabIds.map((id) => session.discard(id))),
-              );
+              void appSession().then(discard).then(saidAfter);
             },
           }
         : undefined;

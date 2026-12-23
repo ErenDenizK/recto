@@ -134,6 +134,8 @@
   "session_damaged": "Saklanan bazı çalışmalar okunamadı.",
   "session_discard": "Sil",
   "session_full": "Bu cihazda yer kalmadı: son değişiklikleriniz burada saklanamıyor. Korumak için dosyayı kaydedin.",
+  "session_unkept": "Son değişiklikleriniz bu cihazda saklanamadı. Korumak için dosyayı kaydedin.",
+  "session_undeleted": "Silinemedi. Bu cihazda saklanmaya devam ediyor.",
   "session_password": "Çalışmanızı geri getirmek için {name} parolasını yeniden girin.",
   "waiting_named": "{name} henüz kaydedilmedi.",
   "waiting_many": "{count} belge henüz kaydedilmedi.",
@@ -296,5 +298,6 @@
   "pocket_saved": "Cihaza kaydedildi",
   "pocket_full_changed": "Bu cihazda yer kalmadı; değişiklikleriniz burada saklanamıyor. Kaybetmemek için dosyayı paylaşın.",
   "pocket_full": "Bu cihazda yer kalmadı. Açtığınız dosyalar burada saklanamıyor, onları yeniden seçmeniz gerekebilir.",
+  "pocket_unkept": "Değişiklikleriniz bu cihazda saklanamadı. Kaybetmemek için dosyayı paylaşın.",
   "pocket_full_show": "Dosyayı aç"
 }

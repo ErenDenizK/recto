@@ -50,7 +50,9 @@ export type Notice =
   | { readonly kind: 'missing'; readonly name: string }
   | { readonly kind: 'save'; readonly name: string }
   | { readonly kind: 'print'; readonly name: string }
-  | { readonly kind: 'session-full' };
+  | { readonly kind: 'session-full' }
+  /** A change is not on the device, for another reason than its room. */
+  | { readonly kind: 'session-unkept' };
 
 export function noticeText(notice: Notice): string {
   switch (notice.kind) {
@@ -76,8 +78,12 @@ export function noticeText(notice: Notice): string {
       return m.session_newer();
     case 'session-damaged':
       return m.session_damaged();
+    case 'session-undeleted':
+      return m.session_undeleted();
     case 'session-full':
       return m.session_full();
+    case 'session-unkept':
+      return m.session_unkept();
   }
 }
 
@@ -87,7 +93,7 @@ interface NoticeLineProps {
   readonly top: number | undefined;
   /**
    * A quiet action before close, where one can help: trying the same open again (the engine's
-   * failure, the sample's), discarding kept work that cannot be read.
+   * failure, the sample's), discarding kept work that cannot come back.
    */
   readonly action: { readonly label: string; readonly run: () => void } | undefined;
   readonly onDismiss: () => void;
