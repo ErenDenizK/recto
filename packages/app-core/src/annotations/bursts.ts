@@ -173,6 +173,8 @@ interface Entry {
   burst: OpenBurst;
   /** The Ink's id once its create has run (undefined when it failed). */
   readonly id: Promise<string | undefined>;
+  /** The id it asks the engine for. */
+  readonly inkId: string;
   /** The present history entry has been the burst's (its create committed). */
   committed: boolean;
   /** The burst closed because the history moved away from its entry (undo, another edit). */
@@ -218,19 +220,19 @@ export function createPenBursts(options: PenBurstsOptions): PenBursts {
   /** Starts a burst with `stroke`: one Ink with one path, its history entry keyed. */
   const startBurst = async (stroke: PenStroke, candidate: BurstStroke): Promise<boolean> => {
     const coalesceKey = `ink-burst:${globalThis.crypto.randomUUID()}`;
-    const creating = createAnnotations(
-      stroke.target,
-      [
-        inkDraft({
-          pageIndex: stroke.target.pageIndex,
-          path: stroke.path,
-          widths: stroke.widths,
-          style: stroke.style,
-          ...(stroke.blendMode ? { blendMode: stroke.blendMode } : {}),
-        }),
-      ],
-      { coalesceKey, coalesceWindowMs: BURST_HISTORY_WINDOW_MS },
-    );
+    // Named here, so that a stroke appended before the engine has made the ink can say which.
+    const inkId = globalThis.crypto.randomUUID();
+    const draft = inkDraft({
+      pageIndex: stroke.target.pageIndex,
+      path: stroke.path,
+      widths: stroke.widths,
+      style: stroke.style,
+      ...(stroke.blendMode ? { blendMode: stroke.blendMode } : {}),
+    });
+    const creating = createAnnotations(stroke.target, [{ ...draft, id: inkId }], {
+      coalesceKey,
+      coalesceWindowMs: BURST_HISTORY_WINDOW_MS,
+    });
     const entry: Entry = {
       burst: {
         target: stroke.target,
@@ -251,6 +253,7 @@ export function createPenBursts(options: PenBurstsOptions): PenBursts {
         },
         () => undefined,
       ),
+      inkId,
       committed: false,
       moved: false,
       widths: [stroke.widths],
@@ -308,6 +311,7 @@ export function createPenBursts(options: PenBurstsOptions): PenBursts {
             coalesceKey: entry.burst.coalesceKey,
             coalesceWindowMs: BURST_HISTORY_WINDOW_MS,
             knownWidths,
+            inkId: entry.inkId,
             known: () => entry.known,
             onWritten: (known) => {
               entry.known = known;
@@ -412,6 +416,7 @@ export function createPenBursts(options: PenBurstsOptions): PenBursts {
       label: (paths) => burstLabel(position, paths),
       coalesceKey: entry.burst.coalesceKey,
       coalesceWindowMs: BURST_HISTORY_WINDOW_MS,
+      inkId: entry.inkId,
       onWritten: (known) => {
         entry.known = known;
       },

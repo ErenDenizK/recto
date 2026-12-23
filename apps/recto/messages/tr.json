@@ -129,6 +129,7 @@
   "save_replace": "Üzerine yaz",
   "save_cancel": "Vazgeç",
   "session_replay_failed": "{name} belgesindeki bazı değişiklikler yeniden gösterilemedi. Değişiklikler saklı, kaybolmadı.",
+  "session_refused": "{name} için yapılan son değişiklik geri getirilemedi.",
   "session_failed": "{name} geri getirilemedi.",
   "session_newer": "Bazı çalışmalar Recto'nun daha yeni bir sürümüyle saklandı. Geri almak için en yeni sürümü açın.",
   "session_damaged": "Saklanan bazı çalışmalar okunamadı.",

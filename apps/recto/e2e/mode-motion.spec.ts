@@ -831,6 +831,30 @@ test('turned back mid-flight, every page goes on from where it is', async ({ pag
   expect(Math.min(...moved)).toBeGreaterThan(20);
 });
 
+test('back to reading, the flight sets off before the page under its picture is drawn', async ({
+  page,
+}) => {
+  await openSample(page);
+  await button(page, 'Pages').click();
+  await grid(page).waitFor();
+  await still(page);
+  const first = await page.evaluate(async () => {
+    document.querySelector<HTMLElement>('button[aria-label="Read"]')?.click();
+    await new Promise(requestAnimationFrame);
+    const sheet = document.querySelector('[data-reader-viewport] [data-page-index="0"]');
+    return {
+      page: sheet?.querySelector<HTMLElement>('canvas[data-layer="page"]')?.dataset.state,
+      picture: sheet?.querySelector('[data-flying] canvas') !== null,
+      flying: (sheet?.getAnimations().length ?? 0) > 0,
+    };
+  });
+  expect(first).toEqual({ page: 'placeholder', picture: true, flying: true });
+  await still(page);
+  const canvas = viewport(page).locator('[data-page-index="0"] canvas[data-layer="page"]');
+  await expect(canvas).toHaveAttribute('data-state', 'rendered');
+  await expect(canvas).toBeVisible();
+});
+
 test('back to reading, the pages left behind are on the screen as they go', async ({ page }) => {
   await openSample(page);
   await button(page, 'Pages').click();

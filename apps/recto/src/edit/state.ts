@@ -16,9 +16,12 @@
  *   engine check the text in each pause (`noteCheck`, `noteParagraphCheck`).
  * - **Settling.** A committed editor stays on the page, read-only, until the page has painted
  *   the change (`settled`), so the old text never flashes back in between.
+ * - **The page goes** with an editor open: the session keeps what leaving it would write, so the
+ *   words are on the page at the next launch, one step that can be undone (PF-39).
  */
 import { whenIdle } from '@pdf-editor/app-core/annotations';
 import { getEngineService } from '@pdf-editor/app-core/engine';
+import { beginTyping } from '@pdf-editor/app-core/session';
 import {
   checkRun,
   chooseFit,
@@ -34,6 +37,8 @@ import {
   runCommitPlan,
   TextEditPages,
   type TextRefusal,
+  typedParagraph,
+  typedRun,
   verdictOf,
 } from '@pdf-editor/app-core/text-edit';
 import { type SourceId, workspaceStore } from '@pdf-editor/app-core/workspace';
@@ -46,7 +51,7 @@ import type {
 
 import { m } from '../i18n';
 import { leaveTextBox } from '../textbox/state';
-import { type EditState, type EditTool, type Place, set, state } from './store';
+import { editStore, type EditState, type EditTool, type Place, set, state } from './store';
 import { lookOfAfter, lookOfRuns } from './style';
 import { type Target, targetsOf } from './targets';
 import { canRedoEdit, canUndoEdit } from './tools';
@@ -98,6 +103,29 @@ function serial<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
+/** Ends the open editor's name in the session, while it has one. */
+let typing: (() => void) | undefined;
+/** From here on the commit that was just begun names the text itself: it is kept once. */
+function handOver(): void {
+  typing?.();
+  typing = undefined;
+}
+editStore.subscribe(() => {
+  const { editor } = state;
+  if (editor === null) handOver();
+  else if (typing === undefined && !editor.busy && !editor.settling) {
+    typing = beginTyping(() => {
+      const open = state.editor;
+      if (open === null) return [];
+      // Found in a pause, or on leaving: it cannot be written as it stands.
+      if (open.ask?.kind === 'failed') return 'untold';
+      if (open.kind === 'paragraph') return typedParagraph(open.session);
+      const { check, session } = open;
+      return typedRun(session, check?.text === session.text ? check.result : undefined);
+    });
+  }
+});
+
 const label = () => m.edit_history_text();
 const styleLabel = () => m.edit_history_style();
 
@@ -135,7 +163,9 @@ async function commitNow(choice?: Choice): Promise<boolean> {
       return keep({ kind: 'overflow', tighten: plan.tighten !== undefined });
     }
     set({ editor: { ...editor, busy: true } });
-    const applied = await commitParagraphEdit(plan.edit, label);
+    const committing = commitParagraphEdit(plan.edit, label);
+    handOver();
+    const applied = await committing;
     return applied.ok ? settle() : keep({ kind: 'failed' });
   }
   let session = editor.session;
@@ -160,7 +190,9 @@ async function commitNow(choice?: Choice): Promise<boolean> {
     return false;
   }
   if (plan.kind === 'choose-fit') return keep({ kind: 'too-wide', shrink: plan.fit.canShrink });
-  const applied = await commitRunEdit(session.run, plan.range, plan.fit, label);
+  const committing = commitRunEdit(session.run, plan.range, plan.fit, label);
+  handOver();
+  const applied = await committing;
   return applied.ok ? settle() : keep({ kind: 'failed' });
 }
 

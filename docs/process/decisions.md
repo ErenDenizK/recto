@@ -117,6 +117,7 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PF-36](decisions/product.md) | Several annotations left out of a render together, and drawn alone together, in one task | In force | 2026-12-22 |
 | [PF-37](decisions/product.md) | The new app starts the engine before the first open | In force | 2026-12-22 |
 | [PF-38](decisions/product.md) | A page whose colours the content writer would turn black is not edited | In force | 2026-12-22 |
+| [PF-39](decisions/product.md) | What is under way when the page goes, an open editor's words included, is kept as if done | In force | 2026-12-22 |
 
 ## Design
 

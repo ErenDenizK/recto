@@ -36,8 +36,11 @@ export const VIEWS_STORE = `${STORAGE_PREFIX}views`;
 /** 2 added `VIEWS_STORE`; a database of version 1 is upgraded in place, its records kept. */
 const SESSION_DB_VERSION = 2;
 
-/** Why a write did not land: `quota` (the browser refused the space), `failed` (anything else). */
-export type StorageFailureCode = 'quota' | 'failed';
+/**
+ * Why a write did not land: `quota` (the browser refused the space), `superseded` (a leave's
+ * `commitNow` took its place), `failed` (anything else).
+ */
+export type StorageFailureCode = 'quota' | 'superseded' | 'failed';
 
 export class SessionStorageError extends Error {
   override readonly name = 'SessionStorageError';
@@ -108,6 +111,10 @@ export interface SessionStorage {
    * every source a manifest names is stored and the view's manifest is there, and the sources
    * no manifest names stay until the next `commit`. Undefined, and nothing started, when no
    * connection is open.
+   *
+   * It takes the place of this tab's `commit` or `putView` that is still running, which rejects as
+   * `superseded`: those need answers, so they hold this one back until the page is gone, and both
+   * are lost (PF-39). The caller sees to it that `change` holds what they did.
    */
   commitNow(change: LeaveChange): Promise<void> | undefined;
   manifests(): Promise<readonly StoredManifest[]>;
@@ -153,6 +160,34 @@ function sessionStorageOver(connect: () => Promise<IDBDatabase>): SessionStorage
   let connection: Promise<IDBDatabase> | undefined;
   /** The connection once open, for `commitNow`, which may not wait for it. */
   let open: IDBDatabase | undefined;
+  /** The `commit` or `putView` running: at most one, as the writer's queue has it. */
+  let answering: IDBTransaction | undefined;
+  let superseded: IDBTransaction | undefined;
+  const supersede = () => {
+    const tx = answering;
+    if (tx === undefined) return;
+    try {
+      tx.abort();
+      superseded = tx;
+    } catch {
+      // It is being committed already: it needs no answer any more.
+    }
+  };
+  /** Resolves with `tx`, which needs answers from this page until then. */
+  const answered = async (tx: IDBTransaction): Promise<void> => {
+    answering = tx;
+    try {
+      await transactionDone(tx);
+    } catch (error) {
+      if (superseded === tx) {
+        throw new SessionStorageError('superseded', 'A leave took the place of this write');
+      }
+      throw error;
+    } finally {
+      if (answering === tx) answering = undefined;
+      if (superseded === tx) superseded = undefined;
+    }
+  };
   const db = (): Promise<IDBDatabase> => {
     connection ??= connect().then(
       (opened) => {
@@ -188,7 +223,7 @@ function sessionStorageOver(connect: () => Promise<IDBDatabase>): SessionStorage
         [MANIFESTS_STORE, SOURCES_STORE, VIEWS_STORE],
         'readwrite',
       );
-      const done = transactionDone(tx);
+      const done = answered(tx);
       let missing: string | undefined;
       try {
         const manifests = tx.objectStore(MANIFESTS_STORE);
@@ -247,7 +282,7 @@ function sessionStorageOver(connect: () => Promise<IDBDatabase>): SessionStorage
 
     putView: async (tabId, text) => {
       const tx = (await db()).transaction([MANIFESTS_STORE, VIEWS_STORE], 'readwrite');
-      const done = transactionDone(tx);
+      const done = answered(tx);
       let kept = false;
       const manifest = tx.objectStore(MANIFESTS_STORE).getKey(tabId);
       manifest.onsuccess = () => {
@@ -276,6 +311,7 @@ function sessionStorageOver(connect: () => Promise<IDBDatabase>): SessionStorage
         // The connection is closing: nothing started.
         return undefined;
       }
+      supersede();
       const done = transactionDone(tx).catch((error: unknown) => {
         throw failureOf(error);
       });

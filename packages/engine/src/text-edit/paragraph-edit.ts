@@ -1473,7 +1473,14 @@ export class ParagraphWriter {
       source: access.sourceId as SourceId,
       sourcePageIndex: pageIndex,
     };
-    return (await this.run(target, edit, true)).result;
+    this.faces.failure = undefined;
+    try {
+      return (await this.run(target, edit, true)).result;
+    } catch (error) {
+      // A face that does not load is skipped, and what only it can write is refused then: that is
+      // the font's failure, not the edit's, which a restore would drop for it (PF-39).
+      throw this.faces.failure ?? error;
+    }
   }
 
   private async run(

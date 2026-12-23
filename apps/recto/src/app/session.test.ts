@@ -3,7 +3,7 @@
 // work (DSN-110).
 import type { SessionList, SessionRestoreOutcome } from '@pdf-editor/app-core/session';
 import { type DocumentId, workspaceStore } from '@pdf-editor/app-core/workspace';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 import {
   bringBack,
@@ -15,7 +15,14 @@ import {
   type WaitingFile,
   waitingText,
   waitingWork,
+  wake,
 } from './session';
+
+const core = vi.hoisted(() => ({ wakeDocument: vi.fn(), dropRefused: vi.fn() }));
+vi.mock('@pdf-editor/app-core/session', async (original) => ({
+  ...(await original<object>()),
+  ...core,
+}));
 
 const kept = (tabId: string) => ({ tabId, savedAt: 1, previous: false, documents: [] });
 
@@ -36,7 +43,7 @@ function fake(list: SessionList, outcome?: SessionRestoreOutcome) {
 test('restores the first kept session and says nothing when all came back', async () => {
   const { session, restored } = fake(
     { sessions: [kept('a'), kept('b')], damaged: [], newer: [] },
-    { ok: true, restored: [], failed: [], withHistory: true, replayFailed: [] },
+    { ok: true, restored: [], failed: [], withHistory: true, replayFailed: [], refused: [] },
   );
   expect(await restoreKept(session)).toBeUndefined();
   expect(restored).toEqual(['a']);
@@ -45,7 +52,14 @@ test('restores the first kept session and says nothing when all came back', asyn
 test('names the documents that could not be brought back', async () => {
   const { session } = fake(
     { sessions: [kept('a')], damaged: [], newer: [] },
-    { ok: true, restored: [], failed: ['Report', 'Notes'], withHistory: false, replayFailed: [] },
+    {
+      ok: true,
+      restored: [],
+      failed: ['Report', 'Notes'],
+      withHistory: false,
+      replayFailed: [],
+      refused: [],
+    },
   );
   expect(await restoreKept(session)).toEqual({
     kind: 'session-failed',
@@ -173,6 +187,35 @@ test('says of every file by name what goes: its changes, or all of what is in no
     'The changes in Report and Notes are deleted. ' +
       'Never saved to a file, and deleted entirely: Part. This cannot be undone.',
   );
+});
+
+test('says that a document came back without its last change', async () => {
+  const { session } = fake(
+    { sessions: [kept('a')], damaged: [], newer: [] },
+    {
+      ok: true,
+      restored: [],
+      failed: [],
+      withHistory: true,
+      replayFailed: [],
+      refused: ['gone' as DocumentId],
+    },
+  );
+  expect(await restoreKept(session)).toEqual({ kind: 'session-refused', name: '' });
+});
+
+test('a document opened late is shown without what the engine refuses, and says so', async () => {
+  const id = 'Report' as DocumentId;
+  core.wakeDocument.mockResolvedValue({ ok: false, code: 'not-replayed' });
+  core.dropRefused.mockResolvedValueOnce({ refused: [id], replayFailed: [] });
+  expect(await wake(id)).toEqual({ show: true, said: { kind: 'session-refused', name: '' } });
+  expect(core.dropRefused).toHaveBeenCalledWith([id]);
+  // Changes the engine did take once are kept, and said to be.
+  core.dropRefused.mockResolvedValueOnce({ refused: [], replayFailed: [id] });
+  expect(await wake(id)).toEqual({ show: true, said: { kind: 'session-replay', name: '' } });
+  // Whole after all: nothing to say.
+  core.dropRefused.mockResolvedValueOnce({ refused: [], replayFailed: [] });
+  expect(await wake(id)).toEqual({ show: true });
 });
 
 test('work from a newer build is said, unreadable work offered to discard', async () => {

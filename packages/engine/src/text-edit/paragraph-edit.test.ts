@@ -26,7 +26,10 @@ import {
   replayEngineEdits,
 } from '../edits';
 import type { ParagraphBlock, ParagraphEdit, ParagraphEditResult } from '../types';
+import { loadBundledFont } from '../fonts/bundled-fonts';
+import { EngineError } from '../types';
 import { createPdfiumProxy } from '../worker/pdfium-proxy';
+import { createTextEditor } from './editor';
 import { textEditFailureReason } from './errors';
 import { finalizeTextEdits } from './finalize';
 import { layoutParagraph } from './linebreak';
@@ -316,6 +319,28 @@ describe('corpus edits', () => {
     const runs = await h.editor.locateRuns(id, 0);
     const g = runs.find((r) => r.text.includes('ğ'));
     expect(g?.font.baseName).not.toBe('Helvetica');
+    await h.adapter.close(id);
+  });
+
+  test('one that only a face not fetched can write fails for the font, not as refused (PF-39)', async () => {
+    const id = await h.open(
+      await rawPdf({ content: 'BT /F1 12 Tf 20 100 Td (The harbour master walked) Tj ET' }),
+    );
+    let online = false;
+    const editor = createTextEditor(h.host, {
+      loadFace: (face) =>
+        online || face.family !== 'noto-sans'
+          ? loadBundledFont(face)
+          : Promise.reject(new EngineError('font-load', 'offline')),
+    });
+    const [block] = await editor.analyzeParagraphs(id, 0);
+    if (!block) throw new Error('no paragraph');
+    const edit = replace(block, 'master', '\u0250');
+    const error = await rejection(editor.applyParagraphEdit(id, 0, edit, { commit: true }));
+    expect(error).toMatchObject({ code: 'font-load' });
+    online = true;
+    await editor.applyParagraphEdit(id, 0, edit, { commit: true });
+    expect((await editor.analyzeParagraphs(id, 0))[0]?.text).toBe(edit.text);
     await h.adapter.close(id);
   });
 });

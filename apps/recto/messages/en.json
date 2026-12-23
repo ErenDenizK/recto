@@ -129,6 +129,7 @@
   "save_replace": "Replace",
   "save_cancel": "Cancel",
   "session_replay_failed": "Some changes to {name} could not be shown again. They are kept, not lost.",
+  "session_refused": "The last change to {name} could not be brought back.",
   "session_failed": "{name} could not be brought back.",
   "session_newer": "Some work was kept by a newer version of Recto. Open the newest version to get it back.",
   "session_damaged": "Some kept work could not be read.",
