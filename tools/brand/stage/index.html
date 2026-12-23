@@ -313,6 +313,13 @@
       .live .held video {
         opacity: 1;
       }
+      /* Its small twin, only while it is pulled. */
+      .held .twin {
+        visibility: hidden;
+      }
+      .quick .held .twin {
+        visibility: visible;
+      }
       .now {
         grid-area: now;
         align-self: center;
@@ -399,14 +406,14 @@
           font-size: min(14cqi, 9svh);
         }
         #take {
-          grid-template: 1fr min(125vw, 62svh) 84px / 1fr;
+          grid-template: 1fr min(140vw, 65svh) 84px / 1fr;
           grid-template-areas: "now" "film" "line";
         }
         .now {
           align-self: end;
-          padding: 0 20px 18px;
+          padding: 0 20px 20px;
           font:
-            400 min(12vw, 7svh) / 1.02 "Newsreader",
+            400 min(17vw, 7.4svh) / 0.98 "Newsreader",
             Georgia,
             serif;
           letter-spacing: -0.022em;
@@ -435,6 +442,7 @@
         <figure class="held">
           <img src="films/take.webp" alt="" draggable="false" />
           <video muted playsinline loop preload="none"></video>
+          <video class="twin" muted playsinline preload="none"></video>
         </figure>
         <div class="line"></div>
       </section>
@@ -617,16 +625,16 @@
         document.createElement("video").canPlayType('video/webm; codecs="vp9"') === "probably"
           ? "webm"
           : "mp4";
-      /** A narrow window shows the take cut 4 by 5; the page in one file has the whole ones only. */
-      const slim = matchMedia("(max-aspect-ratio: 1/1)");
+      /** A phone shows the take cut 5 by 7; the page in one file has the whole ones only. */
+      const slim = matchMedia("(max-aspect-ratio: 13/20)");
       function filmOf(id) {
         const name = `${id}-${html.lang}-${html.dataset.theme === "night" ? "night" : "light"}`;
         return id !== "take" || TAKE[name] ? name : Object.keys(TAKE)[0];
       }
-      function source(id) {
-        const name = filmOf(id);
+      function source(id, more = "") {
+        const name = `${filmOf(id)}${more}`;
         const packed = document.getElementById(`film-${name}-${kind}`);
-        if (!packed) return `films/${name}${id === "take" && slim.matches ? "-narrow" : ""}.${kind}`;
+        if (!packed) return `films/${name}${id === "take" && !more && slim.matches ? "-narrow" : ""}.${kind}`;
         if (!unpacked.has(name)) {
           const bytes = Uint8Array.from(atob(packed.textContent.trim()), (c) => c.charCodeAt(0));
           unpacked.set(name, URL.createObjectURL(new Blob([bytes], { type: `video/${kind}` })));
@@ -699,6 +707,7 @@
         const index = sections.indexOf(take);
         const film = take.querySelector(".held");
         const video = film.querySelector("video");
+        const twin = film.querySelector(".twin");
         const line = take.querySelector(".line");
         const now = document.createElement("span");
         now.className = "now";
@@ -732,37 +741,54 @@
           line.ariaValueNow = t.toFixed(1);
           line.ariaValueText = name;
           // What the picture on screen is about stays in sight where the film is cut to fit.
-          const cut = cuts.findLast((c) => c.t <= video.currentTime + 0.01) ?? cuts[0];
+          const shown = take.classList.contains("quick") ? twin : video;
+          const cut = cuts.findLast((c) => c.t <= shown.currentTime + 0.01) ?? cuts[0];
           const [w, h] = [film.clientWidth, film.clientHeight];
-          const [x, wide] = video.dataset.src?.includes("-narrow") ? [0.5, 8] : [cut.focus[0], 16];
-          const k = Math.max(w / wide, h / 10);
+          const wide = shown.videoWidth / shown.videoHeight || 1.6;
+          const x = wide < 1 ? 0.5 : cut.focus[0];
+          const k = Math.max(w / wide, h);
           const place = (f, whole, seen) =>
             whole - seen < 1 ? 50 : (clamp(f * whole - seen / 2, 0, whole - seen) / (whole - seen)) * 100;
-          video.style.objectPosition = `${place(x, wide * k, w)}% ${place(cut.focus[1], 10 * k, h)}%`;
+          shown.style.objectPosition = `${place(x, wide * k, w)}% ${place(cut.focus[1], k, h)}%`;
         }
         function run() {
           paint();
           if (!video.paused) requestAnimationFrame(run);
         }
+        /** The twin is fetched when a hand comes near; a phone's film is small as it is. */
+        function ready() {
+          const src = source("take", "-pull");
+          if (slim.matches || !tools.length || twin.dataset.src === src) return;
+          twin.dataset.src = src;
+          twin.preload = "auto";
+          twin.src = src;
+        }
+        const seeker = () => (pull?.moved && !slim.matches && twin.readyState > 1 ? twin : video);
         function seek(t) {
           load(index, true);
           want = clamp(t, 0, length - 0.04);
-          if (video.readyState > 0 && !video.seeking) video.currentTime = want;
+          const by = seeker();
+          if (by.readyState > 0 && !by.seeking) by.currentTime = want;
           paint();
         }
-        function follow() {
-          if (want === null) return;
-          if (Math.abs(video.currentTime - want) > 0.017) video.currentTime = want;
+        function follow({ target }) {
+          if (want === null || target !== seeker()) return;
+          if (Math.abs(target.currentTime - want) > 0.017) target.currentTime = want;
           else {
             take.classList.add("live");
             if (!pull) want = null;
           }
+          // Whichever has found its picture is the one that is seen.
+          if (target === twin || want === null) take.classList.toggle("quick", target === twin);
           paint();
         }
-        video.addEventListener("loadeddata", follow);
-        video.addEventListener("seeked", follow);
+        for (const el of [video, twin]) {
+          el.addEventListener("loadeddata", follow);
+          el.addEventListener("seeked", follow);
+        }
         video.addEventListener("playing", () => {
           take.classList.add("live");
+          take.classList.remove("quick");
           run();
         });
         const start = () => {
@@ -780,6 +806,7 @@
           return { i, t: tools[i].t + (at - i) * (until(i) - tools[i].t) };
         };
         for (const part of [film, line]) {
+          part.addEventListener("pointerenter", ready);
           part.addEventListener("pointerdown", (e) => {
             if (!e.isPrimary || e.button !== 0) return;
             pull = { part, x: e.clientX, t: time(), ran: !video.paused, moved: false };
@@ -788,6 +815,7 @@
             e.preventDefault();
             line.focus({ preventScroll: true, focusVisible: false });
             video.pause();
+            ready();
           });
           part.addEventListener("pointermove", (e) => {
             if (pull?.part !== part) return;

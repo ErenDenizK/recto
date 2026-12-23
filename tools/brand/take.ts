@@ -189,6 +189,9 @@ export const take: readonly Beat[] = [
       await tool(page, 'shapes').click();
       await page.locator('[data-piece="shapes"] [data-width]').nth(1).click();
       await shape(hand, 'arrow').click();
+      // No light ink among the four: black, and as large as it goes, reads on the map.
+      await tool(page, 'textbox').click();
+      await page.locator('[data-piece="textbox"] [data-size]').last().click();
       await tool(page, 'select').click();
       // The sea clear of the bar above, the lower water clear of the pill below.
       await view(hand, [2, 297, 588], { x: 560, y: 350 }, 0);
@@ -199,9 +202,9 @@ export const take: readonly Beat[] = [
       await hand.cut([0, 60, 800], [0.6, 0]);
       await hand.takes('textbox');
       await hand.click(tool(page, 'textbox'));
-      await hand.click(await onPage(page, [2, 214, 404]));
+      await hand.click(await onPage(page, [2, 214, 407]));
       await hand.type('MARMARA');
-      await hand.hold(60);
+      await hand.hold(500);
       await page.keyboard.press('Escape');
       await hand.cut([0, 200, 800], [0.72, 0.6]);
       await hand.click(tool(page, 'shapes'));
@@ -280,11 +283,16 @@ export const take: readonly Beat[] = [
       await hand.hold(120);
       await hand.click();
       await hand.hold(380);
-      await hand.click(await mid(7));
+      // Close on the leaf as it is torn out and the gap closes; wide again as the app says so.
+      const leaf = await mid(7);
+      await hand.cut([Math.round(leaf.x) - 260, Math.round(leaf.y) - 162, 520], [0.5, 0.5]);
+      await hand.unseen(() => hand.move(leaf));
+      await hand.click();
       await hand.hold(420);
-      // The leaf is torn out, the gap closes, and the app says so.
       await page.keyboard.press('Delete');
-      await hand.hold(1200);
+      await hand.hold(750);
+      await hand.cut(WIDE, [0.4, 0.8]);
+      await hand.hold(900);
     },
   },
   {
@@ -362,7 +370,7 @@ export const take: readonly Beat[] = [
       const rubbed: Place[] = [];
       for (let x = 292, up = 1; x <= to; x += 13, up = -up) rubbed.push([5, x, 428 + 15 * up]);
       await drag(hand, rubbed, 1300);
-      await hand.hold(400);
+      await hand.hold(650);
     },
   },
   {

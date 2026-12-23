@@ -34,14 +34,16 @@ const CODECS = {
   mp4: '-c:v libx264 -crf 21 -preset slow -movflags +faststart'.split(' '),
 } as const;
 
-/** A film that is pulled by hand starts at every few pictures, to be anywhere at once. */
+/**
+ * How the take is written: whole; `-pull`, its small twin that is shown while it is pulled, since a
+ * picture this size is found three times as fast (more keyframes were not faster, only heavier); and
+ * `-narrow` for phones, as small as the engravings' lines stay clean. A keyframe a second.
+ */
 const HELD = {
-  webm: ['-g', '12', '-crf', '41'],
-  mp4: ['-g', '12', '-bf', '0', '-crf', '25'],
-};
-
-/** The narrow one is for phones on the move: as small as the engravings' lines stay clean. */
-const SMALL = { webm: ['-crf', '50'], mp4: ['-crf', '31'] };
+  '': { width: 1600, webm: 41, mp4: 25 },
+  '-pull': { width: 960, webm: 45, mp4: 29 },
+  '-narrow': { width: 720, webm: 46, mp4: 29 },
+} as const;
 
 /** The take's picture when it stands still: the drop over Saturn's rings, s into that beat. */
 const POSTER = { beat: 'ring', at: 1.22 };
@@ -54,7 +56,7 @@ interface Take {
 
 /**
  * Joins the beats of a take as its camera cut them, and says when what happens in it. Twice: whole,
- * and 4 by 5 round what each shot is about, so that a phone is not sent what it would not show.
+ * and 5 by 7 round what each shot is about, so that a phone is not sent what it would not show.
  */
 function joinTake(id: string): Take | undefined {
   const film: Take = { length: 0, poster: 0, tools: [], cuts: [] };
@@ -104,8 +106,8 @@ function joinTake(id: string): Take | undefined {
   }
   if (!parts.length) return undefined;
   const narrow = film.cuts.map(({ focus: [x = 0] }, i) => {
-    const left = Math.round(Math.min(800, Math.max(0, x * 1600 - 400)) / 2) * 2;
-    return `[p${i}]crop=800:1000:${left}:0[p${i}]`;
+    const left = Math.round(Math.min(886, Math.max(0, x * 1600 - 357)) / 2) * 2;
+    return `[p${i}]crop=714:1000:${left}:0[p${i}]`;
   });
   for (const [name, more] of [
     ['', []],
@@ -136,24 +138,37 @@ function encode(): { takes: Record<string, Take>; names: string[]; poster: strin
       /^(?!take-)[a-z]+-(en|tr)-(light|night)\.mkv$|^take-(en|tr)-[\w-]+\.mkv$/.test(f),
     )
     .map((f) => f.slice(0, -4));
+  const written: string[] = [];
   for (const name of names) {
-    for (const [kind, codec] of Object.entries(CODECS)) {
-      const file = out('out/stage/films', `${name}.${kind}`);
-      const film = join(films, `${name}.mkv`);
-      if (existsSync(file) && statSync(file).mtimeMs > statSync(film).mtimeMs) continue;
-      const narrow = name.endsWith('-narrow');
-      const held = name.startsWith('take-')
-        ? [...HELD[kind as keyof typeof HELD], ...(narrow ? SMALL[kind as keyof typeof SMALL] : [])]
-        : [];
-      const width = narrow ? 720 : 1600;
-      // Under its own name only when whole: a run that is stopped goes on where it was.
-      const half = out('out/stage', `half.${kind}`);
-      ffmpeg('-i', film, ...bt709(width), ...codec, ...held, half);
-      renameSync(half, file);
-      console.log(name, kind, mb(file));
+    const narrow = name.endsWith('-narrow');
+    const kinds = !name.startsWith('take-')
+      ? [undefined]
+      : narrow
+        ? (['-narrow'] as const)
+        : (['', '-pull'] as const);
+    for (const held of kinds) {
+      const id = held === '-pull' ? `${name}-pull` : name;
+      written.push(id);
+      for (const [kind, codec] of Object.entries(CODECS)) {
+        const file = out('out/stage/films', `${id}.${kind}`);
+        const film = join(films, `${name}.mkv`);
+        if (existsSync(file) && statSync(file).mtimeMs > statSync(film).mtimeMs) continue;
+        const how = held === undefined ? undefined : HELD[held];
+        const more = how
+          ? [
+              ...['-g', '30', '-crf', String(how[kind as keyof typeof CODECS])],
+              ...(kind === 'mp4' ? ['-bf', '0'] : []),
+            ]
+          : [];
+        // Under its own name only when whole: a run that is stopped goes on where it was.
+        const half = out('out/stage', `half.${kind}`);
+        ffmpeg('-i', film, ...bt709(how?.width ?? 1600), ...codec, ...more, half);
+        renameSync(half, file);
+        console.log(id, kind, mb(file));
+      }
     }
   }
-  return { takes, names, poster };
+  return { takes, names: written, poster };
 }
 
 function stage(): void {
