@@ -1,5 +1,5 @@
 /* The Pocket Edition's screen (DSN-141). The colours are the app's tokens; what is the phone's own
-   is the bar's nearly solid body, the marker's amber and the inks that stand on the sky. */
+   is the bar's glass, the marker's amber and the inks that stand on the sky. */
 /* The document stands still and is as tall as the glass: longer than the window by what lies over it
    and under the browser's bar, and nothing in it is a fixed box at an edge (DSN-161, `Ground.tsx`,
    `keyboard.ts`). */
@@ -10,10 +10,13 @@
   transition: background-color 300ms var(--ease);
 }
 .app {
-  --bar: rgba(244, 248, 254, 0.74);
+  --bar: rgba(228, 240, 255, 0.56);
   --bar-tray: rgba(244, 248, 254, 0.92);
-  --bar-rim: rgba(255, 255, 255, 0.85);
-  --bar-rim-2: rgba(255, 255, 255, 0.4);
+  --bar-field: rgba(255, 255, 255, 0.78);
+  --bar-rim:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.5),
+    inset 1px 1.5px 1px -0.5px rgba(255, 255, 255, 0.95),
+    inset -1px -1.5px 1px -0.5px rgba(255, 255, 255, 0.6);
   --bar-shadow: 0 8px 28px -8px rgba(11, 26, 46, 0.34), 0 1px 3px rgba(11, 26, 46, 0.1);
   --paper-shadow: 0 10px 26px -12px rgba(11, 26, 46, 0.42), 0 1px 2px rgba(11, 26, 46, 0.12);
   --paper-lifted: 0 22px 44px -16px rgba(11, 26, 46, 0.55), 0 2px 5px rgba(11, 26, 46, 0.16);
@@ -44,10 +47,13 @@
   touch-action: manipulation;
 }
 .app[data-theme='night'] {
-  --bar: rgba(16, 33, 58, 0.86);
+  --bar: rgba(21, 46, 90, 0.5);
   --bar-tray: rgba(16, 33, 58, 0.94);
-  --bar-rim: rgba(214, 229, 250, 0.3);
-  --bar-rim-2: rgba(214, 229, 250, 0.12);
+  --bar-field: rgba(6, 16, 34, 0.42);
+  --bar-rim:
+    inset 0 0 0 0.5px rgba(214, 229, 250, 0.22),
+    inset 1px 1.5px 1px -0.5px rgba(255, 255, 255, 0.5),
+    inset -1px -1.5px 1px -0.5px rgba(255, 255, 255, 0.28);
   --bar-shadow: 0 10px 30px -8px rgba(0, 0, 0, 0.7), 0 1px 3px rgba(0, 0, 0, 0.35);
   --paper-shadow: 0 12px 30px -12px rgba(0, 0, 0, 0.75);
   --paper-lifted: 0 24px 48px -14px rgba(0, 0, 0, 0.9);
