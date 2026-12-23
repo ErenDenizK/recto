@@ -1,7 +1,7 @@
 /**
  * A hand on the app: a drawn pointer that moves as a hand does, presses, writes and drags. With a
  * recorder it takes a picture of the page at each of its steps, stamped with the page's own clock,
- * so a slow machine still gives a clip at natural speed (`openApp`'s `slow`).
+ * so a slow machine still gives a clip at natural speed (`runAt`).
  */
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -80,6 +80,8 @@ export class Recorder {
   readonly cuts: Cut[] = [];
   /** When each tool is taken up, ms. */
   readonly tools: { t: number; id: string }[] = [];
+  /** What the film leaves out, ms from and to: a walk no one need see. */
+  readonly gaps: { from: number; to: number }[] = [];
   readonly dir: string;
   private readonly size: { width: number; height: number };
   private readonly page: Page;
@@ -154,6 +156,14 @@ export class Hand {
   /** The part of the take that belongs to a tool begins. */
   async takes(id: string): Promise<void> {
     if (this.recorder) this.recorder.tools.push({ t: await this.recorder.clock(), id });
+  }
+
+  /** Done as ever, and left out of the film; only where the camera cuts, or the hand would jump. */
+  async unseen(act: () => Promise<void>): Promise<void> {
+    const from = await this.recorder?.clock();
+    await act();
+    const to = await this.recorder?.clock();
+    if (from !== undefined && to !== undefined) this.recorder?.gaps.push({ from, to });
   }
 
   private now = () => this.page.evaluate(() => performance.now());

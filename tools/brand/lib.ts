@@ -76,8 +76,8 @@ export interface Look {
   width?: number;
   height?: number;
   scale?: number;
-  /** How many times slower than life the page runs; the clips are retimed by it. */
-  slow?: number;
+  /** The page is to be filmed: its clocks can be slowed (`runAt`). */
+  filmed?: boolean;
   /** Draws the pointer, which a picture of a page leaves out. */
   pointer?: boolean;
 }
@@ -96,7 +96,7 @@ export async function openApp(browser: Browser, look: Look): Promise<Page> {
   // Where a file is saved is asked by the browser, in a window of its own.
   await page.addInitScript(() => Reflect.deleteProperty(window, 'showSaveFilePicker'));
   if (look.pointer) await withPointer(page);
-  if (look.slow && look.slow !== 1) await slowDown(page, look.slow);
+  if (look.filmed) await ownClock(page);
   await page.goto(URL_APP);
   await page
     .getByRole('button', { name: look.locale === 'tr' ? 'Örnek belgeyi aç' : 'Open the sample' })
@@ -107,31 +107,66 @@ export async function openApp(browser: Browser, look: Look): Promise<Page> {
 }
 
 /**
- * Runs the page's clocks `factor` times slower than life: scripts, frames and timers here, CSS through the browser's playback rate.
+ * The page's clocks can run slower than life: scripts, frames and timers here, CSS through the
+ * browser's playback rate. They start at life's speed; `runAt` changes it, and a timer that is
+ * already waiting keeps to the page's own time.
  */
-async function slowDown(page: Page, factor: number): Promise<void> {
-  await page.addInitScript((k) => {
-    const now = performance.now.bind(performance);
-    const date = Date.now.bind(Date);
-    const born = date();
-    performance.now = () => now() / k;
-    Date.now = () => born + (date() - born) / k;
+async function ownClock(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const real = performance.now.bind(performance);
+    const born = Date.now() - real();
     const later = window.setTimeout.bind(window);
+    const forget = window.clearTimeout.bind(window);
     const frame = window.requestAnimationFrame.bind(window);
+    let k = 1;
+    let since = { real: 0, own: 0 };
+    const own = (t: number) => since.own + (t - since.real) / k;
+    performance.now = () => own(real());
+    Date.now = () => born + performance.now();
     window.requestAnimationFrame = (f) => frame(() => f(performance.now()));
-    window.setTimeout = ((f: TimerHandler, ms = 0, ...rest: unknown[]) =>
-      later(f, ms * k, ...rest)) as typeof window.setTimeout;
+    const waiting = new Map<number, number>();
+    let last = 1e6;
+    window.setTimeout = ((f: () => void, ms = 0, ...rest: []) => {
+      const id = ++last;
+      const due = performance.now() + ms;
+      const look = () => {
+        const left = (due - performance.now()) * k;
+        if (left > 1) waiting.set(id, later(look, Math.min(left, 200)));
+        else {
+          waiting.delete(id);
+          f(...rest);
+        }
+      };
+      waiting.set(id, later(look, Math.min(ms * k, 200)));
+      return id;
+    }) as typeof window.setTimeout;
+    window.clearTimeout = (id) => {
+      forget(waiting.get(Number(id)) ?? id);
+      waiting.delete(Number(id));
+    };
     // eslint-disable-next-line @typescript-eslint/unbound-method -- called on the event below
     const stamp = Object.getOwnPropertyDescriptor(Event.prototype, 'timeStamp')?.get;
     Object.defineProperty(Event.prototype, 'timeStamp', {
       get(this: Event) {
-        return (stamp?.call(this) as number) / k;
+        return own(stamp?.call(this) as number);
       },
     });
-  }, factor);
+    Object.assign(window, {
+      runAt(factor: number) {
+        const t = real();
+        since = { real: t, own: own(t) };
+        k = factor;
+      },
+    });
+  });
+}
+
+/** Runs the page `factor` times slower than life from here on. */
+export async function runAt(page: Page, factor: number): Promise<void> {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Animation.enable');
   await cdp.send('Animation.setPlaybackRate', { playbackRate: 1 / factor });
+  await page.evaluate((k) => (window as unknown as { runAt(k: number): void }).runAt(k), factor);
 }
 
 /** Waits until the stage's glass and pieces hold still. */
@@ -195,9 +230,16 @@ export async function frame(page: Page, place: Place, at: Point, notches: number
   await pause(1500);
   // Pages far from the window are not in the document yet.
   for (let i = 0; i < 60 && (await sheet(page, index).count()) === 0; i++) {
+    // From the page in the middle: others may be kept in the document, wherever they are.
     await page.locator('[data-reader-viewport]').evaluate((view, index) => {
-      const first = view.querySelector<HTMLElement>('[data-page-index]')?.dataset.pageIndex;
-      view.scrollBy(0, Number(first) > index ? -500 : 500);
+      const middle = innerHeight / 2;
+      const pages = [...view.querySelectorAll<HTMLElement>('[data-page-index]')].map((el) => {
+        const { top, height } = el.getBoundingClientRect();
+        return { index: Number(el.dataset.pageIndex), top, height };
+      });
+      const off = (p: { top: number; height: number }) => Math.abs(p.top + p.height / 2 - middle);
+      const near = pages.sort((a, b) => off(a) - off(b))[0];
+      if (near) view.scrollBy(0, near.top + (index - near.index) * near.height);
     }, index);
     await pause(150);
   }

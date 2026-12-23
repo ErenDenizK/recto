@@ -20,13 +20,14 @@ import { take } from './take.ts';
 const mb = (file: string) => `${(statSync(file).size / 1e6).toFixed(2)} MB`;
 const films = join(OUT, 'films');
 
-const BT709 = [
-  ['-vf', 'scale=1600:-2:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p'],
-  ['-colorspace', 'bt709'],
-  ['-color_primaries', 'bt709'],
-  ['-color_trc', 'bt709'],
-  ['-color_range', 'tv'],
-].flat();
+const bt709 = (width: number) =>
+  [
+    ['-vf', `scale=${width}:-2:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p`],
+    ['-colorspace', 'bt709'],
+    ['-color_primaries', 'bt709'],
+    ['-color_trc', 'bt709'],
+    ['-color_range', 'tv'],
+  ].flat();
 /** VP9 where it plays, H.264 beside it for the browsers without it. */
 const CODECS = {
   webm: '-c:v libvpx-vp9 -crf 37 -b:v 0 -row-mt 1 -cpu-used 2 -g 600'.split(' '),
@@ -39,6 +40,9 @@ const HELD = {
   mp4: ['-g', '12', '-bf', '0', '-crf', '25'],
 };
 
+/** The narrow one is for phones on the move: as small as the engravings' lines stay clean. */
+const SMALL = { webm: ['-crf', '50'], mp4: ['-crf', '31'] };
+
 /** The take's picture when it stands still: the drop over Saturn's rings, s into that beat. */
 const POSTER = { beat: 'ring', at: 1.22 };
 interface Take {
@@ -48,41 +52,75 @@ interface Take {
   cuts: { t: number; focus: readonly number[] }[];
 }
 
-/** Joins the beats of a take as its camera cut them, and says when what happens in it. */
+/**
+ * Joins the beats of a take as its camera cut them, and says when what happens in it. Twice: whole,
+ * and 4 by 5 round what each shot is about, so that a phone is not sent what it would not show.
+ */
 function joinTake(id: string): Take | undefined {
   const film: Take = { length: 0, poster: 0, tools: [], cuts: [] };
   const inputs: string[] = [];
   const parts: string[] = [];
+  let newest = 0;
   for (const { name } of take) {
     const file = join(films, `take-${name}-${id}`);
     if (!existsSync(`${file}.json`)) continue;
+    newest = Math.max(newest, statSync(`${file}.json`).mtimeMs);
     const beat = JSON.parse(readFileSync(`${file}.json`, 'utf8')) as Pick<
       Recorder,
-      'cuts' | 'tools'
+      'cuts' | 'tools' | 'gaps'
     >;
     // Whole pictures, so that the parts add up to what is said of them.
     const at = (ms: number) => Math.round((ms / 1000) * 30) / 30;
     const long = at(Number(readFileSync(`${file}.mkv.txt`, 'utf8')) * 1000);
     if (name === POSTER.beat) film.poster = film.length + POSTER.at;
-    for (const { t, id } of beat.tools) film.tools.push({ t: film.length + at(t), id });
+    const gaps = beat.gaps.map(({ from, to }) => ({ from: at(from), to: Math.min(long, at(to)) }));
+    /** Where the moment `t` of the beat falls in the film. */
+    const place = (t: number) =>
+      film.length + t - gaps.reduce((sum, g) => sum + Math.max(0, Math.min(t, g.to) - g.from), 0);
+    for (const { t, id } of beat.tools) film.tools.push({ t: place(at(t)), id });
     beat.cuts.forEach(({ t, crop: [x, y, w], focus }, i) => {
       const from = i === 0 ? 0 : at(t);
       const to = beat.cuts[i + 1] ? at(beat.cuts[i + 1]?.t ?? 0) : long;
-      film.cuts.push({ t: film.length + from, focus });
-      parts.push(
-        `[${inputs.length / 2}]trim=${from}:${to},setpts=PTS-STARTPTS,crop=${w * 2}:${w * 1.25}:${x * 2}:${y * 2},scale=1600:1000:flags=lanczos,setsar=1[p${parts.length}]`,
-      );
+      const shown = gaps
+        .filter((g) => g.to > from && g.from < to)
+        .reduce(
+          (left, g) =>
+            left.flatMap(([a, b]) => [
+              [a, Math.min(b, g.from)] as const,
+              [Math.max(a, g.to), b] as const,
+            ]),
+          [[from, to] as const],
+        )
+        .filter(([a, b]) => b - a > 0.01);
+      for (const [a, b] of shown) {
+        film.cuts.push({ t: place(a), focus });
+        parts.push(
+          `[${inputs.length / 2}]trim=${a}:${b},setpts=PTS-STARTPTS,crop=${w * 2}:${w * 1.25}:${x * 2}:${y * 2},scale=1600:1000:flags=lanczos,setsar=1[p${parts.length}]`,
+        );
+      }
     });
     inputs.push('-i', `${file}.mkv`);
-    film.length += long;
+    film.length = place(long);
   }
   if (!parts.length) return undefined;
-  const whole = `${parts.join(';')};${parts.map((_, i) => `[p${i}]`).join('')}concat=n=${parts.length},fps=30`;
-  ffmpeg(...inputs, '-filter_complex', whole, ...LOSSLESS, join(films, `take-${id}.mkv`));
+  const narrow = film.cuts.map(({ focus: [x = 0] }, i) => {
+    const left = Math.round(Math.min(800, Math.max(0, x * 1600 - 400)) / 2) * 2;
+    return `[p${i}]crop=800:1000:${left}:0[p${i}]`;
+  });
+  for (const [name, more] of [
+    ['', []],
+    ['-narrow', narrow],
+  ] as const) {
+    const file = join(films, `take-${id}${name}.mkv`);
+    if (existsSync(file) && statSync(file).mtimeMs > newest) continue;
+    const joined = `${[...parts, ...more].join(';')};${parts.map((_, i) => `[p${i}]`).join('')}concat=n=${parts.length},fps=30`;
+    ffmpeg(...inputs, '-filter_complex', joined, ...LOSSLESS, file);
+  }
   return film;
 }
 
-function stage(): void {
+/** The films, for the page and beside it. Those already cut from the same take are left. */
+function encode(): { takes: Record<string, Take>; names: string[]; poster: string } {
   const takes: Record<string, Take> = {};
   for (const id of ['en-light', 'en-night', 'tr-light', 'tr-night']) {
     const film = joinTake(id);
@@ -94,21 +132,32 @@ function stage(): void {
   const still = ['-frames:v', '1', '-c:v', 'libwebp', '-quality', '84'];
   ffmpeg('-ss', String(takes[first]?.poster), '-i', join(films, `${first}.mkv`), ...still, poster);
   const names = readdirSync(films)
-    .filter((f) => /^(?!take-)[a-z]+-(en|tr)-(light|night)\.mkv$|^take-(en|tr)-\w+\.mkv$/.test(f))
+    .filter((f) =>
+      /^(?!take-)[a-z]+-(en|tr)-(light|night)\.mkv$|^take-(en|tr)-[\w-]+\.mkv$/.test(f),
+    )
     .map((f) => f.slice(0, -4));
   for (const name of names) {
     for (const [kind, codec] of Object.entries(CODECS)) {
       const file = out('out/stage/films', `${name}.${kind}`);
       const film = join(films, `${name}.mkv`);
       if (existsSync(file) && statSync(file).mtimeMs > statSync(film).mtimeMs) continue;
-      const held = name.startsWith('take-') ? HELD[kind as keyof typeof HELD] : [];
+      const narrow = name.endsWith('-narrow');
+      const held = name.startsWith('take-')
+        ? [...HELD[kind as keyof typeof HELD], ...(narrow ? SMALL[kind as keyof typeof SMALL] : [])]
+        : [];
+      const width = narrow ? 720 : 1600;
       // Under its own name only when whole: a run that is stopped goes on where it was.
       const half = out('out/stage', `half.${kind}`);
-      ffmpeg('-i', film, ...BT709, ...codec, ...held, half);
+      ffmpeg('-i', film, ...bt709(width), ...codec, ...held, half);
       renameSync(half, file);
       console.log(name, kind, mb(file));
     }
   }
+  return { takes, names, poster };
+}
+
+function stage(): void {
+  const { takes, names, poster } = encode();
   const b64 = (file: string) => readFileSync(file).toString('base64');
   const face = (family: string, file: string, more: string) =>
     `@font-face{font-family:'${family}';${more};src:url(data:font/${file.endsWith('ttf') ? 'ttf' : 'woff2'};base64,${b64(join(ROOT, file))})}`;
@@ -139,7 +188,8 @@ function stage(): void {
     );
   writeFileSync(out('out/stage/index.html'), page.replace('<!--FILMS-->', ''));
   const packed = names
-    .flatMap((name) => Object.keys(CODECS).map((kind) => `${name}.${kind}`))
+    .filter((name) => !name.endsWith('-narrow'))
+    .map((name) => `${name}.mp4`)
     .map(
       (file) =>
         `<script type="text/plain" id="film-${file.replace('.', '-')}">${b64(out('out/stage/films', file))}</script>`,
@@ -203,6 +253,7 @@ function readme(names: readonly (keyof typeof loops)[]): void {
 
 const [what, ...names] = process.argv.slice(2);
 if (what === 'stage') stage();
+else if (what === 'films') encode();
 else if (what === 'readme')
   readme((names.length ? names : Object.keys(loops)) as (keyof typeof loops)[]);
-else throw new Error('stage or readme');
+else throw new Error('stage, films or readme');

@@ -613,9 +613,12 @@
       const unpacked = new Map();
       // VP9 where it plays; H.264 for the browsers without it (older Safari and iPads).
       const kind =
+        !document.querySelector('[id^="film-"]') &&
         document.createElement("video").canPlayType('video/webm; codecs="vp9"') === "probably"
           ? "webm"
           : "mp4";
+      /** A narrow window shows the take cut 4 by 5; the page in one file has the whole ones only. */
+      const slim = matchMedia("(max-aspect-ratio: 1/1)");
       function filmOf(id) {
         const name = `${id}-${html.lang}-${html.dataset.theme === "night" ? "night" : "light"}`;
         return id !== "take" || TAKE[name] ? name : Object.keys(TAKE)[0];
@@ -623,7 +626,7 @@
       function source(id) {
         const name = filmOf(id);
         const packed = document.getElementById(`film-${name}-${kind}`);
-        if (!packed) return `films/${name}.${kind}`;
+        if (!packed) return `films/${name}${id === "take" && slim.matches ? "-narrow" : ""}.${kind}`;
         if (!unpacked.has(name)) {
           const bytes = Uint8Array.from(atob(packed.textContent.trim()), (c) => c.charCodeAt(0));
           unpacked.set(name, URL.createObjectURL(new Blob([bytes], { type: `video/${kind}` })));
@@ -731,10 +734,11 @@
           // What the picture on screen is about stays in sight where the film is cut to fit.
           const cut = cuts.findLast((c) => c.t <= video.currentTime + 0.01) ?? cuts[0];
           const [w, h] = [film.clientWidth, film.clientHeight];
-          const k = Math.max(w / 16, h / 10);
+          const [x, wide] = video.dataset.src?.includes("-narrow") ? [0.5, 8] : [cut.focus[0], 16];
+          const k = Math.max(w / wide, h / 10);
           const place = (f, whole, seen) =>
             whole - seen < 1 ? 50 : (clamp(f * whole - seen / 2, 0, whole - seen) / (whole - seen)) * 100;
-          video.style.objectPosition = `${place(cut.focus[0], 16 * k, w)}% ${place(cut.focus[1], 10 * k, h)}%`;
+          video.style.objectPosition = `${place(x, wide * k, w)}% ${place(cut.focus[1], 10 * k, h)}%`;
         }
         function run() {
           paint();

@@ -2,6 +2,7 @@
  * Films the app: `film.ts <act|all|take|take:beat,beat> <en|tr> <light|night>`. The app runs
  * several times slower than life and each picture is stamped with its own clock, so the film
  * plays at natural speed. It is kept without loss in `films/`; `cut.ts` makes everything of it.
+ * A take is one session: the beats before those asked for are done too, unfilmed.
  * `BRAND_DRY=1` only does the act and keeps its first and last picture; `BRAND_KEEP=1` keeps
  * every picture in `frames/`.
  */
@@ -18,6 +19,7 @@ import {
   openSample,
   out,
   pause,
+  runAt,
   serve,
   settled,
   type Theme,
@@ -37,7 +39,7 @@ async function open(size: { width: number; height: number }): Promise<Page> {
     ...size,
     scale: dry ? 1 : 2,
     pointer: true,
-    slow,
+    filmed: !dry,
   });
   await openSample(page, locale);
   return page;
@@ -55,20 +57,22 @@ async function film(id: string, hand: Hand, act: (hand: Hand) => Promise<void>):
     await page.screenshot({ path: out('dry', `${id}-1.png`) });
     return;
   }
+  await runAt(page, slow);
   const recorder = await Recorder.start(page, out('frames', id));
   const filmed = new Hand(page, recorder);
   filmed.at = hand.at;
   filmed.pace = hand.pace;
   await act(filmed);
   hand.at = filmed.at;
+  await runAt(page, 1);
   const { list, seconds, gap } = recorder.finish();
   ffmpeg(
     ...['-f', 'concat', '-safe', '0', '-i', list, '-vf', 'fps=30', ...LOSSLESS],
     out('films', `${id}.mkv`),
   );
   writeFileSync(out('films', `${id}.mkv.txt`), String(seconds));
-  const { cuts, tools } = recorder;
-  if (cuts.length) writeFileSync(out('films', `${id}.json`), JSON.stringify({ cuts, tools }));
+  const { cuts, tools, gaps } = recorder;
+  if (cuts.length) writeFileSync(out('films', `${id}.json`), JSON.stringify({ cuts, tools, gaps }));
   if (!process.env.BRAND_KEEP) rmSync(recorder.dir, { recursive: true });
   console.log(id, `${seconds.toFixed(1)} s, ${recorder.shots.length} pictures, longest gap ${gap}`);
 }
@@ -80,10 +84,23 @@ if (asked.startsWith('take')) {
   const beats = asked.split(':')[1]?.split(',');
   const hand = new Hand(await open(SIZE));
   await begin(hand, locale);
-  for (const beat of take) {
-    if (beats && !beats.includes(beat.name)) continue;
-    await beat.before(hand, locale);
-    await film(`take-${beat.name}-${locale}-${theme}`, hand, (h) => beat.act(h, locale));
+  const last = beats ? take.findLastIndex((beat) => beats.includes(beat.name)) : take.length - 1;
+  for (const beat of take.slice(0, last + 1)) {
+    await beat.before(hand, locale).catch(async (error: unknown) => {
+      await hand.page.screenshot({ path: out('films', `failed-${beat.name}.png`) });
+      const mounted = await hand.page
+        .locator('[data-page-index]')
+        .evaluateAll((all) =>
+          all.map((el) => [el.dataset.pageIndex, Math.round(el.getBoundingClientRect().top)]),
+        );
+      console.log('pages in the document', JSON.stringify(mounted));
+      throw error;
+    });
+    if (beats && !beats.includes(beat.name)) {
+      await settled(hand.page);
+      await beat.act(hand, locale);
+      await pause(900);
+    } else await film(`take-${beat.name}-${locale}-${theme}`, hand, (h) => beat.act(h, locale));
   }
 } else {
   const names = (asked === 'all' ? Object.keys(acts) : asked.split(',')) as ActName[];

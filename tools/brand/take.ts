@@ -87,15 +87,21 @@ async function off(hand: Hand, at: Place): Promise<void> {
   await hand.hold(240);
 }
 
+/** The corrector's dashes (`saturnMarks`), and half the thin line outside them: the ellipse
+ * tool's box is the outer edge of what it draws. */
+const RINGED = [
+  [1, 471.5, 467],
+  [1, 548.5, 489],
+] as const;
 /** A letter of the note over the last globe. */
-const RING = { en: [1, 522.6, 447.3], tr: [1, 531.9, 450.3] } as const;
+const RING = { en: [1, 522.6, 449.3], tr: [1, 531.9, 452.3] } as const;
 
 /** Edit is open and the hand is a quick one before the first beat. */
 export async function begin(hand: Hand, locale: Locale): Promise<void> {
   await button(hand.page, MODES[locale].edit).click();
   await tool(hand.page, 'text').waitFor();
   await tool(hand.page, 'select').click();
-  hand.pace = 0.55;
+  hand.pace = 0.4;
 }
 
 /** A reader's signature: the book's own letters, written faster, leaning and running small. */
@@ -125,7 +131,7 @@ export const take: readonly Beat[] = [
       const { page } = hand;
       await hand.cut(WIDE, COVER);
       await hand.takes('text');
-      await hand.hold(500);
+      await hand.hold(400);
       await hand.click(tool(page, 'text'));
       await hand.hold(80);
       await hand.click(await onPage(page, [0, 130, 110]));
@@ -163,20 +169,14 @@ export const take: readonly Beat[] = [
       await hand.hold(200);
       await slide(hand, 'select', 'shapes');
       await hand.hold(380);
-      const from = await onPage(page, [1, 471, 467.5]);
+      const from = await onPage(page, RINGED[0]);
       await hand.cut([370, 167, 750], [0.68, 0.6]);
       hand.at = { x: from.x - 150, y: from.y + 90 };
-      await drag(
-        hand,
-        [
-          [1, 471, 467.5],
-          [1, 549, 488.5],
-        ],
-        1100,
-      );
+      await drag(hand, RINGED, 1100);
       await hand.hold(500);
       await page.keyboard.press('Escape');
       await hand.cut(WIDE, [0.68, 0.6]);
+      await hand.unseen(() => hand.moveTo(tool(page, 'select')));
       await off(hand, RING[locale]);
       await hand.hold(400);
     },
@@ -280,11 +280,11 @@ export const take: readonly Beat[] = [
       await hand.hold(120);
       await hand.click();
       await hand.hold(380);
-      await hand.cut([0, 187, 820], [0.42, 0.5]);
       await hand.click(await mid(7));
-      await hand.hold(450);
+      await hand.hold(420);
+      // The leaf is torn out, the gap closes, and the app says so.
       await page.keyboard.press('Delete');
-      await hand.hold(900);
+      await hand.hold(1200);
     },
   },
   {
@@ -327,6 +327,7 @@ export const take: readonly Beat[] = [
       await page.keyboard.press('Escape');
       await hand.hold(600);
       await hand.cut(WIDE, [0.75, 0.7]);
+      await hand.unseen(() => hand.moveTo(tool(page, 'text')));
       await hand.takes('style');
       await hand.click(tool(page, 'text'));
       await hand.click(await onPage(page, [3, 395, 637]));
@@ -368,7 +369,7 @@ export const take: readonly Beat[] = [
     name: 'slip',
     async before(hand) {
       await view(hand, [6, 297, 440], { x: 560, y: 350 }, 1);
-      await hand.move({ x: 240, y: 420 });
+      await hand.moveTo(tool(hand.page, 'select'));
     },
     async act(hand) {
       const { page } = hand;
@@ -386,22 +387,23 @@ export const take: readonly Beat[] = [
           [6, l + 4, d],
           [6, l, (t + d) / 2],
         ],
-        620,
+        520,
       );
-      await hand.hold(120);
+      await hand.hold(100);
       await drag(
         hand,
         [
           [6, 110.3, 564.9],
           [6, 52.3, 564.9],
         ],
-        380,
+        320,
       );
       await page.keyboard.press('Escape');
       await off(hand, [6, 195.9, 597]);
-      await hand.cut(WIDE, [0.95, 0.2]);
+      await hand.unseen(() => hand.click(tool(page, 'pen')));
       await hand.takes('pen');
-      await hand.click(tool(page, 'pen'));
+      await hand.cut([420, 40, 700], [0.8, 0.4]);
+      hand.at = await onPage(page, [6, 520, 262]);
       for (const row of [3, 4, 5, 6, 7]) {
         const y = 192 + 24.4 * row + 12.2;
         const tick = [
@@ -410,12 +412,12 @@ export const take: readonly Beat[] = [
           [6, 556, y - 9],
         ] as const;
         const [from, ...rest] = await Promise.all(tick.map((p) => onPage(page, p)));
-        await hand.move(from as Point, row === 3 ? undefined : 110);
+        await hand.move(from as Point, row === 3 ? 160 : 90);
         await hand.down();
-        await hand.follow(rest, 120);
+        await hand.follow(rest, 100);
         await hand.up();
       }
-      await hand.hold(250);
+      await hand.hold(100);
     },
   },
   {
@@ -458,7 +460,7 @@ export const take: readonly Beat[] = [
       await hand.page.keyboard.press('Escape');
       await tool(hand.page, 'select').click();
       await view(hand, [0, 297, 0], { x: 560, y: 56 }, 0);
-      await hand.move(REST);
+      await hand.moveTo(tool(hand.page, 'image'));
     },
     async act(hand, locale) {
       const { page } = hand;
@@ -473,7 +475,7 @@ export const take: readonly Beat[] = [
       await hand.click(button(page, locale === 'tr' ? 'Kaydet' : 'Save'));
       await hand.cut(WIDE, COVER);
       await hand.move(REST);
-      await hand.hold(900);
+      await hand.hold(500);
     },
   },
 ];
