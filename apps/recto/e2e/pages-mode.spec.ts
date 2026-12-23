@@ -374,6 +374,56 @@ test('every page cannot be deleted: the line says why and nothing changes', asyn
   await expect(selected(page)).toHaveCount(0);
 });
 
+for (const size of ['pointer', 'touch'] as const) {
+  test.describe(size, () => {
+    test.use({ viewport: VIEWPORT[size], hasTouch: size === 'touch' });
+
+    test('a file that is no PDF is named above the selection bar, which keeps its presses', async ({
+      page,
+    }) => {
+      await start(page);
+      await toPages(page);
+      await page.keyboard.press('ControlOrMeta+a');
+      const bar = page.locator('[data-piece="pages-bar"]');
+      await page.waitForFunction(
+        () =>
+          document
+            .querySelector<HTMLElement & { inspect?: { settled(): boolean } }>('[data-stage="app"]')
+            ?.inspect?.settled() === true,
+      );
+      await page.evaluate(() => {
+        const transfer = new DataTransfer();
+        transfer.items.add(new File(['no pdf'], 'holiday.png', { type: 'image/png' }));
+        document.body.dispatchEvent(
+          new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }),
+        );
+      });
+      const line = page.locator('[data-notice="not-pdf"]');
+      const top = async (of: Locator) => (await of.boundingBox())?.y ?? 0;
+      const foot = async (of: Locator) => {
+        const box = await of.boundingBox();
+        return (box?.y ?? 0) + (box?.height ?? 0);
+      };
+      await expect.poll(async () => (await top(bar)) - (await foot(line))).toBe(8);
+
+      // The mode's own line has that place: this one stands above it, and comes down as it goes.
+      await button(page, 'Delete').click();
+      const own = page.locator('[data-notice="every-page"]');
+      await expect.poll(async () => (await top(bar)) - (await foot(own))).toBe(8);
+      await expect.poll(async () => (await top(own)) - (await foot(line))).toBe(8);
+      await button(page, 'Rotate').click();
+      await expect(own).toHaveCount(0);
+      await expect.poll(async () => (await top(bar)) - (await foot(line))).toBe(8);
+
+      // Without the bar it stands on the edge; Escape closes it.
+      await button(page, 'Clear selection').click();
+      await expect.poll(async () => VIEWPORT[size].height - (await foot(line))).toBe(16);
+      await page.keyboard.press('Escape');
+      await expect(line).toHaveCount(0);
+    });
+  });
+}
+
 test('dragging a page shows the bar, the pages beside it make way, and the drop is one step', async ({
   page,
 }) => {
@@ -460,6 +510,41 @@ test.describe('with a finger', () => {
     await expect(selected(page)).toHaveCount(0);
     await finger(page, cell(page, 5), false);
     await expect(page.locator('[data-reader-viewport]')).toHaveAttribute('data-current-page', '4');
+  });
+
+  test('a second finger puts a dragged page back where it was', async ({ page }) => {
+    await start(page);
+    await toPages(page);
+    const ids = await order(page);
+    const cdp = await page.context().newCDPSession(page);
+    const from = await centre(cell(page, 2));
+    const to = await centre(cell(page, 4));
+    const send = (type: 'touchStart' | 'touchMove', ...points: { x: number; y: number }[]) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: points.map((p, i) => ({ ...p, id: i + 1 })),
+      });
+    const past = { x: to.x + 40, y: to.y };
+    await send('touchStart', from);
+    await expect(cell(page, 2)).toHaveAttribute('data-lifted', 'true');
+    for (const t of [0.2, 0.6, 1]) {
+      await send('touchMove', {
+        x: from.x + (past.x - from.x) * t,
+        y: from.y + (past.y - from.y) * t,
+      });
+    }
+    const bar = page.locator('[data-insertion-bar]');
+    await expect(bar).toBeVisible();
+    const other = await centre(cell(page, 6));
+    await send('touchStart', past, other);
+    await expect(bar).toHaveCount(0);
+    for (const d of [10, 30, 60]) {
+      await send('touchMove', { x: past.x - d, y: past.y }, { x: other.x + d, y: other.y });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await gridAtRest(page);
+    expect(await order(page)).toEqual(ids);
+    await expect(tool(page, 'Undo')).toBeDisabled();
   });
 });
 

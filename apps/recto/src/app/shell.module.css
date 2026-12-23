@@ -427,6 +427,7 @@
   grid-template-columns: var(--C) minmax(0, 1fr) var(--C);
   align-items: center;
   padding: var(--pad);
+  transition: bottom var(--dur) var(--ease);
 }
 .line[data-retry] {
   grid-template-columns: var(--C) minmax(0, 1fr) auto var(--C);
@@ -439,7 +440,6 @@
   margin-inline: auto;
   padding-inline-start: 20px;
   animation: arrive var(--pop-in) var(--ease) backwards;
-  transition: bottom var(--dur) var(--ease);
   touch-action: none;
 }
 .offer > .lineAction {
