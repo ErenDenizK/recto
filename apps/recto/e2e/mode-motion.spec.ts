@@ -3,7 +3,7 @@
  * slides in from beyond its edge and back out the way it came, the bottom band's pill rises with
  * it, and the glass is on each piece in every frame; reading to the pages mode carries every page
  * from its place in the column to its cell, and back, with no jump, turned back half way too; the
- * pages above unroll from behind the page being read;
+ * pages above cross the screen's edge as the ones below do;
  * only pages in view fly, on a 500-page file too, where the frame times of the change are
  * measured; no scroll bar takes room or shows, while the wheel and the keys still scroll; under
  * reduced motion nothing travels.
@@ -858,47 +858,93 @@ test('back to reading, the pages left behind are on the screen as they go', asyn
   expect(await difference(page, shown, without, { x, y, w, h })).toBeGreaterThan(10);
 });
 
-test('from the last page, the pages above unroll from behind it', async ({ page }) => {
-  await start(page);
-  await drop(page, 'eleven.pdf', manyPages(11));
+/** Reads page `index` (0-based), its top under the frame's pieces. */
+async function readAt(page: Page, index: number): Promise<void> {
+  const sheet = viewport(page).locator(`[data-page-index="${index}"]`);
+  // Down the column until the page is mounted, then to its top.
+  await expect
+    .poll(
+      () =>
+        viewport(page).evaluate((el, index) => {
+          const at = el.querySelector(`[data-page-index="${index}"]`)?.getBoundingClientRect().top;
+          el.scrollTop += at === undefined ? el.clientHeight : at - 88;
+          return at;
+        }, index),
+      { intervals: [50] },
+    )
+    .toBe(88);
+  await expect(sheet.locator('canvas')).toHaveAttribute('data-state', 'rendered');
   await still(page);
-  await viewport(page).evaluate((el) => {
-    el.scrollTop = el.scrollHeight;
-  });
-  await expect(viewport(page).locator('[data-page-index="10"] canvas')).toHaveAttribute(
-    'data-state',
-    'rendered',
-  );
-  await still(page);
-  // The flight is set to moments of its own clock, so the machine's speed says nothing.
-  const [first, soon] = await page.evaluate(async () => {
-    document.querySelector<HTMLElement>('button[aria-label="Pages"]')?.click();
-    const at = async (ms: number) => {
+}
+/**
+ * Presses a mode; the boxes of the pages by number, with the flight held at each of `times` of its
+ * own clock, so the machine's speed says nothing.
+ */
+function held(
+  page: Page,
+  mode: 'Pages' | 'Read',
+  times: readonly number[],
+): Promise<Record<string, { top: number; bottom: number }>[]> {
+  return page.evaluate(
+    async ({ mode, times }) => {
+      document.querySelector<HTMLElement>(`button[aria-label="${mode}"]`)?.click();
       await new Promise(requestAnimationFrame);
-      for (const a of document.getAnimations()) {
-        a.pause();
-        a.currentTime = ms;
-      }
-      return [...document.querySelectorAll('[data-pages-grid] [data-page-index]')].map((el) => {
-        const { top, bottom, left, right } = el.getBoundingClientRect();
-        return { top, bottom, left, right };
+      return times.map((ms) => {
+        for (const a of document.getAnimations()) {
+          a.pause();
+          a.currentTime = ms;
+        }
+        const pages: Record<string, { top: number; bottom: number }> = {};
+        for (const el of document.querySelectorAll<HTMLElement>(
+          '[data-pages-grid] [data-page-index], [data-flying]',
+        )) {
+          // A cell on its way back carries its number too: the sheet is what its canvas fills.
+          const { top, bottom } = (el.querySelector('canvas') ?? el).getBoundingClientRect();
+          pages[Number(el.dataset.pageIndex ?? el.dataset.flying) + 1] = { top, bottom };
+        }
+        return pages;
       });
+    },
+    { mode, times },
+  );
+}
+
+for (const [where, read, count, away] of [
+  ['the middle of a long document', 18, 35, [2, 3, 4, 7]],
+  ['the first row, at the top of the grid', 4, 8, [2, 3]],
+] as const) {
+  test(`from ${where}, the pages above cross the edge as the ones below do, both ways`, async ({
+    page,
+  }) => {
+    await start(page);
+    await drop(page, 'many.pdf', manyPages(count));
+    await still(page);
+    await readAt(page, read - 1);
+    const times = Array.from({ length: 35 }, (_, i) => i * 10);
+    const height = page.viewportSize()?.height ?? 0;
+    /** The last moment a page and the one across from it are still off the screen, or on it. */
+    const expectAlike = (frames: Awaited<ReturnType<typeof held>>, off: boolean) => {
+      for (const n of away) {
+        const crossing = (page: number) =>
+          frames.findLastIndex((boxes) => {
+            const box = boxes[page];
+            if (!box) throw new Error(`page ${page} is not there`);
+            return (box.bottom <= 0 || box.top >= height) === off;
+          });
+        const [above, below] = [crossing(read - n), crossing(read + n)];
+        expect(above, `page ${read - n} crosses`).toBeGreaterThan(0);
+        expect(above, `page ${read - n} crosses`).toBeLessThan(times.length - 1);
+        expect(Math.abs(above - below) * 10, `${read - n} and ${read + n}`).toBeLessThanOrEqual(30);
+      }
     };
-    return [await at(0), await at(210)];
+    expectAlike(await held(page, 'Pages', times), true);
+    await page.evaluate(() => {
+      for (const a of document.getAnimations()) a.finish();
+    });
+    await still(page);
+    expectAlike(await held(page, 'Read', times), false);
   });
-  const read = first.at(-1);
-  if (first.length !== 11 || !read) throw new Error('not every page is in the grid');
-  // At first none shows beside the page being read or under it.
-  for (const above of first.slice(0, -1)) {
-    expect(above.left).toBeGreaterThanOrEqual(read.left - 1);
-    expect(above.right).toBeLessThanOrEqual(read.right + 1);
-    expect(above.bottom).toBeLessThanOrEqual(read.bottom + 1);
-  }
-  // Soon its row, 8 to 11, stands fanned out with every head in view, the earlier the higher.
-  const heads = soon.slice(7).map(({ top }) => top);
-  expect(heads[0]).toBeGreaterThan(0);
-  expect(heads).toEqual([...heads].sort((a, b) => a - b));
-});
+}
 
 test('a mode pressed again mid-flight leaves no copy and every page shown', async ({ page }) => {
   await openSample(page);

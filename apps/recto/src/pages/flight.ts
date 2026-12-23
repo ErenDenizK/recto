@@ -15,11 +15,12 @@
  *   never a page behind showing through. The grid's cells left
  *   behind are taken as they are, not copied, and go back to their places in the column under the
  *   page being read.
- * - **How far.** Below, a page near the screen starts at its true place and farther ones nearer
- *   than that (`nearer`), in the same order, so a page 300 away does not shoot across the screen:
- *   they unroll from under the page being read. Above, at their true places they would show only
- *   as the flight ends, in flat rows from the screen's edge. They start fanned behind the topmost
- *   page in view instead, each a step higher (`LAP`), and unroll upwards from its head.
+ * - **How far.** A page near the screen starts at its true place and farther ones nearer than
+ *   that (`nearer`), in the same order, so a page 300 away does not shoot across the screen. Above
+ *   and below follow one rule and mirror each other: the pages two before the one being read and
+ *   two after it cross the screen's edges at one moment. A row that lies by the grid's edge has
+ *   less of the screen to cross than the row across from it, so its pages start that much nearer
+ *   (`even`, DSN-153).
  * - **What it costs.** One transform per page in view, one or two fades, all on the compositor; no
  *   layout and no React work while they run, and no drawing: the thumbnails are made while the
  *   document is read (`ahead.ts`). At most `MOVERS` pages move; on a wall of a screen the
@@ -50,13 +51,6 @@ const TIME = 10 / OMEGA;
 const POINTS = 60;
 /** The most a turn in mid-flight is thrown by the speed it had, shares of the way a second. */
 const THROW = 40;
-/** How much higher than the next each page above starts, in heights of the page it lies behind. */
-const LAP = 0.14;
-/** So many pages above step evenly; farther ones ever closer. */
-const FAN = 8;
-/** The size the first of them starts at, of its way from the grid's to the read one: a little
- * narrower than its cover, so that no shadow shows round it. */
-const TUCK = 0.8;
 /** The most pages that move. */
 const MOVERS = 96;
 /** The mode coming in under reduced motion. */
@@ -333,31 +327,34 @@ export function nearer(far: number, screen: number): number {
 }
 
 /**
+ * The share of its way beyond the edge that a page keeps, so that it crosses the edge when the
+ * page across from it does: `way` is what it crosses of the screen in the grid, and `off` how
+ * much farther from that edge than from the other one the grid holds the page being read.
+ */
+export function even(way: number, off: number): number {
+  return Math.min(1, Math.max(0.2, way / (way + Math.max(0, off))));
+}
+
+/**
  * The places of the document's pages in the reading column, round the page `focus` that lies at
- * `read`: at its zoom, centred on it, the reader's gap apart. One below the screen `view` stands
- * nearer than it is, and is no larger than it is seen (`size`: its size in the grid). The pages
- * above lie fanned behind the topmost page in view, whose head is past the screen's top, so none
- * of them shows at rest: those of its own row in the grid (`cells`: where the pages lie there)
- * near its size, step by step from its head; those of the rows above, at the grid's size.
+ * `read`: at its zoom, centred on it, the reader's gap apart. One off the screen `view` stands
+ * nearer than it is, on its own side, and is no larger than it is seen (`size`: its size in the
+ * grid). `cell` is where it lies in the grid, `home` where the page being read lies there.
  */
 function columnOf(
   focus: number,
   read: Box,
   view: Box,
-  cells: ReadonlyMap<number, Box>,
-): (index: number, size: Size) => Box {
+  home: Box | undefined,
+): (index: number, size: Size, cell: Box) => Box {
   const ws = workspaceStore.getState().workspace;
   const pages = activeDocument(ws)?.pages ?? [];
-  const zoom = read.width / displayed(focus).width;
-  const centre = read.left + read.width / 2;
-  function displayed(index: number): Size {
+  const shape = (index: number): Size => {
     const page = pages[index];
     return page === undefined ? { width: 1, height: 1 } : displaySize(ws, page);
-  }
-  const shape = (index: number): Size => {
-    const { width, height } = displayed(index);
-    return { width: width * zoom, height: height * zoom };
   };
+  const zoom = read.width / shape(focus).width;
+  const centre = read.left + read.width / 2;
   // The column's tops from the page read outwards, each worked out once.
   const tops = new Map([[focus, read.top]]);
   const topOf = (index: number): number => {
@@ -365,46 +362,31 @@ function columnOf(
     for (let i = focus + step; !tops.has(index); i += step) {
       if (tops.has(i)) continue;
       const before = tops.get(i - step) ?? read.top;
-      tops.set(i, before + step * (shape(step < 0 ? i : i - step).height + GAP));
+      tops.set(i, before + step * (shape(step < 0 ? i : i - step).height * zoom + GAP));
     }
     return tops.get(index) ?? read.top;
   };
-  /** Between the size in the grid and the one it is read at. */
-  const between = (size: Size, full: Size, share: number): Size => ({
-    width: size.width + (full.width - size.width) * share,
-    height: size.height + (full.height - size.height) * share,
-  });
-  const placed = (top: number, { width, height }: Size): Box => ({
-    left: centre - width / 2,
-    top,
-    width,
-    height,
-  });
-  // The page the ones above lie behind.
-  let head = focus;
-  while (head > 0 && topOf(head) > view.top) head -= 1;
-  const cover = shape(head);
-  const foot = (index: number) => {
-    const cell = cells.get(index);
-    return cell === undefined ? Number.NaN : cell.top + cell.height;
-  };
-  return (index, size) => {
-    const full = shape(index);
-    if (index >= head) {
-      const top = topOf(index);
-      const far = Math.max(0, top - (view.top + view.height));
-      const share = far > view.height ? view.height / far : 1;
-      return placed(top - far + nearer(far, view.height), between(size, full, share));
-    }
-    const lap = LAP * cover.height;
-    const up = nearer((head - index) * lap, FAN * lap);
-    // A row's pages stand on one line in the grid.
-    const beside = Math.abs(foot(index) - foot(head)) < 1;
-    const seen = between(size, full, beside ? (TUCK * lap) / up : 0);
-    const fit = Math.min(1, cover.width / seen.width, cover.height / seen.height);
-    const fitted = { width: seen.width * fit, height: seen.height * fit };
-    const behind = beside ? 0 : (cover.height - fitted.height) / 2;
-    return placed(topOf(head) - up + behind, fitted);
+  const foot = view.top + view.height;
+  // How much nearer the grid holds the page being read to its top than to its foot.
+  const off = home === undefined ? 0 : view.top + foot - (2 * home.top + home.height);
+  return (index, size, cell) => {
+    const width = shape(index).width * zoom;
+    const height = shape(index).height * zoom;
+    const top = topOf(index);
+    const above = view.top - (top + height);
+    const far = Math.max(top - foot, above, 0);
+    const share = far > view.height ? view.height / far : 1;
+    const w = size.width + (width - size.width) * share;
+    const h = size.height + (height - size.height) * share;
+    const near =
+      nearer(far, view.height) *
+      (above > 0 ? even(cell.top + cell.height - view.top, off) : even(foot - cell.top, -off));
+    return {
+      left: centre - w / 2,
+      top: far === 0 ? top : above > 0 ? view.top - near - h : foot + near,
+      width: w,
+      height: h,
+    };
   };
 }
 
@@ -669,13 +651,13 @@ function intoGrid(
     .map(([index, at]) => ({ index, at, own: local(boxOf(at.sheet)) }))
     .map((p) => ({ ...p, rest: p.at.cell === undefined ? p.own : local(boxOf(p.at.cell)) }))
     .sort((p, q) => Math.abs(p.index - b.focus) - Math.abs(q.index - b.focus));
-  const cells = new Map(order.map(({ index, own }) => [index, own]));
-  const column = columnOf(anchor, local(read.rect), view, cells);
+  const home = order.find(({ index }) => index === anchor)?.own;
+  const column = columnOf(anchor, local(read.rect), view, home);
   order.forEach(({ index, at, own, rest }, nth) => {
     const { cell, number, sheet } = at;
     if (cell === undefined) return;
     const seat = b.seats.get(index);
-    const from = seat === undefined ? column(index, own) : local(seat.rect);
+    const from = seat === undefined ? column(index, own, own) : local(seat.rect);
     if (seat === undefined && nth >= MOVERS) {
       flight.fade(cell, 0, 1, NUMBERS.at, NUMBERS.for);
       return;
@@ -719,8 +701,8 @@ function intoColumn(
 ): void {
   const own = new Map([...pages].map(([index, { sheet }]) => [index, local(boxOf(sheet))]));
   const read = nearestTo(b.focus, own);
-  const cells = new Map([...b.seats].map(([index, { rect }]) => [index, local(rect)]));
-  const column = read === undefined ? null : columnOf(...read, view, cells);
+  const home = read === undefined ? undefined : b.seats.get(read[0])?.rect;
+  const column = read === undefined ? null : columnOf(...read, view, home && local(home));
   // The cells left behind lie under the reader's pages, which have no ground of their own.
   const under = document.createElement('div');
   under.className = styles.under ?? '';
@@ -750,7 +732,7 @@ function intoColumn(
       mark(layOn(page, thumb === null ? seat.pictures : [thumb, ...seat.pictures]), index, flight);
     } else mark(el, index, flight);
     const near = order.length - nth <= MOVERS;
-    const place = own.get(index) ?? (near ? column?.(index, sheet) : undefined);
+    const place = own.get(index) ?? (near ? column?.(index, sheet, from) : undefined);
     if (place === undefined) flight.fade(el, 1, 0, 0, REVEAL);
     flight.move({ el, rest, sheet }, from, place ?? from);
   });
