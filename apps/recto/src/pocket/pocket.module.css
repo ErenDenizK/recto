@@ -1,11 +1,12 @@
 /* The Pocket Edition's screen (DSN-141). The colours are the app's tokens; what is the phone's own
    is the bar's nearly solid body, the marker's amber and the inks that stand on the sky. */
-:global(html[data-shell='pocket']),
-:global(html[data-shell='pocket'] body) {
-  position: fixed;
-  inset: 0;
+/* The document stands still and is as tall as the glass: longer than the window by what lies under
+   the browser's bar, and nothing in it is a fixed box at an edge (DSN-161, `Ground.tsx`). */
+:global(html[data-shell='pocket']) {
+  height: 100%;
   overflow: hidden;
   overscroll-behavior: none;
+  transition: background-color 300ms var(--ease);
 }
 .app {
   --bar: rgba(244, 248, 254, 0.74);
@@ -22,10 +23,14 @@
   --hit-now: rgba(255, 150, 20, 0.62);
   --red: #b3261e;
 
-  position: fixed;
-  inset: 0;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: calc(100vh + var(--under));
+  height: calc(100dvh + var(--under));
   overflow: hidden;
-  background: var(--ground);
+  overflow: clip;
   color: var(--ink);
   font: 500 16px / 20px var(--font-ui);
   -webkit-font-smoothing: antialiased;
@@ -74,6 +79,31 @@
   from {
     opacity: 0;
   }
+}
+/* Over the page the browser has one colour, and cloud is not one: the sky's first px pass into it. */
+.edge {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 28px;
+  background: linear-gradient(currentColor, transparent);
+  pointer-events: none;
+}
+/* The sky towards its zenith, behind the white clock of a Home Screen app by day (DSN-161). It is
+   as deep as the clock needs over white paper (3:1) down to the clock's foot, and gone just below
+   the status bar. Where the phone keeps the page out from under the clock there is none of it. */
+.zenith {
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc(env(safe-area-inset-top) * 1.3);
+  background: linear-gradient(
+    rgb(38 98 172 / 0.92),
+    rgb(42 104 178 / 0.84) 30%,
+    rgb(46 112 188 / 0.76) 52%,
+    rgb(62 128 202 / 0.46) 70%,
+    rgb(84 148 216 / 0.17) 86%,
+    rgb(110 168 228 / 0)
+  );
+  pointer-events: none;
 }
 /* While a document is read the sky steps back. */
 .veil {
@@ -143,7 +173,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .veil,
-  .sky > :global([data-sky]) {
+  .sky > :global([data-sky]),
+  :global(html[data-shell='pocket']) {
     animation-duration: 120ms;
     transition-duration: 120ms;
   }

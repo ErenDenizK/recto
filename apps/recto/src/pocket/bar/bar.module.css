@@ -1,9 +1,10 @@
 /* The bar (DSN-141): one body of glass the browser blurs over a nearly solid colour, and the
    forms inside it. Its colours are the shell's (`pocket.module.css`). */
 .host {
-  position: fixed;
+  position: absolute;
   z-index: 3;
-  bottom: 0;
+  /* The window's lower edge, not the screen's. */
+  bottom: var(--under);
   left: 50%;
   width: 0;
   height: 0;

@@ -329,7 +329,8 @@ export class Flight {
     paper.style.transform = 'none';
     let box = paper.getBoundingClientRect();
     if (box.top < 0 || box.bottom > window.innerHeight - UNDER) {
-      paper.closest('[data-sheet]')?.scrollIntoView({ block: 'center' });
+      // Not `scrollIntoView`: it scrolls the document as well, which stands still (DSN-161).
+      this.home()?.scrollBy({ top: (box.top + box.bottom - window.innerHeight) / 2 });
       box = paper.getBoundingClientRect();
     }
     paper.style.transform = '';

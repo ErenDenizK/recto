@@ -37,13 +37,20 @@ import {
   requestPassword,
   workspaceStore,
 } from '@pdf-editor/app-core/workspace';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  type CSSProperties,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { flushSync } from 'react-dom';
 
 import { takeCover } from '../app/cover';
 import { type HomeFile, homeFiles, isSample } from '../app/home-files';
 import { offers } from '../app/offer';
-import { useTheme, useWindowSize } from '../app/screen';
+import { useTheme } from '../app/screen';
 import {
   appSession,
   bringBack,
@@ -55,9 +62,7 @@ import {
   wake,
   waitingWork,
 } from '../app/session';
-import { Sky } from '../design/ground';
 import { IconMore, IconSearch, IconUndo } from '../design/icons';
-import { LOOKS, SKY } from '../design/sky/looks';
 import { cutName } from '../app/words';
 import { fetchEngineWhenIdle } from '../engine/boot';
 import { m } from '../i18n';
@@ -86,6 +91,7 @@ import {
   waitingForm,
 } from './bar/trays';
 import { Flight } from './flight';
+import { Ground, Zenith } from './Ground';
 import { Home, type Pending } from './home/Home';
 import { Search } from './home/Search';
 import { IconDocuments, IconKeep, IconShare, IconSign } from './icons';
@@ -865,9 +871,13 @@ export function Pocket() {
   const over = slide ?? (panel === 'ruler' ? ruled : undefined);
   const covered = form?.tray === true;
   return (
-    <div className={styles.app} data-theme={theme} data-pocket={reading ? 'reading' : 'home'}>
-      <Ground theme={theme} />
-      <div className={styles.veil} data-on={(reading && here) || undefined} />
+    <div
+      className={styles.app}
+      style={{ '--under': `${edges.under}px` } as CSSProperties}
+      data-theme={theme}
+      data-pocket={reading ? 'reading' : 'home'}
+    >
+      <Ground theme={theme} reading={reading && here ? doc.id : undefined} />
       {launching ? null : (
         <Home
           ref={home}
@@ -879,7 +889,7 @@ export function Pocket() {
           away={away}
           held={held?.id}
           typed={panel === 'search' ? typed : undefined}
-          keyboard={edges.keyboard}
+          keyboard={edges.keyboard && edges.keyboard + edges.under}
           onFile={openFile}
           onHold={(file) => {
             if (pending !== undefined || leaving || reading) return;
@@ -902,7 +912,7 @@ export function Pocket() {
             page={page}
             changed={changed}
             top={edges.top}
-            foot={barHeight}
+            foot={barHeight + edges.under}
             held={signing.mode === 'held'}
             onHandle={(next) => {
               handle.current = next;
@@ -924,6 +934,7 @@ export function Pocket() {
         </div>
       )}
       <div ref={air} className={styles.air} aria-hidden="true" />
+      <Zenith theme={theme} />
       {held !== undefined && sharing === undefined ? (
         <div
           className={styles.away}
@@ -994,36 +1005,4 @@ function useLaunch(
       service.setPasswordPrompt(undefined);
     };
   }, [setLaunching, setNotice, setKept, setFull]);
-}
-
-/** The sky, one still picture of the browser's own; the phone's status bar takes its colour. */
-function Ground({ theme }: { readonly theme: 'day' | 'night' }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const sky = useRef<Sky | null>(null);
-  const { w, h } = useWindowSize();
-  useEffect(() => {
-    const own = new Sky(() => undefined);
-    sky.current = own;
-    return () => own.stop();
-  }, []);
-  useEffect(() => {
-    if (ref.current) sky.current?.lay(ref.current, theme, w, h, window.devicePixelRatio || 1);
-  }, [theme, w, h]);
-  useEffect(() => {
-    const root = document.documentElement;
-    root.dataset.shell = 'pocket';
-    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (!meta) {
-      meta = document.createElement('meta');
-      meta.name = 'theme-color';
-      document.head.append(meta);
-    }
-    meta.content = LOOKS[theme][SKY[theme]].rest[0] ?? '';
-    root.style.background = meta.content;
-    // Safari's own zoom of the whole page: the reader has its own.
-    const still = (event: Event) => event.preventDefault();
-    document.addEventListener('gesturestart', still);
-    return () => document.removeEventListener('gesturestart', still);
-  }, [theme]);
-  return <div ref={ref} className={styles.sky} aria-hidden="true" />;
 }
