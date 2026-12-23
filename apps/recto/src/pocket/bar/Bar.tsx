@@ -8,21 +8,25 @@
  * - **The body** is as large as its form, measured whenever that changes, so a longer number or a
  *   line that says why makes room for itself. Its corners stay round while it grows, which a
  *   scaled layer's would not; it is the one contained element that lays out each frame.
- * - **The keyboard.** The body rests over the home indicator, or 8 over the keyboard.
+ * - **Its place.** The body rests over the home indicator, over Safari's own bar, or 8 over the
+ *   keyboard.
  * - **Focus** goes with it: when the form that had it leaves, the next one takes it, except a
  *   field, which is focused by the press that asked for it (the phone's keyboard comes only so).
  */
 import { animate, type Motion, spring } from '@pdf-editor/app-core/motion';
 import { type ReactNode, type RefObject, useCallback, useLayoutEffect, useRef } from 'react';
 
-import { useEdges } from '../keyboard';
+import { type Edges, useEdges } from '../keyboard';
 import { Arrival } from './arrive';
 import styles from './bar.module.css';
 
-/** The bar's height while it is one row: a control of 48 and 4 round it. */
-export const BAR = 56;
+/** The bar's height while it is one row, a control of 44 and 2 round it: Safari's own bar is as high. */
+export const BAR = 48;
 /** Under it, where the phone has no home indicator; and over the keyboard. */
 const REST = 12;
+/** Safari's floating bar begins 16 under the window's edge, and the page shows and is pressed down
+ * to it: 4 past the edge leaves 12 between the two. */
+const PAST_THE_EDGE = -4;
 const OVER_KEYBOARD = 8;
 /** A corner never rounder than this, however tall the bar grows. */
 const RADIUS = 30;
@@ -33,8 +37,11 @@ const BODY = spring(0.3, 0.19);
 const SLACK = 14;
 
 /** How far the bar's lower edge stands over the window's. */
-export const barRest = (edges: { readonly bottom: number; readonly keyboard: number }): number =>
-  edges.keyboard > 0 ? edges.keyboard + OVER_KEYBOARD : Math.max(REST, edges.bottom);
+export function barRest({ bottom, keyboard, over }: Omit<Edges, 'top' | 'under'>): number {
+  if (keyboard > 0) return keyboard + OVER_KEYBOARD;
+  // Safari's bar is away where the home indicator's room is the page's.
+  return over > 0 && bottom === 0 ? PAST_THE_EDGE : Math.max(REST, bottom);
+}
 
 /** What the bar is now. */
 export interface Form {

@@ -1,11 +1,13 @@
 /* The Pocket Edition's screen (DSN-141). The colours are the app's tokens; what is the phone's own
    is the bar's nearly solid body, the marker's amber and the inks that stand on the sky. */
-:global(html[data-shell='pocket']),
-:global(html[data-shell='pocket'] body) {
-  position: fixed;
-  inset: 0;
+/* The document stands still and is as tall as the glass: longer than the window by what lies over it
+   and under the browser's bar, and nothing in it is a fixed box at an edge (DSN-161, `Ground.tsx`,
+   `keyboard.ts`). */
+:global(html[data-shell='pocket']) {
+  height: 100%;
   overflow: hidden;
   overscroll-behavior: none;
+  transition: background-color 300ms var(--ease);
 }
 .app {
   --bar: rgba(244, 248, 254, 0.74);
@@ -22,10 +24,14 @@
   --hit-now: rgba(255, 150, 20, 0.62);
   --red: #b3261e;
 
-  position: fixed;
-  inset: 0;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: calc(var(--over) + 100vh + var(--under));
+  height: calc(var(--over) + 100dvh + var(--under));
   overflow: hidden;
-  background: var(--ground);
+  overflow: clip;
   color: var(--ink);
   font: 500 16px / 20px var(--font-ui);
   -webkit-font-smoothing: antialiased;
@@ -75,6 +81,14 @@
     opacity: 0;
   }
 }
+/* Over the page the browser has one colour, and cloud is not one: the sky's first px pass into it. */
+.edge {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 28px;
+  background: linear-gradient(currentColor, transparent);
+  pointer-events: none;
+}
 /* While a document is read the sky steps back. */
 .veil {
   background: var(--veil);
@@ -88,10 +102,10 @@
   position: absolute;
   inset: 0;
 }
-/* The paper between the home page and a document (DSN-155). */
+/* The paper between the home page and a document (DSN-155), placed in the window. */
 .air {
   position: absolute;
-  inset: 0;
+  inset: var(--over) 0 0;
   pointer-events: none;
 }
 .leaf {
@@ -143,7 +157,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .veil,
-  .sky > :global([data-sky]) {
+  .sky > :global([data-sky]),
+  :global(html[data-shell='pocket']) {
     animation-duration: 120ms;
     transition-duration: 120ms;
   }

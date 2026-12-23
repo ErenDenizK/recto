@@ -32,6 +32,8 @@ const TYPES: Record<string, string> = {
   woff2: 'font/woff2',
   ttf: 'font/ttf',
   webp: 'image/webp',
+  png: 'image/png',
+  webmanifest: 'application/manifest+json',
 };
 
 test.use({
@@ -244,6 +246,13 @@ test('after one visit it works without a connection: start, open, edit, save', a
   await visited(page);
   await goOffline(context);
   await page.reload();
+  // What the Home Screen's app stands on is kept with the rest (PF-42).
+  const installed = [...own.site.keys()].filter((file) =>
+    /\.webmanifest$|icon-.*\.png$/.test(file),
+  );
+  expect(installed).toHaveLength(5);
+  const urls = (await cached(page)).map((url) => url.slice(own.url.length));
+  expect(urls).toEqual(expect.arrayContaining(installed));
   await openFromDisk(page);
   await edit(page).click();
   await addToHeading(page, LETTERS);

@@ -122,13 +122,13 @@ const IDENTITY: LayerTransform = { x: 0, y: 0, scale: 1 };
 /** The layer's transform as CSS. */
 const transformCss = (t: LayerTransform) => `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
 
-/** A place in the document to bring to a point of the viewport. */
+/** A place in the document to bring to a point of the window. */
 export interface ReaderPlace {
   readonly page: number;
   /** Where on the page, as fractions of its size. */
   readonly x: number;
   readonly y: number;
-  /** Where in the viewport, CSS px. */
+  /** Where in the window, CSS px. */
   readonly at: Point;
   /** How many times the page's width at rest; as it is now when left out. */
   readonly times?: number | undefined;
@@ -139,7 +139,7 @@ export interface ReaderHandle {
   readonly viewport: HTMLElement;
   /** Glides there when it is near; from further away it is there at once and fades in. */
   readonly show: (place: ReaderPlace) => void;
-  /** The page under a point of the viewport, and where on it. */
+  /** The page under a point of the window, and where on it. */
   readonly under: (at: Point) => { readonly page: number; readonly x: number; readonly y: number };
   /** How many times the screen's width the pages are, or are on their way to; 1 at rest. */
   readonly times: () => number;
@@ -302,6 +302,7 @@ function DocumentColumn({
     land,
     floor,
     overscan,
+    onPhone,
     geometry,
     doc,
   };
@@ -354,7 +355,13 @@ function DocumentColumn({
       at,
     };
     const view = viewStore.getState();
-    view.setCurrentPage(mostVisiblePage(now.boxes, top, top + height));
+    // A phone's viewport goes on under the browser's bars and its own (DSN-161): the page in view is
+    // the one between them.
+    const { onPhone: between, land: over, floor: under } = live.current;
+    const [from, to] = between
+      ? ([top + over, top + height - under] as const)
+      : ([top, top + height] as const);
+    view.setCurrentPage(mostVisiblePage(now.boxes, from, to));
     view.setVisibleRange(visible.first, visible.last);
   }, []);
 
@@ -564,17 +571,19 @@ function DocumentColumn({
     if (!el) return;
     /** Column coordinates of a viewport point now (the scroll does not move in a gesture). */
     const toViewport = (p: Point): Point => ({ x: p.x - el.scrollLeft, y: p.y - el.scrollTop });
+    /** A viewport point from a point of the window: a phone's begins above it (DSN-161). */
+    const inViewport = (client: Point): Point => {
+      const rect = el.getBoundingClientRect();
+      return { x: client.x - rect.left, y: client.y - rect.top };
+    };
     const controller = createZoomController({
       bounds: () => {
         const { shownZoom: now, fits: fit } = live.current;
         return { zoom: now, min: MIN_ZOOM, max: MAX_ZOOM, fitWidth: fit.width, fitPage: fit.page };
       },
       toLayer: (client) => {
-        const rect = el.getBoundingClientRect();
-        return {
-          x: client.x - rect.left + el.scrollLeft,
-          y: client.y - rect.top + el.scrollTop,
-        };
+        const at = inViewport(client);
+        return { x: at.x + el.scrollLeft, y: at.y + el.scrollTop };
       },
       prepare: (minScale) => {
         // A gesture takes the column at rest: a pill step still gliding ends where it goes.
@@ -692,7 +701,8 @@ function DocumentColumn({
     // glide runs turns that glide from where it is (DSN-149): ended first, it would commit a zoom
     // that is not laid out yet, and the way would be measured on the layout before it.
     let waiting = (): void => undefined;
-    const go = ({ page, x, y, at, times }: ReaderPlace) => {
+    const go = ({ page, x, y, at: place, times }: ReaderPlace) => {
+      const at = inViewport(place);
       cancelJump(el);
       const { layout: laid, fits: fit } = live.current;
       // Asked for no zoom of its own, it keeps the one the column is on its way to.
@@ -716,11 +726,11 @@ function DocumentColumn({
         head,
         foot,
       );
-      const place = then.boxes[page] ?? box;
+      const there = then.boxes[page] ?? box;
       const end = (at: number, length: number, seen: number) =>
         Math.min(Math.max(0, at), Math.max(0, length - seen));
-      const px = place.left + x * place.width;
-      const py = place.top + y * place.height;
+      const px = there.left + x * there.width;
+      const py = there.top + y * there.height;
       const to = {
         x: px - end(px - at.x, then.width, el.clientWidth) + el.scrollLeft,
         y: py - end(py - at.y, then.height, el.clientHeight) + el.scrollTop,
@@ -757,7 +767,8 @@ function DocumentColumn({
     told?.({
       viewport: el,
       show: go,
-      under: (at) => {
+      under: (client) => {
+        const at = inViewport(client);
         const p = { x: at.x + el.scrollLeft, y: at.y + el.scrollTop };
         const { layout: laid } = live.current;
         // Between two pages, the nearer one.

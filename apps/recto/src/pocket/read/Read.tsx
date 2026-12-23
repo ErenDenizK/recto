@@ -49,6 +49,8 @@ interface ReadProps {
   /** The safe area over the pages, and what the bar and the keyboard take under them. */
   readonly top: number;
   readonly foot: number;
+  /** How far the reader begins above the window (`keyboard.ts`). */
+  readonly over: number;
   readonly onHandle: (handle: ReadHandle | null) => void;
   readonly onFold: (folded: boolean) => void;
   /** A tap on the paper, and where in the window. */
@@ -58,7 +60,7 @@ interface ReadProps {
 }
 
 export function Read(props: ReadProps) {
-  const { name, pages, page, changed, top, foot, onHandle, onFold, onTap, held } = props;
+  const { name, pages, page, changed, top, over, foot, onHandle, onFold, onTap, held } = props;
   const live = useRef({ onHandle, onFold, onTap, held });
   useEffect(() => {
     live.current = { onHandle, onFold, onTap, held };
@@ -108,7 +110,7 @@ export function Read(props: ReadProps) {
 
   const head: ReactNode = (
     <header className={styles.head}>
-      <div className={styles.headIn} style={{ bottom: -(top + HEAD) + 14 }}>
+      <div className={styles.headIn} style={{ bottom: -(over + top + HEAD) + 14 }}>
         <h1 className={styles.name}>{name}</h1>
         <span className={styles.pages}>
           {changed ? `${pagesText(pages)} · ${m.home_state_changed()}` : pagesText(pages)}
@@ -119,16 +121,16 @@ export function Read(props: ReadProps) {
   const phone = useMemo<Omit<PhoneColumn, 'head'>>(
     () => ({
       gap: GAP,
-      land: Math.max(GAP, top),
+      land: over + Math.max(GAP, top),
       floor: foot + OVER_BAR,
       overscan: OVERSCAN,
       onReady,
     }),
-    [top, foot, onReady],
+    [top, over, foot, onReady],
   );
   return (
     <div className={styles.read}>
-      <Reader links insetY={top + HEAD} phone={{ ...phone, head }} />
+      <Reader links insetY={over + top + HEAD} phone={{ ...phone, head }} />
     </div>
   );
 }

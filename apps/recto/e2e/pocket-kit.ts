@@ -203,9 +203,11 @@ export function broken(page: Page): Promise<string[]> {
     if (inBar.length === 0) wrong.push('nothing in the bar');
     for (const el of controls) {
       const name = el.getAttribute('aria-label') ?? el.textContent;
-      const box = (el.matches('input') ? (el.closest('label') ?? el) : el).getBoundingClientRect();
-      if (box.width < 44 || box.height < 44) {
-        wrong.push(`${name}: ${box.width} × ${box.height}`);
+      const whole = el.matches('input') ? (el.closest('label') ?? el) : el;
+      const box = whole.getBoundingClientRect();
+      // Its size at rest: it grows a little as it comes into the bar.
+      if (whole.offsetWidth < 44 || whole.offsetHeight < 44) {
+        wrong.push(`${name}: ${whole.offsetWidth} × ${whole.offsetHeight}`);
       }
       const below = el.closest('[data-pocket-home]') ? Infinity : window.innerHeight;
       if (box.left < 0 || box.right > window.innerWidth || box.top < 0 || box.bottom > below) {
