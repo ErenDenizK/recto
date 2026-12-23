@@ -44,7 +44,15 @@ import { SignCard } from './SignCard';
 import { deselectSignature, resetSigning, signStore, startSigning } from './signing';
 import { SignLayer } from './SignLayer';
 import { SignPiece } from './SignPiece';
-import { clearRefusal, commit, editStore, noteNow, resetEditing, step } from './state';
+import {
+  cancelEditing,
+  clearRefusal,
+  commit,
+  editStore,
+  noteNow,
+  resetEditing,
+  step,
+} from './state';
 import { TextLayer } from './TextLayer';
 import { noteWords } from './words';
 
@@ -193,11 +201,22 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
   );
 }
 
-/** The editor's one line and its choices, while its block is in view. */
+/** The keyboard goes back into the text before its line's button goes, and so stays with it. */
+function toField(): void {
+  document
+    .querySelector<HTMLElement>('[data-edit-field], input[data-edit-editor]')
+    ?.focus({ preventScroll: true });
+}
+
+/**
+ * The editor's one line and its choices, while its block is in view. Text that could not be
+ * written when it was to be left is said wherever the page stands, with Discard (DSN-157).
+ */
 function NotePiece({ pill }: { readonly pill: Rect }) {
   const edit = useStore(editStore, (state) => state);
   const note = noteNow(edit);
   const words = note === null ? null : noteWords(note);
+  const stuck = edit.editor?.stuck === true;
   // An open paragraph with nothing to say holds its style controls (DSN-118).
   if (note === null && edit.editor?.kind === 'paragraph' && !edit.editor.settling)
     return <StylePiece pill={pill} />;
@@ -206,12 +225,30 @@ function NotePiece({ pill }: { readonly pill: Rect }) {
       pill={pill}
       label={m.edit_piece()}
       message={words?.message ?? null}
-      actions={(words?.choices ?? []).map((choice) => ({
-        id: choice.id,
-        label: choice.label,
-        run: () => void commit(choice.id),
-      }))}
+      actions={[
+        ...(words?.choices ?? []).map(({ id, label }) => ({
+          id,
+          label,
+          run: () => {
+            toField();
+            void commit(id);
+          },
+        })),
+        ...(stuck
+          ? [
+              {
+                id: 'discard',
+                label: m.edit_discard(),
+                run: () => {
+                  toField();
+                  cancelEditing();
+                },
+              },
+            ]
+          : []),
+      ]}
       anchored
+      insist={stuck}
     />
   );
 }

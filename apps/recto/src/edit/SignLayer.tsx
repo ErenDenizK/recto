@@ -11,8 +11,11 @@
  *   a tap or Enter selects it. A finger dragged on one that is not selected scrolls the page.
  * - **Selection.** The image tool's selection box (`SelectionBox.tsx`) with its corners only: the
  *   body moves, a corner resizes keeping the ratio, nothing stretches a signature. Arrow keys
- *   nudge by 1 pt (Shift: 10), one change for each press; Delete or Backspace deletes; Escape
- *   deselects. Each change is one history step (`signing.ts`).
+ *   nudge by 1 pt (Shift: 10) and + and − size it about its middle, one change for each press;
+ *   Delete or Backspace deletes; Enter and Escape deselect. Each change is one history step
+ *   (`signing.ts`).
+ * - **By the keyboard** (DSN-158) the signature comes by itself: this layer says where its page is
+ *   and what is seen of it (`offerPage`), and the one that came is held here as any other.
  * - **While it moves** the signature itself moves in the box and its old place shows the page
  *   without it, both rendered by the engine when it is selected (`lift/`, PF-34), and it stays
  *   where it was dropped until the page has painted the change. The engine draws the signature
@@ -35,11 +38,13 @@ import {
   type KeyboardEvent,
   type PointerEvent,
   useEffect,
+  useId,
   useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
 
+import { barEnd, EDGE, GAP_OUT, useDock, useStage } from '../design';
 import { m } from '../i18n';
 import { Lifted } from '../lift/Lifted';
 import { useMove } from '../lift/useMove';
@@ -48,7 +53,8 @@ import { useStore } from '../reader/use-store';
 import styles from './edit.module.css';
 import { cssBox } from './geometry';
 import { type Grab, SelectionBox } from './SelectionBox';
-import { keepCentreIn, userOffset } from './selection';
+import { within } from './landing';
+import { keepCentreIn, sizeBox, userOffset } from './selection';
 import {
   closedByPress,
   deleteSelected,
@@ -56,6 +62,7 @@ import {
   listSignatures,
   noteListed,
   nudgeSelected,
+  offerPage,
   placeAt,
   selectSignature,
   type SignPlace,
@@ -66,8 +73,10 @@ import {
 /** Travel past which a press is a drag, not a tap, CSS px. */
 const TAP_SLOP = 4;
 const ARROWS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+/** The keys that size it: + and − without Shift too, as they lie on a keyboard. */
+const SIZES: Readonly<Record<string, 1 | -1>> = { '+': 1, '=': 1, '-': -1, _: -1 };
 const KEYS =
-  'ArrowLeft ArrowRight ArrowUp ArrowDown Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown Delete Backspace Escape';
+  'ArrowLeft ArrowRight ArrowUp ArrowDown Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown Plus - Enter Delete Backspace Escape';
 
 export function SignLayer(props: PageOverlayProps) {
   const pageId = useStore(
@@ -105,6 +114,7 @@ function SourceSignLayer({
   );
   const selected = useStore(signStore, (s) => s.selected);
   const layer = useRef<HTMLDivElement>(null);
+  const about = useId();
   const [marks, setMarks] = useState<readonly PlacedSignature[]>([]);
   /** The page's revision `marks` were listed at. */
   const [listedAt, setListedAt] = useState(0);
@@ -141,6 +151,33 @@ function SourceSignLayer({
       ?.focus({ preventScroll: true });
   }, [id]);
 
+  // What is seen of the page is what the pieces leave free: the bar, the band, the rail's side.
+  const { sys, stage } = useStage();
+  const dock = useDock();
+  useEffect(() =>
+    offerPage({
+      place: { source: sourceId, index, pageIndex, pageId },
+      frame,
+      look: () => {
+        const shown = layer.current?.getBoundingClientRect();
+        const all = stage.current?.getBoundingClientRect();
+        if (!shown || !all) return null;
+        const k = all.width / sys.W;
+        const top = (barEnd(sys) + GAP_OUT) * k;
+        const band = (EDGE + sys.T + GAP_OUT) * k;
+        const left = dock === 'left' ? band : 0;
+        const right = dock === 'right' ? band : 0;
+        const seen = within(shown, {
+          left: all.left + left,
+          top: all.top + top,
+          width: all.width - left - right,
+          height: all.height - top - band,
+        });
+        return seen && { box: shown, seen };
+      },
+    }),
+  );
+
   const page: Box = { left: 0, top: 0, width: box.width, height: box.height };
   const base = mine ? cssBox(frame, mine.mark.rect) : null;
   const rect = mine?.mark.rect;
@@ -163,12 +200,17 @@ function SourceSignLayer({
     dpr,
     sheet: () => pageSheet(layer.current, pageIndex),
     commit: (to, from) =>
-      from ? nudgeSelected(userOffset(frame, from, to)) : transformSelected(userRect(frame, to)),
+      // The keys moved it, or sized it too.
+      from && Math.abs(from.width - to.width) < 0.01
+        ? nudgeSelected(userOffset(frame, from, to))
+        : transformSelected(userRect(frame, to)),
   });
   const { live, follow, cancel, drop } = move;
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' || event.key === 'Enter') {
+      // The Enter that brought it here may still be held.
+      if (event.repeat) return;
       event.preventDefault();
       deselectSignature();
       layer.current?.focus({ preventScroll: true });
@@ -181,16 +223,22 @@ function SourceSignLayer({
     }
     if (event.altKey || event.ctrlKey || event.metaKey || !base) return;
     const offset = nudgeOffset(event.key, event.shiftKey, frame.scale);
-    if (!offset) return;
+    const size = SIZES[event.key];
+    if (!offset && size === undefined) return;
     event.preventDefault();
     // A drag of the pointer is not interrupted by the keys.
     if (live !== null && !live.keys) return;
     const from = move.shown ?? base;
-    follow(keepCentreIn(moveBox(from, offset.dx, offset.dy), page), true);
+    follow(
+      offset
+        ? keepCentreIn(moveBox(from, offset.dx, offset.dy), page)
+        : sizeBox(from, size ?? 1, page),
+      true,
+    );
   };
-  // A nudge is one change for each press, however long the key is held.
+  // A nudge, or a size, is one change for each press, however long the key is held.
   const onKeyUp = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (ARROWS.has(event.key) && live?.keys) drop(live.box);
+    if ((ARROWS.has(event.key) || event.key in SIZES) && live?.keys) drop(live.box);
   };
   const onBlur = () => {
     if (live?.keys) drop(live.box);
@@ -242,9 +290,11 @@ function SourceSignLayer({
       className={styles.layer}
       style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
       data-sign-layer={pageIndex}
+      role="group"
+      aria-label={m.sign_page({ page: pageIndex + 1 })}
       tabIndex={-1}
     >
-      {/* The page takes a tap to sign; the keyboard places nothing (the targets come first). */}
+      {/* The page takes a tap to sign; the keyboard's signature comes by itself (DSN-158). */}
       <div
         className={styles.signSurface}
         data-sign-surface=""
@@ -280,6 +330,14 @@ function SourceSignLayer({
       {move.moving && shown && move.from ? (
         <Lifted lift={move.lift} from={move.from} at={shown} dpr={dpr} />
       ) : null}
+      {mine ? (
+        <span id={about} hidden>
+          {mine.landed === undefined
+            ? null
+            : `${mine.landed === 'line' ? m.sign_on_line({ page: pageIndex + 1 }) : m.sign_in_middle({ page: pageIndex + 1 })} `}
+          {m.sign_keys()}
+        </span>
+      ) : null}
       {mine && shown ? (
         <SelectionBox
           key={mine.mark.id}
@@ -287,9 +345,12 @@ function SourceSignLayer({
           limit={page}
           grab={grab}
           corners
-          role="button"
+          // Held: a screen reader gives it every key.
+          role="application"
           tabIndex={0}
           aria-label={m.sign_selected()}
+          aria-roledescription={m.sign_piece()}
+          aria-describedby={about}
           aria-keyshortcuts={KEYS}
           data-edit-anchor=""
           data-sign-kind={mine.mark.kind}

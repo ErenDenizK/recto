@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { nearestLine, type Run, signLines } from './line';
+import { clearOf, lineIn, nearestLine, type Run, signLines, signs, standOn } from './line';
 
 const run = (text: string, left: number, top: number, width = text.length * 6): Run => ({
   text,
@@ -70,5 +70,23 @@ describe('where a page asks for a signature (DSN-156)', () => {
     expect(nearestLine(lines, { x: 100, y: 400 }, 200)).toMatchObject({ left: 60, y: 512 });
     expect(nearestLine(lines, { x: 100, y: 400 }, 50)).toMatchObject({ left: 60, y: 412 });
     expect(nearestLine(lines, { x: 100, y: 100 }, 200)).toBeUndefined();
+  });
+
+  test('a signature stands on the line shown, no wider than it, a little sunk', () => {
+    const line = { left: 60, right: 160, y: 500, asked: true };
+    const shown = lineIn(line, { left: 100, top: -200 }, 2);
+    expect(shown).toEqual({ left: 220, right: 420, y: 800, asked: true });
+    expect(standOn(shown, 2, 300, 0.5, 44)).toEqual({ x: 320, w: 200, y: 756 });
+    expect(standOn(shown, 2, 100, 0.5, 44)).toEqual({ x: 320, w: 100, y: 781 });
+    expect(standOn({ ...shown, right: 240 }, 2, 300, 0.5, 44).w).toBe(44);
+  });
+
+  test('a line with a signature on it is signed; with no line, one comes under another', () => {
+    const line = { left: 60, right: 160, y: 500, asked: true };
+    const there = { left: 80, top: 470, width: 60, height: 32 };
+    expect(signs(there, line)).toBe(true);
+    expect(signs({ ...there, top: 510 }, line)).toBe(false);
+    expect(clearOf([there], { x: 100, y: 490 }, 100, 40)).toBe(538);
+    expect(clearOf([there], { x: 100, y: 600 }, 100, 40)).toBe(600);
   });
 });

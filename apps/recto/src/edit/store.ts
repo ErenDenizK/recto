@@ -26,6 +26,8 @@ interface Open extends Place {
   readonly settling: boolean;
   /** A commit is running. */
   readonly busy: boolean;
+  /** Leaving could not write the text: the line offers to discard it, until the text changes. */
+  readonly stuck: boolean;
 }
 
 export type Editor =
@@ -57,10 +59,23 @@ export interface EditState {
    * mouse leaves it, the focus moves on, or something else is pressed.
    */
   readonly refused: (Place & { readonly run: LocatedRun; readonly reason: TextRefusal }) | null;
+  /** A text box holds words the document has not (`textbox/state.ts` says so). */
+  readonly boxTyped: boolean;
+}
+
+/**
+ * Whether words have been typed that are not in the document yet: nothing may be called saved then
+ * (DSN-157).
+ */
+export function typedNow({ editor, boxTyped }: EditState): boolean {
+  if (boxTyped) return true;
+  if (editor === null || editor.settling) return false;
+  const { session } = editor;
+  return 'laid' in session ? session.laid.edit !== null : session.text !== session.run.text;
 }
 
 /** The state now; changed only through `set`. */
-export let state: EditState = { tool: 'text', editor: null, refused: null };
+export let state: EditState = { tool: 'text', editor: null, refused: null, boxTyped: false };
 const listeners = new Set<() => void>();
 
 export function set(next: Partial<EditState>): void {

@@ -20,6 +20,15 @@ export type Target =
 
 type Rect = ParagraphBlock['box'];
 
+/** The place of a block in its page's list, as a target's key. */
+export const paragraphKey = (block: ParagraphBlock): string => `p${block.ref.index}`;
+export const lineKey = (run: LocatedRun): string => `r${runKey(run)}`;
+
+/** Where a target is on its page, user space. */
+export function boxOf(target: Target): Rect {
+  return target.kind === 'paragraph' ? target.block.box : target.run.lineBox;
+}
+
 /** A run's line box centre lies in `box` (1 pt of slop). */
 function inside(box: Rect, run: LocatedRun): boolean {
   const x = run.lineBox.x + run.lineBox.width / 2;
@@ -36,7 +45,7 @@ export function targetsOf(
   const open = blocks.filter((block) => block.refusal === undefined);
   const out: Target[] = open.map((block) => ({
     kind: 'paragraph',
-    key: `p${block.ref.index}`,
+    key: paragraphKey(block),
     block,
   }));
   for (const run of runs) {
@@ -44,7 +53,7 @@ export function targetsOf(
     const refusal = blockerOfRun(run);
     out.push({
       kind: 'line',
-      key: `r${runKey(run)}`,
+      key: lineKey(run),
       run,
       ...(refusal === undefined ? {} : { refusal }),
     });

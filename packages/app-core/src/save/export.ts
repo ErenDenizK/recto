@@ -439,6 +439,33 @@ function fileAsItIs(
   return source;
 }
 
+/** What a file written now would not have of the files its pages are from. */
+export interface SaveLosses {
+  /** It opens without the password one of them asks for. */
+  readonly password: boolean;
+  /** The digital signature of one of them does not hold in it: the bytes it signs are others. */
+  readonly signature: boolean;
+}
+
+/**
+ * What writing document `documentId` now would lose, for the app to say before it does (DSN-157);
+ * nothing where the file's own bytes are handed out (step 5). A file that opens without a password
+ * and only restricts what may be done with it has none to lose.
+ */
+export function saveLosses(documentId: DocumentId): SaveLosses {
+  const deps = defaultExportDependencies();
+  const ws = deps.workspace();
+  const doc = ws.documents[documentId];
+  if (doc === undefined || fileAsItIs(ws, documentId, deps) !== undefined) {
+    return { password: false, signature: false };
+  }
+  const flags = documentSources(doc).map((source) => ws.sources[source]?.flags);
+  return {
+    password: flags.some((f) => f?.encrypted === true && f.passwordProtected !== false),
+    signature: flags.some((f) => f?.hasSignatures === true),
+  };
+}
+
 const EMPTY_REPORT: ReconciliationReport = {
   outlineNodesKept: 0,
   outlineNodesDropped: 0,

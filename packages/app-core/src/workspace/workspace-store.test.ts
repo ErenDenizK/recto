@@ -151,6 +151,25 @@ describe('workspace store: opening documents', () => {
     expect(fileNames()).toEqual(['simple-text.pdf']);
   });
 
+  it('opens no document for a file without a page, and says so (DSN-157)', async () => {
+    const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [] /Count 0 >>'];
+    let pdf = '%PDF-1.7\n';
+    const offsets = objects.map((body, i) => {
+      const at = pdf.length;
+      pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
+      return `${String(at).padStart(10, '0')} 00000 n \n`;
+    });
+    const xref = pdf.length;
+    pdf += `xref\n0 3\n0000000000 65535 f \n${offsets.join('')}`;
+    pdf += `trailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+    const empty = new File([pdf], 'empty.pdf', { type: 'application/pdf' });
+    const report = await model().openFiles([empty, await fixtureFile('simple-text.pdf')]);
+    expect(report.opened.map((o) => o.name)).toEqual(['simple-text.pdf']);
+    expect(report.skipped.map((s) => [s.name, s.error.code])).toEqual([['empty.pdf', 'no-pages']]);
+    expect(fileNames()).toEqual(['simple-text.pdf']);
+    expect(model().workspace.documentOrder).toHaveLength(1);
+  });
+
   it('asks for the password of an encrypted file through the prompt, again when wrong', async () => {
     getEngineService().setPasswordPrompt(requestPassword);
     const answers = answerWith(['wrong', 'user']);

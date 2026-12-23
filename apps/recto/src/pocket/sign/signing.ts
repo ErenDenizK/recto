@@ -32,12 +32,12 @@ import {
 } from '@pdf-editor/app-core/signatures';
 import { workspaceStore } from '@pdf-editor/app-core/workspace';
 
+import { clearOf, lineIn, nearestLine, runsOf, signLines, signs, standOn } from '../../edit/line';
 import { viewRotation } from '../../lift/lift';
 import { whenPainted } from '../../mark/draw';
 import type { ReadHandle } from '../read/Read';
 import { Hands } from './hands';
 import { Ink } from './ink';
-import { nearestLine, signLines } from './line';
 import {
   type Edges,
   fits,
@@ -55,11 +55,9 @@ import {
   type Placed,
   placedAt,
   rectOn,
-  runsOf,
   type Shape,
   shapeOf,
   signedOn,
-  signs,
 } from './shape';
 
 /** The page's text is waited for this long, then the signature comes to the middle. */
@@ -68,14 +66,15 @@ const PATIENCE_MS = 200;
 const NEAR = 0.36;
 /** A tap this near a line, points, is on it. */
 const AT_LINE = 26;
-/** A signature stands on its line as if written there: this much of it lies under, points. */
-const SINK = 3;
 /** One press on Smaller or Larger. */
 const STEP = 1.18;
 /** Never narrower than this, CSS px: it could not be taken hold of. */
 export const LEAST = 44;
 /** Room between a held signature and the bar. */
 const OVER_BAR = 10;
+
+const textOf = ({ frame, target }: Paper, patience: number) =>
+  runsOf(frame, { source: target.source, index: target.pageIndex }, patience);
 
 /** A signature on its way onto a page: held, or let go and not painted by the page yet. */
 export interface Held {
@@ -226,7 +225,7 @@ export class Signing {
       return false;
     }
     const { paper, index } = page;
-    const [runs, signed] = await Promise.all([runsOf(paper, PATIENCE_MS), signedOn(paper)]);
+    const [runs, signed] = await Promise.all([textOf(paper, PATIENCE_MS), signedOn(paper)]);
     // A line that has its signature is not the next one to sign.
     const lines = signLines(runs).filter((line) => !signed.some((box) => signs(box, line)));
     if (run !== this.run) return false;
@@ -240,13 +239,17 @@ export class Signing {
     const spot = before
       ? { ...spotOf(before.place, box), w }
       : this.onLine(lines, middle, NEAR * (seen.bottom - seen.top), w, ratio, box, k);
-    // With no line to stand on it is no better placed on another signature: under that one.
-    const over = signed.find(
-      (one) =>
-        Math.abs(box.left + (one.left + one.width / 2) * k - middle.x) < (one.width * k + w) / 2 &&
-        Math.abs(box.top + (one.top + one.height / 2) * k - middle.y) < (one.height * k) / 2 + 8,
+    const y = clearOf(
+      signed.map((one) => ({
+        left: box.left + one.left * k,
+        top: box.top + one.top * k,
+        width: one.width * k,
+        height: one.height * k,
+      })),
+      middle,
+      w,
+      w * ratio,
     );
-    const y = over ? box.top + (over.top + over.height) * k + (w * ratio) / 2 + 16 : middle.y;
     const at = inside(spot ?? { ...middle, y, w }, ratio, seen);
     this.hold({ shape, look, place: placeOf(at, index, box), ...(from ? { from } : {}) });
     return true;
@@ -263,18 +266,11 @@ export class Signing {
     k: number,
   ): Spot | undefined {
     const line = nearestLine(
-      lines,
-      { x: (at.x - box.left) / k, y: (at.y - box.top) / k },
-      within / k,
+      lines.map((one) => lineIn(one, box, k)),
+      at,
+      within,
     );
-    if (line === undefined) return undefined;
-    const length = (line.right - line.left) * k;
-    const own = Math.max(LEAST, Math.min(w, length));
-    return {
-      w: own,
-      x: box.left + ((line.left + line.right) / 2) * k,
-      y: box.top + (line.y + SINK) * k - (own * ratio) / 2,
-    };
+    return line && standOn(line, k, w, ratio, LEAST);
   }
 
   private hold(one: Omit<Held, 'key'>): void {
@@ -383,7 +379,7 @@ export class Signing {
     const held = this.held;
     const index = handle.under(at).page;
     const paper = paperOf(index);
-    const lines = paper === undefined ? [] : signLines(await runsOf(paper, 80));
+    const lines = paper === undefined ? [] : signLines(await textOf(paper, 80));
     const box = this.pageEdges(index);
     if (paper === undefined || box === undefined || this.held !== held) return;
     const k = (box.right - box.left) / paper.w;

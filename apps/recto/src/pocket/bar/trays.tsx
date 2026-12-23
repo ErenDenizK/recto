@@ -48,6 +48,8 @@ function noticeText(notice: Notice): string {
       return m.reader_failed_broken({ name: notice.name });
     case 'not-pdf':
       return m.reader_failed_not_pdf({ name: notice.name });
+    case 'empty':
+      return m.reader_failed_empty({ name: notice.name });
     case 'sample':
       return m.reader_failed_sample();
     case 'engine':

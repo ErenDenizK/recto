@@ -44,7 +44,14 @@
 }
 /* The sky (ground.ts) fills the stage under the pages. A new picture lies over the one before
    and fades in, slower than a popup: clouds come, they do not pop (DSN-130). */
+/* Under all else, also under what a screen lays below the glass (the opening screen's sheets,
+   shell.module.css). */
 .ground {
+  z-index: -1;
+  pointer-events: none;
+}
+/* What lies in it takes the pointer, not the room it leaves. */
+.backdrop {
   pointer-events: none;
 }
 /* While a document is open the sky steps back towards the plain ground, so the page is what the

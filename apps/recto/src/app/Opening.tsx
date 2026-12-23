@@ -49,6 +49,7 @@ import {
   type Item,
   itemRect,
   Menu,
+  menuRect,
   type MenuRow,
   PAD,
   Piece,
@@ -66,6 +67,7 @@ import type { HomeFile } from './home-files';
 import { useWaitingAway } from './in-view';
 import styles from './shell.module.css';
 import { FOOT, sheetShape, shelf } from './shelf';
+import { UnderGlass } from './under-glass';
 import { wordmarkCap } from './wordmark';
 import { cutName, openedText, pagesText } from './words';
 
@@ -366,6 +368,7 @@ export function Opening({
   const open = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLDivElement>(null);
+  const shelfBox = useRef<HTMLDivElement>(null);
   /** Where the page lands from: over the sheets, which fade in under it. */
   const landing = useRef<HTMLDivElement>(null);
   const locale = getLocale();
@@ -491,6 +494,7 @@ export function Opening({
   };
 
   const fieldW = runLength(s, FIELD_ITEMS);
+  const fieldAt = { x: snap((s.W - fieldW) / 2), y: barEnd(s) - s.T, w: fieldW, h: s.T };
   return (
     <>
       <div className={styles.brand} data-brand="" style={{ left: EDGE, top: EDGE, height: s.T }}>
@@ -526,12 +530,7 @@ export function Opening({
         {m.reader_open()}
       </Button>
       {finding ? (
-        <Piece
-          name="names"
-          label={m.home_find()}
-          rect={{ x: snap((s.W - fieldW) / 2), y: barEnd(s) - s.T, w: fieldW, h: s.T }}
-          items={FIELD_ITEMS}
-        >
+        <Piece name="names" label={m.home_find()} rect={fieldAt} items={FIELD_ITEMS}>
           <label
             className={findStyles.field}
             htmlFor="names-field"
@@ -567,6 +566,7 @@ export function Opening({
         </Piece>
       ) : null}
       <div
+        ref={shelfBox}
         className={styles.shelf}
         data-shelf={scrolls ? 'scrolls' : 'fits'}
         style={{ top, scrollPaddingTop: card.y - top }}
@@ -672,6 +672,8 @@ export function Opening({
           </p>
         </div>
       </div>
+      <UnderGlass shelf={shelfBox} rect={menuRect(s, more, menuRows)} />
+      {finding ? <UnderGlass shelf={shelfBox} rect={fieldAt} /> : null}
       {noticed || files.length > 0 ? null : (
         <p
           className={styles.hint}
