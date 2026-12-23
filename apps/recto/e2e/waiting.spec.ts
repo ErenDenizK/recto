@@ -13,6 +13,9 @@ test.use({
   viewport: { width: 1180, height: 820 },
 });
 
+// Each opens several tabs, and one waits for the line's clock.
+test.slow();
+
 const line = (page: Page) => page.locator('[data-waiting]');
 const question = (page: Page) => page.getByRole('form', { name: 'Discard unsaved changes?' });
 const sheet = (page: Page, name: string) =>

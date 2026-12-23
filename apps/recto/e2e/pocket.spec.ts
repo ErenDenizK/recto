@@ -662,7 +662,7 @@ for (const [name, size, chunk] of [
   });
 }
 
-test('a locked file whose password is not given at the start waits on the home page', async ({
+test('a locked file read last waits on the home page: a start asks for nothing', async ({
   page,
 }) => {
   await page.goto('./');
@@ -672,10 +672,9 @@ test('a locked file whose password is not given at the start waits on the home p
   await form(page, 'reading').waitFor();
   await expect.poll(() => keptAt(page), { timeout: 10_000 }).toBeGreaterThan(0);
   await page.reload();
-  await page.getByLabel('Password', { exact: true }).waitFor();
-  await button(page, 'Cancel').tap();
   await expect(form(page, 'home')).toBeVisible();
   await expect(page.locator('[data-sheet]')).toContainText('encrypted-aes-256');
+  await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
@@ -714,6 +713,8 @@ test('a start loads only the document read last; another opens with its changes'
   page.on('dialog', (dialog) => void dialog.accept());
   await openLarge(page, 'simple-text.pdf');
   await addBox(page, 'first');
+  await page.locator('[data-wordmark]').click();
+  await page.locator('[data-row="recent"]').waitFor();
   await openLarge(page, 'markdown-source.pdf');
   await addBox(page, 'second');
   await goSmall(page, 2);
@@ -767,7 +768,11 @@ test('work left in another tab is offered at a start until it is opened', async 
   await button(phone, 'Open').tap();
   await expect(phone.locator('header')).toContainText('simple-text');
   await form(phone, 'reading').waitFor();
-  // Both are there, in one session from here on; its sheet says the rest.
+  // Both are there, in one session from here on; its sheet says the rest. Back closes the document
+  // once its opening, which Back would give up, is over.
+  const depth = () =>
+    phone.evaluate(() => (history.state as Record<string, number>)['recto2:depth']);
+  await expect.poll(depth).toBe(1);
   await phone.goBack();
   await form(phone, 'home').waitFor();
   await expect(phone.locator('[data-sheet]')).toHaveCount(2);
