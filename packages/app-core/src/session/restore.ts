@@ -224,6 +224,11 @@ export type RestoreOutcome =
       readonly code: RestoreFailureCode;
       readonly failed: readonly string[];
       readonly lost?: readonly string[];
+      /**
+       * The documents whose bytes are gone, where nothing came back and so nothing took the
+       * session over: they stay in it until the person throws them away.
+       */
+      readonly gone?: readonly DocumentId[];
     };
 
 /**
@@ -239,26 +244,38 @@ async function readSources(
   files: File[];
   ids: SourceId[];
   copies: Map<SourceId, SourceId>;
-  failed: Set<SourceId>;
+  /** The store answered that it has no bytes of them: they are gone for good. */
+  missing: Set<SourceId>;
+  /** The store could not answer: their bytes may well be there on another try. */
+  unread: Set<SourceId>;
 }> {
   const files: File[] = [];
   const ids: SourceId[] = [];
   const copies = new Map<SourceId, SourceId>();
-  const failed = new Set<SourceId>();
+  const missing = new Set<SourceId>();
+  const unread = new Set<SourceId>();
   const readAs = new Map<SourceId, SourceId>();
   for (const facts of sources) if (held.has(facts.id)) readAs.set(bytesOf(facts), facts.id);
   for (const facts of sources) {
     if (held.has(facts.id)) continue;
     const first = readAs.get(bytesOf(facts));
     if (first !== undefined) {
-      if (failed.has(first)) failed.add(facts.id);
+      if (missing.has(first)) missing.add(facts.id);
+      else if (unread.has(first)) unread.add(facts.id);
       else copies.set(facts.id, first);
       continue;
     }
     readAs.set(bytesOf(facts), facts.id);
-    const stored = await storage.readSource(bytesOf(facts)).catch(() => undefined);
+    let stored: Blob | undefined;
+    try {
+      stored = await storage.readSource(bytesOf(facts));
+    } catch (error) {
+      console.warn('The kept bytes of a file could not be read', error);
+      unread.add(facts.id);
+      continue;
+    }
     if (stored === undefined) {
-      failed.add(facts.id);
+      missing.add(facts.id);
       continue;
     }
     files.push(
@@ -266,7 +283,7 @@ async function readSources(
     );
     ids.push(facts.id);
   }
-  return { files, ids, copies, failed };
+  return { files, ids, copies, missing, unread };
 }
 
 /** The workspace without the documents that show a failed source. */
@@ -503,8 +520,8 @@ export async function restoreSession(
       there(),
     );
     // Bytes gone for good: the documents that show them can never come back.
-    const missing = new Set(read.failed);
-    const failed = read.failed;
+    const { missing } = read;
+    const failed = new Set([...missing, ...read.unread]);
     const unanswered = new Set<SourceId>();
     if (quiet) {
       const kept = read.files.flatMap((file, i) => {
@@ -545,6 +562,7 @@ export async function restoreSession(
     let restored = history;
     let dropped: string[] = [];
     let lost: string[] = [];
+    let gone: DocumentId[] = [];
     let remainder: SessionManifest | undefined;
     if (failed.size > 0) {
       const result = withoutFailed(history.present.workspace, failed);
@@ -555,6 +573,7 @@ export async function restoreSession(
         const doc = history.present.workspace.documents[id];
         return doc !== undefined && !documentSources(doc).some((s) => missing.has(s));
       });
+      gone = result.droppedIds.filter((id) => !retry.includes(id));
       remainder = remainderOf(manifest, history, retry);
       lost = result.droppedIds.flatMap((id) => {
         const doc = history.present.workspace.documents[id];
@@ -569,7 +588,10 @@ export async function restoreSession(
     const named = all.length > 0 ? { failed: all, lost: [...broken, ...lost] } : { failed: all };
     if (quiet) restored = inView(restored);
     const ws = restored.present.workspace;
-    if (ws.documentOrder.length === 0) return { ok: false, code: 'nothing-loaded', ...named };
+    if (ws.documentOrder.length === 0) {
+      const lasting = gone.length > 0 ? { gone } : {};
+      return { ok: false, code: 'nothing-loaded', ...named, ...lasting };
+    }
     // A file opened while the sources loaded wins: a restore never merges.
     if (taken()) return { ok: false, code: 'not-empty', failed: [] };
     const beside = workspaceStore.getState().workspace.documentOrder.length > 0;

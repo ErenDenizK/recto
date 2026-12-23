@@ -27,6 +27,7 @@ import {
 import { createStore, type StoreApi } from 'zustand/vanilla';
 
 import { getEngineService } from '../engine';
+import { dropRemovalsOf } from '../files/removals';
 import { fileFactsOf, isInFile, savedStore, watchSavedMarks } from '../save/saved-marks';
 import { viewStore } from '../viewer/view-store';
 import { joinHistory } from '../workspace/own-history';
@@ -50,7 +51,7 @@ import {
   type StorageUsage,
 } from './storage';
 import { claimTabLock, claimThisTab, liveTabIds, type ReleaseLock } from './tabs';
-import { record, SnapshotWriter } from './writer';
+import { SnapshotWriter, storedRecord } from './writer';
 
 export interface SessionStatus {
   /** `on` once the store opened; `off` where the browser refused it (`reason`). */
@@ -88,8 +89,8 @@ export interface Session {
   restore(tabId: string, options?: RestoreOptions): Promise<SessionRestoreOutcome>;
   /**
    * Deletes one kept session and the bytes only it needed, or only `documents` of it: then what
-   * else in it has changes stays kept, with what is beside it (DSN-150). False when another tab
-   * holds it, or it could not be done.
+   * else in it has changes stays kept, with what is beside it (DSN-150). A document open in this
+   * tab is never thrown away. False when another tab holds it, or it could not be done.
    */
   discard(tabId: string, documents?: readonly DocumentId[]): Promise<boolean>;
   /** Deletes every kept session of every tab. False when the store could not be cleared. */
@@ -276,12 +277,28 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
     return task(release);
   };
 
-  /** What is left of the kept session `id` without `gone`; throws when it cannot be read. */
-  const restOf = async (id: string, gone: readonly DocumentId[]) => {
+  /**
+   * Throws `documents` of the kept session `id` away, or all of it. What is open here is never
+   * among them: where the write that took it over failed, this is the only copy on the device.
+   */
+  const throwAway = async (id: string, documents?: readonly DocumentId[]): Promise<void> => {
     const { manifests } = await readKeptManifests(storage, new Set(), previous);
     const manifest = manifests.find((m) => m.tabId === id);
-    if (manifest === undefined) throw new Error(`The kept session ${id} could not be read`);
-    return withoutDocuments(manifest, gone);
+    if (manifest === undefined && documents !== undefined) {
+      throw new Error(`The kept session ${id} could not be read`);
+    }
+    const open = workspaceStore.getState().workspace.documents;
+    const gone = (documents ?? manifest?.documents.map((d) => d.id) ?? []).filter(
+      (doc) => open[doc] === undefined,
+    );
+    if (documents !== undefined && gone.length === 0) throw new Error('All of it is open here');
+    const rest = manifest && withoutDocuments(manifest, gone);
+    await storage.commit(
+      rest === undefined
+        ? { remove: [id] }
+        : { put: [storedRecord(rest, await storage.storedSources())] },
+    );
+    active.trimRetired(id, (remainder) => withoutDocuments(remainder, gone));
   };
 
   return {
@@ -313,6 +330,9 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
             for (const place of manifest.documents) pages.set(place.id, place.page);
           };
           const outcome = await restoreSession(storage, manifest, takeOver, options);
+          // Brought back by the person: a tab that was removing one of them ended long ago. At a
+          // launch such a note stands, and is finished once the work is back (DSN-146).
+          if (outcome.ok && options?.join === true) dropRemovalsOf(outcome.restored);
           // The restored history is a change noted like any other: written by now if the replay
           // took longer than the settle (PF-31), and then not written again.
           if (outcome.ok) await active.flush();
@@ -333,10 +353,7 @@ export async function openSession(options: SessionOptions = {}): Promise<Session
       if (id === tabId) return false;
       const result = await withClaim(id, (release) =>
         active
-          .enqueue(async () => {
-            const rest = documents && (await restOf(id, documents));
-            await storage.commit(rest === undefined ? { remove: [id] } : { put: [record(rest)] });
-          })
+          .enqueue(() => throwAway(id, documents))
           .then(
             () => true,
             (error: unknown) => {

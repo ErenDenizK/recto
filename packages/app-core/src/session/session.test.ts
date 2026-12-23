@@ -40,8 +40,10 @@ import {
   memoryRecentsBackend,
   type RecentEntry,
   recentsStore,
+  REMOVALS_KEY,
   setRecentsBackend,
 } from '../files/recents';
+import { finishRemovals } from '../files/removals';
 import { STORAGE_PREFIX } from '../index';
 import {
   resetSave,
@@ -61,6 +63,7 @@ import { openSession, type Session } from './session';
 import {
   MANIFESTS_STORE,
   openSessionStorage,
+  type SessionStorage,
   SESSION_DB_NAME,
   SOURCES_STORE,
   VIEWS_STORE,
@@ -76,15 +79,25 @@ const sessions: Session[] = [];
 
 /** A session on the test database, as a page load opens it. */
 async function load(): Promise<Session> {
+  return (await loadWithStorage()).session;
+}
+
+/** The same, and its storage, for a fault put into it. */
+async function loadWithStorage(): Promise<{ session: Session; storage: SessionStorage }> {
   const opened = await openSessionStorage({ name: dbName });
   if (!opened.ok) throw new Error(`IndexedDB unavailable: ${opened.reason}`);
   const session = await openSession({ storage: opened.storage, debounceMs: 0, maxWaitMs: 0 });
   sessions.push(session);
-  return session;
+  return { session, storage: opened.storage };
 }
 
 /** The page goes away: its session stops writing and lets its lock go; the stores empty. */
 async function reload(session: Session): Promise<Session> {
+  await leave(session);
+  return load();
+}
+
+async function leave(session: Session): Promise<void> {
   await session.flush();
   await session.stop();
   resetWorkspace();
@@ -92,7 +105,6 @@ async function reload(session: Session): Promise<Session> {
   resetSavedMarks();
   resetSave();
   viewStore.getState().resetView();
-  return load();
 }
 
 async function openFixtures(): Promise<DocumentId[]> {
@@ -947,6 +959,9 @@ describe('the session', { timeout: 40_000 }, () => {
     );
     try {
       expect(await wakeDocument(a)).toEqual({ ok: false, code: 'not-replayed' });
+      // Open now, and still without them: opening it again does not pass for whole.
+      expect(asleep(a)).toBe(false);
+      expect(await wakeDocument(a)).toEqual({ ok: false, code: 'not-replayed' });
       // Nothing of it goes out without them, and it is not taken for saved.
       expect(await handedOut(a)).toBe('edits-not-applied');
       expect(isInFile(model().workspace, a)).toBe(false);
@@ -1005,6 +1020,160 @@ describe('the session', { timeout: 40_000 }, () => {
     } finally {
       service.setPasswordPrompt(undefined);
     }
+  });
+
+  /** The browser took the bytes of `doc`; its session is still kept. */
+  async function evict(source: SourceId): Promise<void> {
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const req = indexedDB.open(dbName);
+      req.onsuccess = () => resolve(req.result);
+    });
+    await new Promise((resolve) => {
+      const tx = db.transaction(SOURCES_STORE, 'readwrite');
+      tx.objectStore(SOURCES_STORE).delete(source);
+      tx.oncomplete = resolve;
+    });
+    db.close();
+  }
+  const sourceOf = (doc: DocumentId) =>
+    documentSources(model().workspace.documents[doc] as VirtualDocument)[0] as SourceId;
+  const quiet = () => vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+  /**
+   * A changed document `a` brought back beside two changed locked ones, `locked` and `other` (of
+   * the same bytes), whose password is not given, on a device that is full: the session they come from stays kept as it was.
+   */
+  async function broughtBackOnFullDevice() {
+    const service = getEngineService();
+    const first = await load();
+    service.setPasswordPrompt(() => Promise.resolve('user'));
+    const { opened } = await model().openFiles([
+      await fixtureFile('simple-text.pdf'),
+      await fixtureFile('encrypted-aes-256.pdf', 'locked.pdf'),
+      await fixtureFile('encrypted-aes-256.pdf', 'other.pdf'),
+    ]);
+    const all = opened.map((o) => o.documentId);
+    const [a, locked, other] = all as [DocumentId, DocumentId, DocumentId];
+    for (const doc of all) rotate(doc, 1);
+    await leave(first);
+    service.setPasswordPrompt(() => Promise.resolve(null));
+    const { session, storage } = await loadWithStorage();
+    const warned = quiet();
+    const quota = Object.assign(new Error('full'), { name: 'QuotaExceededError' });
+    const full = vi.spyOn(storage, 'commit').mockRejectedValue(quota);
+    expect(await session.restore(first.tabId, { join: true })).toMatchObject({
+      ok: true,
+      restored: [a],
+      failed: ['locked', 'other'],
+    });
+    expect(session.status.getState().writeFailed).toBe('quota');
+    full.mockRestore();
+    return { session, storage, id: first.tabId, a, locked, other, warned };
+  }
+
+  it('a discard keeps what is open here, its only copy on a full device, and writing goes on', async () => {
+    const { session, id, a, locked, other, warned } = await broughtBackOnFullDevice();
+    expect(await session.discard(id, [a])).toBe(false);
+    expect(await session.discard(id, [a, locked])).toBe(true);
+    expect(await kept(session, id)).toEqual([
+      ['simple-text', true],
+      ['other', true],
+    ]);
+    // There is room again: the next change is kept, and what was thrown away does not come back.
+    rotate(a, 1);
+    await session.flush();
+    expect(session.status.getState()).toMatchObject({ writeFailed: null, unsaved: false });
+    expect(await kept(session, id)).toEqual([['other', true]]);
+    expect(await session.discard(id, [other])).toBe(true);
+    rotate(a, 1);
+    await session.flush();
+    expect(session.status.getState()).toMatchObject({ writeFailed: null, unsaved: false });
+    const third = await reload(session);
+    expect((await third.list()).sessions.map(({ tabId }) => tabId)).toEqual([session.tabId]);
+    expect(await kept(third, session.tabId)).toEqual([['simple-text', true]]);
+    warned.mockRestore();
+  });
+
+  it('what another tab forgot meanwhile is not put back, and writing goes on', async () => {
+    const { session, storage, a, warned } = await broughtBackOnFullDevice();
+    await storage.clear();
+    rotate(a, 1);
+    await session.flush();
+    expect(session.status.getState().writeFailed).toBeNull();
+    const third = await reload(session);
+    expect((await third.list()).sessions.map(({ tabId }) => tabId)).toEqual([session.tabId]);
+    warned.mockRestore();
+  });
+
+  it('bytes that could not be read this once are not gone: the document waits with its changes', async () => {
+    const first = await load();
+    const [a, b] = (await openFixtures()) as [DocumentId, DocumentId];
+    await note(b, 'in b');
+    const source = sourceOf(b);
+    await leave(first);
+    const { session, storage } = await loadWithStorage();
+    const warned = quiet();
+    const read = storage.readSource;
+    const fault = vi
+      .spyOn(storage, 'readSource')
+      .mockImplementation((id) =>
+        id === source ? Promise.reject(new Error('read failed')) : read(id),
+      );
+    expect(await session.restore(first.tabId)).toMatchObject({
+      ok: true,
+      restored: [a],
+      failed: ['outline'],
+    });
+    fault.mockRestore();
+    warned.mockRestore();
+    rotate(a, 1);
+    await session.flush();
+    expect(await kept(session, first.tabId)).toEqual([['outline', true]]);
+    expect(await session.restore(first.tabId, { join: true })).toMatchObject({
+      ok: true,
+      restored: [b],
+    });
+    expect(await handedOut(b)).toEqual(['in b']);
+  });
+
+  it('a document brought back is no longer one a closed tab was removing', async () => {
+    const first = await load();
+    const [a, b] = (await openFixtures()) as [DocumentId, DocumentId];
+    rotate(a, 1);
+    const second = await reload(first);
+    const noted = (document: DocumentId) => ({ id: document, tab: 'closed-tab', document });
+    localStorage.setItem(REMOVALS_KEY, JSON.stringify([noted(a), noted('other' as DocumentId)]));
+    await second.restore(first.tabId, { join: true });
+    expect(JSON.parse(localStorage.getItem(REMOVALS_KEY) ?? '[]')).toEqual([
+      noted('other' as DocumentId),
+    ]);
+    rotate(a, 1);
+    const third = await reload(second);
+    await third.restore(second.tabId);
+    await finishRemovals();
+    expect(model().workspace.documentOrder).toEqual([a, b]);
+  });
+
+  it('a discard beside a document whose bytes are gone still goes through', async () => {
+    const first = await load();
+    const [a, b] = (await openFixtures()) as [DocumentId, DocumentId];
+    rotate(a, 1);
+    rotate(b, 1);
+    const source = sourceOf(b);
+    const second = await reload(first);
+    await evict(source);
+    expect(await second.discard(first.tabId, [a])).toBe(true);
+    expect(await kept(second, first.tabId)).toEqual([['outline', true]]);
+    // Alone it can never come back: that is said, and what is left of it can be thrown away.
+    expect(await second.restore(first.tabId, { quiet: true })).toEqual({
+      ok: false,
+      code: 'nothing-loaded',
+      failed: ['outline'],
+      lost: ['outline'],
+      gone: [b],
+    });
+    expect(await second.discard(first.tabId, [b])).toBe(true);
+    expect(await rawCounts()).toEqual({ manifests: 0, sources: 0 });
   });
 
   it('restores only into an empty workspace, and a discard leaves nothing behind', async () => {
@@ -1230,6 +1399,7 @@ describe('the session', { timeout: 40_000 }, () => {
         code: 'nothing-loaded',
         failed: ['Report', 'Report'],
         lost: ['Report'],
+        gone: [plain],
       });
     } finally {
       service.setPasswordPrompt(undefined);

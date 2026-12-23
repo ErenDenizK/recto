@@ -708,7 +708,9 @@ export async function wakeDocument(
 > {
   const doc = workspaceStore.getState().workspace.documents[id];
   const sources = doc === undefined ? [] : documentSources(doc);
-  if (!sources.some((source) => getEngineService().isAsleep(source))) return { ok: true };
+  const asleep = sources.some((source) => getEngineService().isAsleep(source));
+  // Open is not enough: an earlier try may have opened it and failed to bring its edits back.
+  if (!asleep && sources.every(holdsEdits)) return { ok: true };
   const opened = await openAsleep(sources);
   if (!opened.ok) return { ok: false, code: 'not-opened', error: opened.error };
   try {
