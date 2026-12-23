@@ -261,10 +261,13 @@ test('changes that could not be kept for another reason are said, and can leave'
   await openChangedSample(page);
   // What comes back at the next start is written again, and is refused.
   await page.addInitScript(() => {
-    const put = IDBObjectStore.prototype.put;
-    IDBObjectStore.prototype.put = function (...record) {
-      if (this.name === 'recto2:manifests') throw new Error('not written');
-      return put.apply(this, record);
+    const open = IDBDatabase.prototype as { transaction: (...asked: unknown[]) => unknown };
+    const { transaction } = open;
+    open.transaction = function (...asked) {
+      if (asked[1] === 'readwrite' && [asked[0]].flat().includes('recto2:manifests')) {
+        throw new Error('not written');
+      }
+      return transaction.apply(this, asked);
     };
   });
   await page.reload();

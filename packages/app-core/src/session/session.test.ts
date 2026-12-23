@@ -1113,7 +1113,7 @@ describe('the session', { timeout: 40_000 }, () => {
     await leave(first);
     const { session, storage } = await loadWithStorage();
     const warned = quiet();
-    const read = storage.readSource;
+    const read = storage.readSource.bind(storage);
     const fault = vi
       .spyOn(storage, 'readSource')
       .mockImplementation((id) =>
