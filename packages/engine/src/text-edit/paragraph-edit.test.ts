@@ -345,6 +345,20 @@ describe('corpus edits', () => {
   });
 });
 
+test('a paragraph none of whose faces can be fetched fails for the font (PF-41)', async () => {
+  const id = await h.open(
+    await rawPdf({ content: 'BT /F1 12 Tf 20 100 Td (The harbour master walked) Tj ET' }),
+  );
+  const editor = createTextEditor(h.host, {
+    loadFace: () => Promise.reject(new EngineError('font-load', 'offline')),
+  });
+  const [block] = await editor.analyzeParagraphs(id, 0);
+  if (!block) throw new Error('no paragraph');
+  const error = await rejection(editor.analyzeParagraphLayout(block.ref));
+  expect(error).toMatchObject({ code: 'font-load' });
+  await h.adapter.close(id);
+});
+
 describe('dry runs and previews', () => {
   test('a dry run leaves the source untouched', async () => {
     const id = await h.open(await fixture(wordUrl));

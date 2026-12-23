@@ -27,7 +27,10 @@ test('a part that does not load leaves the rest of the screen', async () => {
 test('whoever listens hears it, until they stop', () => {
   const heard = vi.fn();
   const stop = onMissing(heard);
-  sayMissing();
+  const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const error = new TypeError('Failed to fetch');
+  sayMissing(error);
+  expect(said).toHaveBeenCalledWith(error);
   stop();
   sayMissing();
   expect(heard).toHaveBeenCalledTimes(1);
@@ -36,7 +39,6 @@ test('whoever listens hears it, until they stop', () => {
 test('a script or a font that did not come is told from an answer of the engine', () => {
   expect(didNotLoad(new TypeError('Failed to fetch dynamically imported module'))).toBe(true);
   expect(didNotLoad(Object.assign(new Error('Inter'), { code: 'font-load' }))).toBe(true);
-  expect(didNotLoad(new Error('No bundled face could be loaded'))).toBe(true);
   expect(didNotLoad(Object.assign(new Error('stale'), { code: 'internal' }))).toBe(false);
   expect(didNotLoad(undefined)).toBe(false);
 });

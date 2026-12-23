@@ -10,8 +10,12 @@ import { appSession } from '../app/session';
 
 const listeners = new Set<() => void>();
 
-/** Says that something the person asked for did not load. */
-export function sayMissing(): void {
+/**
+ * Says that something the person asked for did not load. `error` goes to the console: a fault of
+ * our own can look the same (`didNotLoad`).
+ */
+export function sayMissing(error?: unknown): void {
+  if (error !== undefined) console.error(error);
   for (const listener of listeners) listener();
 }
 
@@ -21,21 +25,13 @@ export function onMissing(heard: () => void): () => void {
   return () => listeners.delete(heard);
 }
 
-/** The engine's word for a paragraph none of whose fonts came; it gives it no code of its own. */
-const NO_FACE = 'No bundled face could be loaded';
-
 /**
  * Whether `error` is that of a file of the app that did not come: a script (the browser's own
  * `TypeError`), or a font the engine writes with.
  */
-export function didNotLoad(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  return (
-    error instanceof TypeError ||
-    ('code' in error && error.code === 'font-load') ||
-    error.message === NO_FACE
-  );
-}
+export const didNotLoad = (error: unknown): boolean =>
+  error instanceof TypeError ||
+  (error instanceof Error && 'code' in error && error.code === 'font-load');
 
 /** Loads the page again, the work of this one kept first. */
 export function reload(): void {

@@ -57,7 +57,7 @@ function built(): Site {
 }
 
 /** The same app as the next release: every hashed file under another name, another stamp. */
-function released(site: Site): Site {
+function released(site: Site, as = 'release two'): Site {
   const names = [...site.keys()].flatMap((file) =>
     file.startsWith('assets/') ? [file.slice('assets/'.length)] : [],
   );
@@ -74,7 +74,7 @@ function released(site: Site): Site {
     const name = renamed.get(file.slice('assets/'.length));
     let content = bytes;
     if (/\.(js|css|html)$/.test(file)) {
-      let text = bytes.toString('utf8').replaceAll(stamp, 'release two');
+      let text = bytes.toString('utf8').replaceAll(stamp, as);
       for (const [was, now] of renamed) text = text.replaceAll(was, now);
       content = Buffer.from(text);
     }
@@ -90,6 +90,8 @@ interface Host {
   down: boolean;
   /** Files that never arrive. */
   readonly lost: RegExp[];
+  /** From the `after`th file asked for on, answers wait for `until`. */
+  held: { readonly after: number; readonly until: Promise<void> } | undefined;
   /** The files asked for, in order. */
   readonly asked: string[];
   readonly server: Server;
@@ -109,17 +111,29 @@ async function host(): Promise<Host> {
     }
     const bytes = own.site.get(file);
     own.asked.push(file);
-    // As GitHub Pages answers: ten minutes in the browser's cache, a page for what is not there.
-    response.writeHead(bytes === undefined ? 404 : 200, {
-      'Content-Type': bytes ? (TYPES[file.split('.').at(-1) ?? ''] ?? 'text/plain') : 'text/html',
-      'Cache-Control': 'max-age=600',
-    });
-    response.end(bytes ?? '<html>not found');
+    const send = () => {
+      // As GitHub Pages answers: ten minutes in the browser's cache, a page for what is not there.
+      response.writeHead(bytes === undefined ? 404 : 200, {
+        'Content-Type': bytes ? (TYPES[file.split('.').at(-1) ?? ''] ?? 'text/plain') : 'text/html',
+        'Cache-Control': 'max-age=600',
+      });
+      response.end(bytes ?? '<html>not found');
+    };
+    if (own.held !== undefined && own.asked.length > own.held.after) void own.held.until.then(send);
+    else send();
   });
   await new Promise<void>((done) => server.listen(0, done));
   const { port } = server.address() as AddressInfo;
   const url = `http://localhost:${port}${BASE}`;
-  const own: Host = { url, site: built(), down: false, lost: [], asked: [], server };
+  const own: Host = {
+    url,
+    site: built(),
+    down: false,
+    lost: [],
+    held: undefined,
+    asked: [],
+    server,
+  };
   return own;
 }
 
@@ -158,6 +172,34 @@ async function visited(page: Page): Promise<void> {
     .toBe(true);
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 }
+
+/**
+ * The worker that waited has taken over, now that no page of the app is open. A page opened in that
+ * very moment can wait for a script without end, a fault of Chromium's (PF-40).
+ */
+async function handedOver(context: BrowserContext): Promise<void> {
+  await expect
+    .poll(async () => {
+      const states = context.serviceWorkers().map((worker) =>
+        worker.evaluate(() => {
+          const { registration } = globalThis as unknown as {
+            registration: ServiceWorkerRegistration;
+          };
+          return registration.waiting === null && registration.active?.state === 'activated';
+        }),
+      );
+      // One that has been replaced may be gone before it answers.
+      return (await Promise.allSettled(states)).some(
+        (one) => one.status === 'fulfilled' && one.value,
+      );
+    })
+    .toBe(true);
+}
+
+/** Whether no worker and nothing it kept is left. */
+const gone = async (page: Page) =>
+  (await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)) ===
+    0 && (await cached(page)).length === 0;
 
 async function goOffline(context: BrowserContext): Promise<void> {
   own.down = true;
@@ -267,9 +309,10 @@ test('a tab left open works over a release, and the next start is the new build'
 
   // Once no tab is left the old files go; the next start, without a connection, is the new build.
   await other.close();
-  await page.close();
-  await goOffline(context);
   const next = await context.newPage();
+  await page.close();
+  await handedOver(context);
+  await goOffline(context);
   await next.goto(own.url);
   expect(await buildOf(next)).toBe('release two');
   await expect(next.locator('[data-page-index="0"] canvas[data-layer="page"]')).toHaveAttribute(
@@ -278,6 +321,99 @@ test('a tab left open works over a release, and the next start is the new build'
     { timeout: 30_000 },
   );
   await expect.poll(async () => (await cached(next)).includes(old[0] ?? '')).toBe(false);
+});
+
+test('a release that comes while the one before takes over is kept whole', async ({
+  page,
+  context,
+}) => {
+  await visited(page);
+  const worker = (which: 'waiting' | 'installing') =>
+    page.evaluate(async (one) => {
+      const { [one]: found } = await navigator.serviceWorker.ready;
+      return found !== null;
+    }, which);
+  const update = () =>
+    page.evaluate(async () => {
+      await (await navigator.serviceWorker.ready).update();
+    });
+  own.site = released(own.site);
+  await update();
+  await expect.poll(() => worker('waiting'), { timeout: 40_000 }).toBe(true);
+
+  // The third is half here, and stands still, as the last tab of the first closes.
+  own.site = released(own.site, 'release three');
+  own.asked.length = 0;
+  let go: (() => void) | undefined;
+  const until = new Promise<void>((resolve) => (go = resolve));
+  own.held = { after: 25, until };
+  await update();
+  await expect.poll(() => own.asked.length).toBeGreaterThan(25);
+  expect(await worker('installing')).toBe(true);
+  await page.goto('about:blank');
+  await handedOver(context);
+  own.held = undefined;
+  go?.();
+  await page.goto(own.url);
+  await expect.poll(() => worker('installing'), { timeout: 40_000 }).toBe(false);
+
+  await page.goto('about:blank');
+  await handedOver(context);
+  await goOffline(context);
+  await page.goto(own.url);
+  expect(await buildOf(page)).toBe('release three');
+  const files = await cached(page);
+  const named = /\[("assets[^\]]+)\]/.exec(own.site.get('sw.js')?.toString() ?? '')?.[1] ?? '';
+  const missing = (JSON.parse(`[${named}]`) as string[]).filter(
+    (file) => !files.includes(own.url + file),
+  );
+  expect(missing).toEqual([]);
+  await openFromDisk(page);
+});
+
+test('a nearly full device keeps its room for the person', async ({ page, context }) => {
+  const cdp = await context.newCDPSession(page);
+  const { origin } = new URL(own.url);
+  // Enough for the build, and little more.
+  await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: 40_000_000 });
+  await page.goto(own.url);
+  const ended = await page.evaluate(async (base) => {
+    const { installing } = await navigator.serviceWorker.register(`${base}sw.js`, { scope: base });
+    return new Promise((resolve) => {
+      installing?.addEventListener('statechange', () => resolve(installing.state));
+    });
+  }, BASE);
+  expect(ended).toBe('redundant');
+  expect(await cached(page)).toEqual([]);
+  await openFromDisk(page);
+});
+
+test('the preview slot has no worker, and one found there goes with what it kept', async ({
+  page,
+}) => {
+  await visited(page);
+  const slot: Site = new Map(own.site);
+  const index = slot.get('index.html')?.toString() ?? '';
+  slot.set('index.html', Buffer.from(index.replace('<html ', '<html data-slot="preview" ')));
+  slot.delete('sw.js');
+  own.site = slot;
+  await page.reload();
+  await expect.poll(() => gone(page), { timeout: 20_000 }).toBe(true);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Open the sample' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.serviceWorker.controller)).toBeNull();
+});
+
+test('the way out takes the worker away, with what it kept', async ({ page }) => {
+  await visited(page);
+  // A release without the worker, but for the script that ends it.
+  own.site = new Map([
+    ['index.html', Buffer.from('<html><title>Before the worker</title>')],
+    ['sw.js', readFileSync(new URL('../src/offline/exit-sw.js', import.meta.url))],
+  ]);
+  await page.reload();
+  await expect(page).toHaveTitle('Before the worker');
+  await expect.poll(() => gone(page), { timeout: 20_000 }).toBe(true);
 });
 
 test('an edit mode that does not load says so, and the work is back after the reload', async ({

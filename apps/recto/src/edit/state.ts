@@ -362,7 +362,7 @@ function opening(open: () => Promise<boolean>): Promise<void> {
     (error: unknown) => {
       if (early === typed) early = null;
       // What it needs is not here: the press would do nothing, and say nothing (PF-41).
-      if (didNotLoad(error)) sayMissing();
+      if (didNotLoad(error)) sayMissing(error);
     },
   );
 }

@@ -19,8 +19,9 @@
 # <base>next/ and <base>preview/, but its navigation fallback answers only <base> and
 # <base>index.html (apps/web/vite.config.ts, navigateFallbackAllowlist, there since its first
 # build). A navigation to next/ or preview/ therefore always reaches the network and gets the
-# new app's own page. The new app registers no service worker yet. Proof:
-# tools/dev/preview-sw-check.js.
+# new app's own page. The new app has a service worker of its own under next/ (PF-40), which
+# answers there once a first visit has kept the app, the network first for the page; the preview
+# slot has none. Proof: tools/dev/preview-sw-check.js, apps/recto/e2e/offline.spec.ts.
 name: Deploy
 
 on:

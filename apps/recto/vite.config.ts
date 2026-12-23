@@ -75,11 +75,12 @@ function buildStamp(): Plugin {
  * Builds the service worker (`src/offline/worker.ts`, PF-40) as one script of its own, with a name
  * that stays, at the base it serves, and writes the list of the build's files into it. Left out is
  * EmbedPDF's own worker engine: the app always passes its own (ADR-0011), so nothing asks for it.
+ * The preview slot gets no worker (`src/offline/register.ts`).
  */
 function offlineWorker(): Plugin {
   return {
     name: 'recto-offline-worker',
-    apply: 'build',
+    apply: (_config, { command }) => command === 'build' && !base.endsWith('/preview/'),
     buildStart() {
       this.emitFile({
         type: 'chunk',

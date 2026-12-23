@@ -69,16 +69,50 @@ test('it answers for the app’s own files and its page, and for nothing else', 
   expect(ask(`${window.location.origin}/recto/preview/assets/App-1.js`)).toBe(false);
 });
 
-test('a build is kept whole, its page last; one broken off goes on from where it was', async () => {
+test('a build is kept whole, its page last; one that fails takes away what it brought', async () => {
   const build = release('one', ['assets/a-1.js', 'assets/b-1.js']);
+  await cache.put(at('assets/a-0.js'), new Response('of the build before'));
   site['assets/b-1.js'] = 0;
   await expect(keepBuild(cache, build)).rejects.toThrow();
-  expect(await keptUrls()).toEqual(['assets/a-1.js']);
+  expect(await keptUrls()).toEqual(['assets/a-0.js']);
   site['assets/b-1.js'] = 'b';
   asked = [];
   await keepBuild(cache, build);
-  expect(asked).toEqual(['assets/b-1.js', '']);
-  expect(await keptUrls()).toEqual(['', 'assets/a-1.js', 'assets/b-1.js']);
+  expect(asked).toEqual(['assets/a-1.js', 'assets/b-1.js', '']);
+  expect(await keptUrls()).toEqual(['', 'assets/a-0.js', 'assets/a-1.js', 'assets/b-1.js']);
+});
+
+test('a file let go of while the build comes is brought again before its page', async () => {
+  const build = release('three', ['assets/a-3.js']);
+  const put = cache.put.bind(cache);
+  const real = vi.mocked(fetch).getMockImplementation();
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    // The page is asked for last: by now another worker has let go of the file.
+    if (input === scope) await cache.delete(at('assets/a-3.js'));
+    return (await real?.(input, init)) ?? Response.error();
+  });
+  const order: string[] = [];
+  vi.spyOn(cache, 'put').mockImplementation((url, response) => {
+    order.push((url as string).slice(scope.length));
+    return put(url, response);
+  });
+  await keepBuild(cache, build);
+  expect(order).toEqual(['assets/a-3.js', 'assets/a-3.js', '']);
+  expect(await keptUrls()).toEqual(['', 'assets/a-3.js']);
+});
+
+test('a build taking over lets go of nothing while a newer one is being kept', async () => {
+  const two = release('two', ['assets/a-2.js']);
+  await keepBuild(cache, two);
+  for (const file of ['assets/a-1.js', 'assets/a-3.js', 'assets/b-3.js']) {
+    await cache.put(at(file), new Response(file));
+  }
+  await dropOthers(cache, two, () => true);
+  expect(await keptUrls()).toHaveLength(5);
+  // Nor from the moment one comes.
+  let looks = 0;
+  await dropOthers(cache, two, () => ++looks > 2);
+  expect(await keptUrls()).toContain('assets/b-3.js');
 });
 
 test('a page sent in place of a file is not kept as that file', async () => {
@@ -103,7 +137,7 @@ test('a release brings what it changed; the old files stay until its worker take
   expect(await keptText(at('assets/a-1.js'))).toBe('assets/a-1.js of one');
   expect(await keptText(SAMPLE)).toBe('second');
   expect(await keptText(scope)).toContain('two');
-  await dropOthers(cache, two);
+  await dropOthers(cache, two, () => false);
   expect(await keptUrls()).toEqual([
     '',
     'assets/a-2.js',
@@ -120,18 +154,32 @@ test('a page of another build does not take the kept one’s place', async () =>
   expect(await keptText(scope)).toContain('one');
 });
 
-test('a hashed file is answered from here; one that is not is asked for and kept', async () => {
+test('a hashed file is answered from here; one of another build is asked for and not kept', async () => {
   await keepBuild(cache, release('one', ['assets/a-1.js']));
-  site['assets/late-1.js'] = 'late';
+  site['assets/late-2.js'] = 'late';
   asked = [];
-  const ask = (path: string) => answer(cache, scope, new Request(at(path)), after);
+  const work: Promise<unknown>[] = [];
+  const ask = (path: string) =>
+    answer(cache, scope, new Request(at(path)), (one) => void work.push(one));
   expect(await (await ask('assets/a-1.js')).text()).toBe('assets/a-1.js of one');
   expect(asked).toEqual([]);
-  expect(await (await ask('assets/late-1.js')).text()).toBe('late');
-  await expect.poll(() => keptText(at('assets/late-1.js'))).toBe('late');
-  // One that a release took away is said to be missing, and that is not kept.
+  expect(await (await ask('assets/late-2.js')).text()).toBe('late');
   expect((await ask('assets/gone-1.js')).status).toBe(404);
-  expect(await cache.match(at('assets/gone-1.js'))).toBeUndefined();
+  await Promise.all(work);
+  expect(await keptUrls()).toEqual(['', 'assets/a-1.js']);
+  // A sample is: its name stays, so there are never more than the few there are.
+  site['sample/recto-sample-tr.pdf'] = 'sample';
+  await ask('sample/recto-sample-tr.pdf');
+  await Promise.all(work);
+  expect(await keptText(SAMPLE)).toBe('sample');
+});
+
+test('a cache that cannot be read is as one without the file', async () => {
+  await keepBuild(cache, release('one', ['assets/a-1.js']));
+  vi.spyOn(cache, 'match').mockRejectedValue(new Error('damaged'));
+  const text = async (request: Request) => (await answer(cache, scope, request, after)).text();
+  expect(await text(page)).toContain('one');
+  expect(await text(new Request(at('assets/a-1.js')))).toBe('assets/a-1.js of one');
 });
 
 test('the page is the newest one, and the kept one where the network has none', async () => {

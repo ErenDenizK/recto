@@ -4,7 +4,16 @@
  * covers this one too, but the browser gives a page to the worker with the longest scope: from
  * here on this one, and the old app's own pages stay with theirs.
  */
-import { answer, type Build, cacheName, dropOthers, isOurs, keepBuild, keepToo } from './kept';
+import {
+  answer,
+  type Build,
+  cacheName,
+  dropOthers,
+  isOurs,
+  keepBuild,
+  keepToo,
+  tryRoom,
+} from './kept';
 
 /** The hashed files of the build, written into the script as it is built (vite.config.ts). */
 declare const __BUILD_FILES__: readonly string[];
@@ -21,16 +30,23 @@ interface Messaging extends Lasting {
   readonly data: unknown;
 }
 interface Worker {
-  readonly registration: { readonly scope: string };
+  readonly registration: {
+    readonly scope: string;
+    readonly installing: unknown;
+    readonly waiting: unknown;
+  };
   readonly clients: { claim(): Promise<void> };
-  readonly navigator: { readonly connection?: { readonly saveData?: boolean } };
+  readonly navigator: {
+    readonly connection?: { readonly saveData?: boolean };
+  };
   addEventListener(type: 'install' | 'activate', heard: (event: Lasting) => void): void;
   addEventListener(type: 'fetch', heard: (event: Fetching) => void): void;
   addEventListener(type: 'message', heard: (event: Messaging) => void): void;
 }
 
 const worker = globalThis as unknown as Worker;
-const { scope } = worker.registration;
+const { registration } = worker;
+const { scope } = registration;
 const build: Build = {
   scope,
   stamp: `${__APP_COMMIT__} ${__BUILD_DATE__}`,
@@ -39,13 +55,14 @@ const build: Build = {
 const cache = () => caches.open(cacheName(scope));
 
 worker.addEventListener('install', (event) => {
-  event.waitUntil(
-    // Where the person saves data nothing is fetched ahead: this one gives up, and a worker that
-    // is here already goes on with the build it has.
-    worker.navigator.connection?.saveData === true
-      ? Promise.reject(new Error('Data is being saved'))
-      : cache().then((own) => keepBuild(own, build)),
-  );
+  const keep = async () => {
+    // This one gives up, and a worker that is here already goes on with the build it has.
+    if (worker.navigator.connection?.saveData === true) throw new Error('Data is being saved');
+    const own = await cache();
+    await tryRoom(own, scope);
+    await keepBuild(own, build);
+  };
+  event.waitUntil(keep());
 });
 
 // It waits for the tabs of the build before, and no one is asked to reload: the page is always the
@@ -53,7 +70,9 @@ worker.addEventListener('install', (event) => {
 worker.addEventListener('activate', (event) => {
   event.waitUntil(
     cache()
-      .then((own) => dropOthers(own, build))
+      .then((own) =>
+        dropOthers(own, build, () => Boolean(registration.installing ?? registration.waiting)),
+      )
       .finally(() => worker.clients.claim()),
   );
 });
