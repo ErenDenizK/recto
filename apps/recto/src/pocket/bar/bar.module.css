@@ -204,6 +204,21 @@
   min-width: 0;
 }
 
+/* What was removed, beside its undo. */
+.offer {
+  display: -webkit-box;
+  flex: 1;
+  align-self: center;
+  overflow: hidden;
+  min-width: 0;
+  padding: 0 6px 0 14px;
+  font: 500 14px / 18px var(--font-ui);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
 /* A field in the bar: 17 px, so Safari does not zoom the page into it. */
 .field {
   display: flex;
