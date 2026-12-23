@@ -18,7 +18,14 @@ import {
   updateAnnotations,
 } from '../annotations/actions';
 import { annotationStore, type PageTarget } from '../annotations/annotation-store';
-import { readAnnotations, registerEditPreparer, whenIdle } from '../annotations/edit-runner';
+import {
+  editAnnotationId,
+  readAnnotations,
+  registerEditPreparer,
+  runExclusive,
+  wakeDocument,
+  whenIdle,
+} from '../annotations/edit-runner';
 import { openFixture, resetCore } from '../annotations/test-page';
 import { getEngineService } from '../engine';
 import { deleteImage, replaceImage, transformImage } from '../images/actions';
@@ -46,6 +53,8 @@ import {
   updateParagraph,
 } from '../text-edit/session';
 import { workspaceStore } from '../workspace/workspace-store';
+import { dropRefused } from './refused';
+import type { RestoreOptions } from './restore';
 import { openSession, type Session } from './session';
 import { openSessionStorage, SESSION_DB_NAME, type SessionStorage } from './storage';
 import { TAB_ID_KEY } from './tabs';
@@ -91,12 +100,13 @@ async function dies(): Promise<void> {
 }
 
 /** A new page load on what is stored; `first` is the session of the page that went. */
-async function restart(first: Session) {
+async function restart(first: Session, options?: RestoreOptions, before?: () => Promise<void>) {
   await whenIdle();
   await first.stop();
   resetCore();
   const second = await load();
-  return { second, outcome: await second.restore(first.tabId) };
+  await before?.();
+  return { second, outcome: await second.restore(first.tabId, options) };
 }
 
 const ink = (x: number, more: Partial<NewAnnotation> = {}): NewAnnotation =>
@@ -615,6 +625,99 @@ describe('the last moments', { timeout: 40_000 }, () => {
     model().undo();
     await whenIdle();
     expect(await marks(a.source)).toEqual([]);
+  });
+
+  /** Two documents, `a` with a stroke; another one is in flight in `b`, which is in view, as the page goes. */
+  async function twoLeft(inFlight: 'a' | 'b', marked = true) {
+    const first = await load();
+    const a = await openFixture('simple-text.pdf');
+    if (marked) await createAnnotations(a.target(0), [ink(100, { id: 'in-a' })]);
+    const b = await openFixture('images.pdf');
+    await first.flush();
+    const target = (inFlight === 'a' ? a : b).target(0);
+    const done = createAnnotations(target, [ink(200, { id: 'in-flight' })]);
+    leave();
+    await dies();
+    await done;
+    model().focusDocument(b.doc as DocumentId);
+    return { first, a, b };
+  }
+  /** The engine refuses the mark that was in flight; returns how to stop. */
+  const refuseInFlight = () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    return registerEditPreparer('annotation.create', (edit) =>
+      (edit.payload as { annotation: { id: string } }).annotation.id === 'in-flight'
+        ? Promise.reject(new Error('refused'))
+        : Promise.resolve(edit),
+    );
+  };
+  const idsIn = (source: SourceId) =>
+    readAnnotations(source, 0).then((all) => all.map((m) => m.id));
+
+  it('an edit in flight beside a document not opened since the start: both come back whole', async () => {
+    const { first, a, b } = await twoLeft('b');
+    const { second } = await restart(first, { quiet: true });
+    expect(getEngineService().isAsleep(a.source)).toBe(true);
+    expect(await idsIn(b.source)).toEqual(['in-flight']);
+    // Again, with the other one never opened: its edits are only in the history.
+    const done = createAnnotations(b.target(0), [ink(300, { id: 'later' })]);
+    leave();
+    await dies();
+    await done;
+    const { outcome } = await restart(second, { quiet: true });
+    expect(outcome).toMatchObject({ ok: true, replayFailed: [], refused: [] });
+    expect(getEngineService().isAsleep(a.source)).toBe(true);
+    expect(await idsIn(b.source)).toEqual(['in-flight', 'later']);
+    expect(await wakeDocument(a.doc as DocumentId)).toEqual({ ok: true });
+    expect(await idsIn(a.source)).toEqual(['in-a']);
+  });
+
+  it('one of a document that is not opened yet is not taken for refused', async () => {
+    const { first, a } = await twoLeft('a', false);
+    await restart(first, { quiet: true });
+    expect(await dropRefused([a.doc as DocumentId])).toEqual({ refused: [], replayFailed: [] });
+    // Nor is it opened to find out.
+    expect(getEngineService().isAsleep(a.source)).toBe(true);
+    expect(await wakeDocument(a.doc as DocumentId)).toEqual({ ok: true });
+    expect(await idsIn(a.source)).toEqual(['in-flight']);
+  });
+
+  it('one refused as its document is opened late is dropped then', async () => {
+    const { first, a } = await twoLeft('a');
+    const id = a.doc as DocumentId;
+    const off = refuseInFlight();
+    try {
+      await restart(first, { quiet: true });
+      const edits = () => model().workspace.engineEdits.map((edit) => editAnnotationId(edit));
+      expect(await wakeDocument(id)).toEqual({ ok: false, code: 'not-replayed' });
+      expect(await dropRefused([id])).toEqual({ refused: [id], replayFailed: [] });
+      expect(edits()).toEqual(['in-a']);
+      // Whole again, so its bytes may leave.
+      expect(
+        await runExclusive(
+          () => idsIn(a.source),
+          () => [a.source],
+        ),
+      ).toEqual(['in-a']);
+    } finally {
+      off();
+    }
+  });
+
+  it('one refused as its session joins what is open leaves the marks that came with it', async () => {
+    const { first, a, b } = await twoLeft('a');
+    const off = refuseInFlight();
+    try {
+      const { outcome } = await restart(first, { join: true }, async () => {
+        await openFixture('markdown-source.pdf');
+      });
+      expect(outcome).toMatchObject({ ok: true, replayFailed: [], refused: [a.doc] });
+      expect(model().workspace.documentOrder).toHaveLength(3);
+      expect(model().workspace.documentOrder).toEqual(expect.arrayContaining([a.doc, b.doc]));
+      expect(await idsIn(a.source)).toEqual(['in-a']);
+    } finally {
+      off();
+    }
   });
 
   /** The first paragraph of the page open, with `text` typed at its start. */

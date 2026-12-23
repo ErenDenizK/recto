@@ -7,22 +7,32 @@
  */
 import type { DocumentId, History, HistoryEntry, SourceId } from '@pdf-editor/document-model';
 
-import { appliedEditIds, scheduleReconcile } from '../annotations/edit-runner';
+import {
+  appliedEditIds,
+  holdsEdits,
+  refusedEdit,
+  scheduleReconcile,
+} from '../annotations/edit-runner';
 import { getEngineService } from '../engine';
 import { joinHistory, NO_ASIDE } from '../workspace/own-history';
 import { documentSources, workspaceStore } from '../workspace/workspace-store';
 
-/** `history` without the step that made edit `id`: its edits go from every later entry too. */
+/**
+ * `history` without the step that made edit `id`: its edits go from every later entry too. Where
+ * the step brought the document itself, with all its edits (a session that joined what was open,
+ * DSN-150), only that edit goes.
+ */
 export function withoutStepOf(history: History, id: string): History {
   const entries = [...history.past, history.present, ...history.future];
   const at = entries.findIndex((e) => e.workspace.engineEdits.some((edit) => edit.id === id));
   if (at < 0) return history;
-  const before = new Set(entries[at - 1]?.workspace.engineEdits.map((edit) => edit.id));
-  const made = new Set(
-    at === 0
-      ? [id]
-      : entries[at]?.workspace.engineEdits.map((edit) => edit.id).filter((e) => !before.has(e)),
-  );
+  const was = entries[at - 1]?.workspace;
+  const edits = entries[at]?.workspace.engineEdits ?? [];
+  const source = edits.find((edit) => edit.id === id)?.source;
+  // The first entry has none before it to stand for it: it stays too, without the edit.
+  const whole = was !== undefined && source !== undefined && was.sources[source] !== undefined;
+  const before = new Set(was?.engineEdits.map((edit) => edit.id));
+  const made = new Set(whole ? edits.map((e) => e.id).filter((e) => !before.has(e)) : [id]);
   const without = (entry: HistoryEntry): HistoryEntry => ({
     ...entry,
     workspace: {
@@ -30,9 +40,8 @@ export function withoutStepOf(history: History, id: string): History {
       engineEdits: entry.workspace.engineEdits.filter((edit) => !made.has(edit.id)),
     },
   });
-  // The first entry has none before it to stand for it: it stays, without the edit.
-  const left = entries.flatMap((entry, i) => (i === at && at > 0 ? [] : [without(entry)]));
-  const present = history.past.length - (at > 0 && at <= history.past.length ? 1 : 0);
+  const left = entries.flatMap((entry, i) => (i === at && whole ? [] : [without(entry)]));
+  const present = history.past.length - (whole && at <= history.past.length ? 1 : 0);
   return {
     past: left.slice(0, present),
     present: left[present] as HistoryEntry,
@@ -43,12 +52,14 @@ export function withoutStepOf(history: History, id: string): History {
 const wantedOf = (source: SourceId) =>
   workspaceStore.getState().workspace.engineEdits.filter((edit) => edit.source === source);
 
-const isBehind = (source: SourceId) => appliedEditIds(source).length !== wantedOf(source).length;
+/** Open, and without some edit of it. One that is not opened yet is not behind (DSN-150). */
+const isBehind = (source: SourceId) => !getEngineService().isAsleep(source) && !holdsEdits(source);
 
-/** The edit of `source` the engine stopped at, when it was never confirmed. */
+/** The edit of `source` the engine stopped at, when it was tried and never confirmed. */
 async function refusedOf(source: SourceId): Promise<string | undefined> {
   const next = wantedOf(source)[appliedEditIds(source).length];
   if (next === undefined || next.inverse !== undefined) return undefined;
+  if (refusedEdit(source) !== next.id) return undefined;
   // A source that does not open takes no edit at all: that says nothing about this one.
   return (await getEngineService().ensureOpen(source)).ok ? next.id : undefined;
 }
@@ -78,7 +89,7 @@ export async function dropRefused(documents: readonly DocumentId[]): Promise<{
         await scheduleReconcile();
       }
     }
-    if (!lost.has(id) || sources.some(isBehind)) behind.push(id);
+    if (sources.some(isBehind)) behind.push(id);
   }
   return { refused: [...lost], replayFailed: behind };
 }
