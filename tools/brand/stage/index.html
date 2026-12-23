@@ -693,7 +693,7 @@
         if (section === take) return;
         const video = section.querySelector("video");
         const watch = () => {
-          const end = RIGHT[filmOf(scenes[i]?.id)] ?? 0;
+          const end = RIGHT[filmOf(section.id)] ?? 0;
           if (i === active && video.duration && video.currentTime >= video.duration - end)
             section.classList.add("right");
           if (!video.paused) requestAnimationFrame(watch);

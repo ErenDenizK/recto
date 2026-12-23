@@ -22,7 +22,7 @@ const WIDE = [0, 0, 1120] as const;
 /** Where the hand waits as the cover is opened, and again when it is closed: the take is a loop. */
 const REST = { x: 1040, y: 460 };
 const REST_FAR = { x: 760, y: 610 };
-const COVER = [0.42, 0] as const;
+const COVER = [0.49, 0] as const;
 
 export const SIZE = { width: 1120, height: 700 };
 
@@ -476,7 +476,7 @@ export const take: readonly Beat[] = [
     },
     async act(hand, locale) {
       const { page } = hand;
-      await hand.cut(WIDE, [0.75, 0.3]);
+      await hand.cut(WIDE, COVER);
       await hand.takes('save');
       await hand.click(tool(page, 'image'));
       await hand.click(await onPage(page, [0, 490, locale === 'tr' ? 269 : 215]));
