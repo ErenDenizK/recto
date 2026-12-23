@@ -67,13 +67,16 @@ const load = () =>
  */
 function act(run: (edit: Actions) => unknown): void {
   if (loaded) void run(loaded);
-  else void load().then(run);
+  else void load().then(run, unsaid);
 }
+
+/** The mode that waits for the same code says that it did not come (PF-41). */
+const unsaid = () => undefined;
 
 export function EditRail() {
   // The code starts loading with the rail.
   useEffect(() => {
-    void load();
+    load().catch(unsaid);
   }, []);
   const history = useStore(workspaceStore, (s) => s.history);
   const tool = useStore(editStore, (s) => s.tool);

@@ -64,6 +64,7 @@ import {
   X_HEIGHT_LETTERS,
 } from '../fonts/substitutes';
 import type { RawAccess } from '../pdfium/host/hosted-engine';
+import { EngineError } from '../types';
 import type {
   LocatedRun,
   ParagraphBlock,
@@ -973,7 +974,7 @@ async function substitutesOf(
     }
   }
   const first = candidates.map((f) => loaded.get(f.key)).find((f) => f !== undefined);
-  if (!first) throw new Error('No bundled face could be loaded');
+  if (!first) throw new EngineError('font-load', 'No bundled face could be loaded');
   return {
     ...first,
     italic: runFont.italic,

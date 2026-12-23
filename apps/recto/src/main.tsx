@@ -3,7 +3,8 @@
  * phone has a shell of its own, the Pocket Edition (DSN-141): chosen here, once, by a coarse
  * pointer and a shorter side under 600 px, so a phone turned on its side stays in it. Each shell
  * is a chunk of its own and the other is never downloaded. One that does not arrive is asked for
- * again, then said (`start.ts`).
+ * again, then said (`start.ts`); so is a screen that broke, which React takes down whole. Once it
+ * stands, the app is kept on this device (PF-40).
  */
 import './main.css';
 
@@ -12,6 +13,7 @@ import { createRoot } from 'react-dom/client';
 
 import { bootEngine, onPhone } from './engine/boot';
 import { getLocale } from './i18n';
+import { keepOffline } from './offline/register';
 import { sayNotLoaded, startAgain, started } from './start';
 
 /**
@@ -35,7 +37,12 @@ if (!container) {
 
 document.documentElement.lang = getLocale();
 
-const root = createRoot(container);
+const root = createRoot(container, {
+  onUncaughtError: (error) => {
+    console.error(error);
+    sayNotLoaded(container);
+  },
+});
 shell.then(
   (Shell) => {
     started();
@@ -44,6 +51,7 @@ shell.then(
         <Shell />
       </StrictMode>,
     );
+    keepOffline();
   },
   (error: unknown) => {
     console.error('The shell did not load', error);

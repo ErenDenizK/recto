@@ -8,7 +8,8 @@
  *
  * The mode pill's middle button opens the edit mode (DSN-109), which brings its rail and
  * leaves any open editor before another mode comes. The rail comes in the next frame; the rest of
- * the mode's code loads behind it (DSN-124). Pages opens the pages mode, whose pieces
+ * the mode's code loads behind it (DSN-124), and where it does not, reading comes back and the
+ * shell says so (PF-41). Pages opens the pages mode, whose pieces
  * stand where the page pill does (DSN-108). The search control opens find (DSN-111): the piece
  * it stands on turns into find's row, growing to the left from its right end, until find closes;
  * the two rows cross on the way (DSN-144).
@@ -66,6 +67,8 @@ import pieceStyles from '../design/pieces/pieces.module.css';
 import { EditRail } from '../edit/EditRail';
 import { Crossing, FindControls, findPlace, useFind } from '../find';
 import { getLocale, m } from '../i18n';
+import { sayMissing } from '../offline/missing';
+import { Part } from '../offline/Part';
 import { PagesFrame } from '../pages';
 import { useStore } from '../reader/use-store';
 import { stepZoom, useShownZoom } from '../reader/zoom';
@@ -160,7 +163,11 @@ export function ReadingFrame({
     if (mode !== 'mark') onMode(next);
     else if (next !== 'mark') {
       void import('../edit')
-        .then((edit) => edit.finishEditing())
+        // Without the mode's code nothing is open in it.
+        .then(
+          (edit) => edit.finishEditing(),
+          () => true,
+        )
         .then((left) => left && onMode(next));
     }
   };
@@ -303,9 +310,16 @@ export function ReadingFrame({
       {mode === 'mark' ? (
         <>
           <EditRail />
-          <Suspense fallback={null}>
-            <EditMode pill={f.pagePill} />
-          </Suspense>
+          <Part
+            onMissing={() => {
+              onMode('read');
+              sayMissing();
+            }}
+          >
+            <Suspense fallback={null}>
+              <EditMode pill={f.pagePill} />
+            </Suspense>
+          </Part>
         </>
       ) : null}
     </>

@@ -71,6 +71,40 @@ function buildStamp(): Plugin {
   };
 }
 
+/**
+ * Builds the service worker (`src/offline/worker.ts`, PF-40) as one script of its own, with a name
+ * that stays, at the base it serves, and writes the list of the build's files into it. Left out is
+ * EmbedPDF's own worker engine: the app always passes its own (ADR-0011), so nothing asks for it.
+ * The preview slot gets no worker (`src/offline/register.ts`).
+ */
+function offlineWorker(): Plugin {
+  return {
+    name: 'recto-offline-worker',
+    apply: (_config, { command }) => command === 'build' && !base.endsWith('/preview/'),
+    buildStart() {
+      this.emitFile({
+        type: 'chunk',
+        id: fileURLToPath(new URL('./src/offline/worker.ts', import.meta.url)),
+        fileName: 'sw.js',
+      });
+    },
+    generateBundle: {
+      // Once the workers and the styles are among the files.
+      order: 'post',
+      handler(_options, bundle) {
+        const worker = bundle['sw.js'];
+        if (worker?.type !== 'chunk' || worker.imports.length > 0) {
+          throw new Error('recto-offline-worker: sw.js must be one script without imports');
+        }
+        const files = Object.keys(bundle).filter(
+          (file) => file.startsWith('assets/') && !file.startsWith('assets/worker-engine-'),
+        );
+        worker.code = worker.code.replace('__BUILD_FILES__', JSON.stringify(files));
+      },
+    },
+  };
+}
+
 export default defineConfig({
   base,
   // Declared in src/env.d.ts; values are JSON so they replace as string literals.
@@ -81,6 +115,7 @@ export default defineConfig({
   },
   plugins: [
     buildStamp(),
+    offlineWorker(),
     react(),
     // React Compiler (ADR-0003), applied through Babel. Rolldown's filter in the preset
     // limits Babel to files that can contain components or hooks.

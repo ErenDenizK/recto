@@ -5,6 +5,7 @@
 import { workspaceStore } from '@pdf-editor/app-core/workspace';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
+import { sayMissing } from '../offline/missing';
 import { useStore } from '../reader/use-store';
 import type { Form } from './bar/Bar';
 import type { signForm } from './sign';
@@ -35,7 +36,6 @@ export function useSign(view: () => View): Sign {
   const [ready, setReady] = useState<
     { readonly own: Signing; readonly form: typeof signForm } | undefined
   >(undefined);
-  const [missing, setMissing] = useState(false);
   const own = ready?.own;
   const state = useSyncExternalStore(own?.subscribe ?? never, own?.getState ?? (() => OFF));
   const present = useStore(workspaceStore, ({ history }) => history.present);
@@ -44,25 +44,19 @@ export function useSign(view: () => View): Sign {
   return {
     mode,
     writing,
-    failed: state.failed || missing,
+    failed: state.failed,
     undo: own?.isMine(present) === true && !writing ? () => void own.undo() : undefined,
     load: () => void load().catch(() => undefined),
     start: () => {
-      load().then(
-        ({ sign, signForm }) => {
-          const next = sign();
-          next.see(view());
-          setReady({ own: next, form: signForm });
-          void next.start();
-        },
-        () => setMissing(true),
-      );
+      load().then(({ sign, signForm }) => {
+        const next = sign();
+        next.see(view());
+        setReady({ own: next, form: signForm });
+        void next.start();
+      }, sayMissing);
     },
     form: (mode) => (own === undefined ? undefined : ready?.form(own, mode)),
-    close: () => {
-      setMissing(false);
-      own?.close();
-    },
+    close: () => own?.close(),
     leave: () => own?.leave(),
     grab: (at) => (own === undefined ? Promise.resolve(false) : own.grab(at)),
   };

@@ -293,6 +293,7 @@
   "pocket_opening_file": "This file is taking a while to open.",
   "start_failed": "Recto did not load. Check your connection and try again.",
   "start_reload": "Reload",
+  "part_failed": "This part of Recto did not load. Check your connection and reload.",
   "pocket_remove": "Remove",
   "pocket_remove_title": "Remove {name} without saving?",
   "pocket_remove_text": "Its changes are not in a file yet. They go with it.",

@@ -61,6 +61,7 @@ import { LOOKS, SKY } from '../design/sky/looks';
 import { cutName } from '../app/words';
 import { fetchEngineWhenIdle } from '../engine/boot';
 import { m } from '../i18n';
+import { onMissing, reload, sayMissing, useCanReload } from '../offline/missing';
 import { openFiles, openTheSample } from '../reader/open';
 import { useStore } from '../reader/use-store';
 import { useBack } from './back';
@@ -256,6 +257,9 @@ export function Pocket() {
   }, [aim]);
 
   useLaunch(setLaunching, setNotice, setKept, setFull);
+  // A part of the app that did not load, wherever it was asked for (PF-41).
+  useEffect(() => onMissing(() => setNotice({ kind: 'part' })), []);
+  const canReload = useCanReload();
 
   // --- Opening ---------------------------------------------------------------------------------
   /** Gives up the opening that runs. */
@@ -598,6 +602,9 @@ export function Pocket() {
   }, []);
 
   const remedy = (failure: Notice): Remedy | undefined => {
+    if (failure.kind === 'part') {
+      return canReload ? { label: m.start_reload(), run: reload } : undefined;
+    }
     const discard =
       failure.kind === 'session-damaged' || failure.kind === 'session-failed'
         ? discardOf(failure)
@@ -641,9 +648,10 @@ export function Pocket() {
   // Forgetting starts the page again: what is left is the first launch.
   const forget = () => {
     setPanel(undefined);
-    void Promise.all([appSession(), import('../menu/forget')])
-      .then(([session, { forgetAll }]) => forgetAll(session))
-      .finally(() => window.location.reload());
+    void Promise.all([appSession(), import('../menu/forget')]).then(
+      ([session, { forgetAll }]) => forgetAll(session).finally(() => window.location.reload()),
+      sayMissing,
+    );
   };
 
   const numberWords = { number: page + 1, count };
