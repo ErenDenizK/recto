@@ -31,7 +31,7 @@ interface Point {
 interface Direction {
   readonly direction: Point;
 }
-interface UserRect {
+export interface UserRect {
   readonly x: number;
   readonly y: number;
   readonly width: number;

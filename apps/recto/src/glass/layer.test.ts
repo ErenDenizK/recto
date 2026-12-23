@@ -279,3 +279,29 @@ for (const path of ['software', 'gpu'] as const) {
     layer.destroy();
   });
 }
+
+test('where a page has nothing, the glass shows what is behind it', () => {
+  gpu();
+  const { c } = stage();
+  const layer = new GlassLayer(c, () => undefined);
+  const at = (x: number, y: number) => {
+    const gl = c.getContext('webgl2');
+    const px = new Uint8Array(4);
+    gl?.readPixels(x, c.height - 1 - y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return [...px];
+  };
+  const wide = pill('a', 200);
+  const shape = wide.shapes[0];
+  if (!shape) throw new Error('no shape');
+  Object.assign(shape, shapeOf({ x: 100, y: 40, w: 400, h: 48 }));
+  layer.draw([wide], [], TONE, 1);
+  const bare = at(450, 64);
+
+  // A sheet on the left of a picture that is clear on its right, over the whole pill.
+  const page = painted('#3060ff', 1, 0);
+  page.canvas.getContext('2d')?.clearRect(50, 0, 50, 100);
+  layer.draw([wide], [{ ...page, box: { x: 0, y: 0, w: 600, h: 200 } }], TONE, 1);
+  expect(at(450, 64)).toEqual(bare);
+  expect(at(150, 64)).not.toEqual(bare);
+  layer.destroy();
+});

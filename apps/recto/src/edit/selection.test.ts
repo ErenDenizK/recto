@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest';
 
 import type { PageFrame } from '@pdf-editor/app-core/viewer';
 
-import { dragBox, gripArea, isCorner, keepCentreIn, userOffset } from './selection';
+import { dragBox, gripArea, isCorner, keepCentreIn, sizeBox, userOffset } from './selection';
 
 const box = { left: 100, top: 100, width: 200, height: 100 };
 const page = { left: 0, top: 0, width: 600, height: 800 };
@@ -74,6 +74,24 @@ describe('the handles', () => {
 describe('keepCentreIn', () => {
   test('leaves a box whose centre is inside as it is', () => {
     expect(keepCentreIn(box, page)).toBe(box);
+  });
+});
+
+describe('sizeBox', () => {
+  test('a key sizes about the middle, the ratio kept', () => {
+    const larger = sizeBox(box, 1, page);
+    expect(larger.width).toBeCloseTo(210);
+    expect(larger.height).toBeCloseTo(105);
+    expect(larger.left + larger.width / 2).toBeCloseTo(200);
+    expect(larger.top + larger.height / 2).toBeCloseTo(150);
+    expect(sizeBox(larger, -1, page).width).toBeCloseTo(200);
+  });
+
+  test('no larger than its page, and whole on it; no smaller than a press takes', () => {
+    const wide = { left: 0, top: 400, width: 590, height: 295 };
+    expect(sizeBox(wide, 1, page)).toMatchObject({ left: 0, width: 600, height: 300 });
+    const least = { left: 100, top: 100, width: 24, height: 12 };
+    expect(sizeBox(least, -1, page)).toEqual(least);
   });
 });
 

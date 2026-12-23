@@ -65,7 +65,8 @@
 .screen {
   pointer-events: none;
 }
-.screen > * {
+.screen > *,
+.scene > * {
   pointer-events: auto;
 }
 /* The glass is one canvas, or a canvas for each group where WebGL runs in software (PF-35).
@@ -213,10 +214,13 @@
 }
 /* The sheets of the opening screen (DSN-133, DSN-137): paper standing on the sky, as pages do
    while reading, each one button with its words under it. Their box starts under the top bar;
-   when they are more than it holds it scrolls, and they fade as they go up to the bar. */
+   when they are more than it holds it scrolls, and they fade as they go up to the bar. They stand
+   under the glass as pages do, over the sky (`.ground`), so what opens over them is not covered by
+   them; in the document they stay after the top bar, for the keys. */
 .shelf {
   position: absolute;
   inset: 0;
+  z-index: -1;
   overflow: hidden;
 }
 .shelf[data-shelf='scrolls'] {

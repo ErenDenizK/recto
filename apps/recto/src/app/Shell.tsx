@@ -628,12 +628,14 @@ export function Shell() {
       .then(([session, { forgetAll }]) => forgetAll(session))
       .finally(() => window.location.reload());
   };
-  // Loaded when first used: reading never waits for it.
-  const print = () => {
+  // Loaded when first used: reading never waits for it. Words still being typed are taken first,
+  // as Save does (DSN-157).
+  const print = async () => {
     if (doc === undefined) return;
     setNotice(undefined);
+    if (typed && !(await settled())) return;
     const name = doc.title;
-    void import('../print')
+    await import('../print')
       .then(({ printDocument }) => printDocument(doc.id))
       .catch(() => 'failed' as const)
       .then((outcome) => {
@@ -647,7 +649,7 @@ export function Shell() {
     appearance,
     shown: theme,
     onSaveCopy: doc === undefined ? undefined : () => void copy(),
-    onPrint: doc === undefined ? undefined : print,
+    onPrint: doc === undefined ? undefined : () => void print(),
     onForget: () => setQuestion({ kind: 'forget' }),
     onClose: doc === undefined ? undefined : () => void leave(true),
     beforeReload: flush,
@@ -758,7 +760,7 @@ export function Shell() {
       } else if (mod(event, 'p') && !event.shiftKey) {
         // Never the browser's print of the app: with no document it does nothing.
         event.preventDefault();
-        live.current.print();
+        void live.current.print();
       } else if (
         mod(event, 'z') &&
         !event.shiftKey &&

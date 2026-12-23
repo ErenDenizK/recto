@@ -364,3 +364,18 @@ test('a file without a page is said to have none, and opens nothing', async ({ p
   await expect(button(page, 'Open a PDF')).toBeVisible();
   await expect(saveButton(page)).toHaveCount(0);
 });
+
+test('Print takes the words being typed first', async ({ page }) => {
+  await page.evaluate(() => {
+    window.print = () => {
+      const open = document.querySelector('[data-edit-field]') !== null;
+      document.documentElement.dataset.printed = open ? 'typing' : 'taken';
+    };
+  });
+  await open(page, 'simple-text.pdf');
+  await button(page, 'Edit').click();
+  await typeAfter(page, FIRST, OVER);
+  await page.keyboard.press('Control+p');
+  await expect(page.locator('html')).toHaveAttribute('data-printed', 'taken', { timeout: 30_000 });
+  await expect(offer(page)).toContainText(SAID);
+});
