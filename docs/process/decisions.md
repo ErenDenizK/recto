@@ -282,6 +282,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-157](decisions/design.md) | Leaving typed text always works, over what is below too; Save is never Saved meanwhile, and says what a file loses | In force; the look is for the owner to confirm | 2026-12-23 |
 | [DSN-158](decisions/design.md) | By the keyboard a signature comes to its line at once, held; arrows, + and −, Enter, Delete and Escape do the rest | In force; amends DSN-114 | 2026-12-23 |
 | [DSN-159](decisions/design.md) | What is put on a page stands upright at the turn it is shown at, by file or app, and turns with the page after | In force; extends DSN-81, DSN-116 | 2026-12-23 |
+| [DSN-160](decisions/design.md) | Replace keeps the new picture's proportions: as large as fits in the old box, on its middle, one undo step | In force | 2026-12-23 |
 
 ## Motion
 

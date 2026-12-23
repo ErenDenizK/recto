@@ -6,7 +6,8 @@
  * (replace the file, forget everything) is a card in the password card's place and grammar.
  * Cards are the opening card's surface, hairline and shadow (the one shadow recipe, DSN-103); a
  * line is a card T tall, centred, 16 under the opening card or 16 above the stage's bottom edge
- * while reading. Each is announced
+ * while reading, above the selection bar in the pages mode (DSN-108). It stays until it is
+ * closed, by its button or Escape, or something else is opened or saved. Each is announced
  * (`role="alert"`, the form by its title) and reachable from the keyboard.
  */
 import {
@@ -17,10 +18,18 @@ import {
   type VelocityTracker,
   velocityTracker,
 } from '@pdf-editor/app-core/motion';
+import { pageSelectionStore } from '@pdf-editor/app-core/pages';
 import type { PasswordRequest } from '@pdf-editor/app-core/workspace';
 import { answerPassword } from '@pdf-editor/app-core/workspace';
 
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 import {
   Button,
@@ -36,7 +45,9 @@ import {
 } from '../design';
 import { fromOmega } from '../glass';
 import { m } from '../i18n';
+import { usePagesUi } from '../pages/ui';
 import type { OpenFailure } from '../reader/open';
+import { useStore } from '../reader/use-store';
 import { leaveCopy } from './leave';
 import { type Offer, offers } from './offer';
 import { type LaunchNotice, type WaitingFile, waitingText } from './session';
@@ -109,6 +120,12 @@ interface NoticeLineProps {
 
 export function NoticeLine({ notice, top, action, onDismiss }: NoticeLineProps) {
   const { sys: s } = useStage();
+  // The pages mode's selection bar stands on the bottom edge while pages are selected, and over
+  // it what that mode says itself: its own line, or the offer to undo a deletion (`PagesFrame`).
+  const bar = useStore(pageSelectionStore, (st) => st.selected.size > 0);
+  const offered = useSyncExternalStore(offers.subscribe, offers.get) !== undefined;
+  const said = usePagesUi((ui) => ui.notice !== undefined) || offered;
+  const under = bar ? (said ? 2 : 1) : 0;
   return (
     <div
       className={styles.line}
@@ -118,7 +135,7 @@ export function NoticeLine({ notice, top, action, onDismiss }: NoticeLineProps) 
         left: snap((s.W - CARD_W) / 2),
         width: CARD_W,
         minHeight: s.T,
-        ...(top === undefined ? { bottom: EDGE } : { top }),
+        ...(top === undefined ? { bottom: EDGE + under * (s.T + GAP_OUT) } : { top }),
       }}
     >
       <IconInfo />
