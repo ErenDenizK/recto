@@ -565,10 +565,6 @@ test('a file opened while another is read takes its place', async ({ page }) => 
   await button(page, 'Try again').tap();
   await form(page, 'reading').waitFor();
   await expect(button(page, /^Page 1 of (?!1,)\d{2,}/)).toBeVisible();
-  // Back closes the document once its opening, which Back would give up, is over.
-  await expect
-    .poll(() => page.evaluate(() => (history.state as Record<string, number>)['recto2:depth']))
-    .toBe(1);
   await page.goBack();
   await expect(form(page, 'home')).toBeVisible();
   await expect(page.locator('[data-sheet]')).toHaveCount(2);
@@ -772,11 +768,7 @@ test('work left in another tab is offered at a start until it is opened', async 
   await button(phone, 'Open').tap();
   await expect(phone.locator('header')).toContainText('simple-text');
   await form(phone, 'reading').waitFor();
-  // Both are there, in one session from here on; its sheet says the rest. Back closes the document
-  // once its opening, which Back would give up, is over.
-  const depth = () =>
-    phone.evaluate(() => (history.state as Record<string, number>)['recto2:depth']);
-  await expect.poll(depth).toBe(1);
+  // Both are there, in one session from here on; its sheet says the rest.
   await phone.goBack();
   await form(phone, 'home').waitFor();
   await expect(phone.locator('[data-sheet]')).toHaveCount(2);

@@ -20,7 +20,7 @@ import styles from './read.module.css';
 /** Between two pages, CSS px. */
 const GAP = 10;
 /** The name over page 1 and the room round it. */
-const HEAD = 84;
+export const HEAD = 84;
 /** Room between the last page and the bar. */
 const OVER_BAR = 18;
 /** Pages kept drawn beyond the screen, in its heights: a phone's memory is small. */

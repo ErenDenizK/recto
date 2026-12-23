@@ -82,6 +82,29 @@
 .sheet[aria-busy] .paper {
   transform: scale(0.97);
 }
+/* Its paper is on its way to the document, or back (DSN-155). */
+.sheet[data-away] .paper {
+  visibility: hidden;
+}
+/* Held: the sheet is lifted, and the others step back. */
+.sheet {
+  transition: opacity 200ms var(--ease);
+}
+.home[data-holding] .sheet:not([data-held]) {
+  opacity: 0.4;
+}
+.sheet[data-held] .paper {
+  box-shadow: var(--paper-lifted);
+  transform: scale(1.05);
+}
+.none {
+  margin: 32px 0 0;
+  color: var(--on-sky);
+  font: 500 16px / 22px var(--font-ui);
+}
+.shelf[data-answers] {
+  margin-top: 22px;
+}
 .sheet:focus-visible .paper {
   outline: 2px solid var(--accent-mid);
   outline-offset: 4px;
