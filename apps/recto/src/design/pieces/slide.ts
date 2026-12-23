@@ -1,8 +1,8 @@
 /**
  * The selection's drop (DSN-143, sliding it DSN-140): a piece's fill, its puck, opens into a drop of
- * clear glass while it is pressed, held or on its way to another choice, and lands flat again. The
- * one mechanism for every piece that has a puck (the mode pill, the tool rail, the rows of the
- * tools' pills); no piece and no tool has code of its own for it.
+ * clear glass while it is held or slid, and lands flat again; a tap only sends the flat fill to its
+ * new choice (DSN-154). The one mechanism for every piece that has a puck (the mode pill, the tool
+ * rail, the rows of the tools' pills); no piece and no tool has code of its own for it.
  *
  * Why it is as it is:
  * - **Only the puck swells.** The piece under it does not move or bend. The drop is larger than the
@@ -10,8 +10,11 @@
  *   (`glass/lens.ts`); what an icon looks like changes exactly at the drop's edge.
  * - **It is held, so it does not lag.** The puck is where the finger is, not on a spring towards
  *   it; only the few px of the slop close on a fast spring (`CATCH`), so nothing jumps.
- * - **A press on another choice, held or moved, opens the drop there**, and the fill it leaves fades.
- *   A tap sends it travelling there, as every other change of the selection does.
+ * - **The drop is for holding.** A press opens it once it is held for `HOLD` or moved, on another
+ *   choice there, and the fill it leaves fades. Until then a mouse has the control's pressed wash.
+ * - **A tap is one plain move.** The fill glides to the choice (`GLIDE`), flat and as large as it
+ *   is, as at every other change of the selection (a key, the app); an icon has the selection's ink
+ *   exactly where the fill covers it.
  * - **Letting go is the choice.** The puck falls into the nearest choice with the speed it had, and
  *   that control is clicked, once, so every piece's own `onClick` stays the one way to choose, one
  *   slide is one step of undo, and a document is not restyled by each ink passed on the way.
@@ -25,7 +28,13 @@
  * Nothing here renders React. On a solid piece the drop is the flat fill, a little larger in the
  * hand; under reduced motion it follows the finger and lands at once, as large as it is.
  */
-import { clamp, reducedMotion, rubberBand, velocityTracker } from '@pdf-editor/app-core/motion';
+import {
+  clamp,
+  reducedMotion,
+  rubberBand,
+  spring,
+  velocityTracker,
+} from '@pdf-editor/app-core/motion';
 
 import {
   fromOmega,
@@ -44,6 +53,8 @@ const PRESS = fromOmega(SPRINGS.press);
 const FALL = fromOmega(SPRINGS.slide);
 /** Closes what lies between the puck and the finger at the pick-up, in about 0.15 s. */
 const CATCH = fromOmega({ omega: 28, zeta: 1 });
+/** A tap's move: critically damped, the icon chosen covered in 0.15 s beside it, 0.2 s far away. */
+export const GLIDE = spring(0.2);
 
 /** A press that travels less than this is a tap, px. */
 const SLOP = 4;
@@ -67,10 +78,10 @@ const ALONG = 0.4;
 const ACROSS = 0.4;
 /** The same for a flat one, both ways. */
 const FLAT = 0.1;
-/** Travelling, it is clear until it is this near its place, × its size (the reference's 6 %, MIT). */
+/** Let go, it is clear until it is this near its place, × its size (the reference's 6 %, MIT). */
 const NEAR = 0.06;
-/** A press on another choice is held this long before the drop opens there, ms (the reference's, MIT). */
-const HOLD = 100;
+/** A press is held this long before the drop opens, ms: longer than an unhurried click or tap. */
+const HOLD = 200;
 
 /**
  * How long a drop that has landed waits for its choice to be taken, s: leaving Edit first finishes
@@ -181,6 +192,8 @@ export function strip(copy: Element): void {
 /** A puck in the hand or on its way, until it has come to rest. */
 export class Drop {
   held = false;
+  /** Sent, not carried: it moves as the flat fill it is at rest. */
+  private glides = true;
   private readonly puck: Puck;
   private readonly node: HTMLElement;
   private readonly choices: readonly Choice[];
@@ -203,7 +216,7 @@ export class Drop {
   /** The finger, px along the piece; null until it has moved. */
   private finger: number | null = null;
   private last: number;
-  /** Let go or travelling, it has come near its place: it closes, whatever the spring does then. */
+  /** Let go or sent, it has come near its place: it closes, whatever the spring does then. */
   private landed = false;
   /** It is flat on what is chosen: its piece shows it as at rest, and only its last px go on. */
   laid = false;
@@ -236,6 +249,7 @@ export class Drop {
   /** Into the hand: held where the press has it, or, on another choice, opening under the finger. */
   take(grip: Grip, finger: number, resting: boolean): void {
     this.held = true;
+    this.glides = false;
     this.landed = false;
     this.finger = null;
     this.hold = grip.hold ?? 0;
@@ -313,11 +327,12 @@ export class Drop {
     this.puck.at.to(to, FALL);
   }
 
-  /** The selection is elsewhere now: let go, it travels there. */
+  /** The selection is elsewhere now: let go, it glides there. */
   travel(): void {
     if (this.held || this.puck.at.target === this.puck.home) return;
+    this.glides = true;
     this.landed = false;
-    this.puck.at.to(this.puck.home, FALL);
+    this.puck.at.to(this.puck.home, GLIDE);
   }
 
   /** Advances `dt` seconds; returns whether it goes on: held and moving, or not yet at rest. */
@@ -338,7 +353,7 @@ export class Drop {
         moving = true;
       }
       if (Math.abs(at.x - at.target) <= this.size * NEAR) this.landed = true;
-      const open = this.clears && !this.landed ? 1 : 0;
+      const open = this.clears && !this.glides && !this.landed ? 1 : 0;
       if (this.lift.target !== open) this.lift.to(open);
     }
     if (this.lift.step(dt)) moving = true;
@@ -346,7 +361,8 @@ export class Drop {
     if (this.grown.step(dt)) moving = true;
     const speed = (at.x - this.last) / Math.max(dt, 1e-3);
     this.last = at.x;
-    if (!reducedMotion()) this.stretch.to(STRETCH * Math.min(1, Math.abs(speed) / STRETCH_AT));
+    const long = this.glides ? 0 : Math.min(1, Math.abs(speed) / STRETCH_AT);
+    if (!reducedMotion()) this.stretch.to(STRETCH * long);
     return this.stretch.step(dt) || moving || speed !== 0;
   }
 
@@ -387,7 +403,7 @@ export class Drop {
       row: this.row,
       shape: { cx: origin[0] + x + r, cy: origin[1] + y + r, hw, hh, r: Math.min(hw, hh) },
       clear: this.clears ? clamp(this.lift.x, 0, 1) : 0,
-      landing: this.landed,
+      landing: this.landed || this.glides,
       size: clamp(this.grown.x, 0, 1.15),
       rest: this.size,
       fill: token('--puck'),
@@ -456,7 +472,6 @@ export function listenForSlides(
     speed.add(e.timeStamp, ...start);
     let last = start;
     let lifted = false;
-    let timer = 0;
     const lift = () => {
       clearTimeout(timer);
       if (lifted) return;
@@ -464,10 +479,9 @@ export function listenForSlides(
       piece.lift(grip, ...last);
       wake();
     };
-    // A press on the puck has it already: it answers before it is moved. On another choice a
-    // quick press is a tap; held, the drop opens there.
-    if (grip.hold !== null) lift();
-    else timer = window.setTimeout(lift, HOLD);
+    // A quick press is a tap, on the chosen control too (it opens its tool's pill); held, the drop
+    // opens under it.
+    const timer = window.setTimeout(lift, HOLD);
 
     const letGo = () => {
       if (lifted) piece.cancel();
