@@ -262,7 +262,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-139](decisions/design.md) | A paragraph is laid out no wider than its column, as its wrapped neighbours show it | In force | 2026-12-22 |
 | [DSN-140](decisions/design.md) | The selection's puck can be held and slid to another choice; it chooses on release; one mechanism in the pieces | In force; its look corrected by DSN-143 | 2026-12-22 |
 | [DSN-141](decisions/design.md) | A phone has its own shell, the Pocket Edition: one bar of glass, one flow of pages at the screen's width | In force | 2026-12-22 |
-| [DSN-143](decisions/design.md) | The selection's puck opens into a drop of clear glass, pressed, slid or sent; the piece keeps still | In force; the look is for the owner to confirm; how it lands by DSN-151 | 2026-12-22 |
+| [DSN-143](decisions/design.md) | The selection's puck opens into a drop of clear glass, pressed, slid or sent; the piece keeps still | In force; the look is for the owner to confirm; how it lands by DSN-151, a tap by DSN-154 | 2026-12-22 |
 | [DSN-144](decisions/design.md) | Find is never empty as it opens or closes; a word typed without its marks is found when it stands nowhere as typed | In force | 2026-12-22 |
 | [DSN-145](decisions/design.md) | Save is one body for Save, Saving and Saved, which it says only of a slow save | In force | 2026-12-22 |
 | [DSN-146](decisions/design.md) | A file taken off home and pages deleted offer their undo for 5 s; what was removed goes for good only when that ends | In force | 2026-12-22 |
@@ -273,6 +273,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-151](decisions/design.md) | A deleted page is turned out like a leaf before the gap closes, back in on undo; the glass drop lands sharp | In force; the look is for the owner to confirm | 2026-12-22 |
 | [DSN-152](decisions/design.md) | A rewritten paragraph keeps its first line's and later lines' edges and the wide space after a list marker | In force | 2026-12-22 |
 | [DSN-153](decisions/design.md) | Reading to pages and back, the pages above and below follow one rule and pass the screen's edges together | In force; the look is for the owner to confirm | 2026-12-23 |
+| [DSN-154](decisions/design.md) | A tap glides the flat fill to its choice in 0.2 s; the glass drop opens only when held for 200 ms or slid | In force; the feel is for the owner to confirm; amends DSN-143 | 2026-12-22 |
 
 ## Motion
 
