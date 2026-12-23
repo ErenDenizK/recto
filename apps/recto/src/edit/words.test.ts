@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { getLocale, m } from '../i18n';
-import { imageRefusalWords, noteOfRefusal, noteOfVerdict, noteWords } from './words';
+import { imageRefusalWords, type Note, noteOfRefusal, noteOfVerdict, noteWords } from './words';
 
 describe('noteOfVerdict', () => {
   test('says nothing when the document font writes the text', () => {
@@ -64,24 +64,12 @@ describe('noteWords', () => {
     );
   });
 
-  test('an overflow offers tighten only when it fits, and always overlap', () => {
-    expect(noteWords({ kind: 'overflow', tighten: true }).choices.map((c) => c.id)).toEqual([
-      'tighten',
-      'overlap',
-    ]);
-    expect(noteWords({ kind: 'overflow', tighten: false }).choices.map((c) => c.id)).toEqual([
-      'overlap',
-    ]);
-  });
-
-  test('a line too wide offers shrink only when the floor allows it', () => {
-    expect(noteWords({ kind: 'too-wide', shrink: true }).choices.map((c) => c.id)).toEqual([
-      'shrink',
-      'overlap',
-    ]);
-    expect(noteWords({ kind: 'too-wide', shrink: false }).choices.map((c) => c.id)).toEqual([
-      'overlap',
-    ]);
+  test('an overflow offers tighten only when it fits, a line too wide shrink', () => {
+    const offered = (note: Note) => noteWords(note).choices.map((c) => c.id);
+    expect(offered({ kind: 'overflow', tighten: true })).toEqual(['tighten']);
+    expect(offered({ kind: 'overflow', tighten: false })).toEqual([]);
+    expect(offered({ kind: 'too-wide', shrink: true })).toEqual(['shrink']);
+    expect(offered({ kind: 'too-wide', shrink: false })).toEqual([]);
   });
 });
 

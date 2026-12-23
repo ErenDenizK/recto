@@ -27,7 +27,9 @@
  *   (`saveDocument`): over the file where the browser holds its handle, asking "Replace?" the
  *   first time this session (its quiet answer saves a copy instead); through the save picker
  *   where there is one, keeping the file it chose for the next Save; else a download. Save a
- *   copy is in the more menu. A failure is one line.
+ *   copy is in the more menu. A failure is one line. Words still being typed are in no file: Save
+ *   is on while there are some, and takes them first; what the written file would lose, its
+ *   password or the validity of its signature, is said before, once per document (DSN-157).
  * - **Print** (DSN-113, PF-32), the more menu's row and Mod+P, prints the document as it now
  *   stands through the browser's print dialog (`print/`); a failure is one line.
  * - **The session** (`app/session.ts`) keeps every change on this device as it is made and
@@ -63,6 +65,7 @@ import { beginClosing } from '@pdf-editor/app-core/session';
 import {
   isInFile,
   saveCopy,
+  saveLosses,
   saveDocument,
   savedStore,
   watchSavedMarks,
@@ -93,9 +96,11 @@ import {
   IconFile,
   Stage,
   sys as makeSys,
+  useDock,
   usePageSource,
   useStage,
 } from '../design';
+import { editStore, typedNow } from '../edit/store';
 import { m } from '../i18n';
 import { IconForget } from '../menu/icons';
 import { useAppearance } from '../menu/preferences';
@@ -164,10 +169,17 @@ const noWake = () => undefined;
 const flightLayer = () => document.querySelector<HTMLElement>('[data-flight]');
 
 /**
- * A question in a card: replace the file Save writes over, close a document whose changes are in
- * no file, throw away work that waits (DSN-150), or forget everything.
+ * A question in a card: write a file that loses its password or its signature (DSN-157), replace
+ * the file Save writes over, close a document whose changes are in no file, throw away work that
+ * waits (DSN-150), or forget everything.
  */
 type Question =
+  | {
+      readonly kind: 'losses';
+      readonly name: string;
+      readonly text: string;
+      readonly answer: (yes: boolean) => void;
+    }
   | { readonly kind: 'replace'; readonly name: string; readonly answer: (yes: boolean) => void }
   | { readonly kind: 'close'; readonly name: string; readonly answer: (yes: boolean) => void }
   | {
@@ -224,6 +236,8 @@ export function Shell() {
   // What is being taken off the opening screen is out of sight while the way back is offered.
   const removed = useStore(removedStore, (state) => state);
   const offer = useSyncExternalStore(offers.subscribe, offers.get);
+  const typed = useStore(editStore, typedNow);
+  const dock = useDock();
   // Changed work kept here that is not open: said at each start, and on its sheet until the person
   // brings it back or throws it away (DSN-150).
   const [waiting, setWaiting] = useState<readonly WaitingFile[]>([]);
@@ -472,6 +486,8 @@ export function Shell() {
     if (question !== undefined || request !== undefined) return false;
     const { id } = doc;
     if (!(await settled()) || (close && !(await mayClose(id)))) return false;
+    // What was offered over the document is of no use beside its sheet.
+    offers.end();
     const file = files.find(({ open }) => open === id);
     const current = viewStore.getState().currentPage;
     void takeCover(id);
@@ -522,10 +538,14 @@ export function Shell() {
       end: removal.finish,
     });
   };
-  // One message at a time.
+  // One message at a time. Over a document a question of Save's only covers what the words it took
+  // have just said: that waits for the answer.
+  const reads = doc !== undefined;
   useEffect(() => {
-    if (notice !== undefined || covered) offers.end();
-  }, [notice, covered]);
+    if (notice !== undefined || (covered && !reads)) offers.end();
+    else if (covered) offers.hold('covered');
+    else offers.free('covered');
+  }, [notice, covered, reads]);
   // Tries the same open again, without the person choosing it again: the file the engine failed
   // on, or the sample.
   const retry = (failure: Notice) => {
@@ -534,18 +554,47 @@ export function Shell() {
       void openFiles([failure.file]).then(report);
     } else void openTheSample().then(report);
   };
+  // Before a file is written: the words being typed are taken, which waits only while there are
+  // some, and what the file will not have is said, until it has been agreed to (DSN-157).
+  const [agreed, setAgreed] = useState<readonly string[]>([]);
+  const mayWrite = async (id: DocumentId): Promise<boolean> => {
+    if (typed && !(await settled())) return false;
+    const { password, signature } = saveLosses(id);
+    const key = `${id} ${password} ${signature}`;
+    if ((!password && !signature) || agreed.includes(key)) return true;
+    return new Promise((resolve) =>
+      setQuestion({
+        kind: 'losses',
+        name: workspaceStore.getState().workspace.documents[id]?.title ?? '',
+        text: [
+          ...(password ? [m.pocket_share_password()] : []),
+          ...(signature ? [m.save_loses_signature()] : []),
+        ].join(' '),
+        answer: (yes) => {
+          if (yes) setAgreed((was) => [...was, key]);
+          setQuestion(undefined);
+          resolve(yes);
+        },
+      }),
+    );
+  };
   // Both straight from the press: the question, the write prompt and the picker need it.
-  const copy = () => {
+  const copy = async () => {
     if (doc === undefined) return;
     setNotice(undefined);
-    void saveCopy(doc.id, { pickerDescription: m.reader_file_type() }).then((outcome) => {
-      if (outcome.kind === 'failed') setNotice({ kind: 'save', name: outcome.name });
-    });
+    if (!(await mayWrite(doc.id))) return;
+    const outcome = await saveCopy(doc.id, { pickerDescription: m.reader_file_type() });
+    if (outcome.kind === 'failed') setNotice({ kind: 'save', name: outcome.name });
   };
-  const save = () => {
-    if (doc === undefined || saving !== undefined || isInFile(ws, doc.id)) return;
+  const inFile = doc !== undefined && !typed && isInFile(ws, doc.id, marks);
+  const save = async () => {
+    if (doc === undefined || saving !== undefined || inFile) return;
     setNotice(undefined);
     setSaving('saving');
+    if (!(await mayWrite(doc.id))) {
+      setSaving(undefined);
+      return;
+    }
     let clock: ReturnType<typeof setTimeout> | undefined;
     const questions = {
       confirmReplace: (name: string) =>
@@ -561,16 +610,15 @@ export function Shell() {
         ),
       pickerDescription: m.reader_file_type(),
     };
-    void saveDocument(doc.id, questions, {
+    const outcome = await saveDocument(doc.id, questions, {
       // The first word of it comes once every question is answered: what was asked is no wait.
       onProgress: () => {
         clock ??= setTimeout(() => setSaving('writing'), SAYS_SAVING_MS);
       },
-    }).then((outcome) => {
-      clearTimeout(clock);
-      setSaving(undefined);
-      if (outcome.kind === 'failed') setNotice({ kind: 'save', name: outcome.name });
     });
+    clearTimeout(clock);
+    setSaving(undefined);
+    if (outcome.kind === 'failed') setNotice({ kind: 'save', name: outcome.name });
   };
   // Forgetting reloads the page: what is left is the first launch.
   const forget = () => {
@@ -598,7 +646,7 @@ export function Shell() {
   const menuRows = moreRows({
     appearance,
     shown: theme,
-    onSaveCopy: doc === undefined ? undefined : copy,
+    onSaveCopy: doc === undefined ? undefined : () => void copy(),
     onPrint: doc === undefined ? undefined : print,
     onForget: () => setQuestion({ kind: 'forget' }),
     onClose: doc === undefined ? undefined : () => void leave(true),
@@ -666,6 +714,10 @@ export function Shell() {
     void list.then(openChosen);
   };
   const offered = offer !== undefined && shown === 'opening';
+  // What the words just left run into (DSN-157); the pages mode shows its offers itself. Above the
+  // edit mode's band, which may hold the next tool's pill, and above a rail along the bottom.
+  const overDocument = offer !== undefined && shown === 'frame' && mode !== 'pages';
+  const inBand = dock === 'bottom' ? 2 : 1;
   const live = useRef({ pick, save, print, notice, drop: dropped, offered });
   useEffect(() => {
     live.current = { pick, save, print, notice, drop: dropped, offered };
@@ -702,7 +754,7 @@ export function Shell() {
       } else if (mod(event, 's') && !event.shiftKey) {
         // Never the browser's "Save page as": with nothing to save it does nothing.
         event.preventDefault();
-        live.current.save();
+        void live.current.save();
       } else if (mod(event, 'p') && !event.shiftKey) {
         // Never the browser's print of the app: with no document it does nothing.
         event.preventDefault();
@@ -764,7 +816,16 @@ export function Shell() {
       />
     );
   const asking =
-    question?.kind === 'replace' ? (
+    question?.kind === 'losses' ? (
+      <QuestionCard
+        name="losses"
+        icon={<IconFile />}
+        title={m.save_loses_title({ name: question.name })}
+        text={question.text}
+        answers={[{ label: m.save_cancel(), run: () => question.answer(false) }]}
+        primary={{ label: m.save(), run: () => question.answer(true) }}
+      />
+    ) : question?.kind === 'replace' ? (
       <QuestionCard
         name="replace"
         icon={<IconFile />}
@@ -776,7 +837,7 @@ export function Shell() {
             label: m.save_copy(),
             run: () => {
               question.answer(false);
-              copy();
+              void copy();
             },
           },
         ]}
@@ -852,8 +913,8 @@ export function Shell() {
         pageCount={doc.pages.length}
         mode={mode}
         onMode={changeMode}
-        save={saving ?? (isInFile(ws, doc.id, marks) ? 'saved' : 'changed')}
-        onSave={save}
+        save={saving ?? (inFile ? 'saved' : 'changed')}
+        onSave={() => void save()}
         onHome={() => void leave(false)}
         menuRows={menuRows}
       />
@@ -909,6 +970,8 @@ export function Shell() {
           line ??
           (offered ? (
             <OfferLine offer={offer} raised={s.W < OFFER_ROOM} />
+          ) : overDocument ? (
+            <OfferLine offer={offer} raised={mode === 'mark' ? inBand : s.W < OFFER_ROOM} />
           ) : waitingShown ? (
             <WaitingLine
               key={shown}

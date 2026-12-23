@@ -7,13 +7,14 @@
  * - **Opening** a point asks the core what is there (`openAt`): a detected paragraph opens the
  *   paragraph editor (relaid on every key, main thread), a line outside paragraphs the line
  *   editor, text that cannot be edited is refused with its reason.
- * - **Leaving** (Escape, a press outside, the mode or another block) commits: unchanged closes;
- *   text a font cannot write, text that would leave the page, or a change that could not be
- *   written keeps the editor open and says so; text that runs into what is below (a paragraph)
- *   or past its line (a line) asks first, and the answer commits. Whatever refuses a commit, the
- *   text stays in the editor as typed; only undo drops it (`step`).
- * - **While typing** the piece already says what leaving would refuse: the overlay has the
- *   engine check the text in each pause (`noteCheck`, `noteParagraphCheck`).
+ * - **Leaving** (Escape, a press outside, the mode, another block, Save) takes the words as they
+ *   are, one step (DSN-157): unchanged closes; text that runs into what is below (a paragraph) or
+ *   past its line (a line) is written there, and a line says so with Undo (`offerBack`). Only what
+ *   cannot be written (no font has it, it would leave the page, the engine refused) keeps the
+ *   editor open as typed: the line says why and offers Discard, and nothing else drops it.
+ * - **While typing** the piece already says what leaving would refuse, and offers to tighten or
+ *   shrink what does not fit where that is enough: the overlay has the engine check the text in
+ *   each pause (`noteCheck`, `noteParagraphCheck`).
  * - **Settling.** A committed editor stays on the page, read-only, until the page has painted
  *   the change (`settled`), so the old text never flashes back in between.
  * - **The page goes** with an editor open: the session keeps what leaving it would write, so the
@@ -49,13 +50,14 @@ import type {
   TextEditability,
 } from '@pdf-editor/engine';
 
+import { offers } from '../app/offer';
 import { m } from '../i18n';
 import { leaveTextBox } from '../textbox/state';
 import { editStore, type EditState, type EditTool, type Place, set, state } from './store';
 import { lookOfAfter, lookOfRuns } from './style';
 import { type Target, targetsOf } from './targets';
 import { canRedoEdit, canUndoEdit } from './tools';
-import { type Choice, type Note, noteOfRefusal, noteOfVerdict } from './words';
+import { type Choice, type Note, noteOfRefusal, noteOfVerdict, noteWords } from './words';
 
 export { editStore } from './store';
 export type { EditState, EditTool, Editor, Place } from './store';
@@ -90,9 +92,23 @@ export function noteNow(s: EditState = state): Note | null {
   if (editor === null) return s.refused === null ? null : noteOfRefusal(s.refused.reason);
   if (editor.settling) return null;
   if (editor.ask !== null) return editor.ask;
-  if (editor.kind === 'paragraph') return noteOfVerdict(paragraphVerdict(editor.session));
-  const check = editor.check;
-  return check?.text === editor.session.text ? noteOfVerdict(verdictOf(check.result)) : null;
+  // What can be done about text that does not fit comes before the face it is set in.
+  if (editor.kind === 'paragraph') {
+    const verdict = paragraphVerdict(editor.session);
+    const { decision } = editor.session.laid;
+    return verdict.kind !== 'refused' &&
+      decision.kind === 'overflow' &&
+      !decision.offPage &&
+      decision.fit !== undefined
+      ? { kind: 'overflow', tighten: true }
+      : noteOfVerdict(verdict);
+  }
+  const { check, session } = editor;
+  if (check?.text !== session.text) return null;
+  const plan = runCommitPlan(session, check.result);
+  return plan.kind === 'choose-fit' && plan.fit.canShrink
+    ? { kind: 'too-wide', shrink: true }
+    : noteOfVerdict(verdictOf(check.result));
 }
 
 /** Work on the editor runs one piece at a time: an open never races a commit. */
@@ -129,6 +145,26 @@ editStore.subscribe(() => {
 const label = () => m.edit_history_text();
 const styleLabel = () => m.edit_history_style();
 
+/**
+ * Says that the text just written lies over something, for a moment, with the way back: this very
+ * step's undo, in the offer's line (DSN-146), since the text tool's own pill goes with the tool.
+ */
+function offerBack(over: Note): void {
+  const made = workspaceStore.getState().history.present;
+  // Anything done, undone or typed since (`changed`): Undo would take back something else.
+  const stop = workspaceStore.subscribe(({ history }) => {
+    if (history.present !== made) offers.end();
+  });
+  offers.make({
+    text: noteWords(over).message,
+    undo: () => {
+      stop();
+      void step('undo');
+    },
+    end: stop,
+  });
+}
+
 /** Commits the open editor (see the module comment); resolves to whether it is closed. */
 async function commitNow(choice?: Choice): Promise<boolean> {
   const editor = state.editor;
@@ -138,67 +174,77 @@ async function commitNow(choice?: Choice): Promise<boolean> {
   }
   // The editor as it is now (a cancel while the commit ran leaves nothing to keep).
   const keep = (ask: Note | null) => {
-    if (state.editor !== null) set({ editor: { ...state.editor, ask, busy: false } });
+    if (state.editor !== null) set({ editor: { ...state.editor, ask, busy: false, stuck: true } });
     return false;
   };
-  const settle = () => {
+  const settle = (over: Note | null) => {
     if (state.editor !== null) {
       set({ editor: { ...state.editor, ask: null, busy: false, settling: true } });
     }
+    if (over !== null) offerBack(over);
     return true;
   };
   if (editor.kind === 'paragraph') {
     const { session } = editor;
+    const { decision } = session.laid;
     if (paragraphVerdict(session).kind === 'refused') return keep(null);
-    const plan = paragraphCommitPlan(
-      session,
-      choice === 'tighten' ? 'tighten' : choice === 'overlap' ? 'overlap' : undefined,
-    );
+    const tighten =
+      choice === 'tighten' && decision.kind === 'overflow' && decision.fit !== undefined;
+    const plan = paragraphCommitPlan(session, tighten ? 'tighten' : 'overlap');
     if (plan.kind === 'unchanged') {
       set({ editor: null });
       return true;
     }
-    if (plan.kind === 'off-page') return keep({ kind: 'off-page' });
-    if (plan.kind === 'choose-overflow') {
-      return keep({ kind: 'overflow', tighten: plan.tighten !== undefined });
-    }
+    if (plan.kind !== 'commit') return keep({ kind: 'off-page' });
     set({ editor: { ...editor, busy: true } });
     const committing = commitParagraphEdit(plan.edit, label);
     handOver();
     const applied = await committing;
-    return applied.ok ? settle() : keep({ kind: 'failed' });
+    if (!applied.ok) return keep({ kind: 'failed' });
+    return settle(
+      decision.kind === 'overflow' && !tighten ? { kind: 'overflow', tighten: false } : null,
+    );
   }
-  let session = editor.session;
-  if (choice === 'shrink') session = chooseFit(session, 'shrink');
-  else if (choice === 'overlap') session = chooseFit(session, 'overflow');
-  set({ editor: { ...editor, session, busy: true } });
+  let { session } = editor;
+  set({ editor: { ...editor, busy: true } });
   let result: TextEditability;
   try {
     result = await checkRun(textPages(), session);
   } catch {
     return keep({ kind: 'failed' });
   }
-  const plan = runCommitPlan(session, result);
+  if (choice === 'shrink') session = chooseFit(session, 'shrink');
+  let plan = runCommitPlan(session, result);
+  if (plan.kind === 'choose-fit') plan = runCommitPlan(chooseFit(session, 'overflow'), result);
   if (plan.kind === 'unchanged') {
     set({ editor: null });
     return true;
   }
-  if (plan.kind === 'refused') {
-    set({
-      editor: { ...editor, session, check: { text: session.text, result }, ask: null, busy: false },
-    });
-    return false;
+  if (plan.kind !== 'commit') {
+    return keep(plan.kind === 'refused' ? noteOfVerdict(plan.verdict) : null);
   }
-  if (plan.kind === 'choose-fit') return keep({ kind: 'too-wide', shrink: plan.fit.canShrink });
   const committing = commitRunEdit(session.run, plan.range, plan.fit, label);
   handOver();
   const applied = await committing;
-  return applied.ok ? settle() : keep({ kind: 'failed' });
+  if (!applied.ok) return keep({ kind: 'failed' });
+  return settle(plan.fit === 'overflow' ? { kind: 'too-wide', shrink: false } : null);
 }
 
-/** Leaves the open editor (Escape, a press outside); `choice` answers what it asked. */
+/** Leaves the open editor (Escape, a press outside); `choice` makes the text fit first. */
 export function commit(choice?: Choice): Promise<boolean> {
   return serial(() => commitNow(choice));
+}
+
+/**
+ * Leaves the editor of `text`, whose field lost the focus. By its turn the press that took the
+ * focus may have left it and opened another one, which stays.
+ */
+export function commitOf(text: ParagraphBlock | LocatedRun): Promise<boolean> {
+  return serial(async () => {
+    const { editor } = state;
+    const open = editor?.kind === 'paragraph' ? editor.session.block : editor?.session.run;
+    return open !== text || commitNow();
+  });
 }
 
 /**
@@ -211,8 +257,8 @@ export async function finishEditing(): Promise<boolean> {
 }
 
 /**
- * Turns another tool on, once the open editor is left (it stays, with its question, when it
- * cannot be). The text tool's refusals go with it.
+ * Turns another tool on, once the open editor is left (it stays, saying why, when it cannot be).
+ * The text tool's refusals go with it.
  */
 export async function chooseTool(tool: EditTool): Promise<void> {
   if (state.tool === tool || !(await finishEditing())) return;
@@ -221,13 +267,10 @@ export async function chooseTool(tool: EditTool): Promise<void> {
 
 /**
  * Undo or redo one content edit, after the open editor is left. A draft that cannot be written
- * (refused, or waiting on a choice) is what undo would take back, so undo drops it.
+ * stays, with its line: no step could bring it back, so undo does not drop it either (DSN-157).
  */
 export async function step(direction: 'undo' | 'redo'): Promise<void> {
-  if (!(await finishEditing())) {
-    if (direction === 'undo') cancelEditing();
-    return;
-  }
+  if (!(await finishEditing())) return;
   const store = workspaceStore.getState();
   if (direction === 'undo' ? canUndoEdit(store.history) : canRedoEdit(store.history)) {
     if (direction === 'undo') store.undo();
@@ -235,7 +278,7 @@ export async function step(direction: 'undo' | 'redo'): Promise<void> {
   }
 }
 
-/** Closes the open editor without writing (its draft is dropped). */
+/** Closes the open editor without writing: Discard, the only press that drops a draft. */
 export function cancelEditing(): void {
   if (state.editor !== null) set({ editor: null });
 }
@@ -255,20 +298,26 @@ export function leaveRefused(run: LocatedRun): void {
   if (state.refused?.run === run) set({ refused: null });
 }
 
+/** Other text than what was said about the text before: nothing is said, and no way back stands. */
+function changed(): { readonly ask: null; readonly stuck: false } {
+  offers.end();
+  return { ask: null, stuck: false };
+}
+
 /** A new paragraph session for the open paragraph editor (a key, a press, a selection). */
 export function changeParagraph(session: ParagraphSession): void {
   const editor = state.editor;
   if (editor?.kind !== 'paragraph' || editor.settling || editor.busy) return;
-  const changed = session.state.text !== editor.session.state.text;
-  set({ editor: { ...editor, session, ask: changed ? null : editor.ask } });
+  const same = session.state.text === editor.session.state.text;
+  set({ editor: { ...editor, session, ...(same ? {} : changed()) } });
 }
 
 /** A new line session for the open line editor. */
 export function changeLine(session: RunSession): void {
   const editor = state.editor;
   if (editor?.kind !== 'line' || editor.settling || editor.busy) return;
-  const changed = session.text !== editor.session.text;
-  set({ editor: { ...editor, session, ask: changed ? null : editor.ask } });
+  const same = session.text === editor.session.text;
+  set({ editor: { ...editor, session, ...(same ? {} : changed()) } });
 }
 
 /** The engine's check of the open line as typed (`text`); kept while the line still says it. */
@@ -289,7 +338,7 @@ export function noteParagraphCheck(session: ParagraphSession, found: 'off-page' 
   set({ editor: { ...editor, ask: { kind: found === 'off-page' ? 'off-page' : 'failed' } } });
 }
 
-const fresh = { ask: null, settling: false, busy: false } as const;
+const fresh = { ask: null, settling: false, busy: false, stuck: false } as const;
 
 /**
  * What is typed while an editor opens (DSN-124): a press shows the block's outline at once, but
@@ -375,7 +424,7 @@ export function styleParagraph(change: ParagraphRestyle): Promise<void> {
 
 /**
  * Opens the editor at a user-space point of a page, the caret there; whatever was open is
- * left first (and stays, with its question, when it cannot be). A point inside the paragraph
+ * left first (and stays, saying why, when it cannot be). A point inside the paragraph
  * `paragraph` (its index) but on no run, between its lines, opens that paragraph.
  *
  * The page is read once the edit runner is idle: a press during an undo or redo's replay would

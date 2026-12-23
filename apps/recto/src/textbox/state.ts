@@ -31,6 +31,7 @@ import {
 import { beginTyping, type Typed } from '@pdf-editor/app-core/session';
 import type { Annotation, FreeTextAnnotation, NewAnnotation } from '@pdf-editor/engine';
 
+import { set as setEdit, state as edit } from '../edit/store';
 import {
   keepMark,
   type MarkPlace,
@@ -75,6 +76,10 @@ function set(next: Partial<TextBoxState>): void {
   state = { ...state, ...next };
   if (state.draft === null) handOver();
   else if (!state.draft.settling) typing ??= beginTyping(typed);
+  // Until the box has gone: its words reach the document some time after it is left.
+  const { draft } = state;
+  const boxTyped = draft !== null && draft.text.trimEnd() !== (draft.box?.text ?? '');
+  if (boxTyped !== edit.boxTyped) setEdit({ boxTyped });
   for (const listener of listeners) listener();
 }
 
