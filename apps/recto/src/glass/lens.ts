@@ -1,13 +1,14 @@
 /**
- * The drop (DSN-143): a selection's puck while it is pressed, held or on its way, drawn over the
- * controls as clear glass that bends and magnifies what lies under it, and flat again as it lands.
+ * The drop (DSN-143): a selection's puck while it is held or slid, drawn over the controls as clear
+ * glass that bends and magnifies what lies under it, and flat again as it lands. Sent by a tap it is
+ * the flat fill all the way (DSN-154).
  *
  * What is under it is what is there: each frame the ground, the pages, the pieces' glass as just
  * drawn and the row of controls (`LensRow`) are painted into one small picture round the drop, and
  * a shader bends that. It is drawn on a context of its own, because the stage's glass lies under
  * the controls and this over them, and shown on a 2D canvas laid at whole device px in the piece.
  * All of it happens in the stage's own frame, so it is never a frame behind the glass; with no drop
- * nothing is drawn and nothing is kept on screen. Without WebGL, and at rest or under reduced
+ * nothing is drawn and nothing is kept on screen. Without WebGL, sent by a tap or under reduced
  * motion (`clear` 0), the drop is the flat fill with the row in its ink, painted in 2D.
  *
  * The optics are Liquid Glass UI's lens (glass-lens.tsx, and `main` in engine.ts, MIT; NOTICE.md):
@@ -253,6 +254,19 @@ export class Lens {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       this.textures.push(tex);
     }
+  }
+
+  /**
+   * Draws one pixel that is never shown. A browser finishes a shader only when it is first drawn
+   * with (0.1 s where WebGL runs in software): in a quiet moment, that is not the first hold's.
+   */
+  warm(): void {
+    const { gl, program } = this;
+    if (!gl || !program) return;
+    gl.useProgram(program);
+    gl.viewport(0, 0, 1, 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.flush();
   }
 
   destroy(): void {

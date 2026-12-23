@@ -246,6 +246,15 @@ export interface WorkspaceState {
     },
   ) => Promise<OpenFilesReport>;
   /**
+   * Registers kept files as the sources they were without opening them (DSN-150): each opens when
+   * its document is first shown or its bytes are wanted. Protected under `lease` as `loadSources`
+   * protects what it opens.
+   */
+  keepSources: (
+    files: readonly (readonly [id: SourceId, file: File])[],
+    lease: ProtectionLease,
+  ) => void;
+  /**
    * Opens files in the engine and registers their file facts, without touching the model or
    * history. Each opened source is protected under `lease` as soon as it is registered; add it
    * with `addLoadedSource` inside an operation (usually the `applyComposed` that owns the
@@ -597,7 +606,8 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
             if (id in now.sources && !restingSources(now).has(id)) syncParking();
           });
         }
-      } else if (engine.isParked(id) && !reopening.has(id)) {
+        // One kept asleep opens when it is shown, not because it is there (DSN-150).
+      } else if (engine.isParked(id) && !engine.isAsleep(id) && !reopening.has(id)) {
         reopening.add(id);
         void engine
           .ensureOpen(id)
@@ -741,6 +751,16 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
     },
 
     loadSources,
+
+    keepSources: (files, lease) => {
+      const holder = asLease(lease);
+      for (const [id, file] of files) {
+        holder.hold(id);
+        getEngineService().keepAsleep(id, file);
+        const { name, size, lastModified } = file;
+        set((s) => ({ files: { ...s.files, [id]: { name, size, lastModified } } }));
+      }
+    },
 
     shareSource: (source, copy, lease) => {
       const info = get().files[source];

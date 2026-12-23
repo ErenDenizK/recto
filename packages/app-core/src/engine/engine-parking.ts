@@ -88,25 +88,45 @@ async function reopenParked(
 ): Promise<EngineResult<void>> {
   const blob = service.retained.get(sourceId);
   if (blob === undefined) return fail('internal', `Source ${sourceId} is not open`);
-  try {
-    const bytes = await blob.arrayBuffer();
-    const password = service.passwords.get(sourceId);
-    const document = await (await service.engine()).open(
-      sourceId,
-      bytes,
-      password === undefined ? {} : { password },
-    );
-    service.cropBoxes.set(sourceId, readCropBoxes(document));
-    service.shapes.set(sourceId, readShapes(document));
-    // Closed meanwhile (history let go of it): do not keep it open.
-    if (!service.retained.has(sourceId)) {
-      await (await service.engine()).close(sourceId);
+  const name = service.asleep.get(sourceId);
+  let password = service.passwords.get(sourceId);
+  for (let tries = 0; ; tries++) {
+    try {
+      // Read per attempt: the adapter transfers the buffer to its worker.
+      const bytes = await blob.arrayBuffer();
+      const document = await (await service.engine()).open(
+        sourceId,
+        bytes,
+        password === undefined ? {} : { password },
+      );
+      service.cropBoxes.set(sourceId, readCropBoxes(document));
+      service.shapes.set(sourceId, readShapes(document));
+      // Closed meanwhile (history let go of it): do not keep it open.
+      if (!service.retained.has(sourceId)) {
+        await (await service.engine()).close(sourceId);
+        return ok(undefined);
+      }
+      if (password !== undefined) service.passwords.set(sourceId, password);
+      service.parked.delete(sourceId);
+      service.openSources.add(sourceId);
+      if (service.asleep.delete(sourceId)) {
+        for (const listener of service.wakeListeners) listener(sourceId);
+      }
       return ok(undefined);
+    } catch (error) {
+      const failure = toFailure(error);
+      const locked = failure.code === 'password-required' || failure.code === 'password-incorrect';
+      // Only a source never open here has a password to ask for: the others' is known.
+      if (!locked || name === undefined || service.passwordPrompt === undefined) {
+        return { ok: false, error: failure };
+      }
+      const answer = await service
+        .passwordPrompt({ fileName: name, incorrect: tries > 0 })
+        .catch(() => null);
+      if (answer === null) {
+        return fail('password-cancelled', `${name} needs a password; skipped`);
+      }
+      password = answer;
     }
-    service.parked.delete(sourceId);
-    service.openSources.add(sourceId);
-    return ok(undefined);
-  } catch (error) {
-    return { ok: false, error: toFailure(error) };
   }
 }

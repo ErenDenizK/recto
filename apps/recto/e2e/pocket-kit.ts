@@ -156,6 +156,36 @@ export async function forgetSession(page: Page): Promise<void> {
   );
 }
 
+/** The bytes of every kept file are gone, and nothing else: the sessions still name them. */
+export async function loseBytes(page: Page): Promise<void> {
+  await page.goto('./sample/cover-en.webp');
+  await page.evaluate(async () => {
+    const open = indexedDB.open('recto2:session:v1');
+    await new Promise((resolve) => {
+      open.onsuccess = open.onerror = resolve;
+    });
+    const tx = open.result.transaction('recto2:sources', 'readwrite');
+    tx.objectStore('recto2:sources').clear();
+    await new Promise((resolve) => {
+      tx.oncomplete = tx.onabort = resolve;
+    });
+    open.result.close();
+  });
+}
+
+/** Nothing is written to this device any more, for a reason that is not its room; or it is again. */
+export async function writes(page: Page, allowed: boolean): Promise<void> {
+  await page.evaluate((allowed) => {
+    const store = IDBObjectStore.prototype as { put: unknown; kept?: unknown };
+    store.kept ??= store.put;
+    store.put = allowed
+      ? store.kept
+      : () => {
+          throw new Error('not written');
+        };
+  }, allowed);
+}
+
 /** What is wrong with what the screen shows now, by the rules every state keeps. */
 export function broken(page: Page): Promise<string[]> {
   return page.evaluate(() => {

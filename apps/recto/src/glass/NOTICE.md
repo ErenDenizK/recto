@@ -22,8 +22,8 @@ Taken from it:
 - `lens.ts`: the clear drop's optics and their numbers (the bevel's height, the magnified middle,
   the bend's falloff and its split of colours, the inner shading, the rim's light, the shadow),
   from the shader's `main` and `glass-lens.tsx`.
-- `design/pieces/slide.ts`: how near its place a travelling drop closes, and how long a press is
-  held before the drop opens under it, from `glass-lens.tsx`.
+- `design/pieces/slide.ts`: how near its place a travelling drop closes, from
+  `glass-lens.tsx`.
 
 The reference itself credits, for the parts used here:
 

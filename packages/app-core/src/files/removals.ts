@@ -9,8 +9,10 @@
  * A tab closed meanwhile ends the offer too, but cannot be trusted to clear anything on its way
  * out. So what is being removed is noted on the device first (ids only, under `REMOVALS_KEY`), and
  * the next launch finishes it (`finishRemovals`) before it shows anything. A note names its tab,
- * and one of a tab that is still open is that tab's to finish. Forget everything clears the notes
- * (`clearRecents`), with what they name.
+ * and one of a tab that is still open is that tab's to finish. A document the person brings back
+ * (DSN-150) is no longer being removed: its notes go (`dropRemovalsOf`), or a later launch would
+ * close it with what was done since. Forget everything clears the notes (`clearRecents`), with what
+ * they name.
  */
 import type { DocumentId } from '@pdf-editor/document-model';
 import { createStore } from 'zustand/vanilla';
@@ -96,6 +98,15 @@ export function beginRemoval(what: Removed): Removal {
       end();
     },
   };
+}
+
+/** Drops the notes that name one of `documents`: the person brought them back. */
+export function dropRemovalsOf(documents: readonly DocumentId[]): void {
+  const left = notes();
+  const next = left.filter(
+    ({ document }) => document === undefined || !documents.includes(document),
+  );
+  if (next.length < left.length) keep(next);
 }
 
 /** Finishes what tabs that are gone were removing: at launch, once kept work is back. */
