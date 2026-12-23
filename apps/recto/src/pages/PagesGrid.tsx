@@ -19,7 +19,8 @@
  * - **Dragging.** A press that travels (a held finger that moves) picks up the page, or the
  *   selection that holds it; the 2 px bar shows where it will land, the pages beside the bar
  *   step aside, the grid scrolls under a pointer held near the pieces, and the drop is one move
- *   (`movePagesTo`). Lifting selects nothing.
+ *   (`movePagesTo`). Lifting selects nothing. A second finger lets go of it: the page comes down
+ *   where it was, as a pen's line goes (`mark/input.ts`).
  * - **Inserting.** PDF files dropped on the grid land at the gap under the pointer; the insert
  *   control shows its place with the same bar (`pagesUi.insertAt`).
  * - **Motion.** Cells sit at a `transform` that eases over `--dur` when they move (a move, a
@@ -37,6 +38,7 @@
  */
 import { RENDER_PRIORITY } from '@pdf-editor/app-core/engine';
 import { dragHasFiles, filesFromDataTransfer } from '@pdf-editor/app-core/files';
+import { pressDuringStroke } from '@pdf-editor/app-core/ink';
 import {
   cellsInRect,
   clickSelection,
@@ -131,6 +133,7 @@ export function PagesGrid({ insetY, onRead }: GridProps) {
 /** A gesture in progress: from the press to the lift of the pointer. */
 interface Press {
   readonly pointerId: number;
+  readonly pointerType: string;
   readonly touch: boolean;
   readonly startX: number;
   readonly startY: number;
@@ -719,13 +722,19 @@ function DocumentGrid({
   };
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (press.current !== null) return;
+    if (press.current !== null) {
+      if (pressDuringStroke(press.current.pointerType, event.pointerType) === 'drop') {
+        cancelGesture();
+      }
+      return;
+    }
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     const cell = (event.target as HTMLElement).closest<HTMLElement>('[data-page-id]');
     const page = (cell?.dataset.pageId as PageId | undefined) ?? null;
     const touch = event.pointerType !== 'mouse';
     const p: Press = {
       pointerId: event.pointerId,
+      pointerType: event.pointerType,
       touch,
       startX: event.clientX,
       startY: event.clientY,
@@ -783,9 +792,12 @@ function DocumentGrid({
       }
     };
     const up = (e: PointerEvent) => {
-      if (e.pointerId !== p.pointerId || press.current !== p) return;
-      if (p.phase === 'drag') drop();
-      else if (p.phase === 'press') click(p);
+      if (e.pointerId !== p.pointerId) return;
+      // Let go of before it lifted (Escape, a second finger): it does nothing.
+      if (press.current === p) {
+        if (p.phase === 'drag') drop();
+        else if (p.phase === 'press') click(p);
+      }
       end();
     };
     const cancel = (e: PointerEvent) => {

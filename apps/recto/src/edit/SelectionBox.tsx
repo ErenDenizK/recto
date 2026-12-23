@@ -17,12 +17,15 @@
  *   selected moves it at once (`grab`), as a mouse expects.
  * - **Touch.** The box takes the finger (`touch-action: none`), so a drag on it moves it and
  *   the page does not scroll; a handle's hit area is the control circle C on a tablet (44 px),
- *   its mark small. As the box gets small the hit areas move outwards, off the box, so its
+ *   its mark small. A second finger is a pinch: it puts what the first one moves or sizes back
+ *   where it was, writes nothing and takes nothing itself, and the reader zooms (the pen's rule,
+ *   `mark/input.ts`). As the box gets small the hit areas move outwards, off the box, so its
  *   middle always moves it.
  * - **Zoom.** Client px are turned into the layer's px by the layer's shown size over its laid
  *   out one, so a pinch in progress or the fitted stage does not change how far a drag goes.
  */
 import { HANDLES, handlePoint, handleSides } from '@pdf-editor/app-core/images';
+import { pressDuringStroke } from '@pdf-editor/app-core/ink';
 import type { Box } from '@pdf-editor/app-core/viewer';
 import {
   type ComponentProps,
@@ -58,6 +61,7 @@ type Taken = Grip | (typeof ENDS)[number];
 /** A press made before the box existed, to carry on as a move of the body. */
 export interface Grab {
   readonly pointerId: number;
+  readonly pointerType: string;
   readonly clientX: number;
   readonly clientY: number;
 }
@@ -114,7 +118,7 @@ export function SelectionBox({
     live.current = { box, limit, within, ends, onEnds, onDrag, onDrop, onCancel };
   });
 
-  /** Follows one pointer from `start` until it is released or taken away. */
+  /** Follows one pointer until it is released or taken away, or a second finger lands. */
   const follow = (grip: Taken, pointer: Grab) => {
     const el = root.current;
     const layer = el?.offsetParent;
@@ -148,20 +152,29 @@ export function SelectionBox({
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('pointerdown', second, true);
     };
     const up = (event: PointerEvent) => {
       if (event.pointerId !== pointer.pointerId) return;
       stop();
       if (dragging) live.current.onDrop(last);
     };
-    const cancel = (event: PointerEvent) => {
-      if (event.pointerId !== pointer.pointerId) return;
+    const letGo = () => {
       stop();
       if (dragging) live.current.onCancel();
+    };
+    const cancel = (event: PointerEvent) => {
+      if (event.pointerId === pointer.pointerId) letGo();
+    };
+    const second = (event: PointerEvent) => {
+      if (event.pointerId === pointer.pointerId) return;
+      if (pressDuringStroke(pointer.pointerType, event.pointerType) === 'drop') letGo();
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', cancel);
+    // Wherever it lands, and before any layer stops it.
+    window.addEventListener('pointerdown', second, true);
   };
 
   // A press on the thing before it was selected goes on as a move.
@@ -176,6 +189,8 @@ export function SelectionBox({
     // The page's own selection and scrolling never start here.
     event.preventDefault();
     event.stopPropagation();
+    // A finger beside another, which may lie off the box.
+    if (event.pointerType === 'touch' && !event.isPrimary) return;
     root.current?.focus({ preventScroll: true });
     follow(grip, event);
   };

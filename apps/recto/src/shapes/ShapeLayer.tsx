@@ -167,7 +167,12 @@ export function ShapeLayer(props: PageOverlayProps) {
       const on = answer.role === 'draw' ? shapeAt(at(e), e.pointerType) : undefined;
       if (on && place) {
         // The box takes the press when it comes; after the release no box may take it again.
-        setGrab({ pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY });
+        setGrab({
+          pointerId: e.pointerId,
+          pointerType: e.pointerType,
+          clientX: e.clientX,
+          clientY: e.clientY,
+        });
         window.addEventListener('pointerup', () => setGrab(null), { once: true });
         selectMark(place, on);
         return;
