@@ -269,6 +269,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-147](decisions/design.md) | A question dims the page and comes on its spring, 400 wide with equal answers; a wrong password shakes once | In force | 2026-12-22 |
 | [DSN-148](decisions/design.md) | Links land under the top bar; small things move by their middle; drags take a mark they are on; retyped text keeps style | In force | 2026-12-22 |
 | [DSN-149](decisions/design.md) | A changed document can leave the phone: Share stands last in the reading bar; shared or saved marks it as the desktop's download does | In force | 2026-12-22 |
+| [DSN-150](decisions/design.md) | Unsaved work kept here waits on its sheet, said at a start, until opened or thrown away; a phone's start asks no password | In force | 2026-12-22 |
 | [DSN-151](decisions/design.md) | A deleted page is turned out like a leaf before the gap closes, back in on undo; the glass drop lands sharp | In force; the look is for the owner to confirm | 2026-12-22 |
 | [DSN-152](decisions/design.md) | A rewritten paragraph keeps its first line's and later lines' edges and the wide space after a list marker | In force | 2026-12-22 |
 | [DSN-154](decisions/design.md) | A tap glides the flat fill to its choice in 0.2 s; the glass drop opens only when held for 200 ms or slid | In force; the feel is for the owner to confirm; amends DSN-143 | 2026-12-22 |

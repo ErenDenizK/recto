@@ -442,6 +442,17 @@
   margin-inline-start: 12px;
   color: var(--accent-ink);
 }
+/* Two answers, the way out for good the quieter one (DSN-150). */
+.waiting {
+  grid-template-columns: minmax(0, 1fr) auto auto var(--C);
+}
+.waiting > .lineAction {
+  color: var(--ink-2);
+}
+.waiting > .lineAction[data-main] {
+  margin-inline-start: 0;
+  color: var(--accent-ink);
+}
 .lineAction {
   height: var(--C);
   margin: 0 var(--gap-in) 0 0;
