@@ -4,7 +4,8 @@
  * are all made of these.
  */
 import type { Hand } from './hand.ts';
-import { button, frame, type Locale, MODES, onPage, type Point, settled, tool } from './lib.ts';
+import { button, frame, type Locale, MODES, onPage, pause, type Point, tool } from './lib.ts';
+import { off, RING, RINGED } from './take.ts';
 
 export interface Act {
   /** Where the hand waits at first, in the 900 by 900 window. */
@@ -38,18 +39,6 @@ async function rewrite(hand: Hand, at: Point, text: string): Promise<void> {
 export const cell = (hand: Hand, n: number) =>
   hand.page.locator(`[role="option"][aria-posinset="${n}"]`);
 
-/** Where the cover's red ink is rubbed, from and to. */
-const RED = {
-  en: [
-    [0, 236, 178],
-    [0, 219, 34],
-  ],
-  tr: [
-    [0, 214, 160],
-    [0, 300, 34],
-  ],
-} as const;
-
 export const acts = {
   /** Huygens's planet, the last of the six, is given its ring. */
   saturn: {
@@ -62,23 +51,25 @@ export const acts = {
       await hand.page.locator('[data-piece="shapes"] [data-width]').first().click();
       await tool(hand.page, 'pen').click();
     },
-    async act(hand) {
+    async act(hand, locale) {
       const { page } = hand;
       await hand.hold(350);
       await hand.click(tool(page, 'shapes'));
       await hand.hold(260);
       await hand.click(page.locator('[data-piece="shapes"] [data-shape="ellipse"]'));
       await hand.hold(180);
-      await hand.move(await onPage(page, [1, 471, 467.5]));
+      await hand.move(await onPage(page, RINGED[0]));
       await hand.hold(160);
       await hand.down();
-      await hand.move(await onPage(page, [1, 549, 488.5]), 1000);
+      await hand.move(await onPage(page, RINGED[1]), 1000);
       await hand.hold(140);
       await hand.up();
+      await hand.takes('right');
       await hand.hold(420);
       await page.keyboard.press('Escape');
-      await hand.move({ x: 600, y: 628 }, 520);
-      await hand.hold(500);
+      await off(hand, RING[locale]);
+      await hand.move({ x: 600, y: 640 }, 520);
+      await hand.hold(600);
     },
   },
   /** "dord" leaves its column. */
@@ -102,24 +93,32 @@ export const acts = {
         { x: box.x + 24, y: box.y + 12 },
         locale === 'tr' ? 'D ya da d' : 'D or d',
       );
+      await hand.takes('right');
       await hand.hold(350);
+      await hand.page.keyboard.press('Escape');
+      await off(hand, [3, 56.2, 643]);
       await hand.move({ x: 620, y: 835 }, 520);
-      await hand.click();
-      await hand.hold(900);
+      await hand.hold(700);
     },
   },
-  /** The skull goes to the other end. */
+  /** The skull goes to the other end, and has its size back there. */
   skull: {
     rest: { x: 470, y: 560 },
     async before(hand, locale) {
+      const { page } = hand;
       await edit(hand, locale);
-      await tool(hand.page, 'image').click();
-      await frame(hand.page, [4, 300, 772], { x: 462, y: 815 }, 1);
-      await hand.page.locator('[data-image-layer="4"] [data-image-target]').first().waitFor();
+      await frame(page, [4, 300, 772], { x: 462, y: 815 }, 1);
+      // Another correction's note, which this scene has no word about.
+      await off(hand, [4, 404.8, 658.5]);
+      await tool(page, 'image').click();
+      await page.locator('[data-image-layer="4"] [data-image-target]').first().waitFor();
     },
     async act(hand) {
-      const skull = hand.page.locator('[data-image-layer="4"] [data-image-target]').first();
-      const box = await skull.boundingBox();
+      const { page } = hand;
+      const box = await page
+        .locator('[data-image-layer="4"] [data-image-target]')
+        .first()
+        .boundingBox();
       if (!box) throw new Error('no skull');
       const from = { x: box.x + box.width * 0.45, y: box.y + box.height * 0.5 };
       await hand.hold(350);
@@ -127,47 +126,68 @@ export const acts = {
       await hand.hold(200);
       await hand.down();
       await hand.hold(120);
-      const end = await onPage(hand.page, [4, 395, 757]);
-      const grip = {
-        x: from.x - (box.x + box.width * 0.93),
-        y: from.y - (box.y + box.height * 0.45),
-      };
-      await hand.move({ x: end.x + grip.x, y: end.y + grip.y }, 1500);
-      await hand.hold(220);
+      const a = await onPage(page, [4, 93.2, 728.8]);
+      const b = await onPage(page, [4, 326, 723]);
+      await hand.move({ x: from.x + b.x - a.x, y: from.y + b.y - a.y }, 1500);
+      await hand.hold(160);
       await hand.up();
-      await hand.hold(500);
-      await hand.page.keyboard.press('Escape');
+      await hand.takes('right');
+      await hand.hold(160);
+      const corner = await page.locator('[data-selection-box] [data-handle="se"]').boundingBox();
+      if (!corner) throw new Error('no handle');
+      const grip = { x: corner.x + corner.width / 2, y: corner.y + corner.height / 2 };
+      const k = (b.x - a.x) / (326 - 93.2);
+      await hand.move(grip);
+      await hand.down();
+      await hand.move({ x: grip.x + 14 * k, y: grip.y + 15.2 * k }, 460);
+      await hand.up();
+      await hand.hold(300);
+      await page.keyboard.press('Escape');
+      await off(hand, [4, 158.7, 776.9]);
       await hand.move({ x: 480, y: 600 }, 600);
       await hand.hold(500);
     },
   },
-  /** Sandy Island is rubbed off the chart. */
+  /** Sandy Island is rubbed off the chart, and what was said of it. */
   island: {
     rest: { x: 620, y: 640 },
     async before(hand, locale) {
+      const { page } = hand;
+      // The sheet is bound upside down: another correction, made beforehand.
+      await button(page, MODES[locale].pages).click();
+      await cell(hand, 6).click();
+      const turn = button(page, locale === 'tr' ? 'Döndür' : 'Rotate');
+      await pause(900);
+      await turn.click();
+      await pause(600);
+      await turn.click();
+      await pause(900);
       await edit(hand, locale);
-      await frame(hand.page, [5, 308.7, 429], { x: 500, y: 430 }, 4);
+      await tool(page, 'eraser').click();
+      await page.locator('[data-eraser-size]').last().click();
+      await tool(page, 'pen').click();
+      await frame(page, [5, 424, 429], { x: 500, y: 430 }, 3);
     },
-    async act(hand) {
+    async act(hand, locale) {
       const { page } = hand;
       await hand.hold(350);
       await hand.click(tool(page, 'eraser'));
-      await hand.hold(250);
-      const mark = await onPage(page, [5, 308.7, 429]);
-      await hand.move({ x: mark.x + 60, y: mark.y - 40 });
-      await hand.hold(160);
+      await hand.hold(200);
+      const rubbed: Point[] = [];
+      for (let x = 292, up = 1; x <= (locale === 'tr' ? 556 : 530); x += 13, up = -up)
+        rubbed.push(await onPage(page, [5, x, 428 + 15 * up]));
+      const [first, ...rest] = rubbed;
+      if (!first) return;
+      await hand.move(first);
+      await hand.hold(120);
       await hand.down();
-      for (const [x, y, ms] of [
-        [-26, -14, 330],
-        [34, 14, 260],
-        [-30, 44, 300],
-      ] as const) {
-        await hand.move({ x: mark.x + x, y: mark.y + y }, ms);
-      }
+      await hand.follow(rest.slice(0, 3), 420);
+      await hand.takes('right');
+      await hand.follow(rest.slice(3), 1100);
       await hand.up();
-      await hand.hold(400);
-      await hand.move({ x: 660, y: 640 }, 560);
-      await hand.hold(600);
+      await hand.hold(300);
+      await hand.move({ x: 660, y: 700 }, 560);
+      await hand.hold(700);
     },
   },
   /** From reading page 5 to all the pages, and page 5 behind page 4. */
@@ -192,6 +212,7 @@ export const acts = {
       await hand.move({ x: six.x - five.width * 0.12, y: six.y + six.height * 0.5 }, 1000);
       await hand.hold(380);
       await hand.up();
+      await hand.takes('right');
       await hand.hold(550);
       await hand.move({ x: 700, y: 700 }, 560);
       await hand.hold(700);
@@ -208,21 +229,12 @@ export const acts = {
       const { page } = hand;
       await hand.hold(350);
       await rewrite(hand, await onPage(page, [0, 130, 110]), locale === 'tr' ? 'Yanlış' : 'Errata');
-      await hand.hold(200);
-      await hand.move({ x: 760, y: 420 }, 460);
-      await hand.click();
-      await hand.hold(250);
-      await hand.click(tool(page, 'eraser'));
-      const [from, to] = RED[locale];
-      await hand.move(await onPage(page, from));
-      await hand.hold(120);
-      await hand.down();
-      await hand.move(await onPage(page, to), 620);
-      await hand.up();
-      await hand.hold(350);
-      await hand.move({ x: 700, y: 560 }, 560);
+      await hand.takes('right');
+      await hand.hold(300);
+      await page.keyboard.press('Escape');
+      await off(hand, locale === 'tr' ? [0, 259.1, 62.8] : [0, 223.6, 162.6]);
+      await hand.move({ x: 700, y: 600 }, 560);
       await hand.hold(700);
-      await settled(page);
     },
   },
 } satisfies Record<string, Act>;

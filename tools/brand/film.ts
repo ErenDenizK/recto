@@ -1,7 +1,8 @@
 /**
- * Films the app: `film.ts <act|all|take|take:beat,beat> <en|tr> <light|night>`. The app runs
+ * Films the app: `film.ts <act|all|take|take:beat,beat|far> <en|tr> <light|night>`. The app runs
  * several times slower than life and each picture is stamped with its own clock, so the film
  * plays at natural speed. It is kept without loss in `films/`; `cut.ts` makes everything of it.
+ * `far` films the take's two cover beats once more, from further off, for the phone's film.
  * A take is one session: the beats before those asked for are done too, unfilmed.
  * `BRAND_DRY=1` only does the act and keeps its first and last picture; `BRAND_KEEP=1` keeps
  * every picture in `frames/`.
@@ -62,6 +63,7 @@ async function film(id: string, hand: Hand, act: (hand: Hand) => Promise<void>):
   const filmed = new Hand(page, recorder);
   filmed.at = hand.at;
   filmed.pace = hand.pace;
+  filmed.far = hand.far;
   await act(filmed);
   hand.at = filmed.at;
   await runAt(page, 1);
@@ -72,7 +74,8 @@ async function film(id: string, hand: Hand, act: (hand: Hand) => Promise<void>):
   );
   writeFileSync(out('films', `${id}.mkv.txt`), String(seconds));
   const { cuts, tools, gaps } = recorder;
-  if (cuts.length) writeFileSync(out('films', `${id}.json`), JSON.stringify({ cuts, tools, gaps }));
+  if (tools.length)
+    writeFileSync(out('films', `${id}.json`), JSON.stringify({ cuts, tools, gaps }));
   if (!process.env.BRAND_KEEP) rmSync(recorder.dir, { recursive: true });
   console.log(id, `${seconds.toFixed(1)} s, ${recorder.shots.length} pictures, longest gap ${gap}`);
 }
@@ -101,6 +104,14 @@ if (asked.startsWith('take')) {
       await beat.act(hand, locale);
       await pause(900);
     } else await film(`take-${beat.name}-${locale}-${theme}`, hand, (h) => beat.act(h, locale));
+  }
+} else if (asked === 'far') {
+  const hand = new Hand(await open(SIZE));
+  hand.far = true;
+  await begin(hand, locale);
+  for (const beat of take.filter(({ name }) => name === 'title' || name === 'print')) {
+    await beat.before(hand, locale);
+    await film(`far-${beat.name}-${locale}-${theme}`, hand, (h) => beat.act(h, locale));
   }
 } else {
   const names = (asked === 'all' ? Object.keys(acts) : asked.split(',')) as ActName[];

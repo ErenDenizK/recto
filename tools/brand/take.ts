@@ -21,6 +21,7 @@ import {
 const WIDE = [0, 0, 1120] as const;
 /** Where the hand waits as the cover is opened, and again when it is closed: the take is a loop. */
 const REST = { x: 1040, y: 460 };
+const REST_FAR = { x: 760, y: 610 };
 const COVER = [0.42, 0] as const;
 
 export const SIZE = { width: 1120, height: 700 };
@@ -38,6 +39,9 @@ async function view({ page }: Hand, place: Place, at: Point, notches: number): P
   await frame(page, place, at, notches - zoom);
   zoom = notches;
 }
+
+/** The cover under the bar; from further off for a phone, whose upright cut must hold its word. */
+const cover = (hand: Hand) => view(hand, [0, 297, 0], { x: 560, y: 56 }, hand.far ? -2 : 0);
 
 const shape = ({ page }: Hand, id: string) =>
   page.locator(`[data-piece="shapes"] [data-shape="${id}"]`);
@@ -71,14 +75,14 @@ async function slide(hand: Hand, from: string, to: string): Promise<void> {
   };
   await hand.move(await under(from));
   await hand.down();
-  await hand.hold(140);
-  await hand.move(await under(to), 460);
+  await hand.hold(220);
+  await hand.move(await under(to), 480);
   await hand.hold(90);
   await hand.up();
 }
 
 /** A note is taken hold of and goes, whole (each is one annotation). */
-async function off(hand: Hand, at: Place): Promise<void> {
+export async function off(hand: Hand, at: Place): Promise<void> {
   const lasso = tool(hand.page, 'select');
   if ((await lasso.getAttribute('aria-pressed')) !== 'true') await hand.click(lasso);
   await hand.click(await onPage(hand.page, at));
@@ -89,12 +93,12 @@ async function off(hand: Hand, at: Place): Promise<void> {
 
 /** The corrector's dashes (`saturnMarks`), and half the thin line outside them: the ellipse
  * tool's box is the outer edge of what it draws. */
-const RINGED = [
+export const RINGED = [
   [1, 471.5, 467],
   [1, 548.5, 489],
 ] as const;
 /** A letter of the note over the last globe. */
-const RING = { en: [1, 522.6, 449.3], tr: [1, 531.9, 452.3] } as const;
+export const RING = { en: [1, 522.6, 449.3], tr: [1, 531.9, 452.3] } as const;
 
 /** Edit is open and the hand is a quick one before the first beat. */
 export async function begin(hand: Hand, locale: Locale): Promise<void> {
@@ -124,8 +128,8 @@ export const take: readonly Beat[] = [
   {
     name: 'title',
     async before(hand) {
-      await view(hand, [0, 297, 0], { x: 560, y: 56 }, 0);
-      await hand.move(REST);
+      await cover(hand);
+      await hand.move(hand.far ? REST_FAR : REST);
     },
     async act(hand, locale) {
       const { page } = hand;
@@ -364,7 +368,7 @@ export const take: readonly Beat[] = [
     async act(hand, locale) {
       await hand.cut(WIDE, [0.4, 0.5]);
       await hand.takes('eraser');
-      await slide(hand, 'select', 'eraser');
+      await hand.click(tool(hand.page, 'eraser'));
       // Over the island and on over the words, each stroke gone as it is met.
       const to = locale === 'tr' ? 556 : 530;
       const rubbed: Place[] = [];
@@ -467,7 +471,7 @@ export const take: readonly Beat[] = [
     async before(hand) {
       await hand.page.keyboard.press('Escape');
       await tool(hand.page, 'select').click();
-      await view(hand, [0, 297, 0], { x: 560, y: 56 }, 0);
+      await cover(hand);
       await hand.moveTo(tool(hand.page, 'image'));
     },
     async act(hand, locale) {
@@ -482,7 +486,7 @@ export const take: readonly Beat[] = [
       await off(hand, locale === 'tr' ? [0, 441.5, 331] : [0, 439.2, 264.1]);
       await hand.click(button(page, locale === 'tr' ? 'Kaydet' : 'Save'));
       await hand.cut(WIDE, COVER);
-      await hand.move(REST);
+      await hand.move(hand.far ? REST_FAR : REST);
       await hand.hold(500);
     },
   },

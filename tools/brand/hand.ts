@@ -141,6 +141,8 @@ export class Hand {
   at: Point = { x: 0, y: 0 };
   /** How long it takes over a way, a press and a letter: 1 is unhurried. */
   pace = 1;
+  /** The take's cover is filmed for a phone, from further off. */
+  far = false;
   readonly page: Page;
   readonly recorder: Recorder | undefined;
   private held = false;
