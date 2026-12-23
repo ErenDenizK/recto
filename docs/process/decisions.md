@@ -281,6 +281,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-156](decisions/design.md) | On the phone the bar grows into the signature pad; the signature lands on its line, is dragged and sized, and Done writes it | In force; the look is for the owner to confirm | 2026-12-23 |
 | [DSN-157](decisions/design.md) | Leaving typed text always works, over what is below too; Save is never Saved meanwhile, and says what a file loses | In force; the look is for the owner to confirm | 2026-12-23 |
 | [DSN-158](decisions/design.md) | By the keyboard a signature comes to its line at once, held; arrows, + and −, Enter, Delete and Escape do the rest | In force; amends DSN-114 | 2026-12-23 |
+| [DSN-160](decisions/design.md) | Replace keeps the new picture's proportions: as large as fits in the old box, on its middle, one undo step | In force | 2026-12-23 |
 
 ## Motion
 
