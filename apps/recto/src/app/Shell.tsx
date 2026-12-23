@@ -100,6 +100,7 @@ import { m } from '../i18n';
 import { IconForget } from '../menu/icons';
 import { useAppearance } from '../menu/preferences';
 import { moreRows } from '../menu/rows';
+import { onMissing, reload, sayMissing, useCanReload } from '../offline/missing';
 import { PagesLayer } from '../pages';
 import { board, type Arrival as Landing, land, layDown, pickUp } from '../pages/flight';
 import { PrintLine } from '../print/PrintLine';
@@ -350,8 +351,9 @@ export function Shell() {
   // another document may be shown then. False when the editor still asks something.
   const settled = async (): Promise<boolean> => {
     if (mode === 'mark' && doc !== undefined) {
-      const { finishEditing } = await import('../edit');
-      if (!(await finishEditing())) return false;
+      // Without the mode's code nothing is open in it.
+      const edit = await import('../edit').catch(() => undefined);
+      if (edit !== undefined && !(await edit.finishEditing())) return false;
     }
     await whenIdle();
     return true;
@@ -576,21 +578,20 @@ export function Shell() {
   const forget = () => {
     setQuestion(undefined);
     offers.end();
-    void Promise.all([appSession(), import('../menu/forget')])
-      .then(([session, { forgetAll }]) => forgetAll(session))
-      .finally(() => window.location.reload());
+    void Promise.all([appSession(), import('../menu/forget')]).then(
+      ([session, { forgetAll }]) => forgetAll(session).finally(() => window.location.reload()),
+      sayMissing,
+    );
   };
   // Loaded when first used: reading never waits for it.
   const print = () => {
     if (doc === undefined) return;
     setNotice(undefined);
     const name = doc.title;
-    void import('../print')
-      .then(({ printDocument }) => printDocument(doc.id))
-      .catch(() => 'failed' as const)
-      .then((outcome) => {
-        if (outcome === 'failed') setNotice({ kind: 'print', name });
-      });
+    void import('../print').then(async ({ printDocument }) => {
+      const outcome = await printDocument(doc.id).catch(() => 'failed' as const);
+      if (outcome === 'failed') setNotice({ kind: 'print', name });
+    }, sayMissing);
   };
   const flush = () => appSession().then((session) => session.flush());
   // Without a document the same menu holds what makes sense without one (no copy, print or
@@ -657,6 +658,9 @@ export function Shell() {
       service.setPasswordPrompt(undefined);
     };
   }, []);
+
+  // A part of the app that did not load, wherever it was asked for (PF-41).
+  useEffect(() => onMissing(() => setNotice({ kind: 'part' })), []);
 
   // A drop anywhere on the window opens what was dropped; Mod+O opens the picker, Mod+P prints;
   // Escape dismisses a state line.
@@ -742,18 +746,21 @@ export function Shell() {
     notice?.kind === 'session-damaged' || notice?.kind === 'session-failed'
       ? discardOf(notice)
       : undefined;
+  const canReload = useCanReload();
   const action =
-    notice?.kind === 'engine' || notice?.kind === 'sample'
-      ? { label: m.notice_retry(), run: () => retry(notice) }
-      : discard !== undefined
-        ? {
-            label: m.session_discard(),
-            run: () => {
-              setNotice(undefined);
-              void appSession().then(discard).then(saidAfter);
-            },
-          }
-        : undefined;
+    notice?.kind === 'part' && canReload
+      ? { label: m.start_reload(), run: reload }
+      : notice?.kind === 'engine' || notice?.kind === 'sample'
+        ? { label: m.notice_retry(), run: () => retry(notice) }
+        : discard !== undefined
+          ? {
+              label: m.session_discard(),
+              run: () => {
+                setNotice(undefined);
+                void appSession().then(discard).then(saidAfter);
+              },
+            }
+          : undefined;
   const line =
     notice === undefined ? null : (
       <NoticeLine

@@ -286,6 +286,7 @@
   "pocket_opening_file": "Bu dosyanın açılması biraz zaman alıyor.",
   "start_failed": "Recto yüklenemedi. Bağlantınızı denetleyip yeniden deneyin.",
   "start_reload": "Yeniden yükle",
+  "part_failed": "Recto’nun bu bölümü yüklenemedi. Bağlantınızı denetleyip yeniden yükleyin.",
   "pocket_remove": "Kaldır",
   "pocket_remove_title": "{name} kaydedilmeden kaldırılsın mı?",
   "pocket_remove_text": "Değişiklikler henüz bir dosyada değil; kaldırınca silinir.",

@@ -1,17 +1,21 @@
 // What the editor says with nothing open: the refused text pressed says why, until it is left
 // (DSN-124).
+import { configureEngine } from '@pdf-editor/app-core/engine';
 import type { SourceId } from '@pdf-editor/app-core/workspace';
 import type { LocatedRun } from '@pdf-editor/engine';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import { onMissing } from '../offline/missing';
 import {
   chooseTool,
   editStore,
   leaveRefused,
   noteNow,
+  openAt,
   refuse,
   resetEditing,
   takeTyped,
+  textPages,
   typeWhileOpening,
 } from './state';
 
@@ -65,4 +69,25 @@ describe('the tool', () => {
     await chooseTool('text');
     expect(editStore.getState().tool).toBe('text');
   });
+});
+
+test('a press whose paragraph needs a file that did not load says so (PF-41)', async () => {
+  configureEngine({
+    pdfiumWorker: () => {
+      throw new Error('No engine here');
+    },
+    pdfiumWasmUrl: '',
+  });
+  const heard = vi.fn();
+  const stop = onMissing(heard);
+  const read = vi.spyOn(textPages(), 'openAt');
+  // An answer of the engine is no missing part.
+  read.mockRejectedValueOnce(Object.assign(new Error('stale'), { code: 'internal' }));
+  await openAt(place, { x: 0, y: 0 });
+  expect(heard).not.toHaveBeenCalled();
+  read.mockRejectedValueOnce(Object.assign(new Error('Inter'), { code: 'font-load' }));
+  await openAt(place, { x: 0, y: 0 });
+  expect(heard).toHaveBeenCalledTimes(1);
+  stop();
+  read.mockRestore();
 });

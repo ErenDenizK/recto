@@ -50,6 +50,8 @@ export type Notice =
   | { readonly kind: 'missing'; readonly name: string }
   | { readonly kind: 'save'; readonly name: string }
   | { readonly kind: 'print'; readonly name: string }
+  /** A part of the app did not load (PF-41). */
+  | { readonly kind: 'part' }
   | { readonly kind: 'session-full' }
   /** A change is not on the device, for another reason than its room. */
   | { readonly kind: 'session-unkept' };
@@ -70,6 +72,8 @@ export function noticeText(notice: Notice): string {
       return m.save_failed({ name: notice.name });
     case 'print':
       return m.print_failed({ name: notice.name });
+    case 'part':
+      return m.part_failed();
     case 'session-replay':
       return m.session_replay_failed({ name: notice.name });
     case 'session-refused':
@@ -95,7 +99,7 @@ interface NoticeLineProps {
   readonly top: number | undefined;
   /**
    * A quiet action before close, where one can help: trying the same open again (the engine's
-   * failure, the sample's), discarding kept work that cannot come back.
+   * failure, the sample's), discarding kept work that cannot come back, loading the page again.
    */
   readonly action: { readonly label: string; readonly run: () => void } | undefined;
   readonly onDismiss: () => void;

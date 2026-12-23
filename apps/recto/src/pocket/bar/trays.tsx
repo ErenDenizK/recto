@@ -37,6 +37,8 @@ export type Notice =
   | { readonly kind: 'session-full'; readonly changed: boolean }
   /** A change is not on the device, for another reason than its room. */
   | { readonly kind: 'session-unkept' }
+  /** A part of the app did not load (PF-41). */
+  | { readonly kind: 'part' }
   /** A signature did not come onto its page (DSN-156). */
   | { readonly kind: 'sign' };
 
@@ -52,6 +54,8 @@ function noticeText(notice: Notice): string {
       return m.reader_failed_engine();
     case 'sign':
       return m.pocket_sign_failed();
+    case 'part':
+      return m.part_failed();
     case 'missing':
       return m.recent_missing({ name: notice.name });
     case 'session-replay':

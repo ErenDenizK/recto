@@ -26,6 +26,8 @@ export default defineConfig({
     navigationTimeout: 30_000,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
+    // It would answer what a spec routes; only offline.spec.ts lets it in (PF-40).
+    serviceWorkers: 'block',
   },
   // `pnpm test:e2e` runs `chromium`; the matrix workflow selects the others by name.
   projects: [

@@ -50,6 +50,7 @@ import type {
 } from '@pdf-editor/engine';
 
 import { m } from '../i18n';
+import { didNotLoad, sayMissing } from '../offline/missing';
 import { leaveTextBox } from '../textbox/state';
 import { editStore, type EditState, type EditTool, type Place, set, state } from './store';
 import { lookOfAfter, lookOfRuns } from './style';
@@ -309,8 +310,10 @@ function opening(open: () => Promise<boolean>): Promise<void> {
     (opened) => {
       if (!opened && early === typed) early = null;
     },
-    () => {
+    (error: unknown) => {
       if (early === typed) early = null;
+      // What it needs is not here: the press would do nothing, and say nothing (PF-41).
+      if (didNotLoad(error)) sayMissing();
     },
   );
 }
