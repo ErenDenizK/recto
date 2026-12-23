@@ -78,11 +78,14 @@ describe('naturalImageSize', () => {
 
   it('makes a stamp of the picture, its rect rounded to hundredths', () => {
     const image = new Blob([new Uint8Array([1])], { type: 'image/png' });
-    expect(imageStampDraft(2, { x: 1.234, y: 5.678, width: 10.006, height: 3 }, image)).toEqual({
-      kind: 'stamp',
-      pageIndex: 2,
-      rect: { x: 1.23, y: 5.68, width: 10.01, height: 3 },
-      imageBlob: image,
-    });
+    expect(imageStampDraft(2, { x: 1.234, y: 5.678, width: 10.006, height: 3 }, image, 90)).toEqual(
+      {
+        kind: 'stamp',
+        pageIndex: 2,
+        rect: { x: 1.23, y: 5.68, width: 10.01, height: 3 },
+        imageBlob: image,
+        upright: 90,
+      },
+    );
   });
 });

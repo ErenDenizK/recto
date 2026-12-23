@@ -599,6 +599,77 @@ test.describe('on a tablet', () => {
     expect(handle?.width).toBe(44);
   });
 
+  test('a second finger puts back what one finger moves, one mark or several, and writes nothing', async ({
+    page,
+  }) => {
+    await page.goto('./');
+    await page.getByRole('button', { name: 'Open the sample' }).waitFor();
+    await drop(page, 'simple-text.pdf', fixture('simple-text.pdf'));
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await useTool(page, 'pen');
+    // From the fitted zoom, which Mod+0 brings back after each pinch.
+    const viewport = page.locator('[data-reader-viewport]');
+    const zoom = async () => Number(await viewport.getAttribute('data-zoom'));
+    await page.keyboard.press('ControlOrMeta+0');
+    await expect.poll(zoom).toBeGreaterThan(1);
+    const fit = await zoom();
+    const from = await onPage(page, 0.3, 0.3);
+    await stroke(page, [from, { x: from.x + 120, y: from.y }]);
+    await stroke(page, [
+      { x: from.x, y: from.y + 40 },
+      { x: from.x + 120, y: from.y + 40 },
+    ]);
+    await useTool(page, 'select');
+    await expect(marksLayer(page)).toHaveAttribute('data-marks', '2', { timeout: 20_000 });
+    const cdp = await page.context().newCDPSession(page);
+    const send = (type: 'touchStart' | 'touchMove', ...points: Point[]) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: points.map((p, i) => ({ ...p, id: i + 1 })),
+      });
+    const by = (p: Point, dx: number, dy: number) => ({ x: p.x + dx, y: p.y + dy });
+    /** One finger drags what lies at `at`, a second lands beside it, and they part. */
+    const interrupted = async (at: Point) => {
+      await send('touchStart', at);
+      await send('touchMove', by(at, 0, 12));
+      await send('touchMove', by(at, 0, 30));
+      await expect(page.locator('[data-lift-under]')).toHaveCount(1);
+      const moved = by(at, 0, 30);
+      const other = by(at, 200, 160);
+      await send('touchStart', moved, other);
+      await expect(page.locator('[data-lift-under]')).toHaveCount(0);
+      for (const d of [20, 50, 90]) await send('touchMove', by(moved, -d, -d), by(other, d, d));
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect.poll(zoom).toBeGreaterThan(fit * 1.2);
+      await page.keyboard.press('ControlOrMeta+0');
+      await expect.poll(zoom).toBe(fit);
+    };
+
+    // The press that selects a stroke and drags it on.
+    await interrupted(by(from, 60, 0));
+    await expect(selection(page)).toHaveAttribute('data-mark-kind', 'pen');
+    const [x = 0, y = 0] = await rectOf(page);
+    // Both, taken by a loop. The page may lie elsewhere in the window after the zoom.
+    await page.keyboard.press('Escape');
+    const now = await onPage(page, 0.3, 0.3);
+    await stroke(page, [by(now, -20, -20), by(now, 140, -20), by(now, 140, 60), by(now, -20, 60)]);
+    const group = page.locator('[data-mark-group]');
+    await expect(group).toHaveAttribute('data-mark-group', '2');
+    const both = await rectOf(page);
+    expect(both[0]).toBe(x);
+    expect((both[1] ?? 0) + (both[3] ?? 0)).toBeGreaterThan(y);
+    await interrupted(by(now, 60, 20));
+    expect(await rectOf(page)).toEqual(both);
+
+    // The two strokes are all there is to undo.
+    await page.keyboard.press('Escape');
+    await undo(page).click();
+    await expect(marksLayer(page)).toHaveAttribute('data-marks', '1', { timeout: 20_000 });
+    await undo(page).click();
+    await expect(marksLayer(page)).toHaveAttribute('data-marks', '0', { timeout: 20_000 });
+    await expect(undo(page)).toBeDisabled();
+  });
+
   for (const pointer of ['mouse', 'touch', 'pen'] as const) {
     test(`a loop begun beside a mark is drawn and moves nothing; a drag on the mark moves it (${pointer})`, async ({
       page,

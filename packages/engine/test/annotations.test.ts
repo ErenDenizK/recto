@@ -315,14 +315,16 @@ async function viewedPixels(
   pageIndex: number,
   rotation: Rotation,
   rect: Rect,
+  /** The app's own turn of the page, on top of its /Rotate (`rotation`). */
+  turn: Rotation = 0,
 ): Promise<ImageData> {
-  const r = await engine.renderPage(id, pageIndex, { scale: 1 });
+  const r = await engine.renderPage(id, pageIndex, { scale: 1, rotation: turn });
   const canvas = new OffscreenCanvas(r.width, r.height);
   const ctx = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D;
   ctx.drawImage(r.bitmap, 0, 0);
   const box = userToDeviceRect(
     {
-      quarterTurns: (rotation / 90) as 0 | 1 | 2 | 3,
+      quarterTurns: (((rotation + turn) / 90) % 4) as 0 | 1 | 2 | 3,
       displayWidth: r.width,
       displayHeight: r.height,
       originX: 0,
@@ -347,8 +349,9 @@ async function viewed(
   pageIndex: number,
   rotation: Rotation,
   rect: Rect,
+  turn: Rotation = 0,
 ): Promise<typeof UPRIGHT | { inked: boolean }> {
-  const px = await viewedPixels(engine, id, pageIndex, rotation, rect);
+  const px = await viewedPixels(engine, id, pageIndex, rotation, rect, turn);
   const colour = (fx: number, fy: number): string => {
     const i = (Math.floor(fy * px.height) * px.width + Math.floor(fx * px.width)) * 4;
     const [r, g, b] = [px.data[i] ?? 0, px.data[i + 1] ?? 0, px.data[i + 2] ?? 0];
@@ -375,8 +378,9 @@ async function inkMask(
   pageIndex: number,
   rotation: Rotation,
   rect: Rect,
+  turn: Rotation = 0,
 ): Promise<boolean[]> {
-  const px = await viewedPixels(engine, id, pageIndex, rotation, rect);
+  const px = await viewedPixels(engine, id, pageIndex, rotation, rect, turn);
   const mask: boolean[] = [];
   for (let i = 0; i < px.data.length; i += 4) mask.push((px.data[i + 1] ?? 255) < 200);
   return mask;
@@ -465,6 +469,93 @@ describe('rotated pages and crop boxes', () => {
       const differ = mask.filter((v, i) => v !== upright[i]).length;
       expect(differ / mask.length).toBeLessThan(0.05);
     }
+    await rawAdapter.close(id);
+  });
+
+  // Every /Rotate with every turn of the app: what is put on the page reads upright to the person.
+  const TURNS = ROTATIONS.flatMap(([pageIndex, rotation]) =>
+    ([0, 90, 180, 270] as const).map((turn) => ({
+      pageIndex,
+      rotation,
+      turn,
+      upright: ((rotation + turn) % 360) as Rotation,
+    })),
+  );
+
+  test('a stamp image reads upright at the turn it names, whoever turned the page (DSN-159)', async () => {
+    const id = sid(`turned-stamp-${++counter}`);
+    await rawAdapter.open(id, await fixture(rotatedUrl));
+    const image = await markerPng();
+    for (const { pageIndex, rotation, turn, upright } of TURNS) {
+      const rect = shownRect(upright, { x: 100, y: 200, width: 120, height: 40 });
+      const stamp = await rawAdapter.createAnnotation(id, {
+        kind: 'stamp',
+        pageIndex,
+        rect,
+        imageBlob: image,
+        upright,
+      });
+      expect(await viewed(rawAdapter, id, pageIndex, rotation, rect, turn)).toEqual(UPRIGHT);
+      await rawAdapter.deleteAnnotation(id, pageIndex, stamp.id);
+    }
+    await rawAdapter.close(id);
+  });
+
+  test('a text box reads upright at its turn, edited and reopened too (DSN-159)', async () => {
+    let id = sid(`turned-text-${++counter}`);
+    await rawAdapter.open(id, await fixture(rotatedUrl));
+    const shown = { x: 300, y: 300, width: 118, height: 40 };
+    const masks: boolean[][] = [];
+    for (const { pageIndex, rotation, turn, upright } of TURNS) {
+      const rect = shownRect(upright, shown);
+      const made = await rawAdapter.createAnnotation(id, {
+        kind: 'free-text',
+        pageIndex,
+        rect,
+        text: 'ğüş two words and more',
+        fontSize: 14,
+        textColor: '#000000',
+        bundledFace: true,
+        ...(upright === 0 ? {} : { upright }),
+      });
+      if (made.kind !== 'free-text') throw new Error('not a text box');
+      expect(made.upright ?? 0).toBe(upright);
+      const edited = await rawAdapter.updateAnnotation(id, {
+        ...made,
+        text: 'ğüşi over two lines',
+      });
+      expect(edited.kind === 'free-text' ? (edited.upright ?? 0) : -1).toBe(upright);
+      masks.push(await inkMask(rawAdapter, id, pageIndex, rotation, rect, turn));
+      await rawAdapter.deleteAnnotation(id, pageIndex, made.id);
+    }
+    const [plain, ...turned] = masks as [boolean[], ...boolean[][]];
+    expect(plain.filter(Boolean).length).toBeGreaterThan(300);
+    for (const mask of turned) {
+      expect(mask.length).toBe(plain.length);
+      const differ = mask.filter((v, i) => v !== plain[i]).length;
+      // Small glyphs land on other pixels when turned (up to 0.06); upside down it is 0.23.
+      expect(differ / mask.length).toBeLessThan(0.1);
+    }
+
+    // Kept in the file, and gone from it once an update no longer says so.
+    await rawAdapter.createAnnotation(id, {
+      kind: 'free-text',
+      pageIndex: 0,
+      rect: shownRect(90, shown),
+      text: 'Latin',
+      fontSize: 14,
+      upright: 90,
+    });
+    const saved = await rawAdapter.save(id);
+    await rawAdapter.close(id);
+    id = sid(`turned-text-${++counter}`);
+    await rawAdapter.open(id, saved);
+    const [box] = await rawAdapter.listAnnotations(id, 0);
+    if (box?.kind !== 'free-text') throw new Error('not listed');
+    expect(box.upright).toBe(90);
+    const { upright: _turn, ...rest } = box;
+    const back = await rawAdapter.updateAnnotation(id, { ...rest, text: 'Latin again' });
+    expect('upright' in back).toBe(false);
     await rawAdapter.close(id);
   });
 

@@ -6,6 +6,7 @@
  * - `reader.ts`: `DocumentReader`, the one way in to the open document (set once by the app).
  * - `view-store.ts`: `viewStore`, the page view's zoom, fit, page and scroll requests.
  * - `geometry.ts`, `page-frame.ts`: PDF user space ⇄ the CSS px of a shown page.
+ * - `upright.ts`: how what a person puts on a turned page stands on it.
  * - `text-model.ts`, `text-spans.ts`, `copy-pulse.ts`: the text layer's lines and copy.
  * - `text-column.ts`: the column of text under a point, for a double tap.
  * - `zoom-controller.ts`: pinch, notch and double-tap zoom on one transformed layer.
@@ -14,11 +15,7 @@
  * - `read-controller.ts`: the Read view's handle, paint notifications and render deferral.
  * - `hit-order.ts`: what a press on the page means, and the pointer rules.
  */
-export {
-  type CopyPulseOptions,
-  COPY_PULSE,
-  pulseSelection,
-} from './copy-pulse';
+export { type CopyPulseOptions, COPY_PULSE, pulseSelection } from './copy-pulse';
 export {
   type Box,
   displayedSize,
@@ -30,6 +27,7 @@ export {
   userPointToCss,
   userRectToCss,
 } from './geometry';
+export { frameAt, readPoint, readRect, readSize, turnedBy } from './upright';
 export {
   createPointerLog,
   doubleClickOpensEditor,

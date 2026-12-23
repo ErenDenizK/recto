@@ -4,11 +4,11 @@
  * deleted, each one undo step; while it moves the image alone moves, what lies over it stays
  * over it, and its old place shows the page without it (PF-34), sharp at 300 % mid-resize; a
  * picture is added centred on the part of the page in view, at its first size (DSN-120), and
- * selected, then given new pixels; a refused file is said in the pill and changes nothing; a
+ * selected, then given new pixels, which keep their proportions inside its box (DSN-160); a refused file is said in the pill and changes nothing; a
  * change comes back after a reload and is in the saved file; a page that keeps a text clip
  * offers no image (PF-29); a press on what the tool does not take (a drawing, an image in a form
  * drawn on two pages) says why, and one on empty paper says nothing (DSN-120); on a tablet a finger moves the selected image without scrolling, and
- * scrolls the page from one not selected.
+ * scrolls the page from one not selected, and a second finger puts it back and zooms.
  *
  * Listing, moving and writing images is the engine's work, so this spec runs it.
  */
@@ -321,19 +321,28 @@ test('a picture is added centred and selected, replaced, and a refused file chan
   await expect.poll(() => colourAt(page, at), { timeout: 20_000 }).toEqual([255, 0, 0]);
   await expect(targets(page)).toHaveCount(1);
 
-  // Replace gives it new pixels in the same box.
+  // New pixels of its proportions fill its box; a square one keeps its own, as high as the box, on
+  // its middle, and undo brings back pixels and box in one step (DSN-160).
+  await pick(page, 'Replace', { name: 'green.png', buffer: await png(page, 40, 20, '#00ff00') });
+  await expect.poll(() => colourAt(page, at), { timeout: 20_000 }).toEqual([0, 255, 0]);
+  await expectRect(page, added);
+  const [x = 0, y = 0, width = 0, height = 0] = added;
+  const square = [x + (width - height) / 2, y, height, height];
   await pick(page, 'Replace', { name: 'blue.png', buffer: await png(page, 40, 40, '#0000ff') });
   await expect.poll(() => colourAt(page, at), { timeout: 20_000 }).toEqual([0, 0, 255]);
-  await expectRect(page, added);
+  await expectRect(page, square);
 
   // A file that is no image is refused in the pill, in one sentence; the image is as it was.
   await pick(page, 'Replace', { name: 'notes.txt', buffer: Buffer.from('not an image') });
   await expect(note(page)).toHaveText('This file cannot be read as an image.');
   await expect(choices(page)).toHaveText(['Replace', 'Delete']);
-  await expectRect(page, added);
+  await expectRect(page, square);
   expect(await colourAt(page, at)).toEqual([0, 0, 255]);
 
-  // Undo takes the replacement back, then the picture.
+  // Undo takes the replacements back, then the picture.
+  await undo(page).click();
+  await expect.poll(() => colourAt(page, at), { timeout: 20_000 }).toEqual([0, 255, 0]);
+  await expectRect(page, added);
   await undo(page).click();
   await expect.poll(() => colourAt(page, at), { timeout: 20_000 }).toEqual([255, 0, 0]);
   await undo(page).click();
@@ -768,6 +777,76 @@ test.describe('on a tablet', () => {
       .poll(async () => (await rectOf(page))[1], { timeout: 20_000 })
       .toBeLessThan((start[1] ?? 0) - 20);
     expect(await viewport.evaluate((el) => el.scrollTop)).toBe(top);
+  });
+
+  test('a second finger puts the image back, writes nothing and zooms', async ({ page }) => {
+    await imageTool(page);
+    const viewport = page.locator('[data-reader-viewport]');
+    const zoom = async () => Number(await viewport.getAttribute('data-zoom'));
+    const cdp = await page.context().newCDPSession(page);
+    // From the fitted zoom, which Mod+0 brings back after each pinch.
+    await page.keyboard.press('ControlOrMeta+0');
+    await expect.poll(zoom).toBeGreaterThan(1);
+    const fit = await zoom();
+    await targets(page).tap();
+    await expect(selection(page)).toBeVisible();
+    const start = await rectOf(page);
+    const handle = selection(page).locator('[data-handle="nw"]');
+    const beside = async () => {
+      const box = await selection(page).boundingBox();
+      if (!box) throw new Error('No box');
+      return { x: box.x - 60, y: box.y + box.height / 2 };
+    };
+    // A pinch whose first finger is on the image, on a handle, or beside it with the second on it.
+    for (const [first, other, moves] of [
+      [() => centreOf(selection(page)), beside, true],
+      [() => centreOf(handle), beside, true],
+      [beside, () => centreOf(selection(page)), false],
+    ] as const) {
+      // The zoom has come to rest.
+      await expect
+        .poll(async () => (await selection(page).boundingBox())?.width)
+        .toBeCloseTo((((start[2] ?? 0) * 96) / 72) * fit, 0);
+      const a = await first();
+      const second = await other();
+      const before = await selection(page).boundingBox();
+      const send = (type: 'touchStart' | 'touchMove', ...points: { x: number; y: number }[]) =>
+        cdp.send('Input.dispatchTouchEvent', {
+          type,
+          touchPoints: points.map((p, i) => ({ ...p, id: i + 1 })),
+        });
+      await send('touchStart', a);
+      if (moves) {
+        await send('touchMove', { x: a.x + 10, y: a.y + 10 });
+        await send('touchMove', { x: a.x + 24, y: a.y + 24 });
+        await expect.poll(() => selection(page).boundingBox()).not.toEqual(before);
+      }
+      const at = moves ? { x: a.x + 24, y: a.y + 24 } : a;
+      await send('touchStart', at, second);
+      await expect.poll(() => selection(page).boundingBox()).toEqual(before);
+      // Apart, along the line between them.
+      const [dx, dy] = [second.x - at.x, second.y - at.y];
+      for (let i = 1; i <= 8; i++) {
+        const k = i / 20;
+        await send(
+          'touchMove',
+          { x: at.x - dx * k, y: at.y - dy * k },
+          { x: second.x + dx * k, y: second.y + dy * k },
+        );
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect.poll(zoom).toBeGreaterThan(fit * 1.2);
+      await expect(thing(page)).toHaveCount(0);
+      expect(await rectOf(page)).toEqual(start);
+      await expect(undo(page)).toBeDisabled();
+      await page.keyboard.press('ControlOrMeta+0');
+      await expect.poll(zoom).toBe(fit);
+    }
+    // One finger moves it as before.
+    await touch(cdp, await centreOf(selection(page)), 60);
+    await expect
+      .poll(async () => (await rectOf(page))[1], { timeout: 20_000 })
+      .toBeLessThan((start[1] ?? 0) - 20);
   });
 
   test('a finger moves a small image by its middle and sizes it from outside it', async ({

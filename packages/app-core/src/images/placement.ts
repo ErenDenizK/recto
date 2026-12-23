@@ -11,8 +11,8 @@
  *   pixels printed sharp), made smaller to lie within half the page's width and a third of its
  *   height as seen, never larger; its longer side at least 24 pt so it can be taken; its aspect
  *   always kept. A drag sets the width.
- * - **Upright** (DSN-81): on a page with /Rotate the engine draws a stamp upright to the
- *   viewer, so a quarter turn swaps the /Rect's sides.
+ * - **Upright** (DSN-81, DSN-159): the engine draws a stamp upright to the viewer at the turn the
+ *   page is shown at (`upright`), so a quarter turn swaps the /Rect's sides.
  *
  * Ported from apps/web `annotations/stamps.ts` (`naturalStampSize` for images, `placedStampRect`).
  */
@@ -48,7 +48,7 @@ export type ImagePlacement =
 
 /**
  * The /Rect (user space) of a picture of `natural` size (as the viewer sees it) placed on a
- * page with `rotation` (its /Rotate): centred on a tap at its natural size; or by a drag, whose
+ * page shown turned `rotation`: centred on a tap at its natural size; or by a drag, whose
  * width as seen decides (at least 12 pt), the aspect kept, at the box's top as seen.
  */
 export function placedImageRect(
@@ -80,12 +80,21 @@ export function placedImageRect(
 
 const q = (v: number) => Math.round(v * 100) / 100;
 
-/** The Stamp that shows `image` (PNG or JPEG) in `rect` on page `pageIndex`. */
-export function imageStampDraft(pageIndex: number, rect: Rect, image: Blob): NewAnnotation {
+/**
+ * The Stamp that shows `image` (PNG or JPEG) in `rect` on page `pageIndex`, upright on the page
+ * shown turned `upright`.
+ */
+export function imageStampDraft(
+  pageIndex: number,
+  rect: Rect,
+  image: Blob,
+  upright: Rotation,
+): NewAnnotation {
   return {
     kind: 'stamp',
     pageIndex,
     rect: { x: q(rect.x), y: q(rect.y), width: q(rect.width), height: q(rect.height) },
     imageBlob: image,
+    upright,
   };
 }

@@ -8,8 +8,10 @@ import {
   getActiveDocument,
   pageDisplaySize,
   pageTotalRotation,
+  type PageId,
   type Rotation,
   type Size,
+  type SourceId,
   type VirtualDocument,
   type VirtualPage,
   type Workspace,
@@ -58,4 +60,23 @@ export function pageGeometry(
     size: quarter ? { width: FALLBACK_SIZE.height, height: FALLBACK_SIZE.width } : FALLBACK_SIZE,
     rotation,
   };
+}
+
+/**
+ * The turn a page of the active document is shown at: its /Rotate and the app's own together, at
+ * which what is put on it stands upright (`viewer/upright.ts`, DSN-159). A page the document no
+ * longer has is as its source has it.
+ */
+export function shownTurn(
+  ws: Workspace,
+  target: {
+    readonly source: SourceId;
+    readonly pageIndex: number;
+    readonly pageId: PageId;
+  },
+): Rotation {
+  const page = activeDocument(ws)?.pages.find((one) => one.id === target.pageId);
+  return page === undefined
+    ? (ws.sources[target.source]?.pages[target.pageIndex]?.rotation ?? 0)
+    : pageGeometry(ws, page).rotation;
 }
