@@ -46,7 +46,7 @@ const HELD = {
 } as const;
 
 /** The take's picture when it stands still: the drop over Saturn's rings, s into that beat. */
-const POSTER = { beat: 'ring', at: 1.22 };
+const POSTER = { beat: 'ring', at: 1.1 };
 interface Take {
   length: number;
   poster: number;
@@ -83,8 +83,10 @@ function joinTake(id: string, narrow = false): Take | undefined {
     const place = (t: number) =>
       film.length + t - gaps.reduce((sum, g) => sum + Math.max(0, Math.min(t, g.to) - g.from), 0);
     for (const { t, id } of beat.tools) film.tools.push({ t: place(at(t)), id });
-    beat.cuts.forEach(({ t, crop: [x, y, w], focus: [fx, fy] }, i) => {
-      const x0 = cover ? 0.5 : fx;
+    beat.cuts.forEach(({ t, crop, focus: [fx, fy], phone }, i) => {
+      const whole = narrow && phone !== undefined;
+      const [x, y, w] = whole ? [0, 0, 1120] : crop;
+      const x0 = cover ? 0.5 : whole ? phone : fx;
       const left = Math.round(Math.min(886, Math.max(0, x0 * 1600 - 357)) / 2) * 2;
       const from = i === 0 ? 0 : at(t);
       const to = beat.cuts[i + 1] ? at(beat.cuts[i + 1]?.t ?? 0) : long;
@@ -231,17 +233,24 @@ function stage(): void {
   console.log('stage.html', mb(whole));
 }
 
-/** What the README shows of the English take, s from and to; and the film's own poster under it. */
-const LOOP: readonly (readonly [from: number, to: number])[] = [[0, 13]];
+/** What the README shows of the English take, from one tool up to another: the word, the drop and
+ * the ring, and the skull. What is large enough to be read in a column of text. */
+const LOOP = [
+  ['text', 'textbox'],
+  ['image', 'style'],
+] as const;
 const FADE = 0.3;
 /** How long the last picture stays, to be seen. */
 const REST = 1;
 
 function readme(): void {
   const film = join(films, 'take-en-light.mkv');
-  const poster = joinTake('en-light')?.poster ?? 0;
-  const parts = LOOP.map(([a, b], i) => `[0]trim=${a}:${b},setpts=PTS-STARTPTS[p${i}]`).join(';');
-  const seconds = LOOP.reduce((sum, [a, b]) => sum + b - a, REST);
+  const whole = joinTake('en-light');
+  if (!whole) throw new Error('the English take is not filmed');
+  const when = (tool: string) => whole.tools.find(({ id }) => id === tool)?.t ?? 0;
+  const spans = LOOP.map(([from, to]) => [when(from), when(to)] as const);
+  const parts = spans.map(([a, b], i) => `[0]trim=${a}:${b},setpts=PTS-STARTPTS[p${i}]`).join(';');
+  const seconds = spans.reduce((sum, [a, b]) => sum + b - a, REST);
   // The loop fades into its own first picture.
   const loop =
     `${parts};${LOOP.map((_, i) => `[p${i}]`).join('')}concat=n=${LOOP.length},tpad=stop_mode=clone:stop_duration=${REST},split[a][b];` +
@@ -249,15 +258,13 @@ function readme(): void {
     `[rest][head]xfade=transition=fade:duration=${FADE}:offset=${(seconds - 2 * FADE).toFixed(3)}`;
   const webp = out('out/readme', 'take.webp');
   ffmpeg(
-    ...['-i', film, '-filter_complex', `${loop},fps=25,scale=1200:-2:flags=lanczos`],
+    ...['-i', film, '-filter_complex', `${loop},scale=1200:-2:flags=lanczos`],
     ...['-c:v', 'libwebp_anim', '-quality', '88', '-compression_level', '6', '-loop', '0', webp],
   );
   const still = out('out/readme', 'take-poster.webp');
-  ffmpeg(
-    ...['-ss', String(poster), '-i', film, '-frames:v', '1', '-c:v', 'libwebp', '-quality', '90'],
-    still,
-  );
-  console.log('take.webp', mb(webp), 'poster', mb(still));
+  const first = ['-ss', String(whole.poster), '-i', film, '-frames:v', '1'];
+  ffmpeg(...first, '-c:v', 'libwebp', '-quality', '90', still);
+  console.log('take.webp', mb(webp), `${seconds.toFixed(1)} s`, JSON.stringify(spans), mb(still));
 }
 
 const [what] = process.argv.slice(2);

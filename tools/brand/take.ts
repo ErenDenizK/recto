@@ -266,7 +266,7 @@ export const take: readonly Beat[] = [
       await hand.cut(WIDE, [0.5, 0.4]);
       await hand.takes('pages');
       await hand.click(button(page, MODES[locale].pages));
-      await hand.hold(620);
+      await hand.hold(800);
       const mid = async (n: number, x = 0.5): Promise<Point> => {
         const box = await cell(hand, n).boundingBox();
         if (!box) throw new Error(`page ${n} is not shown`);
@@ -286,7 +286,7 @@ export const take: readonly Beat[] = [
       await hand.click(turn);
       await hand.hold(120);
       await hand.click();
-      await hand.hold(380);
+      await hand.hold(850);
       // Close on the leaf as it is torn out and the gap closes; wide again as the app says so.
       const leaf = await mid(7);
       await hand.cut([Math.round(leaf.x) - 260, Math.round(leaf.y) - 162, 520], [0.5, 0.5]);
@@ -446,7 +446,7 @@ export const take: readonly Beat[] = [
       const pad = await page.locator('[data-sign-pad]').boundingBox();
       if (!pad) throw new Error('no pad');
       await hand.hold(240);
-      await hand.cut([240, 150, 680], [0.45, 0.5]);
+      await hand.cut([240, 150, 680], [0.45, 0.5], 0.455);
       const k = pad.width * 0.66;
       for (const points of signature(locale)) {
         const [from, ...rest] = points.map(({ x, y }) => ({
@@ -463,7 +463,7 @@ export const take: readonly Beat[] = [
       await hand.click(page.locator('[data-sign-card] button').last());
       await hand.hold(100);
       await hand.click(await onPage(page, [6, 215, 686]));
-      await hand.hold(500);
+      await hand.hold(800);
     },
   },
   {

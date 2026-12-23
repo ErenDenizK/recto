@@ -73,6 +73,8 @@ export interface Cut {
   t: number;
   crop: readonly [x: number, y: number, w: number];
   focus: readonly [x: number, y: number];
+  /** Where a close shot is too close for a phone: that part of the whole window instead, 0 to 1. */
+  phone?: number | undefined;
 }
 
 export class Recorder {
@@ -152,8 +154,9 @@ export class Hand {
   }
 
   /** The camera cuts to `crop`. */
-  async cut(crop: Cut['crop'], focus: Cut['focus']): Promise<void> {
-    if (this.recorder) this.recorder.cuts.push({ t: await this.recorder.clock(), crop, focus });
+  async cut(crop: Cut['crop'], focus: Cut['focus'], phone?: number): Promise<void> {
+    if (this.recorder)
+      this.recorder.cuts.push({ t: await this.recorder.clock(), crop, focus, phone });
   }
   /** The part of the take that belongs to a tool begins. */
   async takes(id: string): Promise<void> {

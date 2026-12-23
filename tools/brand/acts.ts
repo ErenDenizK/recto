@@ -79,7 +79,7 @@ export const acts = {
       await edit(hand, locale);
       await frame(hand.page, [3, 46, 640], { x: 116, y: 520 }, 3);
     },
-    async act(hand, locale) {
+    async act(hand) {
       const word = hand.page.locator('[data-edit-target]', { hasText: '' });
       const names = await word.evaluateAll((all) =>
         all.map((el) => el.getAttribute('aria-label') ?? ''),
@@ -88,11 +88,7 @@ export const acts = {
       const box = await word.nth(nth).boundingBox();
       if (!box) throw new Error(`no dord among ${names.join(' | ')}`);
       await hand.hold(400);
-      await rewrite(
-        hand,
-        { x: box.x + 24, y: box.y + 12 },
-        locale === 'tr' ? 'D ya da d' : 'D or d',
-      );
+      await rewrite(hand, { x: box.x + 24, y: box.y + 12 }, 'D or d');
       await hand.takes('right');
       await hand.hold(350);
       await hand.page.keyboard.press('Escape');
