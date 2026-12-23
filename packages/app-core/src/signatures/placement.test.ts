@@ -201,6 +201,7 @@ describe('placeSignature', () => {
       pageIndex: 1,
       rect: { x: 75, y: 50, width: 50, height: 100 },
       imageBlob: blob,
+      upright: 90,
     });
   });
 

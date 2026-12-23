@@ -35,13 +35,13 @@ const draft = () => {
 describe('a new box', () => {
   test('starts empty where it was placed, deselecting what was', () => {
     selectMark(place, { id: 'x', kind: 'ink', pageIndex: 0 } as never);
-    startBox(place, { x: 10, y: 700 }, 300, style);
+    startBox(place, { x: 10, y: 700 }, 300, style, 0);
     expect(markStore.getState().selected).toBeNull();
     expect(draft()).toMatchObject({ text: '', top: { x: 10, y: 700 }, wrapAt: 300, fixed: false });
   });
 
   test('grows right as it is typed, then wraps at its width and grows down', () => {
-    startBox(place, { x: 10, y: 700 }, 45, style);
+    startBox(place, { x: 10, y: 700 }, 45, style, 0);
     typeText('ab');
     expect(draftLayout(draft(), tens).width).toBeCloseTo(20.5);
     typeText('ab cd ef');
@@ -52,7 +52,7 @@ describe('a new box', () => {
   });
 
   test('left empty, it is dropped and nothing is written', async () => {
-    startBox(place, { x: 10, y: 700 }, 300, style);
+    startBox(place, { x: 10, y: 700 }, 300, style, 0);
     typeText('  \n ');
     await commitBox(tens);
     expect(textBoxStore.getState().draft).toBeNull();
@@ -82,6 +82,14 @@ describe('a box opened again', () => {
     editBox(place, box(80), 300, tens);
     expect(draft()).toMatchObject({ fixed: true, wrapAt: 80 });
     expect(draftLayout(draft(), tens).width).toBe(80);
+  });
+
+  test('that reads upright on a turned page keeps its first corner, its lines and its turn', () => {
+    // Two lines up the page: read, it is 80 wide and 2.42 high, its first corner the lower left.
+    const { rect: _rect, ...rest } = box(80);
+    const turned = { ...rest, rect: { x: 10, y: 700, width: 2.42, height: 80 }, upright: 90 };
+    editBox(place, turned as FreeTextAnnotation, 300, tens);
+    expect(draft()).toMatchObject({ top: { x: 10, y: 700 }, upright: 90, fixed: true, wrapAt: 80 });
   });
 
   test('unchanged, it is selected again and nothing is written', async () => {

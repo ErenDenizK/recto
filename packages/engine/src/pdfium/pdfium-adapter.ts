@@ -93,10 +93,12 @@ import {
 import { loadForSignatures, readSignatureFields } from '../signatures/fields';
 import {
   FREE_TEXT_FACE_KEY,
+  FREE_TEXT_UPRIGHT_KEY,
   freeTextAppearancePdf,
   freeTextFace,
   freeTextFitsWinAnsi,
   missingCharacters,
+  storedUpright,
 } from '../annotations/free-text-appearance';
 import { loadBundledFont } from '../fonts/bundled-fonts';
 import { jpegInfo } from '../images/jpeg-orientation';
@@ -847,7 +849,7 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
         );
       }
     }
-    return this.withFaces(
+    return this.withBoxKeys(
       id,
       pageIndex,
       await this.withInkWidths(id, pageIndex, result, options),
@@ -856,10 +858,11 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
   }
 
   /**
-   * Text boxes of `annotations` with `bundledFace` where their `/PdfEditorFace` says so (one raw
-   * read per page with a text box). Without raw access, or for a page without one, as given.
+   * Text boxes of `annotations` with `bundledFace` where their `/PdfEditorFace` says so and
+   * `upright` where their `/PdfEditorUpright` does (one raw read per page with a text box).
+   * Without raw access, or for a page without one, as given.
    */
-  private async withFaces(
+  private async withBoxKeys(
     id: SourceId,
     pageIndex: number,
     annotations: Annotation[],
@@ -869,12 +872,21 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
     if (!rawTask || !annotations.some((a) => a.kind === 'free-text')) return annotations;
     const stored = await rawTask(
       id,
-      (raw) => annotationStringsOnPage(raw, pageIndex, FREE_TEXT_FACE_KEY),
+      (raw) => ({
+        faces: annotationStringsOnPage(raw, pageIndex, FREE_TEXT_FACE_KEY),
+        turns: annotationStringsOnPage(raw, pageIndex, FREE_TEXT_UPRIGHT_KEY),
+      }),
       options?.signal ? { signal: options.signal } : {},
     );
-    return annotations.map((a) =>
-      a.kind === 'free-text' && stored.get(a.id) === 'bundled' ? { ...a, bundledFace: true } : a,
-    );
+    return annotations.map((a) => {
+      if (a.kind !== 'free-text') return a;
+      const upright = storedUpright(stored.turns.get(a.id));
+      return {
+        ...a,
+        ...(stored.faces.get(a.id) === 'bundled' ? { bundledFace: true } : {}),
+        ...(upright === undefined ? {} : { upright }),
+      };
+    });
   }
 
   /**
@@ -965,29 +977,30 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
     const mapped = found ? this.mapRaw(id, found, g) : undefined;
     if (!mapped) return fallback;
     const [withWidths] = await this.withInkWidths(id, pageIndex, [mapped], options);
-    const [withFace] = await this.withFaces(id, pageIndex, [withWidths ?? mapped], options);
+    const [withFace] = await this.withBoxKeys(id, pageIndex, [withWidths ?? mapped], options);
     return withFace ?? mapped;
   }
 
   /**
    * What EmbedPDF needs besides the object to create a stamp: the image (PNG, JPEG) or
-   * appearance PDF bytes, or a generated text appearance for a named stamp. On a page with
-   * /Rotate the content is drawn at its displayed size and turned back, so it reads upright to
-   * the viewer (IM-19, DSN-81; images/upright-page.ts). A PDF is taken as it is: it is an
-   * appearance carried over (a recreate, an undone delete), already turned.
+   * appearance PDF bytes, or a generated text appearance for a named stamp. On a page shown
+   * turned (`upright`, else its /Rotate) the content is drawn at its displayed size and turned
+   * back, so it reads upright to the viewer (IM-19, DSN-81, DSN-159; images/upright-page.ts). So
+   * it is on a page with /Rotate shown unturned: EmbedPDF misplaces a bare image there. A PDF is
+   * taken as it is: it is an appearance carried over (a recreate, an undone delete), already
+   * turned.
    */
   private async stampContext(
     annotation: Extract<NewAnnotation, { kind: 'stamp' }>,
-    rotation: Rotation,
+    pageRotation: Rotation,
   ): Promise<{ data: ArrayBuffer }> {
     const rect = effectiveRect(annotation);
+    const rotation = annotation.upright ?? pageRotation;
+    const plain = rotation === 0 && pageRotation === 0;
     const odd = rotation === 90 || rotation === 270;
     const shown = odd ? { width: rect.height, height: rect.width } : rect;
     const turned = async (upright: ArrayBuffer): Promise<{ data: ArrayBuffer }> => ({
-      data:
-        rotation === 0
-          ? upright
-          : await turnedStampPage(upright, rotation, rect.width, rect.height),
+      data: plain ? upright : await turnedStampPage(upright, rotation, rect.width, rect.height),
     });
     if (annotation.imageBlob) {
       const data = await annotation.imageBlob.arrayBuffer();
@@ -1004,7 +1017,7 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
       if (jpeg && jpeg.orientation !== 1) {
         return turned(await uprightJpegPage(new Uint8Array(data), jpeg));
       }
-      if (rotation === 0) return { data };
+      if (plain) return { data };
       return turned(await imageStampPage(new Uint8Array(data), format, shown.width, shown.height));
     }
     if (annotation.name && (STAMP_NAMES as readonly string[]).includes(annotation.name)) {
@@ -1025,11 +1038,12 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
    * outside its Latin, Greek and Cyrillic repertoire) is refused and nothing changes; so is any
    * text outside WinAnsi when there is no raw access to write the appearance with. A box that
    * asks for the bundled face (`bundledFace`, opt-in) gets it for any text when there is raw
-   * access.
+   * access, and so does one that reads upright on a turned page (`upright`).
    */
   private async freeTextFont(annotation: NewAnnotation): Promise<FreeTextFont | undefined> {
     if (annotation.kind !== 'free-text') return undefined;
-    const bundled = annotation.bundledFace === true && this.rawTask !== undefined;
+    const asks = annotation.bundledFace === true || (annotation.upright ?? 0) !== 0;
+    const bundled = asks && this.rawTask !== undefined;
     if (!bundled && freeTextFitsWinAnsi(annotation.text)) return undefined;
     const outside = () =>
       [...new Set(Array.from(annotation.text).filter((ch) => !isWinAnsi(ch)))].join(' ');
@@ -1086,6 +1100,7 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
           ...(annotation.opacity === undefined ? {} : { opacity: annotation.opacity }),
           width: rect.width,
           height: rect.height,
+          ...(annotation.upright === undefined ? {} : { upright: annotation.upright }),
           daFont,
         },
         font.bytes,
@@ -1117,11 +1132,11 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
   }
 
   /**
-   * Keeps a text box's `bundledFace` in its private `/PdfEditorFace` key (listed back by
-   * `withFaces`): written when the box asks for the face, emptied when an update no longer does
-   * (a no-op for a box that never had it). A create without it writes nothing.
+   * Keeps a text box's `bundledFace` and `upright` in its private keys (listed back by
+   * `withBoxKeys`): written when the box says so, emptied when an update no longer does (a
+   * no-op for a box that never had them). A create without them writes nothing.
    */
-  private async keepFace(
+  private async keepBoxKeys(
     id: SourceId,
     nm: string,
     annotation: Extract<NewAnnotation, { kind: 'free-text' }>,
@@ -1129,17 +1144,20 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
   ): Promise<void> {
     const rawTask = this.rawTask;
     if (!rawTask) return;
-    if (annotation.bundledFace === true) {
-      await rawTask(id, (raw) =>
-        updateAnnotationInPlace(raw, annotation.pageIndex, nm, {
-          strings: { [FREE_TEXT_FACE_KEY]: 'bundled' },
-        }),
-      );
-    } else if (update) {
-      await rawTask(id, (raw) =>
-        clearAnnotationString(raw, annotation.pageIndex, nm, FREE_TEXT_FACE_KEY),
-      );
-    }
+    const { pageIndex, bundledFace: face, upright = 0 } = annotation;
+    const strings: Record<string, string> = {
+      ...(face === true ? { [FREE_TEXT_FACE_KEY]: 'bundled' } : {}),
+      ...(upright === 0 ? {} : { [FREE_TEXT_UPRIGHT_KEY]: String(upright) }),
+    };
+    const gone = update
+      ? [FREE_TEXT_FACE_KEY, FREE_TEXT_UPRIGHT_KEY].filter((key) => !(key in strings))
+      : [];
+    const some = Object.keys(strings).length > 0;
+    if (gone.length === 0 && !some) return;
+    await rawTask(id, (raw) => {
+      for (const key of gone) clearAnnotationString(raw, pageIndex, nm, key);
+      if (some) updateAnnotationInPlace(raw, pageIndex, nm, { strings });
+    });
   }
 
   private remember(id: SourceId, annotation: NewAnnotation, nm: string): void {
@@ -1205,7 +1223,7 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
     if (annotation.kind === 'free-text' && freeTextFont) {
       await this.writeFreeText(id, newId, annotation, freeTextFont);
     }
-    if (annotation.kind === 'free-text') await this.keepFace(id, newId, annotation, false);
+    if (annotation.kind === 'free-text') await this.keepBoxKeys(id, newId, annotation, false);
     if (annotation.kind === 'ink') {
       try {
         await this.writeInk(id, newId, annotation, false);
@@ -1316,7 +1334,7 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
       // EmbedPDF regenerated its WinAnsi appearance from the new state: ours replaces it.
       await this.writeFreeText(id, annotation.id, next, freeTextFont);
     }
-    if (next.kind === 'free-text') await this.keepFace(id, annotation.id, next, true);
+    if (next.kind === 'free-text') await this.keepBoxKeys(id, annotation.id, next, true);
     if (next.kind === 'ink') {
       try {
         await this.writeInk(id, annotation.id, next, true);

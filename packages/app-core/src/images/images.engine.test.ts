@@ -3,7 +3,13 @@
  * and hitting, move, resize, replace, delete and add, each undone and redone, kept through
  * closing and reopening the document, saved into the file, and refused with a code.
  */
-import { createHistory, type DocumentId, type SourceId } from '@pdf-editor/document-model';
+import {
+  createHistory,
+  type DocumentId,
+  type Rotation,
+  rotatePages,
+  type SourceId,
+} from '@pdf-editor/document-model';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createAnnotations } from '../annotations/actions';
@@ -20,6 +26,8 @@ import { commitRunEdit } from '../text-edit/commit';
 import { outcomeOf } from '../text-edit/model';
 import { TextEditPages } from '../text-edit/pages';
 import { checkRun, openRunSession, runCommitPlan, setRunText } from '../text-edit/session';
+import { userRectToCss } from '../viewer/geometry';
+import { readSize } from '../viewer/upright';
 import { addImage, deleteImage, replaceImage, setImageWording, transformImage } from './actions';
 import { hitImage, listPageImages, type PageImage } from './page-images';
 
@@ -43,12 +51,24 @@ async function picture(
   return new Uint8Array(await (await canvas.convertToBlob({ type, quality: 1 })).arrayBuffer());
 }
 
+/** A picture of 80 × 40 pixels, its upper half in `top`, its lower in `foot`. */
+async function halves(top: string, foot: string): Promise<Uint8Array> {
+  const canvas = new OffscreenCanvas(80, 40);
+  const g = canvas.getContext('2d');
+  if (!g) throw new Error('no 2d');
+  g.fillStyle = top;
+  g.fillRect(0, 0, 80, 20);
+  g.fillStyle = foot;
+  g.fillRect(0, 20, 80, 20);
+  return new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
+}
+
 /** The page rendered at one pixel per point (the fixtures are 612 × 792 pt, unrotated). */
-async function render(source: SourceId, index: number): Promise<ImageData> {
+async function render(source: SourceId, index: number, rotation: Rotation = 0): Promise<ImageData> {
   const bitmap = await getEngineService().renderPage({
     sourceId: source,
     index,
-    rotation: 0,
+    rotation,
     bucket: 1,
     priority: 3,
   });
@@ -262,6 +282,54 @@ describe('the image core on the engine', () => {
     await whenIdle();
     expect((await listPageImages(source, 0)).map((i) => i.key)).toEqual(listed.map((i) => i.key));
   });
+
+  it.each([
+    ['simple-text.pdf', 0, 90],
+    ['simple-text.pdf', 0, 180],
+    ['simple-text.pdf', 0, 270],
+    ['rotated-pages.pdf', 1, 0],
+    ['rotated-pages.pdf', 1, 90],
+    ['rotated-pages.pdf', 1, 270],
+  ] as const)(
+    'adds and replaces a picture upright on %s page %i turned %i by the app (DSN-159)',
+    async (name, index, turn) => {
+      const { source, target, pages } = await openFixture(name);
+      const page = pages[index];
+      if (!page) throw new Error('no page');
+      if (turn !== 0) model().applyOperation((ws) => rotatePages(ws, [page], turn), 'Turn');
+      const added = await addImage(target(index), await halves('#ff0000', '#0000ff'), {
+        at: { x: 300, y: 400 },
+      });
+      if (!added.ok || !added.image) throw new Error('not added');
+      /** The colours of the top and the foot of the picture, as the page is shown. */
+      const seen = async () => {
+        const shown = await render(source, index, turn);
+        const rotation = (((name === 'simple-text.pdf' ? 0 : 90) + turn) % 360) as Rotation;
+        const { width, height } = readSize(shown, rotation);
+        const box = userRectToCss(
+          { size: { width, height }, originX: 0, originY: 0, rotation, scale: 1 },
+          (await only(source, index, 'stamp')).bounds,
+        );
+        const at = (part: number) => {
+          const x = Math.round(box.left + box.width / 2);
+          const y = Math.round(box.top + box.height * part);
+          const i = (y * shown.width + x) * 4;
+          return [shown.data[i] ?? 0, shown.data[i + 1] ?? 0, shown.data[i + 2] ?? 0].map((v) =>
+            v > 128 ? 1 : 0,
+          );
+        };
+        return { wide: box.width > box.height, top: at(0.25), foot: at(0.75) };
+      };
+      expect(await seen()).toEqual({ wide: true, top: [1, 0, 0], foot: [0, 0, 1] });
+      const replaced = await replaceImage(
+        target(index),
+        added.image,
+        await halves('#00ff00', '#0000ff'),
+      );
+      expect(replaced.ok).toBe(true);
+      expect(await seen()).toEqual({ wide: true, top: [0, 1, 0], foot: [0, 0, 1] });
+    },
+  );
 
   it('moves, resizes, replaces and deletes a picture, each one undo step', async () => {
     const { source, target } = await openFixture('simple-text.pdf');

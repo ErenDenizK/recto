@@ -4,12 +4,13 @@
  * it is placed on a page of its upright size and drawn through `orientedImageMatrix`. The JPEG
  * bytes are embedded as they are (DCTDecode), never re-encoded.
  *
- * A stamp on a page with /Rotate (IM-19, DSN-81) also goes in as a one-page PDF: its content is
- * drawn at its displayed size (`imageStampPage`, `namedStampAppearance`) and `turnedStampPage`
- * counter-rotates it by the /Rotate onto a page of the /Rect's size, so it reads upright to the
- * viewer. EmbedPDF 2.15.1 cannot do this itself: it places a PNG or JPEG
- * (`addPngImageObject`, `addJpegImageObject`) with the rect's displayed size and no turn, so on
- * 90° and 270° the image fell outside the /BBox but for a 1 pt sliver, and on 180° wholly.
+ * A stamp on a page shown turned, by its /Rotate or by the app (IM-19, DSN-81, DSN-159), also
+ * goes in as a one-page PDF: its content is drawn at its displayed size (`imageStampPage`,
+ * `namedStampAppearance`) and `turnedStampPage` counter-rotates it by that turn onto a page of
+ * the /Rect's size, so it reads upright to the viewer. EmbedPDF 2.15.1 cannot do this itself: it
+ * places a PNG or JPEG (`addPngImageObject`, `addJpegImageObject`) with the rect's displayed size
+ * and no turn, so on 90° and 270° the image fell outside the /BBox but for a 1 pt sliver, and on
+ * 180° wholly.
  */
 import {
   concatTransformationMatrix,
@@ -18,6 +19,8 @@ import {
   popGraphicsState,
   pushGraphicsState,
 } from '@cantoo/pdf-lib';
+
+import type { Rotation } from '@pdf-editor/document-model';
 
 import { type JpegInfo, orientedImageMatrix, uprightSize } from './jpeg-orientation';
 
@@ -59,13 +62,35 @@ export async function imageStampPage(
 }
 
 /**
+ * The matrix that draws, in a `width` × `height` box of user space, what reads upright on a page
+ * shown turned `rotation` clockwise: from the box as read (its lower left corner at 0, its sides
+ * swapped on a quarter turn) to the box.
+ */
+export function turnedBack(
+  rotation: Rotation,
+  width: number,
+  height: number,
+): [number, number, number, number, number, number] {
+  switch (rotation) {
+    case 90:
+      return [0, 1, -1, 0, width, 0];
+    case 180:
+      return [-1, 0, 0, -1, width, height];
+    case 270:
+      return [0, -1, 1, 0, 0, height];
+    default:
+      return [1, 0, 0, 1, 0, 0];
+  }
+}
+
+/**
  * Page 1 of `upright` (drawn as the viewer should see it) on a `width` × `height` page (the
- * /Rect, user space), turned back by the page's /Rotate: the page shows it turned `rotation`
- * clockwise, so it is drawn turned as much anticlockwise and reads upright.
+ * /Rect, user space), turned back by the turn the page is shown at: the page shows it turned
+ * `rotation` clockwise, so it is drawn turned as much anticlockwise and reads upright.
  */
 export async function turnedStampPage(
   upright: ArrayBuffer,
-  rotation: 90 | 180 | 270,
+  rotation: Rotation,
   width: number,
   height: number,
 ): Promise<ArrayBuffer> {
@@ -74,18 +99,14 @@ export async function turnedStampPage(
   const [form] = await doc.embedPdf(upright, [0]);
   if (!form) throw new Error('The stamp appearance has no page');
   // Scales the source onto the displayed size (width and height swap on a quarter turn).
-  const odd = rotation !== 180;
+  const odd = rotation === 90 || rotation === 270;
   const sx = (odd ? height : width) / form.width;
   const sy = (odd ? width : height) / form.height;
-  const matrix: Record<typeof rotation, [number, number, number, number, number, number]> = {
-    90: [0, sx, -sy, 0, width, 0],
-    180: [-sx, 0, 0, -sy, width, height],
-    270: [0, -sx, sy, 0, 0, height],
-  };
+  const [a, b, c, d, e, f] = turnedBack(rotation, width, height);
   const name = page.node.newXObject('Stamp', form.ref);
   page.pushOperators(
     pushGraphicsState(),
-    concatTransformationMatrix(...matrix[rotation]),
+    concatTransformationMatrix(a * sx, b * sx, c * sy, d * sy, e, f),
     drawObject(name),
     popGraphicsState(),
   );

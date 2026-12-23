@@ -11,11 +11,14 @@
  *   line breaks (`draftLayout`, `layoutTextBox`), so nothing moves when it is committed. Escape,
  *   a tap outside or the focus leaving (not to the pill) commits. A box opened again covers its
  *   old text with paper while it is typed.
+ * - **Turned pages** (DSN-159). A box starts where it is tapped and reads upright there, however
+ *   its page is turned: its place and its margin are the page's as shown. One opened again on a
+ *   page turned since is typed turned, over its text as it lies.
  * - **The keyboard.** Where the browser says how much of the window it leaves (`visualViewport`),
  *   the page is scrolled so the box is not left behind it.
  */
 import { type Measure, TEXT_BOX_LEADING, textBoxRectAt } from '@pdf-editor/app-core/annotations';
-import type { Box, PageFrame } from '@pdf-editor/app-core/viewer';
+import { displayedSize, frameAt, type PageFrame, turnedBy } from '@pdf-editor/app-core/viewer';
 import { activeDocument, workspaceStore } from '@pdf-editor/app-core/workspace';
 import type { Annotation, FreeTextAnnotation } from '@pdf-editor/engine';
 import { useEffect, useLayoutEffect, useRef } from 'react';
@@ -28,8 +31,7 @@ import type { PageOverlayProps } from '../reader/overlay';
 import { useStore } from '../reader/use-store';
 import { PageMarks } from '../select/SelectLayer';
 import { deselectMark, type MarkPlace, markStore } from '../select/state';
-import { useTextBoxMeasure } from './boxing';
-import { textBoxCss } from './face';
+import { boxCss, useTextBoxMeasure } from './boxing';
 import {
   commitBox,
   draftLayout,
@@ -66,7 +68,7 @@ export function TextBoxLayer(props: PageOverlayProps) {
     (s) => activeDocument(s.workspace)?.pages[props.pageIndex]?.id,
   );
   const draft = useStore(textBoxStore, (s) => s.draft);
-  const { frame, box, sourceId, index, pageIndex } = props;
+  const { frame, sourceId, index, pageIndex } = props;
 
   useEffect(() => {
     if (measure !== null) noteMeasure(measure);
@@ -77,13 +79,15 @@ export function TextBoxLayer(props: PageOverlayProps) {
       ? null
       : { source: sourceId, index, pageIndex, pageId };
 
-  /** The width a box at user x may grow to, points: to the margin. */
-  const pageRight = cssToUser(frame, { x: box.width, y: 0 }).x;
-  const margin = (x: number) => Math.max(ROOM_PT, pageRight - MARGIN_PT - x);
+  /** The width a box `left` px from the edge of `page` may grow to, points: to the margin. */
+  const margin = (page: PageFrame, left: number) =>
+    Math.max(ROOM_PT, displayedSize(page).width - MARGIN_PT - left / page.scale);
 
   const open = (mark: FreeTextAnnotation) => {
     if (place === null || measure === null) return;
-    flushSync(() => editBox(place, mark, margin(mark.rect.x), measure));
+    const asRead = frameAt(frame, mark.upright ?? 0);
+    const room = margin(asRead, cssBox(asRead, mark.rect).left);
+    flushSync(() => editBox(place, mark, room, measure));
     focusEditor();
   };
 
@@ -99,9 +103,10 @@ export function TextBoxLayer(props: PageOverlayProps) {
     }
     const style = textStyle();
     const line = style.fontSize * TEXT_BOX_LEADING;
-    const point = cssToUser(frame, at);
-    const x = Math.min(point.x, pageRight - MARGIN_PT - ROOM_PT);
-    flushSync(() => startBox(place, { x, y: point.y + line / 2 }, margin(x), style));
+    const last = displayedSize(frame).width - MARGIN_PT - ROOM_PT;
+    const left = Math.min(at.x, last * frame.scale);
+    const top = cssToUser(frame, { x: left, y: at.y - (line / 2) * frame.scale });
+    flushSync(() => startBox(place, top, margin(frame, left), style, frame.rotation));
     focusEditor();
     return true;
   };
@@ -148,8 +153,8 @@ function Editor({
   readonly pageIndex: number;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
-  const rect = textBoxRectAt(draft.top, draftLayout(draft, measure));
-  const box: Box = cssBox(frame, rect);
+  const { upright, fontSize, color } = draft;
+  const box = cssBox(frame, textBoxRectAt(draft.top, draftLayout(draft, measure), upright));
 
   // A box started before the face had loaded takes the focus when it shows.
   useEffect(() => {
@@ -206,7 +211,7 @@ function Editor({
       spellCheck={false}
       autoCapitalize="sentences"
       wrap="soft"
-      style={{ ...box, ...textBoxCss(draft.fontSize, frame.scale, draft.color) }}
+      style={boxCss(box, turnedBy(frame, upright), fontSize, frame.scale, color)}
       onChange={(event) => typeText(event.currentTarget.value)}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;

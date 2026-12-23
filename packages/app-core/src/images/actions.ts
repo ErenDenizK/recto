@@ -40,6 +40,7 @@ import {
 } from '../annotations/actions';
 import type { PageTarget } from '../annotations/annotation-store';
 import { noteExecuted, readAnnotations, runAction } from '../annotations/edit-runner';
+import { shownTurn } from '../workspace/pages';
 import { workspaceStore } from '../workspace/workspace-store';
 import { isPictureStamp, objectImage, type PageImage, stampImage } from './page-images';
 import {
@@ -239,7 +240,12 @@ export async function replaceImage(
   if (image.stamp.flags?.locked) return refused('not-editable');
   const { stamp } = image;
   const draft = {
-    ...imageStampDraft(stamp.pageIndex, stamp.rect, blobOf(prepared.image)),
+    ...imageStampDraft(
+      stamp.pageIndex,
+      stamp.rect,
+      blobOf(prepared.image),
+      shownTurn(workspaceStore.getState().workspace, target),
+    ),
     id: stamp.id,
   };
   try {
@@ -276,14 +282,14 @@ export async function addImage(
   if (!prepared.ok) return prepared;
   const { image } = prepared;
   const page = workspaceStore.getState().workspace.sources[target.source]?.pages[target.pageIndex];
-  const rotation = page?.rotation ?? 0;
+  const rotation = shownTurn(workspaceStore.getState().workspace, target);
   const size = page?.size ?? { width: 612, height: 792 };
   const odd = rotation === 90 || rotation === 270;
   const seen = odd ? { width: size.height, height: size.width } : size;
   const rect = placedImageRect(naturalImageSize(image.width, image.height, seen), rotation, placed);
   try {
     const created = await createAnnotations(target, [
-      imageStampDraft(target.pageIndex, rect, blobOf(image)),
+      imageStampDraft(target.pageIndex, rect, blobOf(image), rotation),
     ]);
     const stamp = created?.[0];
     if (stamp?.kind !== 'stamp') return refused('interrupted');
