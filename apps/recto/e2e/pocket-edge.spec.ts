@@ -237,6 +237,27 @@ test.describe('in a Safari whose bars float', () => {
     expect(await bottomOf(page, '[data-pocket-bar]')).toBe(IN_SAFARI.height + 4);
   });
 
+  test('the colour told is that of what lies behind the clock, not of the next page', async ({
+    page,
+  }) => {
+    await openSample(page);
+    const sky = (await told(page)).root;
+    /** The cover's upper edge, in window px. */
+    const at = () =>
+      page.locator('[data-page-index="0"]').evaluate((el) => el.getBoundingClientRect().top);
+    const withCoverAt = async (y: number) => {
+      const by = (await at()) - y;
+      await reader(page).evaluate((el, px) => (el.scrollTop += px), by);
+      await expect.poll(async () => Math.round(await at())).toBe(y);
+    };
+    const fromSky = async () => apart((await told(page)).root, sky);
+    // The cover is under the window's edge, and the sky still behind the clock.
+    await withCoverAt(-60);
+    await expect.poll(fromSky).toBeGreaterThan(20);
+    await withCoverAt(-30);
+    await expect.poll(fromSky).toBeLessThanOrEqual(4);
+  });
+
   test('a tap on the clock goes to the top, and a turned phone does not', async ({ page }) => {
     const down = () => reader(page).evaluate((el) => Math.round(el.scrollTop));
     const clock = () => page.evaluate(() => window.scrollTo(0, 0));

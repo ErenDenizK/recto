@@ -65,6 +65,13 @@ function meta(name: string, content: string): void {
   el.content = content;
 }
 
+/**
+ * How far over the window's edge the colour is taken where the page shows behind the status bar:
+ * iOS lays the root's colour over what lies there, strongest at the glass's edge. Taken at the
+ * window's it was the next page's, a glow of gold over a dark sky (owner's pictures, DSN-161).
+ */
+const BEHIND_CLOCK = 45;
+
 /** The rows a page's margin is read in. */
 const ROWS = 64;
 
@@ -84,10 +91,14 @@ function marginOf(page: HTMLCanvasElement): readonly string[] {
 }
 
 /**
- * The colour of the page under the screen's upper edge, once the document is read past its first
- * line, `top` px down. Each page is read back once as it comes there, not at every scroll.
+ * The colour of the page at `line`, in window px, once the document is read past its first line,
+ * `top` px down. Each page is read back once as it comes there, not at every scroll.
  */
-function usePaperAtEdge(reading: string | undefined, top: number): string | undefined {
+function usePaperAtEdge(
+  reading: string | undefined,
+  top: number,
+  line: number,
+): string | undefined {
   const [paper, setPaper] = useState<string | undefined>(undefined);
   useEffect(() => {
     if (reading === undefined) return;
@@ -96,7 +107,7 @@ function usePaperAtEdge(reading: string | undefined, top: number): string | unde
     let read = '';
     let margin: readonly string[] = [];
     const look = () => {
-      if (el.scrollTop < top) {
+      if (el.scrollTop < top - line) {
         setPaper(undefined);
         return;
       }
@@ -104,14 +115,14 @@ function usePaperAtEdge(reading: string | undefined, top: number): string | unde
         "[data-page-index] canvas[data-layer='page']",
       )) {
         const box = page.getBoundingClientRect();
-        if (box.top > 0 || box.bottom <= 0) continue;
+        if (box.top > line || box.bottom <= line) continue;
         const { state, bucket } = page.dataset;
         const now = [page.parentElement?.dataset.pageIndex, state, bucket].join();
         if (now !== read) {
           read = now;
           margin = state === 'placeholder' ? [] : marginOf(page);
         }
-        setPaper(margin[Math.floor((-box.top / box.height) * ROWS)] ?? PAPER);
+        setPaper(margin[Math.floor(((line - box.top) / box.height) * ROWS)] ?? PAPER);
         return;
       }
       // Between two pages it stays what it was: a flash for ten px is no edge.
@@ -126,7 +137,7 @@ function usePaperAtEdge(reading: string | undefined, top: number): string | unde
       painted.disconnect();
       setPaper(undefined);
     };
-  }, [reading, top]);
+  }, [reading, top, line]);
   return paper;
 }
 
@@ -143,7 +154,7 @@ export function Ground({ theme, reading }: GroundProps) {
   const { w, h } = useWindowSize();
   const { top, under, over } = useEdges();
   const [edge, setEdge] = useState<Rgb | undefined>(undefined);
-  const paper = usePaperAtEdge(reading, top + HEAD);
+  const paper = usePaperAtEdge(reading, top + HEAD, over > 0 ? -BEHIND_CLOCK : 0);
   const share = useRef(0);
 
   useEffect(() => {
