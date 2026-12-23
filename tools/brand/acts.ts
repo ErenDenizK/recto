@@ -4,7 +4,17 @@
  * are all made of these.
  */
 import type { Hand } from './hand.ts';
-import { button, frame, type Locale, MODES, onPage, pause, type Point, tool } from './lib.ts';
+import {
+  button,
+  frame,
+  type Locale,
+  MODES,
+  onPage,
+  pause,
+  type Place,
+  type Point,
+  tool,
+} from './lib.ts';
 import { off, RING, RINGED } from './take.ts';
 
 export interface Act {
@@ -169,9 +179,11 @@ export const acts = {
       await hand.hold(350);
       await hand.click(tool(page, 'eraser'));
       await hand.hold(200);
-      const rubbed: Point[] = [];
+      const over: Place[] = [];
       for (let x = 292, up = 1; x <= (locale === 'tr' ? 556 : 530); x += 13, up = -up)
-        rubbed.push(await onPage(page, [5, x, 428 + 15 * up]));
+        over.push([5, x, 428 + 15 * up]);
+      // Measured together: one by one, the film stands still for a third of a second.
+      const rubbed = await Promise.all(over.map((place) => onPage(page, place)));
       const [first, ...rest] = rubbed;
       if (!first) return;
       await hand.move(first);

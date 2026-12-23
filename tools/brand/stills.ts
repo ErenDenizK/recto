@@ -2,6 +2,7 @@
  * The README's stills and the share image, from the running app at 1440 by 900 (@2x):
  * `stills.ts [name...]`.
  */
+import { writeFileSync } from 'node:fs';
 
 import { acts } from './acts.ts';
 import { ffmpeg, Hand } from './hand.ts';
@@ -47,7 +48,28 @@ async function shape(
   await hand.page.keyboard.press('Escape');
 }
 
-const stills: Record<string, { theme: Theme; make(hand: Hand): Promise<void> }> = {
+interface Still {
+  theme: Theme;
+  /** Else 1440 by 900. */
+  window?: { width: number; height: number };
+  make(hand: Hand): Promise<void>;
+}
+
+const stills: Record<string, Still> = {
+  /** The share image, 1200 by 630: the cover, its word opened to put in the letter it lacks. */
+  share: {
+    theme: 'light',
+    window: { width: 1200, height: 630 },
+    async make(hand) {
+      const { page } = hand;
+      await edit(hand);
+      await frame(page, [0, 297, 0], { x: 610, y: 74 }, 1);
+      await tool(page, 'text').click();
+      await hand.click(await onPage(page, [0, 224, 110]));
+      await page.locator('[data-edit-editor]').waitFor();
+      await hand.move(await onPage(page, [0, 300, 178]));
+    },
+  },
   /** The cover, its title put right, as one reads. */
   cover: {
     theme: 'light',
@@ -126,13 +148,26 @@ const browser = await launch();
 for (const name of asked.length ? asked : Object.keys(stills)) {
   const still = stills[name];
   if (!still) throw new Error(`one of ${Object.keys(stills).join(', ')}`);
-  const page = await openApp(browser, { locale: 'en', theme: still.theme, pointer: true });
+  const page = await openApp(browser, {
+    locale: 'en',
+    theme: still.theme,
+    pointer: true,
+    ...still.window,
+  });
   await openSample(page, 'en');
   await still.make(new Hand(page));
   await pause(2500);
   await settled(page);
   const png = out('stills', `${name}.png`);
-  await page.screenshot({ path: png, caret: 'initial' });
+  // A bar that writes blinks: the heaviest of a few pictures has it.
+  const tries: Buffer[] = [];
+  for (let i = 0; i < (name === 'share' ? 6 : 1); i++) {
+    tries.push(await page.screenshot({ caret: 'initial' }));
+    await pause(170);
+  }
+  writeFileSync(png, tries.sort((a, b) => b.length - a.length)[0] ?? '');
+  if (name === 'share')
+    ffmpeg('-i', png, '-vf', 'scale=1200:630:flags=lanczos', out('out/share-1200x630.png'));
   ffmpeg('-i', png, '-c:v', 'libwebp', '-quality', '88', out('out/readme', `still-${name}.webp`));
   console.log(name);
   await page.context().close();
