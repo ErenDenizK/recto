@@ -30,7 +30,7 @@ import {
   SPRINGS,
   type Tone,
 } from '../../glass';
-import { CTL, DIV, GAP_OUT, menu, MENU_W, type Rect, run } from '../system';
+import { CTL, DIV, GAP_OUT, type Item, menu, MENU_W, type Rect, run, type Sys } from '../system';
 import { Divider, InMenu } from './Divider';
 import { IconButton } from './IconButton';
 import styles from './pieces.module.css';
@@ -50,6 +50,13 @@ export type MenuRow =
 
 /** A note's height: its small line with room above and below, on the u grid. */
 const NOTE_H = 28;
+
+const itemsOf = (rows: readonly MenuRow[]): Item[] =>
+  rows.map((r) => (r === 'divider' ? DIV : 'note' in r ? { kind: 'cap', len: NOTE_H } : CTL));
+
+/** Where a menu of these rows lies, open, under its piece. */
+export const menuRect = (s: Sys, piece: Rect, rows: readonly MenuRow[]): Rect =>
+  menu(s, piece, itemsOf(rows));
 
 interface MenuProps {
   /** The control's label (and the menu's name). */
@@ -72,9 +79,7 @@ export function Menu({ label, icon, rows, piece, pieceName, opener, onOpenChange
     onOpenChange?.(next);
   };
   const popupRef = useRef<HTMLDivElement>(null);
-  const items = rows.map((r) =>
-    r === 'divider' ? DIV : 'note' in r ? { kind: 'cap' as const, len: NOTE_H } : CTL,
-  );
+  const items = itemsOf(rows);
   const rect = menu(sys, piece, items);
   const geometry = useRef({ rect, opener, rows: run(sys, items), T: sys.T, C: sys.C });
   useLayoutEffect(() => {

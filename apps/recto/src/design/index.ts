@@ -13,7 +13,7 @@ export { Button } from './pieces/Button';
 export { Divider } from './pieces/Divider';
 export { Flyout } from './pieces/Flyout';
 export { IconButton, type IconButtonProps } from './pieces/IconButton';
-export { Menu, type MenuRow } from './pieces/Menu';
+export { Menu, menuRect, type MenuRow } from './pieces/Menu';
 export { type Mode, ModePill } from './pieces/ModePill';
 export { PagePill, pagePillItems } from './pieces/PagePill';
 export { type Arrival, ArrivalContext, Piece, type PieceHandle } from './pieces/Piece';

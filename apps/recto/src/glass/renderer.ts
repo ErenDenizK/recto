@@ -11,7 +11,10 @@ import { CONTRAST, CONTRAST_OFF, MAX_DPR, OPTICS } from './look';
 import { GLASS, MAX_PAGES, MAX_SHAPES, SHADOW_REACH, VERTEX } from './shader';
 import type { GlassGroup, Tone } from './shapes';
 
-/** A page as the app exposes it: its canvas, the revision of its bitmap and its box on the stage. */
+/**
+ * A page as the app exposes it: its canvas, the revision of its bitmap and its box on the stage.
+ * Where the canvas has nothing, what is behind it shows through.
+ */
 export interface PageSource {
   readonly canvas: HTMLCanvasElement;
   readonly revision: number;
@@ -170,6 +173,7 @@ export class GlassRenderer {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     this.blank = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.blank);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
