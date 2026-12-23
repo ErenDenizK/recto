@@ -99,6 +99,30 @@ export function dragBox(
     : resizeBox(start, grip, dx, dy, { keepAspect });
 }
 
+/** One press of a key that sizes: slow enough to hold it down. */
+const KEY_STEP = 1.05;
+
+/**
+ * `box` a step larger (`way` 1) or smaller (-1) about its middle, its ratio kept: no smaller than
+ * a press can take, and whole in `page`.
+ */
+export function sizeBox(box: Box, way: 1 | -1, page: Box): Box {
+  const least = Math.min(1, MIN_GRIP / Math.max(box.width, box.height));
+  const most = Math.min(page.width / box.width, page.height / box.height);
+  const k = Math.min(most, Math.max(least, way === 1 ? KEY_STEP : 1 / KEY_STEP));
+  const width = box.width * k;
+  const height = box.height * k;
+  return keepWholeIn(
+    {
+      left: box.left + (box.width - width) / 2,
+      top: box.top + (box.height - height) / 2,
+      width,
+      height,
+    },
+    page,
+  );
+}
+
 /** The least a thing on the page is wide and high to a press, CSS px (DSN-120). */
 export const MIN_GRIP = 24;
 

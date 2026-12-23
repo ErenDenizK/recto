@@ -1,5 +1,4 @@
 /** A signature's ink as the phone draws it while it is held (DSN-156), and the page it lies on. */
-import { getEngineService } from '@pdf-editor/app-core/engine';
 import {
   isPlacedSignature,
   type PlacedSignature,
@@ -22,7 +21,6 @@ import { activeDocument, workspaceStore } from '@pdf-editor/app-core/workspace';
 
 import { lineAt } from '../../edit/stroke';
 import { pointsOf } from '../read/column';
-import type { Line, Run } from './line';
 import type { Place } from './place';
 
 interface Dot {
@@ -79,25 +77,6 @@ export function rectOn({ frame, w, h }: Paper, place: Place, ratio: number) {
   });
 }
 
-/** The page's text, as `line.ts` reads it; it is there already when the page was being read. */
-export async function runsOf({ frame, target }: Paper, patience: number): Promise<Run[]> {
-  const text = await Promise.race([
-    getEngineService().getPageText(target.source, target.pageIndex),
-    new Promise<undefined>((done) => {
-      setTimeout(() => done(undefined), patience);
-    }),
-  ]);
-  if (!text?.ok) return [];
-  return text.value.map((run) => ({
-    text: run.text,
-    ...userRectToCss(frame, run.rect),
-    glyphs: run.glyphs.map(({ rect }) => {
-      const { left, width } = userRectToCss(frame, rect);
-      return { left, right: left + width };
-    }),
-  }));
-}
-
 /** The signatures on a page, as the engine lists them now. */
 async function signaturesOn({ target }: Paper): Promise<PlacedSignature[]> {
   await annotationStore.getState().reloadPage(target.source, target.pageIndex);
@@ -111,13 +90,6 @@ export const signedOn = (paper: Paper): Promise<Box[]> =>
     (marks) => marks.map(({ rect }) => userRectToCss(paper.frame, rect)),
     () => [],
   );
-
-/** Whether a signature in `box` is the one `line` asks for. */
-export const signs = (box: Box, line: Line): boolean =>
-  box.left < line.right &&
-  box.left + box.width > line.left &&
-  box.top < line.y &&
-  box.top + box.height > line.y - 12;
 
 /** A drawn signature that is on a page, as it can be held again. */
 export interface Placed {

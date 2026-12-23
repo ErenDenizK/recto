@@ -1,9 +1,13 @@
 /**
- * Where a signature belongs on a page (DSN-156), by the page's text alone: the word that asks for
- * one and the run of underscores or dots at it. The engine keeps the text of the page being read
- * (`read/column.ts`), so this costs nothing. A line that is only drawn, with no word at it, is
- * not found; the signature then comes to the middle of what is seen.
+ * Where a signature belongs on a page, by the page's text alone: the word that asks for one and
+ * the run of underscores or dots at it. The phone brings a signature there (DSN-156) and so does
+ * the keyboard (DSN-158). The engine keeps the text of the page being read, so this costs little.
+ * A line that is only drawn, with no word at it, is not found; the signature then comes to the
+ * middle of what is seen.
  */
+import { getEngineService } from '@pdf-editor/app-core/engine';
+import { type Box, type PageFrame, userRectToCss } from '@pdf-editor/app-core/viewer';
+import type { SourceId } from '@pdf-editor/app-core/workspace';
 
 /** A run of text on the page as shown, points, y down; `glyphs` are its letters' edges. */
 export interface Run {
@@ -134,4 +138,78 @@ export function nearestLine(
     .filter(({ away }) => away < within)
     .sort((a, b) => Number(b.line.asked) - Number(a.line.asked) || a.away - b.away);
   return near[0]?.line;
+}
+
+/** A signature stands on its line as if written there: this much of it lies under, points. */
+const SINK = 3;
+/** Room between a signature and one it comes under. */
+const APART = 16;
+
+/** A line of a page shown at `page`, `k` px a point, in the px `page` is in. */
+export const lineIn = (
+  line: Line,
+  page: { readonly left: number; readonly top: number },
+  k: number,
+): Line => ({
+  left: page.left + line.left * k,
+  right: page.left + line.right * k,
+  y: page.top + line.y * k,
+  asked: line.asked,
+});
+
+/**
+ * The middle and the width of a signature that stands on `line`: `w` wide, or as wide as the line
+ * is long when that is less, but never under `least`; `ratio` times as high. In px, `k` a point.
+ */
+export function standOn(line: Line, k: number, w: number, ratio: number, least: number) {
+  const own = Math.max(least, Math.min(w, line.right - line.left));
+  return { w: own, x: (line.left + line.right) / 2, y: line.y + SINK * k - (own * ratio) / 2 };
+}
+
+/**
+ * How high the middle of a signature `w` by `h` comes to be that is brought to `at` with no line
+ * to stand on: on another signature it is no better placed, so under that one.
+ */
+export function clearOf(
+  signed: readonly Box[],
+  at: { readonly x: number; readonly y: number },
+  w: number,
+  h: number,
+): number {
+  const over = signed.find(
+    (one) =>
+      Math.abs(one.left + one.width / 2 - at.x) < (one.width + w) / 2 &&
+      Math.abs(one.top + one.height / 2 - at.y) < one.height / 2 + 8,
+  );
+  return over === undefined ? at.y : over.top + over.height + h / 2 + APART;
+}
+
+/** Whether a signature in `box` is the one `line` asks for: it is not the next one to sign. */
+export const signs = (box: Box, line: Line): boolean =>
+  box.left < line.right &&
+  box.left + box.width > line.left &&
+  box.top < line.y &&
+  box.top + box.height > line.y - 12;
+
+/** A page's text, as `signLines` reads it: nothing when it is not there within `patience` ms. */
+export async function runsOf(
+  frame: PageFrame,
+  page: { readonly source: SourceId; readonly index: number },
+  patience: number,
+): Promise<Run[]> {
+  const text = await Promise.race([
+    getEngineService().getPageText(page.source, page.index),
+    new Promise<undefined>((done) => {
+      setTimeout(() => done(undefined), patience);
+    }),
+  ]);
+  if (!text?.ok) return [];
+  return text.value.map((run) => ({
+    text: run.text,
+    ...userRectToCss(frame, run.rect),
+    glyphs: run.glyphs.map(({ rect }) => {
+      const { left, width } = userRectToCss(frame, rect);
+      return { left, right: left + width };
+    }),
+  }));
 }
