@@ -16,6 +16,9 @@
  *   in from the other end of the next, as words do when a line is set anew: the rows are one long
  *   strip, on which the pages keep their order, so none crosses another (DSN-151). A page taken
  *   past the others, as when a reorder is undone, goes straight to its place under them.
+ * - **Settle.** When pages would go farther than half a row, no eye follows them and nothing
+ *   travels: every page is in its new place at once and its picture comes up there, over the one
+ *   that lay there. The numbers stand still, and a leaf turned out uncovers the page under it.
  * - **Lift and land.** A dragged page lifts from its place into the preview under the pointer,
  *   and on the drop (or a cancel) the page comes down from the preview into its cell.
  *
@@ -47,6 +50,12 @@ const LEAF = {
   eye: 900,
   /** The light it loses as it turns away. */
   shade: 0.16,
+} as const;
+
+/** Pages settling in place, ms: over before a leaf is out; what lies under them, until one is in. */
+const SETTLE = {
+  come: { duration: 120, easing: 'ease-out' },
+  lie: { duration: 240, easing: 'ease-out' },
 } as const;
 
 /** A box in some layer's own px. */
@@ -260,14 +269,74 @@ export function keepPicture(cell: HTMLElement, gone: HTMLElement): void {
   to.dataset.state = 'preview';
 }
 
+interface Place {
+  readonly x: number;
+  readonly y: number;
+}
+
 /** Where an element's transform draws it now. */
-function drawnAt(el: HTMLElement): { x: number; y: number } {
+function drawnAt(el: HTMLElement): Place {
   const { e, f } = new DOMMatrixReadOnly(getComputedStyle(el).transform);
   return { x: e, y: f };
 }
 
+/** A cell's ease to a new place, if one runs. */
+const slides = (cell: HTMLElement) =>
+  cell
+    .getAnimations()
+    .filter((a) => a instanceof CSSTransition && a.transitionProperty === 'transform');
+
 /**
- * A page whose place `home` (table px) is now in another row: a still copy goes on from where the
+ * Where a cell whose place changed from `old` is drawn. A cell that React moved among its siblings
+ * (a reorder) has lost its transition, and stands in its new place already: it was at `old`.
+ */
+const drawnFrom = (cell: HTMLElement, old: Place): Place =>
+  slides(cell).length > 0 ? drawnAt(cell) : old;
+
+/** Lets a cell go to its place `home` from `old`, also where its transition was lost. */
+export function slide(cell: HTMLElement, old: Place, home: Place): void {
+  if (slides(cell).length === 0) slideFrom(cell, old.x - home.x, old.y - home.y);
+}
+
+/**
+ * Many pages are given new places farther off than an eye can follow: nothing travels. Each page is
+ * put in its place and its picture comes up there, over the one that lay there (`remain`).
+ */
+export function settle(cell: HTMLElement, sheet: HTMLElement, started: Started): void {
+  if (reducedMotion()) return;
+  for (const slide of slides(cell)) slide.finish();
+  started(sheet.animate([{ opacity: 0 }, { opacity: 1 }], SETTLE.come));
+}
+
+/**
+ * The picture a page leaves behind at `at` in `layer`, under the cells: it lies still until the one
+ * that takes its place is there (`covered`), its shadow handed over to it; else it fades.
+ */
+export function remain(
+  cell: HTMLElement,
+  at: Place,
+  covered: boolean,
+  layer: HTMLElement,
+  started: Started,
+): void {
+  if (reducedMotion()) return;
+  const { copy, end } = still(cell, at, layer);
+  copy.removeAttribute('aria-selected');
+  copy.querySelector(`.${styles.number}`)?.remove();
+  const sheet = copy.querySelector<HTMLElement>(`.${styles.sheet}`);
+  if (!sheet) {
+    end();
+    return;
+  }
+  const going = covered
+    ? sheet.animate({ boxShadow: 'none' }, SETTLE.lie)
+    : sheet.animate({ opacity: 0 }, { ...SETTLE.come, fill: 'forwards' });
+  started(going);
+  void going.finished.then(end, end);
+}
+
+/**
+ * A page whose place (table px) went from `old` to `home` in another row: a still copy goes on from where the
  * page is drawn, `by` px (left when negative), out at the grid's edge, while the cell comes in from
  * the other edge, in step with the pages beside it. A page sent back on the way comes back from
  * where that copy is. `scroll` is the grid's, before and now. Returns the copy.
@@ -275,14 +344,15 @@ function drawnAt(el: HTMLElement): { x: number; y: number } {
 export function wrap(
   id: string,
   cell: HTMLElement,
-  home: { readonly x: number; readonly y: number },
+  old: Place,
+  home: Place,
   by: number,
   width: number,
   scroll: { readonly was: number; readonly now: number },
   layer: HTMLElement,
 ): HTMLElement | undefined {
   if (reducedMotion()) return undefined;
-  const at = drawnAt(cell);
+  const at = drawnFrom(cell, old);
   const own = cell.offsetWidth;
   const last = wraps.get(id);
   const back = last && drawnAt(last);

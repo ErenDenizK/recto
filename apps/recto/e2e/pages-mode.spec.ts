@@ -7,7 +7,7 @@
  * changes (DSN-125): a dragged page lifts from its place and comes down from the preview, a
  * turned page turns on the spring and back, a copy takes off from its page and goes back into it,
  * a deleted page is turned out like a leaf before the gap closes, and back in, no
- * page crosses another on its way to the next row, an extract is simply there (DSN-151), and Escape
+ * page crosses another on its way to the next row, many pages settle in place, an extract is simply there (DSN-151), and Escape
  * goes back to the page the grid opened on.
  *
  * The engine opens the files; nothing here waits on its pixels. Pages are told apart by their
@@ -402,11 +402,14 @@ test('dragging a page shows the bar, the pages beside it make way, and the drop 
     const cell = document.querySelector<HTMLElement>(`[data-page-id="${id}"]`);
     el.click();
     while (!cell?.getAnimations().length) await new Promise((r) => requestAnimationFrame(r));
-    return [...document.querySelectorAll<HTMLElement>('[role="option"]')]
-      .filter((c) => getComputedStyle(c).zIndex === '-1')
-      .map((c) => c.dataset.pageId);
+    const cells = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    return {
+      under: cells.filter((c) => getComputedStyle(c).zIndex === '-1').map((c) => c.dataset.pageId),
+      // The others go too, though the browser drops their transitions as they change places.
+      moving: cells.filter((c) => c.getAnimations().length > 0).length,
+    };
   }, ids[0]);
-  expect(under).toEqual([ids[0]]);
+  expect(under).toEqual({ under: [ids[0]], moving: 3 });
   await expect.poll(() => order(page)).toEqual(ids);
   await expect(cell(page, 1)).toHaveCSS('z-index', 'auto');
 });
@@ -939,6 +942,46 @@ test('a deleted page is turned out before the gap closes, and an undo turns it b
   await gridAtRest(page);
   expect(await order(page)).toEqual(ids);
   await expect(cell(page, 2).locator('span')).toHaveCSS('opacity', '1');
+});
+
+test('pages that would go farther than half a row do not travel: they settle in their places', async ({
+  page,
+}) => {
+  await start(page);
+  await toPages(page);
+  const ids = await order(page);
+  await cell(page, 2).click();
+  await cell(page, 5).click({ modifiers: ['Shift'] });
+  await gridAtRest(page);
+  /** How far the last page is drawn from its new place just after `action`, and what fades. */
+  const after = (action: Locator) =>
+    action.evaluate(async (el: HTMLElement, last) => {
+      const cell = document.querySelector<HTMLElement>(`[data-page-id="${last}"]`);
+      if (!cell) throw new Error('not shown');
+      const before = cell.style.transform;
+      el.click();
+      while (cell.style.transform === before)
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      const drawn = new DOMMatrixReadOnly(getComputedStyle(cell).transform);
+      const place = new DOMMatrixReadOnly(cell.style.transform);
+      const fades = cell.querySelector('[data-sheet]')?.getAnimations() ?? [];
+      return {
+        off: Math.hypot(drawn.e - place.e, drawn.f - place.f),
+        fades: fades.some(
+          (a) => 'opacity' in ((a.effect as KeyframeEffect).getKeyframes()[0] ?? {}),
+        ),
+        number: getComputedStyle(cell.querySelector('span') as Element).opacity,
+      };
+    }, ids[7]);
+  const still = { off: 0, fades: true, number: '1' };
+  expect(await after(button(page, 'Delete'))).toEqual(still);
+  await gridAtRest(page);
+  expect(await order(page)).toEqual([ids[0], ...ids.slice(5)]);
+  expect(await after(tool(page, 'Undo'))).toEqual(still);
+  await gridAtRest(page);
+  expect(await order(page)).toEqual(ids);
+  // Nothing is left under them.
+  await expect(page.locator('[data-under] > *')).toHaveCount(0);
 });
 
 test('under reduced motion a deleted page is simply gone, and back at once', async ({ page }) => {
