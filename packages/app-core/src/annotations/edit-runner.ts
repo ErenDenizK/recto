@@ -337,8 +337,8 @@ function enqueue<T>(task: () => Promise<T>): Promise<T> {
 /** Edits the engine has executed, per source, oldest first. */
 const applied = new Map<SourceId, readonly EngineEdit[]>();
 
-/** The edit of a source the engine refused when it was last replayed (`refusedEdit`). */
-const refusals = new Map<SourceId, string>();
+/** The edit of a source its last replay stopped at, and whether the engine refused it (`isRefusal`). */
+const failures = new Map<SourceId, { readonly id: string; readonly refused: boolean }>();
 
 /**
  * Records what the engine now holds for `source`, unless the source was parked while the work
@@ -378,13 +378,32 @@ export function registerEditPreparer(kind: string, prepare: EditPreparer): () =>
   };
 }
 
+/** The error codes that speak of the edit itself: it cannot be written, or what it changes is gone. */
+const REFUSALS: readonly unknown[] = ['unsupported', 'not-found'];
+
+/**
+ * Whether `error` says that the engine will never take the edit (PF-39): one of `REFUSALS`, or a
+ * text or picture edit's own reason. Anything else may pass, and so does anything unknown: a font
+ * that was not fetched, the memory full, the worker gone.
+ */
+async function isRefusal(error: unknown): Promise<boolean> {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === undefined) return false;
+  if (REFUSALS.includes(code)) return true;
+  const { imageEditFailureReason, textEditFailureReason } = await import(
+    '@pdf-editor/engine/client'
+  );
+  return (textEditFailureReason(error) ?? imageEditFailureReason(error)) !== undefined;
+}
+
 /**
  * Runs `edit` through the engine and resolves to it with its inverse; undefined (after a warning)
- * when the engine refused it.
+ * when it failed, `failed` told why first.
  */
 async function tryEdit(
   ctx: EngineContext,
   edit: EngineEdit | undefined,
+  failed?: (error: unknown) => Promise<void>,
 ): Promise<EngineEdit | undefined> {
   if (!edit) return undefined;
   try {
@@ -393,6 +412,7 @@ async function tryEdit(
     return edit.inverse || !recorded.inverse ? edit : { ...edit, inverse: recorded.inverse };
   } catch (error) {
     console.warn(`Replaying ${edit.kind} ${edit.id} failed`, error);
+    await failed?.(error);
     return undefined;
   }
 }
@@ -402,9 +422,12 @@ async function tryEdit(
  * the history gets it too, so that no inverse always means the engine never took the edit.
  */
 async function replayEdit(ctx: EngineContext, edit: EngineEdit): Promise<EngineEdit | undefined> {
-  const done = await tryEdit(ctx, edit);
-  if (done === undefined) refusals.set(edit.source, edit.id);
-  else refusals.delete(edit.source);
+  const done = await tryEdit(ctx, edit, async (error) => {
+    // The first answer stands: a later try may find what an earlier one left half made.
+    if (failures.get(edit.source)?.id === edit.id) return;
+    failures.set(edit.source, { id: edit.id, refused: await isRefusal(error) });
+  });
+  if (done !== undefined) failures.delete(edit.source);
   if (done !== undefined && done !== edit) {
     committing = true;
     try {
@@ -850,7 +873,7 @@ function sameAsApplied(ws: Workspace): boolean {
 /** Forgets a source whose engine document is gone: its edit state and id map. */
 function forgetSource(source: SourceId): void {
   applied.delete(source);
-  refusals.delete(source);
+  failures.delete(source);
   annotationIds.forgetSource(source);
   syncDirtySources();
   // Parked while the workspace shows it (a close undone before the park landed): reopen it and
@@ -886,7 +909,8 @@ function watch(service: EngineService): void {
 
 /** The edit of `source` the engine refused as it was replayed last; none while it was not tried. */
 export function refusedEdit(source: SourceId): string | undefined {
-  return refusals.get(source);
+  const failure = failures.get(source);
+  return failure?.refused === true ? failure.id : undefined;
 }
 
 /** Ids of the edits the engine holds for a source (diagnostics and tests). */
@@ -905,7 +929,7 @@ export function appliedEdits(source: SourceId): readonly EngineEdit[] {
  */
 export function resetEditRunner(): void {
   applied.clear();
-  refusals.clear();
+  failures.clear();
   annotationIds.clear();
   context = null;
   unsubscribe?.();

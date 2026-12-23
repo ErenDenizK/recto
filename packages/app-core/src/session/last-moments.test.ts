@@ -6,6 +6,7 @@
  */
 import type { DocumentId, SourceId } from '@pdf-editor/document-model';
 import type { Annotation, InkAnnotation, NewAnnotation } from '@pdf-editor/engine';
+import { EngineError, imageEditError, textEditError } from '@pdf-editor/engine/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -477,7 +478,7 @@ describe('the last moments', { timeout: 40_000 }, () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const off = registerEditPreparer('annotation.create', (edit) =>
       (edit.payload as { annotation: { id: string } }).annotation.id === 'refused'
-        ? Promise.reject(new Error('refused'))
+        ? Promise.reject(new EngineError('unsupported', 'refused'))
         : Promise.resolve(edit),
     );
     try {
@@ -612,7 +613,7 @@ describe('the last moments', { timeout: 40_000 }, () => {
     const off = registerEditPreparer('annotation.create', (edit) => {
       if (edit.source === a.source) model().focusDocument(b.doc as DocumentId);
       return edit.source === b.source
-        ? Promise.reject(new Error('refused'))
+        ? Promise.reject(new EngineError('unsupported', 'refused'))
         : Promise.resolve(edit);
     });
     const { outcome } = await restart(first);
@@ -625,6 +626,78 @@ describe('the last moments', { timeout: 40_000 }, () => {
     model().undo();
     await whenIdle();
     expect(await marks(a.source)).toEqual([]);
+  });
+
+  // What the engine says as it is asked for an edit it never had, and whether the edit goes for it.
+  const answers: readonly (readonly [string, () => Error, 'dropped' | 'kept'])[] = [
+    ['the bundled font cannot be fetched', () => new EngineError('font-load', 'HTTP 503'), 'kept'],
+    ['the memory is full', () => new EngineError('out-of-memory', 'full'), 'kept'],
+    ['the worker is gone', () => new EngineError('aborted', 'destroyed'), 'kept'],
+    ['nobody knows why', () => new EngineError('internal', 'createAnnotation failed'), 'kept'],
+    ['something else throws', () => new TypeError('Failed to fetch'), 'kept'],
+    ['it cannot write it', () => new EngineError('unsupported', 'no glyph'), 'dropped'],
+    ['the mark is not there', () => new EngineError('not-found', 'no such mark'), 'dropped'],
+    ['the text is not there', () => textEditError('stale-run', 'moved'), 'dropped'],
+    ['the picture is not there', () => imageEditError('stale-image', 'moved'), 'dropped'],
+  ];
+  for (const [why, error, end] of answers) {
+    it(`a text box is ${end} when ${why}`, async () => {
+      const first = await load();
+      const target = (await openFixture('simple-text.pdf')).target(0);
+      await first.flush();
+      const box: NewAnnotation = {
+        kind: 'free-text',
+        pageIndex: 0,
+        rect: { x: 100, y: 600, width: 120, height: 20 },
+        text: 'Kept words',
+        fontSize: 12,
+        fontFamily: 'helvetica',
+        bundledFace: true,
+        color: '#000000',
+        opacity: 1,
+      };
+      const done = createAnnotations(target, [box]);
+      leave();
+      await dies();
+      await done;
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const off = registerEditPreparer('annotation.create', () => Promise.reject(error()));
+      const { outcome, second } = await restart(first);
+      const [id] = model().workspace.documentOrder;
+      off();
+      expect(outcome).toMatchObject(
+        end === 'kept'
+          ? { ok: true, replayFailed: [id], refused: [] }
+          : { ok: true, replayFailed: [], refused: [id] },
+      );
+      // At the next start there is nothing in the way.
+      await second.flush();
+      expect((await restart(second)).outcome).toMatchObject({ replayFailed: [], refused: [] });
+      expect(await marks(target.source)).toMatchObject(
+        end === 'kept' ? [{ kind: 'free-text', text: 'Kept words' }] : [],
+      );
+    });
+  }
+
+  it('a try that failed half way does not make the next one a refusal', async () => {
+    const { first, a } = await twoLeft('a');
+    const id = a.doc as DocumentId;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let tries = 0;
+    const off = registerEditPreparer('annotation.create', (edit) => {
+      if (editAnnotationId(edit) !== 'in-flight') return Promise.resolve(edit);
+      tries += 1;
+      return Promise.reject(new EngineError(tries === 1 ? 'out-of-memory' : 'not-found', 'no'));
+    });
+    try {
+      await restart(first, { quiet: true });
+      expect(await wakeDocument(id)).toEqual({ ok: false, code: 'not-replayed' });
+      expect(await wakeDocument(id)).toEqual({ ok: false, code: 'not-replayed' });
+      expect(tries).toBeGreaterThan(1);
+      expect(await dropRefused([id])).toEqual({ refused: [], replayFailed: [id] });
+    } finally {
+      off();
+    }
   });
 
   /** Two documents, `a` with a stroke; another one is in flight in `b`, which is in view, as the page goes. */
@@ -647,7 +720,7 @@ describe('the last moments', { timeout: 40_000 }, () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     return registerEditPreparer('annotation.create', (edit) =>
       (edit.payload as { annotation: { id: string } }).annotation.id === 'in-flight'
-        ? Promise.reject(new Error('refused'))
+        ? Promise.reject(new EngineError('unsupported', 'refused'))
         : Promise.resolve(edit),
     );
   };

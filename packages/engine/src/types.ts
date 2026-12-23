@@ -52,6 +52,10 @@ export type EngineErrorCode =
   | 'unsupported'
   | 'out-of-memory'
   | 'aborted'
+  /** A bundled font could not be fetched: the same edit may well work on another try. */
+  | 'font-load'
+  /** The annotation an edit names is not on the page. */
+  | 'not-found'
   | 'internal';
 
 // ---------------------------------------------------------------------------

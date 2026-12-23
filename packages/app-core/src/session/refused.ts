@@ -3,7 +3,8 @@
  * at the restore's replay the engine may refuse it. The replay stops there, and what was made after
  * it would stay out too. So the step that made it is taken out of the history, and the rest is
  * replayed; the others stand, before it and after it. Only an edit without an inverse is taken
- * out: one the engine took once is kept whatever happens now (`replayFailed`).
+ * out: one the engine took once is kept whatever happens now (`replayFailed`), and so is one that
+ * failed for a reason that is not its own, such as a font not fetched (`refusedEdit`).
  */
 import type { DocumentId, History, HistoryEntry, SourceId } from '@pdf-editor/document-model';
 

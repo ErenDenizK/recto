@@ -118,7 +118,7 @@ async function findAnnotation(
   const found = listed.find((a) => a.id === annotationId);
   if (!found) {
     throw new EngineError(
-      'internal',
+      'not-found',
       `Edit ${edit.id}: annotation ${annotationId} not found on page ${edit.pageIndex}`,
     );
   }

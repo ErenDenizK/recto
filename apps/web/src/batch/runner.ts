@@ -233,6 +233,8 @@ function openFailure(code: EngineFailureCode): {
     case 'aborted':
       return { reason: 'aborted', message: m.batch_failure_cancelled() };
     case 'out-of-memory':
+    case 'font-load':
+    case 'not-found':
     case 'internal':
       return { reason: 'internal', message: m.batch_failure_engine() };
   }
