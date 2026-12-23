@@ -14,6 +14,7 @@
   --bar-rim-2: rgba(255, 255, 255, 0.4);
   --bar-shadow: 0 8px 28px -8px rgba(11, 26, 46, 0.34), 0 1px 3px rgba(11, 26, 46, 0.1);
   --paper-shadow: 0 10px 26px -12px rgba(11, 26, 46, 0.42), 0 1px 2px rgba(11, 26, 46, 0.12);
+  --paper-lifted: 0 22px 44px -16px rgba(11, 26, 46, 0.55), 0 2px 5px rgba(11, 26, 46, 0.16);
   --field: rgba(255, 255, 255, 0.78);
   --veil: rgba(228, 238, 251, 0.86);
   --on-sky: #33455c;
@@ -43,6 +44,7 @@
   --bar-rim-2: rgba(214, 229, 250, 0.12);
   --bar-shadow: 0 10px 30px -8px rgba(0, 0, 0, 0.7), 0 1px 3px rgba(0, 0, 0, 0.35);
   --paper-shadow: 0 12px 30px -12px rgba(0, 0, 0, 0.75);
+  --paper-lifted: 0 24px 48px -14px rgba(0, 0, 0, 0.9);
   --field: rgba(230, 237, 247, 0.1);
   --veil: rgba(9, 20, 37, 0.82);
   --on-sky: #b9c7da;
@@ -85,6 +87,45 @@
 .reading {
   position: absolute;
   inset: 0;
+}
+/* The paper between the home page and a document (DSN-155). */
+.air {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.leaf {
+  position: absolute;
+  overflow: hidden;
+  background: var(--paper);
+  box-shadow: var(--paper-shadow);
+  color: #44566e;
+  transform-origin: 0 0;
+}
+.leaf > canvas,
+.cover > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.leaf > svg,
+.cover > svg {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  margin: auto;
+}
+.cover {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: var(--paper);
+}
+.left {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 /* What lies behind an open menu takes the press that closes it. */
 .away {

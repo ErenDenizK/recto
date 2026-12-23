@@ -275,6 +275,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-152](decisions/design.md) | A rewritten paragraph keeps its first line's and later lines' edges and the wide space after a list marker | In force | 2026-12-22 |
 | [DSN-153](decisions/design.md) | Reading to pages and back, the pages above and below follow one rule and pass the screen's edges together | In force; the look is for the owner to confirm | 2026-12-23 |
 | [DSN-154](decisions/design.md) | A tap glides the flat fill to its choice in 0.2 s; the glass drop opens only when held for 200 ms or slid | In force; the feel is for the owner to confirm; amends DSN-143 | 2026-12-22 |
+| [DSN-155](decisions/design.md) | On the phone a sheet grows into its page and back; held it offers share and remove; search past two screens | In force; the look is for the owner to confirm | 2026-12-23 |
 
 ## Motion
 

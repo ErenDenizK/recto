@@ -6,6 +6,8 @@ import { engineArrived } from '@pdf-editor/app-core/engine';
 import { answerPassword, type PasswordRequest } from '@pdf-editor/app-core/workspace';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
+import type { HomeFile } from '../../app/home-files';
+import { type Offer, offers } from '../../app/offer';
 import { discardText, type LaunchNotice, type WaitingFile, waitingText } from '../../app/session';
 import { cutName } from '../../app/words';
 import { buildLine } from '../../build';
@@ -140,6 +142,88 @@ export const discardForm = (
       </Action>
       <Action onClick={onDiscard}>{m.waiting_discard_confirm()}</Action>
     </Said>
+  ),
+});
+
+/** What can be done with a sheet that is held (DSN-155). */
+export const heldForm = (
+  file: HomeFile,
+  answer: {
+    /** Where its bytes are here to be handed over. */
+    readonly share: Share | undefined;
+    readonly remove: () => void;
+    readonly close: () => void;
+  },
+): Form => ({
+  name: 'held',
+  label: file.name,
+  tray: true,
+  wide: true,
+  content: (
+    <>
+      <div className={styles.closable}>
+        <Said text={cutName(file.name, 48, (part) => part.length)} />
+        <Control label={m.notice_close()} onClick={answer.close}>
+          <IconClose />
+        </Control>
+      </div>
+      <div className={styles.answers}>
+        <Action quiet onClick={answer.remove}>
+          {file.waiting === undefined ? m.pocket_remove() : m.waiting_discard()}
+        </Action>
+        {answer.share === undefined ? null : (
+          <Action onPointerDown={answer.share.begin} onClick={answer.share.press}>
+            {answer.share.sheet ? m.pocket_share() : m.pocket_share_save()}
+          </Action>
+        )}
+      </div>
+    </>
+  ),
+});
+
+/** Asked before a document goes with changes its file does not hold. */
+export const removeForm = (name: string, onRemove: () => void, onClose: () => void): Form => ({
+  name: 'remove',
+  label: m.pocket_remove(),
+  tray: true,
+  wide: true,
+  content: (
+    <Said
+      title={m.pocket_remove_title({ name: cutName(name, 48, (part) => part.length) })}
+      text={m.pocket_remove_text()}
+    >
+      <Action quiet onClick={onClose}>
+        {m.home_close_cancel()}
+      </Action>
+      <Action onClick={onRemove}>{m.pocket_remove()}</Action>
+    </Said>
+  ),
+});
+
+/** What was removed, and the way back for a moment (DSN-146). */
+export const offerForm = (offer: Offer): Form => ({
+  name: 'offer',
+  label: offer.text,
+  wide: true,
+  content: (
+    <>
+      <span
+        className={styles.offer}
+        data-item=""
+        role="status"
+        onPointerDown={() => offers.hold('pointer')}
+        onPointerUp={() => offers.free('pointer')}
+        onPointerCancel={() => offers.free('pointer')}
+      >
+        {offer.text}
+      </span>
+      <Action quiet onClick={offers.undo}>
+        {m.undo()}
+      </Action>
+      <Control label={m.notice_close()} onClick={offers.end}>
+        <IconClose />
+      </Control>
+    </>
   ),
 });
 
