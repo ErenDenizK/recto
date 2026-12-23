@@ -72,6 +72,8 @@ export function noticeText(notice: Notice): string {
       return m.print_failed({ name: notice.name });
     case 'session-replay':
       return m.session_replay_failed({ name: notice.name });
+    case 'session-refused':
+      return m.session_refused({ name: notice.name });
     case 'session-failed':
       return m.session_failed({ name: notice.name });
     case 'session-newer':

@@ -74,6 +74,8 @@ export function failureReason(error: EngineFailure): string {
     case 'out-of-memory':
       return m.failure_out_of_memory();
     case 'aborted':
+    case 'font-load':
+    case 'not-found':
     case 'internal':
       return m.failure_engine();
   }

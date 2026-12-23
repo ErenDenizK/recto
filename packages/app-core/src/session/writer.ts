@@ -126,9 +126,14 @@ export class SnapshotWriter {
   private landing = false;
   /**
    * Sources known to be stored: those this tab's stored manifest names, which no sweep removes
-   * while it is stored (PF-30). Empty while it has none.
+   * while it is stored (PF-30). Empty while it has none. While a manifest write runs, only those
+   * it names as well: it sweeps the others.
    */
   private stored: ReadonlySet<string> = new Set();
+  /** `changes` as the last write that began read them. */
+  private begun = 0;
+  /** `changes` as the last leave wrote them beside the queue (PF-39). */
+  private left = 0;
   /** Something changed since the last write was queued. */
   private dirty = false;
   /** The documents changed since the manifest was last written: the next write rewrites it. */
@@ -226,21 +231,49 @@ export class SnapshotWriter {
   /**
    * The page is about to be left (`beforeunload`, `pagehide`; PF-30): flushes so that the write
    * opens its transaction before this task ends, reading nothing first, as a write that waits
-   * for any answer is lost when the page goes. That holds only when the queue is empty: behind
-   * a queued write or clear it opens its transaction once they finish, which a page that goes
-   * meanwhile never reaches. Where it cannot write at once (a source not named by this tab's
-   * stored manifest, a restore being taken over, no connection open), it writes as usual,
-   * reading first. Either may be lost; `pending` stays true until it lands, so the leave
-   * question covers it. A write already running with nothing new since it began (PF-31's
-   * settle makes that common just after a change) has its own change opened at once as well,
-   * where it can be: the running one reads first and dies with the page. Both write the same
-   * records, so their order does not matter.
+   * for any answer is lost when the page goes. Where it cannot write at once (a source not named
+   * by this tab's stored manifest, a restore being taken over, no connection open), it writes as
+   * usual, reading first; that may be lost, and `pending` stays true until it lands, so the leave
+   * question covers it.
+   *
+   * With a write or a clear queued or running it writes what is new beside the queue (PF-39), as
+   * in the queue it would wait for an answer; where nothing is new since the running write began
+   * (PF-31's settle makes that common just after a change), what that one writes. Either takes the
+   * place of the running write, which would hold it back and dies with the page (`commitNow`); the
+   * queue writes it once more, for a page that stays.
    */
   leave(): void {
     if (!this.dirty && this.inflight !== undefined) {
-      this.deps.storage.commitNow(this.inflight)?.catch(() => undefined);
+      const landing = this.deps.storage.commitNow(this.inflight);
+      landing?.catch(() => undefined);
+      if (landing !== undefined) this.dirty = true;
     }
+    if (this.running > 0 && this.changes > Math.max(this.begun, this.left)) this.writeBeside();
     void this.flushWith(true);
+  }
+
+  /** Writes the present state at once, where it can be, and leaves the queue as it is (PF-39). */
+  private writeBeside(): void {
+    if (this.stopped || this.retiring.size > 0) return;
+    const { storage, tabId } = this.deps;
+    let change: LeaveChange;
+    if (!this.contentChanged && !this.landing && this.hasManifest) {
+      const view = this.deps.buildView(this.now());
+      if (view === undefined) return;
+      change = { view: { tabId, text: JSON.stringify(view) } };
+    } else {
+      const manifest = this.deps.build(this.now());
+      if (manifest === undefined) change = { remove: [tabId] };
+      else {
+        const put = record(manifest);
+        if (!put.sources.every((id) => this.stored.has(id))) return;
+        change = { put: [put] };
+      }
+    }
+    const landing = storage.commitNow(change);
+    if (landing === undefined) return;
+    this.left = this.changes;
+    landing.catch(() => undefined);
   }
 
   private flushWith(leaving: boolean): Promise<void> {
@@ -274,22 +307,25 @@ export class SnapshotWriter {
     this.dirty = false;
     this.retiring.clear();
     const asked = this.changes;
+    this.begun = asked;
     return this.enqueue(async () => {
       let ok = true;
+      // From here on nothing is known to be stored: a leave beside the clear names nothing.
+      this.hasManifest = false;
+      this.stored = new Set();
       try {
         await this.deps.storage.clear();
       } catch (error) {
         console.warn('Forgetting the kept sessions failed', error);
         ok = false;
       }
-      this.hasManifest = false;
-      this.stored = new Set();
       // A write that ran before the clear and failed asked to be tried again: that would write
       // back what was just forgotten. Only a change noted after Forget everything is kept.
       if (this.changes === asked) {
         this.dirty = false;
         this.unsaved = false;
         this.contentChanged = false;
+        this.begun = asked;
       }
       this.writeFailed = null;
       this.report();
@@ -349,6 +385,7 @@ export class SnapshotWriter {
     this.unsaved = false;
     this.landing = startedUnsaved;
     this.contentChanged = false;
+    this.begun = this.changes;
     let manifestWrite = false;
     try {
       if (
@@ -383,6 +420,8 @@ export class SnapshotWriter {
           ? (change: LeaveChange) => storage.commitNow(change)
           : undefined;
       const missing = new Set<SourceId>();
+      const asked = this.changes;
+      this.begun = asked;
       const manifest = this.deps.build(this.now());
       if (manifest === undefined) {
         if (this.hasManifest || retiring.length > 0) {
@@ -391,6 +430,7 @@ export class SnapshotWriter {
           );
           const change = { put, remove: [...(this.hasManifest ? [tabId] : []), ...remove] };
           if (retiring.length === 0) this.inflight = change;
+          this.stored = new Set();
           await (atOnce?.(change) ?? storage.commit(change));
         }
         this.hasManifest = false;
@@ -414,6 +454,14 @@ export class SnapshotWriter {
             if (blob === undefined) missing.add(id);
             else sources.push({ id, blob });
           }
+          if (this.left > asked) {
+            // A leave wrote what came after this meanwhile, and queued a write of it: this one
+            // would put the older state over it (PF-39).
+            this.unsaved ||= startedUnsaved;
+            this.contentChanged ||= startedChanged;
+            return;
+          }
+          this.stored = new Set(put.sources.filter((id) => this.stored.has(id)));
           const there = new Set([...stored, ...sources.map(({ id }) => id)]);
           const { put: rests, remove } = replace(there);
           await storage.commit({
@@ -436,12 +484,16 @@ export class SnapshotWriter {
       this.savedAt = this.now();
       this.writeFailed = null;
     } catch (error) {
-      console.warn('Keeping the documents on this device failed', error);
-      this.writeFailed = failureOf(error).code;
       this.unsaved ||= startedUnsaved;
       this.contentChanged ||= startedChanged;
+      const { code } = failureOf(error);
+      // A leave took its place, and queued a write behind this one.
+      if (code === 'superseded') return;
+      console.warn('Keeping the documents on this device failed', error);
+      this.writeFailed = code;
       // Tried again with the next change, or the next flush.
       this.dirty = true;
+      this.begun = 0;
     } finally {
       if (manifestWrite) this.manifestWrittenAt = this.now();
       this.inflight = undefined;

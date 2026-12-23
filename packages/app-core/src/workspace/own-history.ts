@@ -371,6 +371,33 @@ export function joinHistory(history: History, aside: Aside, limit: number): Hist
 }
 
 /**
+ * The same steps with `edit` in the place of the one with its id. Every entry gets the one object:
+ * edits are told apart by identity here.
+ */
+export function withEdit(history: History, aside: Aside, edit: EngineEdit) {
+  const inWorkspace = (ws: Workspace): Workspace =>
+    ws.engineEdits.some((e) => e.id === edit.id)
+      ? { ...ws, engineEdits: ws.engineEdits.map((e) => (e.id === edit.id ? edit : e)) }
+      : ws;
+  const inEntry = (entry: HistoryEntry): HistoryEntry => ({
+    ...entry,
+    workspace: inWorkspace(entry.workspace),
+  });
+  const inStep = (step: Step): Step => ({
+    before: inWorkspace(step.before),
+    after: inEntry(step.after),
+  });
+  return {
+    history: {
+      past: history.past.map(inEntry),
+      present: inEntry(history.present),
+      future: history.future.map(inEntry),
+    },
+    aside: { past: aside.past.map(inStep), future: aside.future.map(inStep) },
+  };
+}
+
+/**
  * The history without its undone steps, which wait aside: for a step that is not the shown
  * document's (another file opened) and would otherwise end them.
  */

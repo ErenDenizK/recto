@@ -11,8 +11,12 @@
  * - **Leaving** (a tap outside, Escape, another tool, the mode) commits: an empty box is dropped
  *   (an emptied one deleted), anything typed is kept. The committed box is selected; the box
  *   stays shown, read-only, until the page has painted it (`settled`), so nothing jumps.
+ * - **The page goes** with a box open: the session keeps what leaving it would write (PF-39).
  */
 import {
+  comingCreate,
+  comingDelete,
+  comingUpdate,
   createAnnotations,
   type Measure,
   layoutTextBox,
@@ -24,7 +28,8 @@ import {
   updateAnnotations,
   deleteAnnotations,
 } from '@pdf-editor/app-core/annotations';
-import type { FreeTextAnnotation } from '@pdf-editor/engine';
+import { beginTyping, type Typed } from '@pdf-editor/app-core/session';
+import type { Annotation, FreeTextAnnotation, NewAnnotation } from '@pdf-editor/engine';
 
 import {
   keepMark,
@@ -68,6 +73,8 @@ const listeners = new Set<() => void>();
 
 function set(next: Partial<TextBoxState>): void {
   state = { ...state, ...next };
+  if (state.draft === null) handOver();
+  else if (!state.draft.settling) typing ??= beginTyping(typed);
   for (const listener of listeners) listener();
 }
 
@@ -165,71 +172,107 @@ export function commitBox(measure: Measure): Promise<void> {
 /** The commit running, or the last one. */
 let committing: Promise<void> = Promise.resolve();
 
-function commitNow(draft: TextBoxDraft, measure: Measure): Promise<void> {
+/** What leaving `draft` writes: a new box, the box as it is now, or the box gone; or nothing. */
+type Written =
+  | { readonly kind: 'make'; readonly made: NewAnnotation }
+  | {
+      readonly kind: 'change';
+      readonly id: string;
+      readonly change: (current: Annotation) => Annotation | undefined;
+    }
+  | { readonly kind: 'delete'; readonly id: string };
+
+function writtenBy(draft: TextBoxDraft, measure: Measure): Written | undefined {
   const rect = textBoxRectAt(draft.top, draftLayout(draft, measure));
-  const style = { fontSize: draft.fontSize, color: draft.color };
-  const target = targetOf(draft.place);
-  const box = draft.box;
+  const { box, fontSize, color } = draft;
   const kept = draft.text.replace(/\s+$/, '');
-  if (kept === '' && box === null) {
-    set({ draft: null });
-    return Promise.resolve();
+  if (box === null) {
+    const made = textBoxDraft(draft.place.index, rect, kept, { fontSize, color });
+    return made === undefined ? undefined : { kind: 'make', made };
   }
   const unchanged =
-    box !== null &&
     kept === box.text &&
-    draft.fontSize === box.fontSize &&
-    draft.color === (box.textColor ?? box.color) &&
+    fontSize === box.fontSize &&
+    color === (box.textColor ?? box.color) &&
     Math.abs(rect.width - box.rect.width) < 0.01 &&
     Math.abs(rect.height - box.rect.height) < 0.01;
-  if (unchanged) {
+  if (unchanged) return undefined;
+  if (kept === '') return { kind: 'delete', id: box.id };
+  return {
+    kind: 'change',
+    id: box.id,
+    change: (current) =>
+      current.kind === 'free-text'
+        ? textBoxEdited({ ...current, fontSize, textColor: color }, rect, kept)
+        : undefined,
+  };
+}
+
+function commitNow(draft: TextBoxDraft, measure: Measure): Promise<void> {
+  const target = targetOf(draft.place);
+  const written = writtenBy(draft, measure);
+  if (written === undefined) {
     set({ draft: null });
-    keepMark(draft.place, [box]);
+    if (draft.box !== null) keepMark(draft.place, [draft.box]);
     return Promise.resolve();
   }
   set({ draft: { ...draft, settling: true } });
-  const done = (written: boolean) => {
+  const done = (kept: boolean) => {
     // A box that could not be written stays open, as typed.
-    if (!written && state.draft?.settling) set({ draft: { ...draft, settling: false } });
+    if (!kept && state.draft?.settling) set({ draft: { ...draft, settling: false } });
+  };
+  /** Waits for `write`, just begun: it names the text itself from here on, so it is kept once. */
+  const begun = <T>(write: Promise<T>): Promise<T> => {
+    handOver();
+    return write;
   };
   return serial(async () => {
     try {
-      await write();
+      await write(written);
     } catch {
       done(false);
     }
   });
 
-  async function write(): Promise<void> {
-    if (box === null) {
-      const made = textBoxDraft(draft.place.index, rect, kept, style);
-      done(made !== undefined && keepMark(draft.place, await createAnnotations(target, [made])));
+  async function write(what: Written): Promise<void> {
+    if (what.kind === 'make') {
+      done(keepMark(draft.place, await begun(createAnnotations(target, [what.made]))));
       return;
     }
-    if (kept === '') {
-      const count = await deleteAnnotations(target, [box.id]);
+    if (what.kind === 'delete') {
+      const count = await begun(deleteAnnotations(target, [what.id]));
       if ((count ?? 0) > 0) {
-        if (markStore.getState().selected?.mark.id === box.id) deselectMark();
+        if (markStore.getState().selected?.mark.id === what.id) deselectMark();
       }
       done((count ?? 0) > 0);
       return;
     }
-    const updated = await updateAnnotations(
-      target,
-      [box.id],
-      (current) =>
-        current.kind === 'free-text'
-          ? textBoxEdited(
-              { ...current, fontSize: style.fontSize, textColor: style.color },
-              rect,
-              kept,
-            )
-          : undefined,
-      { action: 'text' },
+    const updated = await begun(
+      updateAnnotations(target, [what.id], what.change, { action: 'text' }),
     );
     done(keepMark(draft.place, updated));
   }
 }
+
+/** Ends the open box's name in the session, while it has one. */
+let typing: (() => void) | undefined;
+function handOver(): void {
+  typing?.();
+  typing = undefined;
+}
+
+/** What leaving the open box would write, for a page that goes with it open (PF-39). */
+const typed: Typed = (ws) => {
+  const { draft } = state;
+  if (draft === null || measured === null) return [];
+  const target = targetOf(draft.place);
+  const written = writtenBy(draft, measured);
+  if (written === undefined) return [];
+  if (written.kind === 'make') return comingCreate(target, written.made);
+  return written.kind === 'delete'
+    ? comingDelete(ws, target, [written.id])
+    : comingUpdate(ws, target, [written.id], written.change);
+};
 
 /** The face's measure, once loaded (`loadTextBoxFace`): what leaving commits with. */
 let measured: Measure | null = null;
