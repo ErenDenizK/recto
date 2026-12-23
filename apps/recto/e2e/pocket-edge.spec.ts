@@ -1,11 +1,11 @@
 /**
  * The phone's screen from edge to edge (DSN-161), and the app on a Home Screen (PF-42): what
  * Chromium can show of it. In Safari's shape the window is shorter than the screen by what the
- * browser's bars take; on the Home Screen it is the whole screen, with the safe areas in it.
+ * browser's bars take; on an iPhone's Home Screen it is all of the screen below the clock.
  */
-import { type CDPSession, expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
-import { bar, button, form, keyboard, noPicker, ON_PHONE, openSample, reader } from './pocket-kit';
+import { button, form, keyboard, noPicker, ON_PHONE, openSample, reader } from './pocket-kit';
 import { sampleIsIssueSeven } from './issue-seven';
 
 const SCREEN = { width: 393, height: 852 };
@@ -91,6 +91,13 @@ const flatBoxes = (page: Page) =>
     ),
   );
 
+async function safeAreas(page: Page, top: number): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', {
+    insets: { top, topMax: top, bottom: HOME_BAR, bottomMax: HOME_BAR },
+  });
+}
+
 const bottomOf = (page: Page, selector: string) =>
   page.locator(selector).evaluate((el) => el.getBoundingClientRect().bottom);
 
@@ -159,42 +166,40 @@ test('nothing scrolls the document itself', async ({ page }) => {
   await stands('a scroll of the browser itself');
 });
 
-/** On the Home Screen: the whole screen, its safe areas, and iOS's word for it. */
-async function onHomeScreen(page: Page): Promise<CDPSession> {
-  await page.setViewportSize(SCREEN);
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Emulation.setSafeAreaInsetsOverride', {
-    insets: { top: CLOCK, topMax: CLOCK, bottom: HOME_BAR, bottomMax: HOME_BAR },
+const headline = (page: Page) => page.locator('[data-pocket-read] h1').boundingBox();
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`from the Home Screen the ${theme} strip behind the clock is what the page begins with`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await openSample(page);
+    const inSafari = (await headline(page))?.y ?? 0;
+    // An iPhone keeps the page below its clock, and leaves it the home indicator.
+    await page.setViewportSize({ width: SCREEN.width, height: SCREEN.height - CLOCK });
+    await safeAreas(page, 0);
+    await page.reload();
+    await form(page, 'reading').waitFor();
+    await seamless(page, 'the veil');
+    // The top line is as far from the strip as in Safari: the clock's room is not left twice.
+    expect((await headline(page))?.y).toBe(inSafari);
+    expect(inSafari).toBeGreaterThan(0);
+    expect(await bottomOf(page, '[data-pocket-bar]')).toBeLessThanOrEqual(
+      SCREEN.height - CLOCK - HOME_BAR,
+    );
+    await reader(page).evaluate((el) => (el.scrollTop = 1080));
+    await seamless(page, 'white paper');
+    expect((await told(page)).root).toEqual([255, 255, 255]);
+
+    // A phone that lets the page under its clock says so, and nothing read stands there.
+    await reader(page).evaluate((el) => (el.scrollTop = 0));
+    await page.setViewportSize(SCREEN);
+    await safeAreas(page, CLOCK);
+    await page.reload();
+    await form(page, 'reading').waitFor();
+    await expect.poll(async () => (await headline(page))?.y).toBe(inSafari + CLOCK);
   });
-  await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
-  return cdp;
 }
-
-/** How a white clock stands on what is behind it, by WCAG's measure. */
-async function clockContrast(page: Page): Promise<number> {
-  const linear = (v: number) =>
-    v / 255 <= 0.04045 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4;
-  // Its foot, where the sky is palest, left of the island.
-  const [r = 255, g = 255, b = 255] = await rows(page, 36, 2, 40, 60);
-  return 1.05 / (0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b) + 0.05);
-}
-
-test('from the Home Screen the clock can be read, and nothing pressed is under it', async ({
-  page,
-}) => {
-  await onHomeScreen(page);
-  await openSample(page);
-  await expect.poll(() => clockContrast(page), { message: 'the veil' }).toBeGreaterThanOrEqual(3);
-  expect((await page.locator('[data-pocket-read] h1').boundingBox())?.y).toBeGreaterThan(CLOCK);
-  const own = await bar(page).boundingBox();
-  expect((own?.y ?? 0) + (own?.height ?? 999)).toBeLessThanOrEqual(SCREEN.height - HOME_BAR);
-  // White paper under the clock, the worst there is.
-  await reader(page).evaluate((el) => (el.scrollTop = 1080));
-  await expect.poll(async () => (await told(page)).root).toEqual([255, 255, 255]);
-  await expect.poll(() => clockContrast(page), { message: 'paper' }).toBeGreaterThanOrEqual(3);
-  // Below the status bar the paper is itself again.
-  expect(apart(await rows(page, 78, 1, 0, 8), [255, 255, 255])).toBeLessThanOrEqual(1);
-});
 
 test('the app can be put on a Home Screen, as an app of its own address', async ({ page }) => {
   await page.goto('./');
@@ -244,14 +249,14 @@ test('the app can be put on a Home Screen, as an app of its own address', async 
     const [w = 0, h = 0, ratio = 0] = (media?.match(/\d+/g) ?? []).map(Number);
     expect(await sizeOf(href), href).toBe(`${w * ratio}x${h * ratio}`);
   }
-  // iOS asks for these two as the app is added.
+  // iOS reads these two as the app is added.
   await expect(page.locator('meta[name="apple-mobile-web-app-capable"]')).toHaveAttribute(
     'content',
     'yes',
   );
   await expect(page.locator('meta[name="apple-mobile-web-app-status-bar-style"]')).toHaveAttribute(
     'content',
-    'black-translucent',
+    'default',
   );
 });
 

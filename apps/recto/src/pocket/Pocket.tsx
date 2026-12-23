@@ -91,7 +91,7 @@ import {
   waitingForm,
 } from './bar/trays';
 import { Flight } from './flight';
-import { Ground, Zenith } from './Ground';
+import { Ground } from './Ground';
 import { Home, type Pending } from './home/Home';
 import { Search } from './home/Search';
 import { IconDocuments, IconKeep, IconShare, IconSign } from './icons';
@@ -934,7 +934,6 @@ export function Pocket() {
         </div>
       )}
       <div ref={air} className={styles.air} aria-hidden="true" />
-      <Zenith theme={theme} />
       {held !== undefined && sharing === undefined ? (
         <div
           className={styles.away}

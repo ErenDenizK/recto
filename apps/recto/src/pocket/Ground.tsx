@@ -6,12 +6,12 @@
  *   what lies there (`keyboard.ts`, `under`), and nothing of the phone's screen is a fixed box:
  *   Safari fills the room behind its bars with the background of a fixed box that reaches them,
  *   and shows the page there where there is none.
- * - **Over the page** (Safari's status bar) a page has nothing: there the browser shows the root's
+ * - **Over the page** (the status bar) a page has nothing: there the browser shows the root's
  *   background, and older ones the theme colour. Both are what the screen has at its upper edge:
  *   the sky, the sky behind its veil while a document is read, the page's own margin once a page is
  *   under the edge.
- * - **On the Home Screen** the sky runs under the clock, which iOS always writes in white there: by
- *   day the sky deepens towards its zenith behind it (`Zenith`), so that it can be read.
+ * - **On the Home Screen** an iPhone keeps the page below its clock and shows the root's background
+ *   behind it (status bar style `default`, index.html), so the same colour serves there.
  */
 import { useEffect, useRef, useState } from 'react';
 
@@ -165,9 +165,6 @@ export function Ground({ theme, reading }: GroundProps) {
   }, [edge, reading, paper, theme]);
   useEffect(() => {
     document.documentElement.dataset.shell = 'pocket';
-    // Read by iOS as the app is added to the Home Screen. Not in index.html: the larger shell
-    // leaves no room for a clock.
-    meta('apple-mobile-web-app-status-bar-style', 'black-translucent');
     // Safari's own zoom of the whole page: the reader has its own.
     const still = (event: Event) => event.preventDefault();
     document.addEventListener('gesturestart', still);
@@ -182,13 +179,4 @@ export function Ground({ theme, reading }: GroundProps) {
       <div ref={veil} className={styles.veil} data-on={reading !== undefined || undefined} />
     </>
   );
-}
-
-/** Opened from an iPhone's Home Screen: no other browser has this property. */
-const onHomeScreen = (navigator as { readonly standalone?: boolean }).standalone === true;
-
-/** The deeper sky behind the Home Screen app's white clock, over the pages too. */
-export function Zenith({ theme }: { readonly theme: 'day' | 'night' }) {
-  if (!onHomeScreen || theme === 'night') return null;
-  return <div className={styles.zenith} aria-hidden="true" />;
 }

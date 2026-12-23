@@ -88,23 +88,6 @@
   background: linear-gradient(currentColor, transparent);
   pointer-events: none;
 }
-/* The sky towards its zenith, behind the white clock of a Home Screen app by day (DSN-161). It is
-   as deep as the clock needs over white paper (3:1) down to the clock's foot, and gone just below
-   the status bar. Where the phone keeps the page out from under the clock there is none of it. */
-.zenith {
-  position: absolute;
-  inset: 0 0 auto;
-  height: calc(env(safe-area-inset-top) * 1.3);
-  background: linear-gradient(
-    rgb(38 98 172 / 0.92),
-    rgb(42 104 178 / 0.84) 30%,
-    rgb(46 112 188 / 0.76) 52%,
-    rgb(62 128 202 / 0.46) 70%,
-    rgb(84 148 216 / 0.17) 86%,
-    rgb(110 168 228 / 0)
-  );
-  pointer-events: none;
-}
 /* While a document is read the sky steps back. */
 .veil {
   background: var(--veil);
