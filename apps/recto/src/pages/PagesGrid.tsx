@@ -1219,7 +1219,7 @@ function DocumentGrid({
         {...fileDrag}
       >
         <div className={styles.sizer} style={{ height: grid.layout.totalHeight }}>
-          <div ref={underRef} className={styles.under} data-under="" aria-hidden="true" />
+          <div ref={underRef} className={styles.settled} data-under="" aria-hidden="true" />
           {cells}
           {bar !== undefined && section !== undefined ? (
             <div
