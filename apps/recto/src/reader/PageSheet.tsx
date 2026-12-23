@@ -14,6 +14,9 @@
  *   first bitmap fades the page in over the tokens' `--pop-in` instead of popping it onto a white
  *   sheet (DSN-126). A sheet hidden under a page flying in from the pages mode (DSN-119) shows at
  *   once: the flight's copy is what is seen until then.
+ * - **Under a flight.** A sheet that comes hidden under its picture from the pages mode is drawn
+ *   one frame later: the picture is what is seen, and drawing the page first kept the flight on
+ *   the ground (DSN-153).
  * - **Zoom.** During a gesture the reader scales the column by `transform`, so the canvas shows
  *   what it has. Once the zoom is committed the sheet takes its new size (the bitmap stretches)
  *   and the sharp render is asked for after `ZOOM_RENDER_DELAY_MS`, so a run of key presses
@@ -207,58 +210,69 @@ function PageCanvas({
       shown.current = page;
       asked.current = null;
     }
-    const hit = service.peek(sourceId, index, rotation, bucket);
-    if (hit && draw(canvas, hit, 'rendered')) {
-      asked.current = bucket;
-      return;
-    }
-    if (canvas.dataset.state === 'rendered') canvas.dataset.state = 'preview';
-    const shownBucket = Number(canvas.dataset.bucket ?? 0);
-    const preview = service.preview(sourceId, index, rotation, bucket);
-    if (preview && preview.bucket > shownBucket && preview.bucket !== bucket) {
-      draw(canvas, preview, 'preview');
-    }
-
     const controller = new AbortController();
     let cancelled = false;
-    const render = (scale: number) =>
-      service.renderPage({
-        sourceId,
-        index,
-        rotation,
-        bucket: scale,
-        priority,
-        signal: controller.signal,
-      });
-    if (
-      canvas.dataset.state === 'placeholder' &&
-      service.cacheStats.entries > 0 &&
-      priority >= RENDER_PRIORITY.page
-    ) {
-      void render(chooseBucket(bucket * SOFT_FRACTION, widthPt, heightPt)).then((result) => {
-        if (cancelled || !result.ok || canvas.dataset.state !== 'placeholder') return;
-        draw(canvas, result.value, 'preview');
-      });
-    }
-    const request = () => {
-      asked.current = bucket;
-      void render(bucket).then((result) => {
-        if (cancelled) return;
-        if (result.ok) draw(canvas, result.value, 'rendered');
-        else if (result.error.code !== 'aborted' && canvas.dataset.state === 'placeholder') {
-          canvas.dataset.state = 'error';
-        }
-      });
-    };
-    const zoomed = asked.current !== null && asked.current !== bucket;
     let timer: number | undefined;
-    if (zoomed && canvas.dataset.state === 'preview') {
-      timer = window.setTimeout(request, ZOOM_RENDER_DELAY_MS);
-    } else {
-      request();
-    }
+    const show = () => {
+      const hit = service.peek(sourceId, index, rotation, bucket);
+      if (hit && draw(canvas, hit, 'rendered')) {
+        asked.current = bucket;
+        return;
+      }
+      if (canvas.dataset.state === 'rendered') canvas.dataset.state = 'preview';
+      const shownBucket = Number(canvas.dataset.bucket ?? 0);
+      const preview = service.preview(sourceId, index, rotation, bucket);
+      if (preview && preview.bucket > shownBucket && preview.bucket !== bucket) {
+        draw(canvas, preview, 'preview');
+      }
+
+      const render = (scale: number) =>
+        service.renderPage({
+          sourceId,
+          index,
+          rotation,
+          bucket: scale,
+          priority,
+          signal: controller.signal,
+        });
+      if (
+        canvas.dataset.state === 'placeholder' &&
+        service.cacheStats.entries > 0 &&
+        priority >= RENDER_PRIORITY.page
+      ) {
+        void render(chooseBucket(bucket * SOFT_FRACTION, widthPt, heightPt)).then((result) => {
+          if (cancelled || !result.ok || canvas.dataset.state !== 'placeholder') return;
+          draw(canvas, result.value, 'preview');
+        });
+      }
+      const request = () => {
+        asked.current = bucket;
+        void render(bucket).then((result) => {
+          if (cancelled) return;
+          if (result.ok) draw(canvas, result.value, 'rendered');
+          else if (result.error.code !== 'aborted' && canvas.dataset.state === 'placeholder') {
+            canvas.dataset.state = 'error';
+          }
+        });
+      };
+      const zoomed = asked.current !== null && asked.current !== bucket;
+      if (zoomed && canvas.dataset.state === 'preview') {
+        timer = window.setTimeout(request, ZOOM_RENDER_DELAY_MS);
+      } else {
+        request();
+      }
+    };
+    // Hidden by the flight before this effect runs; a timer set in a frame runs after its paint.
+    const covered = canvas.parentElement?.style.visibility === 'hidden';
+    const frame = covered
+      ? requestAnimationFrame(() => {
+          timer = window.setTimeout(show, 0);
+        })
+      : undefined;
+    if (!covered) show();
     return () => {
       cancelled = true;
+      if (frame !== undefined) cancelAnimationFrame(frame);
       window.clearTimeout(timer);
       // After the next run (if any) has joined the same job, so a priority change never
       // restarts a running render.
