@@ -88,7 +88,8 @@ export function Home(props: HomeProps) {
     if (!whole || length === 0) return;
     const look = () => {
       const el = ref.current;
-      if (el) many.current(el.scrollHeight > 2 * el.clientHeight);
+      // More to scroll than a screen; the page itself is taller than one (DSN-161).
+      if (el) many.current(el.scrollHeight - el.clientHeight > window.innerHeight);
     };
     look();
     window.addEventListener('resize', look);

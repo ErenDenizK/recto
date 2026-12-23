@@ -26,6 +26,7 @@ import {
   removedStore,
   reopenRecent,
 } from '@pdf-editor/app-core/files';
+import { reducedMotion } from '@pdf-editor/app-core/motion';
 import { isInFile, savedStore, watchSavedMarks } from '@pdf-editor/app-core/save';
 import { viewStore } from '@pdf-editor/app-core/viewer';
 import {
@@ -95,7 +96,7 @@ import { Ground } from './Ground';
 import { Home, type Pending } from './home/Home';
 import { Search } from './home/Search';
 import { IconDocuments, IconKeep, IconShare, IconSign } from './icons';
-import { useEdges } from './keyboard';
+import { useClockTap, useEdges, useStanding } from './keyboard';
 import styles from './pocket.module.css';
 import { Find } from './read/Find';
 import { HEAD, Read, type ReadHandle } from './read/Read';
@@ -133,6 +134,7 @@ async function takeCovers(id: DocumentId): Promise<void> {
 export function Pocket() {
   const theme = useTheme();
   const edges = useEdges();
+  useStanding(edges.over);
   const ws = useStore(workspaceStore, (state) => state.workspace);
   const openingCount = useStore(workspaceStore, (state) => state.opening);
   const request = useStore(passwordStore, (state) => state.queue[0]);
@@ -870,10 +872,16 @@ export function Pocket() {
 
   const over = slide ?? (panel === 'ruler' ? ruled : undefined);
   const covered = form?.tray === true;
+  // An iPhone's way to the top, where the app has its place under the clock (DSN-161).
+  useClockTap(() => {
+    if (covered || leaving || signing.mode !== 'off') return;
+    if (reading) goTo(0);
+    else home.current?.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' });
+  });
   return (
     <div
       className={styles.app}
-      style={{ '--under': `${edges.under}px` } as CSSProperties}
+      style={{ '--over': `${edges.over}px`, '--under': `${edges.under}px` } as CSSProperties}
       data-theme={theme}
       data-pocket={reading ? 'reading' : 'home'}
     >
@@ -912,6 +920,7 @@ export function Pocket() {
             page={page}
             changed={changed}
             top={edges.top}
+            over={edges.over}
             foot={barHeight + edges.under}
             held={signing.mode === 'held'}
             onHandle={(next) => {

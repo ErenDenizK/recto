@@ -1,7 +1,8 @@
 /* The Pocket Edition's screen (DSN-141). The colours are the app's tokens; what is the phone's own
    is the bar's nearly solid body, the marker's amber and the inks that stand on the sky. */
-/* The document stands still and is as tall as the glass: longer than the window by what lies under
-   the browser's bar, and nothing in it is a fixed box at an edge (DSN-161, `Ground.tsx`). */
+/* The document stands still and is as tall as the glass: longer than the window by what lies over it
+   and under the browser's bar, and nothing in it is a fixed box at an edge (DSN-161, `Ground.tsx`,
+   `keyboard.ts`). */
 :global(html[data-shell='pocket']) {
   height: 100%;
   overflow: hidden;
@@ -27,8 +28,8 @@
   top: 0;
   left: 0;
   width: 100%;
-  height: calc(100vh + var(--under));
-  height: calc(100dvh + var(--under));
+  height: calc(var(--over) + 100vh + var(--under));
+  height: calc(var(--over) + 100dvh + var(--under));
   overflow: hidden;
   overflow: clip;
   color: var(--ink);
@@ -101,10 +102,10 @@
   position: absolute;
   inset: 0;
 }
-/* The paper between the home page and a document (DSN-155). */
+/* The paper between the home page and a document (DSN-155), placed in the window. */
 .air {
   position: absolute;
-  inset: 0;
+  inset: var(--over) 0 0;
   pointer-events: none;
 }
 .leaf {

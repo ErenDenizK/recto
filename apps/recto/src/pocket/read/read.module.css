@@ -24,20 +24,21 @@
   opacity: 0.14;
 }
 
-/* The document's name, over its first page; it scrolls away with it. */
+/* The document's name, over its first page; it scrolls away with it. The box that holds it has no
+   width: Safari takes a sticky one as wide as the window for a bar of the page's own, and stops
+   showing the page behind the status bar while it passes there (DSN-161). */
 .head {
   position: sticky;
   left: 0;
-  box-sizing: border-box;
-  width: 100vw;
+  width: 0;
   height: 0;
   transition: opacity 160ms;
 }
 .headIn {
   position: absolute;
-  right: 20px;
   bottom: 14px;
   left: 20px;
+  width: calc(100vw - 40px);
 }
 /* A page being pinched grows; the name over it does not, so it steps aside. */
 :global([data-reader-layer][style*='transform']) > .head {

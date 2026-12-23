@@ -4,7 +4,7 @@
   inset: 0;
   box-sizing: border-box;
   overflow: hidden auto;
-  padding: calc(env(safe-area-inset-top) + 18px) 24px
+  padding: calc(var(--over) + env(safe-area-inset-top) + 18px) 24px
     calc(env(safe-area-inset-bottom) + var(--under) + 104px);
   outline: none;
   overscroll-behavior: contain;

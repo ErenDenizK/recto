@@ -6,8 +6,10 @@
  *   what lies there (`keyboard.ts`, `under`), and nothing of the phone's screen is a fixed box:
  *   Safari fills the room behind its bars with the background of a fixed box that reaches them,
  *   and shows the page there where there is none.
- * - **Over the page** (the status bar) a page has nothing: there the browser shows the root's
- *   background, and older ones the theme colour. Both are what the screen has at its upper edge:
+ * - **Under the status bar** likewise in a Safari whose bars float: the shell begins above the
+ *   window (`keyboard.ts`, `over`).
+ * - **Elsewhere** a page has nothing over it: there the browser shows the root's background, and
+ *   older ones the theme colour. Both are what the screen has at its upper edge:
  *   the sky, the sky behind its veil while a document is read, the page's own margin once a page is
  *   under the edge.
  * - **On the Home Screen** an iPhone keeps the page below its clock and shows the root's background
@@ -27,14 +29,14 @@ type Rgb = readonly [number, number, number];
 /** A page not drawn yet: `--paper`, which is white in both themes. */
 const PAPER = 'rgb(255, 255, 255)';
 
-/** What the picture's upper edge has: the mean of its first row. */
-function edgeOf(sky: HTMLCanvasElement): Rgb | undefined {
+/** What the picture has at the window's upper edge, at `share` of its height: that row's mean. */
+function edgeOf(sky: HTMLCanvasElement, share: number): Rgb | undefined {
   const row = document.createElement('canvas');
   row.width = sky.width;
   row.height = 1;
   const g = row.getContext('2d', { willReadFrequently: true });
   if (!g) return undefined;
-  g.drawImage(sky, 0, 0);
+  g.drawImage(sky, 0, -Math.floor(share * sky.height));
   const { data } = g.getImageData(0, 0, row.width, 1);
   const sum = [0, 0, 0];
   data.forEach((v, i) => {
@@ -139,22 +141,25 @@ export function Ground({ theme, reading }: GroundProps) {
   const veil = useRef<HTMLDivElement>(null);
   const sky = useRef<Sky | null>(null);
   const { w, h } = useWindowSize();
-  const { top, under } = useEdges();
+  const { top, under, over } = useEdges();
   const [edge, setEdge] = useState<Rgb | undefined>(undefined);
   const paper = usePaperAtEdge(reading, top + HEAD);
+  const share = useRef(0);
 
   useEffect(() => {
     const own = new Sky(({ canvas }) => {
-      if (canvas instanceof HTMLCanvasElement) setEdge(edgeOf(canvas));
+      if (canvas instanceof HTMLCanvasElement) setEdge(edgeOf(canvas, share.current));
     });
     sky.current = own;
     return () => own.stop();
   }, []);
   useEffect(() => {
     if (ref.current) {
-      sky.current?.lay(ref.current, theme, w, h + under, window.devicePixelRatio || 1);
+      const tall = over + h + under;
+      share.current = over / tall;
+      sky.current?.lay(ref.current, theme, w, tall, window.devicePixelRatio || 1);
     }
-  }, [theme, w, h, under]);
+  }, [theme, w, h, under, over]);
 
   useEffect(() => {
     if (!veil.current || !edge) return;
@@ -175,7 +180,7 @@ export function Ground({ theme, reading }: GroundProps) {
   return (
     <>
       <div ref={ref} className={styles.sky} aria-hidden="true" />
-      <div className={styles.edge} style={{ color: flat }} aria-hidden="true" />
+      {over > 0 ? null : <div className={styles.edge} style={{ color: flat }} aria-hidden="true" />}
       <div ref={veil} className={styles.veil} data-on={reading !== undefined || undefined} />
     </>
   );
