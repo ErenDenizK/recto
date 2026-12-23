@@ -120,6 +120,7 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PF-39](decisions/product.md) | What is under way when the page goes, an open editor's words included, is kept as if done | In force | 2026-12-22 |
 | [PF-40](decisions/product.md) | After one visit the new app works offline, by a service worker of its own; releases need no toast | In force | 2026-12-23 |
 | [PF-41](decisions/product.md) | A part of the app that does not load is said in one line with Reload, and the document stays | In force | 2026-12-23 |
+| [PF-42](decisions/product.md) | The new app installs to a Home Screen, one app for each address, with no banner and no white start | In force | 2026-12-23 |
 
 ## Design
 
@@ -281,6 +282,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-156](decisions/design.md) | On the phone the bar grows into the signature pad; the signature lands on its line, is dragged and sized, and Done writes it | In force; the look is for the owner to confirm | 2026-12-23 |
 | [DSN-157](decisions/design.md) | Leaving typed text always works, over what is below too; Save is never Saved meanwhile, and says what a file loses | In force; the look is for the owner to confirm | 2026-12-23 |
 | [DSN-158](decisions/design.md) | By the keyboard a signature comes to its line at once, held; arrows, + and −, Enter, Delete and Escape do the rest | In force; amends DSN-114 | 2026-12-23 |
+| [DSN-161](decisions/design.md) | On the phone the sky and the page run to the glass's edges; what is pressed stays clear of the bars | In force | 2026-12-23 |
 
 ## Motion
 
