@@ -7,9 +7,10 @@
  * A sheet pressed stays pressed until its document is there or the bar has said why not.
  */
 import type { Cover } from '@pdf-editor/app-core/files';
-import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 
 import type { HomeFile } from '../../app/home-files';
+import { useWaitingAway } from '../../app/in-view';
 import { openedText, pagesText } from '../../app/words';
 import { IconLock } from '../../design/icons';
 import { getLocale, m } from '../../i18n';
@@ -23,7 +24,7 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 export type Pending = { readonly file: string } | 'sample' | 'open';
 
 interface HomeProps {
-  readonly ref: Ref<HTMLElement>;
+  readonly ref: RefObject<HTMLElement | null>;
   readonly files: readonly HomeFile[];
   readonly covers: Readonly<Record<string, Cover>>;
   readonly pending: Pending | undefined;
@@ -32,6 +33,8 @@ interface HomeProps {
   readonly inert: boolean;
   readonly onFile: (file: HomeFile) => void;
   readonly onSample: () => void;
+  /** Whether changed work that waits is out of view (DSN-150). */
+  readonly onAway: (away: boolean) => void;
 }
 
 /** What is said under a name: its state where it has one, else when it was opened. */
@@ -49,6 +52,7 @@ const shapeOf = (file: HomeFile, cover: Cover | undefined) =>
 
 export function Home(props: HomeProps) {
   const { ref, files, covers, pending, sample, inert, onFile, onSample } = props;
+  useWaitingAway(ref, files, 'data-sheet', inert, props.onAway);
   const [now] = useState(() => Date.now());
   const [last, ...rest] = files;
   const recent = (file: HomeFile) => now - (file.openedAt ?? file.entry?.openedAt ?? now) < WEEK_MS;

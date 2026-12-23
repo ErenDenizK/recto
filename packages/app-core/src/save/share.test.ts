@@ -136,9 +136,9 @@ describe('what is handed over', () => {
       go = free;
     });
     const making = readyFile(id, {
-      exclusive: async (task) => {
+      exclusive: async (task, sources) => {
         await busy;
-        return runExclusive(task);
+        return runExclusive(task, sources);
       },
     });
     model().undo();
@@ -161,11 +161,11 @@ describe('what is handed over', () => {
     turnFirstPage(id);
     let rounds = 0;
     const making = readyFile(id, {
-      exclusive: async (task) => {
+      exclusive: async (task, sources) => {
         rounds += 1;
-        if (rounds > 1) return runExclusive(task);
+        if (rounds > 1) return runExclusive(task, sources);
         model().undo();
-        const built = await runExclusive(task);
+        const built = await runExclusive(task, sources);
         model().redo();
         return built;
       },

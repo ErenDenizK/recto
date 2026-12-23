@@ -254,6 +254,35 @@ test('a full device says what is at stake and sends the file from the bar', asyn
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
+test('changes that could not be kept for another reason are said, and can leave', async ({
+  page,
+}) => {
+  await putSheet(page);
+  await openChangedSample(page);
+  // What comes back at the next start is written again, and is refused.
+  await page.addInitScript(() => {
+    const open = IDBDatabase.prototype as { transaction: (...asked: unknown[]) => unknown };
+    const { transaction } = open;
+    open.transaction = function (...asked) {
+      if (asked[1] === 'readwrite' && [asked[0]].flat().includes('recto2:manifests')) {
+        throw new Error('not written');
+      }
+      return transaction.apply(this, asked);
+    };
+  });
+  await page.reload();
+  const said = form(page, 'notice-session-unkept');
+  await said.waitFor();
+  await holds(page, 'a refused write');
+  await expect(bar(page)).toContainText('Share the file so you do not lose them');
+  await answer(page, '');
+  await said.getByRole('button', { name: 'Share' }).tap();
+  await expect.poll(async () => (await given(page)).length).toBe(1);
+  // Shared: nothing is at stake, and nothing more is said.
+  await form(page, 'reading').waitFor();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('a sheet that never answers leaves Share alive, and the file can be saved', async ({
   page,
 }) => {

@@ -6,7 +6,8 @@ import { engineArrived } from '@pdf-editor/app-core/engine';
 import { answerPassword, type PasswordRequest } from '@pdf-editor/app-core/workspace';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
-import type { LaunchNotice } from '../../app/session';
+import { discardText, type LaunchNotice, type WaitingFile, waitingText } from '../../app/session';
+import { cutName } from '../../app/words';
 import { buildLine } from '../../build';
 import { IconClose, IconFile } from '../../design/icons';
 import { getLocale, m } from '../../i18n';
@@ -31,7 +32,9 @@ export type Notice =
   | LaunchNotice
   | { readonly kind: 'missing'; readonly name: string }
   /** The device is full: whether a changed document is at stake, or only what is kept for later. */
-  | { readonly kind: 'session-full'; readonly changed: boolean };
+  | { readonly kind: 'session-full'; readonly changed: boolean }
+  /** A change is not on the device, for another reason than its room. */
+  | { readonly kind: 'session-unkept' };
 
 function noticeText(notice: Notice): string {
   switch (notice.kind) {
@@ -53,6 +56,10 @@ function noticeText(notice: Notice): string {
       return m.session_newer();
     case 'session-damaged':
       return m.session_damaged();
+    case 'session-undeleted':
+      return m.session_undeleted();
+    case 'session-unkept':
+      return m.pocket_unkept();
     case 'session-full':
       return notice.changed ? m.pocket_full_changed() : m.pocket_full();
   }
@@ -83,28 +90,56 @@ export const noticeForm = (
   ),
 });
 
-/** Work kept here that did not come back (its password was not given) and is in no file. */
+/** Changed work kept here that is not open, said for all of it at once (DSN-150). */
 export const waitingForm = (
-  names: readonly string[],
-  onOpen: () => void,
-  onClose: () => void,
+  work: readonly WaitingFile[],
+  answer: { readonly open: () => void; readonly discard: () => void; readonly close: () => void },
 ): Form => {
-  const text = m.pocket_waiting({ name: names.join(', ') });
+  // A name takes two rows of the tray at most.
+  const text = waitingText(work, (name) => cutName(name, 48, (part) => part.length));
   return {
     name: 'waiting',
     label: text,
     tray: true,
     wide: true,
     content: (
-      <Said text={text} alert>
-        <Action quiet onClick={onClose}>
-          {m.notice_close()}
-        </Action>
-        <Action onClick={onOpen}>{m.reader_password_open()}</Action>
-      </Said>
+      <>
+        <div className={styles.closable}>
+          <Said text={text} alert />
+          <Control label={m.notice_close()} onClick={answer.close}>
+            <IconClose />
+          </Control>
+        </div>
+        <div className={styles.answers}>
+          <Action quiet onClick={answer.discard}>
+            {m.waiting_discard()}
+          </Action>
+          <Action onClick={answer.open}>{m.waiting_open()}</Action>
+        </div>
+      </>
     ),
   };
 };
+
+/** Asked once, with the files named, before the changes go for good. */
+export const discardForm = (
+  work: readonly WaitingFile[],
+  onDiscard: () => void,
+  onClose: () => void,
+): Form => ({
+  name: 'discard',
+  label: m.waiting_discard_title(),
+  tray: true,
+  wide: true,
+  content: (
+    <Said title={m.waiting_discard_title()} text={discardText(work)}>
+      <Action quiet onClick={onClose}>
+        {m.waiting_discard_cancel()}
+      </Action>
+      <Action onClick={onDiscard}>{m.waiting_discard_confirm()}</Action>
+    </Said>
+  ),
+});
 
 export const againForm = (name: string, onChoose: () => void, onClose: () => void): Form => ({
   name: 'again',
