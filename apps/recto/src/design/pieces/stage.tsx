@@ -462,8 +462,15 @@ class FrameLoop {
     layer.setGround(this.ground);
     onMode(layer.mode);
     this.wake();
-    // The drop's shader is ready before the first press.
-    const warm = globalThis.requestIdleCallback?.(() => (this.lens ??= new Lens()));
+    // The drop's shader is ready before the first hold: drawn with once the stage has come to rest.
+    let warm: number | undefined;
+    const soon = () => {
+      warm = globalThis.requestIdleCallback?.(() => {
+        if (!this.settled()) soon();
+        else if (layer.mode === 'glass') (this.lens ??= new Lens()).warm();
+      });
+    };
+    soon();
     return () => {
       if (warm !== undefined) cancelIdleCallback(warm);
       this.lens?.destroy();
