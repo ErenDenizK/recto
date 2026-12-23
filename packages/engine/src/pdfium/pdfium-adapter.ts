@@ -945,7 +945,7 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
     const found = raw.find((a) => a.id === annotationId);
     if (!found) {
       throw new EngineError(
-        'internal',
+        'not-found',
         `Annotation ${annotationId} not found on page ${pageIndex}`,
       );
     }

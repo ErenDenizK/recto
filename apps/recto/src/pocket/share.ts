@@ -54,7 +54,16 @@ export interface Share {
   readonly close: () => void;
 }
 
-export function useShare(id: DocumentId | undefined, changed: boolean): Share {
+export function useShare(
+  id: DocumentId | undefined,
+  changed: boolean,
+  /** It was handed over, and nothing more is said. */
+  onOver: () => void,
+): Share {
+  const over = useRef(onOver);
+  useEffect(() => {
+    over.current = onOver;
+  });
   const [now, setNow] = useState<Sharing | undefined>(undefined);
   const [sheet] = useState(canShareFiles);
   /** The run whose answer counts; one closed or overtaken is heard no more. */
@@ -89,7 +98,10 @@ export function useShare(id: DocumentId | undefined, changed: boolean): Share {
   const said = now?.kind === 'saved';
   useEffect(() => {
     if (!said) return;
-    const timer = window.setTimeout(() => setNow(undefined), SAID_MS);
+    const timer = window.setTimeout(() => {
+      setNow(undefined);
+      over.current();
+    }, SAID_MS);
     return () => window.clearTimeout(timer);
   }, [said]);
 
@@ -121,7 +133,10 @@ export function useShare(id: DocumentId | undefined, changed: boolean): Share {
       }
       return;
     }
-    if (outcome === 'shared') dropReadyFile();
+    if (outcome === 'shared') {
+      dropReadyFile();
+      over.current();
+    }
     if (outcome === 'press' && !second) setNow({ kind: 'ready', ready });
     else if (outcome === 'press' || outcome === 'refused') setNow({ kind: 'refused', ready });
     else setNow(undefined);

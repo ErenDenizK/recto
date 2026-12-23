@@ -17,11 +17,13 @@ import '../design/tokens.css';
 import { whenIdle } from '@pdf-editor/app-core/annotations';
 import { getEngineService } from '@pdf-editor/app-core/engine';
 import {
+  beginRemoval,
   coversStore,
   loadCovers,
   loadRecents,
   pickPdfFiles,
   recentsStore,
+  removedStore,
   reopenRecent,
 } from '@pdf-editor/app-core/files';
 import { isInFile, savedStore, watchSavedMarks } from '@pdf-editor/app-core/save';
@@ -35,11 +37,12 @@ import {
   requestPassword,
   workspaceStore,
 } from '@pdf-editor/app-core/workspace';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 
 import { takeCover } from '../app/cover';
 import { type HomeFile, homeFiles, isSample } from '../app/home-files';
+import { offers } from '../app/offer';
 import { useTheme, useWindowSize } from '../app/screen';
 import {
   appSession,
@@ -55,6 +58,7 @@ import {
 import { Sky } from '../design/ground';
 import { IconMore, IconSearch } from '../design/icons';
 import { LOOKS, SKY } from '../design/sky/looks';
+import { cutName } from '../app/words';
 import { fetchEngineWhenIdle } from '../engine/boot';
 import { m } from '../i18n';
 import { openFiles, openTheSample } from '../reader/open';
@@ -67,24 +71,27 @@ import {
   againForm,
   discardForm,
   forgetForm,
+  heldForm,
   Menu,
   type Notice,
   longForm,
   noticeForm,
+  offerForm,
   openingForm,
   passwordForm,
   type Remedy,
+  removeForm,
   shareForm,
   waitingForm,
 } from './bar/trays';
+import { Flight } from './flight';
 import { Home, type Pending } from './home/Home';
+import { Search } from './home/Search';
 import { IconDocuments, IconKeep, IconShare } from './icons';
 import { useEdges } from './keyboard';
-import { cross } from './crossing';
-import { goOut } from './motion';
 import styles from './pocket.module.css';
 import { Find } from './read/Find';
-import { Read, type ReadHandle } from './read/Read';
+import { HEAD, Read, type ReadHandle } from './read/Read';
 import { Ruler, rulerWay } from './read/Ruler';
 import { useSlide } from './read/slide';
 import { SmallPage } from './read/SmallPage';
@@ -102,7 +109,7 @@ const COVER_MS = 1200;
 const AIM_MS = 700;
 
 /** What the bar was asked to be; undefined, what the screen makes of it. */
-type Panel = 'more' | 'forget' | 'find' | 'ruler' | undefined;
+type Panel = 'more' | 'forget' | 'search' | 'find' | 'ruler' | undefined;
 
 /** The cover of `id`, then of every other open document that has none (`app/home-files.ts`). */
 async function takeCovers(id: DocumentId): Promise<void> {
@@ -144,6 +151,18 @@ export function Pocket() {
   const [fullClosed, setFullClosed] = useState<string | undefined>(undefined);
   if (full === undefined && fullClosed !== undefined) setFullClosed(undefined);
   const [again, setAgain] = useState<HomeFile | undefined>(undefined);
+  /** The sheet that is held, and whether it is asked about before it goes (DSN-155). */
+  const [holding, setHolding] = useState<
+    { readonly id: string; readonly asked: boolean } | undefined
+  >(undefined);
+  const removed = useStore(removedStore, (state) => state);
+  const offer = useSyncExternalStore(offers.subscribe, offers.get);
+  /** The sheet whose paper is on its way (`flight.ts`). */
+  const [away, setAway] = useState<string | undefined>(undefined);
+  const [flight] = useState(() => new Flight(setAway));
+  /** More files than two screens show, and the name looked for among them. */
+  const [many, setMany] = useState(false);
+  const [typed, setTyped] = useState('');
   const [panel, setPanel] = useState<Panel>(undefined);
   const [folded, setFolded] = useState(false);
   const [pending, setPending] = useState<Pending | undefined>(undefined);
@@ -157,9 +176,19 @@ export function Pocket() {
     launching || ws.activeDocument === undefined ? undefined : ws.documents[ws.activeDocument];
   const reading = doc !== undefined && !leaving;
   if (!launching && !reading && !homeSeen) setHomeSeen(true);
-  const files = homeFiles(ws, recents, marks, kept);
+  const files = homeFiles(
+    { ...ws, documentOrder: ws.documentOrder.filter((id) => id !== removed.document) },
+    recents.filter(({ id }) => id !== removed.entry),
+    marks,
+    kept,
+  );
   const changed = doc !== undefined && !isInFile(ws, doc.id, marks);
-  const share = useShare(reading ? doc.id : undefined, changed);
+  const held = holding && files.find(({ id }) => id === holding.id);
+  const share = useShare(
+    reading ? doc.id : held?.open,
+    reading ? changed : held?.changed === true,
+    () => setHolding(undefined),
+  );
   // The list holds still under the pressed sheet until the document is there.
   const [listed, setListed] = useState(files);
   const shelf = pending === undefined && !reading ? files : listed;
@@ -174,6 +203,8 @@ export function Pocket() {
     setArrived(undefined);
     setKeptAway(undefined);
     setPanel(undefined);
+    setTyped('');
+    setHolding(undefined);
     setFolded(false);
     setAim(undefined);
     setLeaving(false);
@@ -238,6 +269,19 @@ export function Pocket() {
     setOpened(undefined);
     setPending(undefined);
   };
+  /**
+   * The opening is taken back. Once its document is on screen there is nothing to give up but what
+   * is still being done for it: the way back is the home page, as from any document.
+   */
+  const stopOpening = () => {
+    if (!here || doc.id === from) giveUp();
+    else {
+      running?.abort();
+      setOpened(undefined);
+      setPending(undefined);
+      leave();
+    }
+  };
   const press = (control: Pending): AbortSignal => {
     running?.abort();
     const own = new AbortController();
@@ -246,9 +290,12 @@ export function Pocket() {
     setOpened(undefined);
     setNotice(undefined);
     setAgain(undefined);
-    setPanel(undefined);
+    setHolding(undefined);
+    // What was found stays under the pressed sheet, and is there again if it is given up.
+    if (panel !== 'search') setPanel(undefined);
     setListed(files);
     setPending(control);
+    offers.end();
     return own.signal;
   };
   // It ends when the document it opened is there, which may be the one on screen already, or now
@@ -291,6 +338,7 @@ export function Pocket() {
   const sample = () => {
     if (pending !== undefined) return;
     const signal = press('sample');
+    if (files.length === 0) rise('sample');
     void openTheSample(signal).then((failure) => settle(signal, failure));
   };
   // Straight from the press: the browser's permission prompt needs its activation.
@@ -299,6 +347,7 @@ export function Pocket() {
     const result = await reopenRecent(file.entry);
     if (signal.aborted) return;
     if (result.ok) {
+      rise(file.id);
       settle(signal, await openFiles([result.file], signal));
       return;
     }
@@ -312,13 +361,33 @@ export function Pocket() {
     void pickPdfFiles(m.reader_file_type()).then((chosen) => {
       // The file may have changed since: once it is open it is one file, and one sheet.
       const same = chosen.length === 1 && chosen[0]?.name === file.entry?.name;
+      if (chosen.length > 0) rise(file.id);
       return openChosen(chosen, { file: file.id }, same ? file.entry?.id : undefined);
+    });
+  };
+  /** The paper of a pressed sheet sets off for where its first page will stand. */
+  const rise = (id: string) => flight.up(id, edges.top + HEAD);
+  /** Takes a file off the home page, open or not, with a way back for a moment (DSN-146). */
+  const remove = (file: HomeFile) => {
+    setHolding(undefined);
+    const { id, open, entry, name } = file;
+    // Before the next one begins: an offer that ends clears what it held.
+    offers.end();
+    const removal = beginRemoval({
+      ...(entry === undefined ? {} : { entry: id }),
+      ...(open === undefined ? {} : { document: open }),
+    });
+    offers.make({
+      text: m.offer_removed({ name: cutName(name, 28, (part) => part.length) }),
+      undo: removal.putBack,
+      end: removal.finish,
     });
   };
   /** Answers whether it is being opened: not while another is, or one is being left. */
   const openFile = (file: HomeFile): boolean => {
     if (pending !== undefined || leaving) return false;
     if (file.waiting !== undefined) {
+      rise(file.id);
       void openKept([file.waiting], { file: file.id });
       return true;
     }
@@ -329,10 +398,13 @@ export function Pocket() {
       void reopen(file, signal);
       return true;
     }
+    rise(file.id);
     // One not shown since the start, or for a while, waits without the engine's copy of it
     // (DSN-150, DSN-137).
     const engine = getEngineService();
     void wake(id).then(async ({ show, said }) => {
+      // The document is a screen of work: the paper is on its way before it begins.
+      await flight.seen();
       if (show) await Promise.all(documentSources(shown).map((one) => engine.ensureOpen(one)));
       if (signal.aborted) return;
       if (show) workspaceStore.getState().focusDocument(id);
@@ -344,7 +416,7 @@ export function Pocket() {
   };
 
   // --- Reading ---------------------------------------------------------------------------------
-  const layer = useRef<HTMLDivElement>(null);
+  const air = useRef<HTMLDivElement>(null);
   const handle = useRef<ReadHandle | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const count = doc?.pages.length ?? 0;
@@ -388,8 +460,8 @@ export function Pocket() {
     setPanel(undefined);
     setLeaving(true);
     void takeCover(doc.id);
-    const out =
-      here && layer.current ? goOut(layer.current, { transform: 'scale(.94)' }, 200) : undefined;
+    const sheet = files.find(({ open }) => open === doc.id)?.id;
+    const out = here ? flight.leave(viewStore.getState().currentPage, sheet) : undefined;
     // Its last change is done before the history moves under it.
     const gone = () =>
       whenIdle().then(() => {
@@ -399,9 +471,9 @@ export function Pocket() {
     if (out) out.finished.then(gone, gone);
     else void gone();
   };
-  const showFind = () => {
+  const showField = (which: 'find' | 'search') => {
     // The phone brings its keyboard only for a field focused by the press itself.
-    flushSync(() => setPanel('find'));
+    flushSync(() => setPanel(which));
     field.current?.focus({ preventScroll: true });
   };
 
@@ -414,15 +486,28 @@ export function Pocket() {
 
   const home = useRef<HTMLElement>(null);
   const crossed = useRef(false);
+  useLayoutEffect(() => (air.current ? flight.over(air.current) : undefined), [flight]);
   useLayoutEffect(() => {
-    if (launching || !home.current) return;
+    if (launching) return;
     const first = !crossed.current;
     crossed.current = true;
-    return cross(home.current, layer.current, reading, first, () => {
-      setArrived(readingId);
-    });
+    if (!reading) {
+      flight.toHome(first);
+      return;
+    }
+    const { currentPage } = viewStore.getState();
+    return flight.read(currentPage, first, () => setArrived(readingId));
     // Each document arrives for itself: one opened over another too.
-  }, [readingId, reading, launching]);
+  }, [flight, readingId, reading, launching]);
+  // What was opening and did not come goes back into its sheet, wherever that stands by now.
+  useLayoutEffect(() => {
+    if (!launching && !reading && pending === undefined) flight.down();
+  });
+  // The offer is the home page's, and one message at a time.
+  const elsewhere = reading || notice !== undefined || panel !== undefined || holding !== undefined;
+  useEffect(() => {
+    if (elsewhere) offers.end();
+  }, [elsewhere]);
 
   // --- What is open, innermost last, and what the bar is ----------------------------------------
   const sharing = shareForm(share, doc?.title ?? '', slowly);
@@ -447,6 +532,8 @@ export function Pocket() {
       reading && 'document',
       panel !== undefined && 'panel',
       panel === 'forget' && 'forget',
+      held !== undefined && 'held',
+      holding?.asked === true && 'remove',
       again !== undefined && 'again',
       keptShown && 'kept',
       discarding !== undefined && 'discard',
@@ -459,14 +546,18 @@ export function Pocket() {
   ).filter((name) => name !== false);
   const close = (name: (typeof open)[number] | undefined) => {
     if (name === 'document') leave();
-    else if (name === 'panel') setPanel(undefined);
+    else if (name === 'panel') {
+      setPanel(undefined);
+      setTyped('');
+    } else if (name === 'held') setHolding(undefined);
+    else if (name === 'remove') setHolding((was) => was && { ...was, asked: false });
     else if (name === 'forget') setPanel('more');
     else if (name === 'again') setAgain(undefined);
     else if (name === 'kept') setKeptClosed(true);
     else if (name === 'discard') setDiscarding(undefined);
     else if (name === 'full') setFullClosed(place);
     else if (name === 'notice') setNotice(undefined);
-    else if (name === 'opening') giveUp();
+    else if (name === 'opening') stopOpening();
     else if (name === 'share') share.close();
     else if (name === 'password' && request !== undefined) answerPassword(request.id, null);
   };
@@ -560,7 +651,7 @@ export function Pocket() {
       );
     }
     if (sharing !== undefined) return sharing;
-    if (pending !== undefined && slow === 'long') return longForm(giveUp);
+    if (pending !== undefined && slow === 'long') return longForm(stopOpening);
     if (waiting && slow !== undefined) return openingForm();
     if (launching) return undefined;
     if (fullShown) {
@@ -574,6 +665,26 @@ export function Pocket() {
         () => void discardKept(discarding),
         () => setDiscarding(undefined),
       );
+    }
+    if (held !== undefined && holding !== undefined) {
+      if (holding.asked) {
+        return removeForm(
+          held.name,
+          () => remove(held),
+          () => setHolding({ ...holding, asked: false }),
+        );
+      }
+      return heldForm(held, {
+        share: held.open === undefined ? undefined : share,
+        remove: () => {
+          if (held.waiting !== undefined) {
+            setHolding(undefined);
+            setDiscarding([held.waiting]);
+          } else if (held.changed) setHolding({ ...holding, asked: true });
+          else remove(held);
+        },
+        close: () => setHolding(undefined),
+      });
     }
     if (keptShown) {
       return waitingForm(kept, {
@@ -598,12 +709,28 @@ export function Pocket() {
         ),
       };
     }
+    if (offer !== undefined && !reading) return offerForm(offer);
+    if (panel === 'search') {
+      return {
+        name: 'search',
+        label: m.home_find(),
+        wide: true,
+        content: (
+          <Search field={field} typed={typed} onType={setTyped} onClose={() => close('panel')} />
+        ),
+      };
+    }
     if (!reading || !here) {
       return {
         name: 'home',
         label: m.wordmark(),
         content: (
           <>
+            {many ? (
+              <Control label={m.home_find()} onClick={() => showField('search')}>
+                <IconSearch />
+              </Control>
+            ) : null}
             <Action onClick={pick}>{m.pocket_open()}</Action>
             <Control label={m.pocket_menu()} onClick={() => setPanel('more')}>
               <IconMore />
@@ -673,7 +800,7 @@ export function Pocket() {
           <Control label={m.pocket_documents()} onClick={leave}>
             <IconDocuments />
           </Control>
-          <Control label={m.pocket_find()} onClick={showFind}>
+          <Control label={m.pocket_find()} onClick={() => showField('find')}>
             <IconSearch />
           </Control>
           <Control
@@ -720,14 +847,25 @@ export function Pocket() {
           pending={pending}
           sample={files.find(({ open }) => open !== undefined && isSample(ws, open))?.id}
           inert={doc !== undefined || covered}
+          away={away}
+          held={held?.id}
+          typed={panel === 'search' ? typed : undefined}
+          keyboard={edges.keyboard}
           onFile={openFile}
+          onHold={(file) => {
+            if (pending !== undefined || leaving || reading) return;
+            offers.end();
+            setNotice(undefined);
+            setHolding({ id: file.id, asked: false });
+          }}
+          onMany={setMany}
           onSample={sample}
           // Only as it comes: a tray that rose while the page scrolls would stop it.
           onAway={(away) => setKeptAway((was) => was ?? away)}
         />
       )}
       {doc === undefined ? null : (
-        <div ref={layer} className={styles.reading} inert={leaving || covered}>
+        <div className={styles.reading} data-pocket-read="" inert={leaving || covered}>
           <Read
             key={doc.id}
             name={doc.title}
@@ -749,7 +887,18 @@ export function Pocket() {
           />
         </div>
       )}
-      {discarding !== undefined ? (
+      <div ref={air} className={styles.air} aria-hidden="true" />
+      {held !== undefined && sharing === undefined ? (
+        <div
+          className={styles.away}
+          aria-hidden="true"
+          // The finger that held the sheet lifts here: only a press of its own lets it go.
+          onPointerDown={({ currentTarget }) => (currentTarget.dataset.pressed = '')}
+          onClick={({ currentTarget }) => {
+            if (currentTarget.dataset.pressed !== undefined) setHolding(undefined);
+          }}
+        />
+      ) : discarding !== undefined ? (
         <div className={styles.away} aria-hidden="true" onClick={() => setDiscarding(undefined)} />
       ) : panel === 'more' ? (
         <div className={styles.away} aria-hidden="true" onClick={() => setPanel(undefined)} />

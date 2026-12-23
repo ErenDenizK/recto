@@ -53,7 +53,13 @@
  * app) and stamp images kept by id outside the log (the workspace store has no blob store yet:
  * an image travels inline as base64, PF-27).
  */
-import type { DocumentId, EngineEdit, SourceId, Workspace } from '@pdf-editor/document-model';
+import {
+  type DocumentId,
+  type EngineEdit,
+  type History,
+  type SourceId,
+  type Workspace,
+} from '@pdf-editor/document-model';
 import type { Annotation, PdfEditor } from '@pdf-editor/engine';
 
 import {
@@ -62,6 +68,7 @@ import {
   type EngineService,
   getEngineService,
 } from '../engine';
+import { beginUnderWay, withStep } from '../session/under-way';
 import { documentSources, workspaceStore } from '../workspace/workspace-store';
 import { type RectFix, rotatedRectFix } from './engine-quirks';
 
@@ -330,6 +337,9 @@ function enqueue<T>(task: () => Promise<T>): Promise<T> {
 /** Edits the engine has executed, per source, oldest first. */
 const applied = new Map<SourceId, readonly EngineEdit[]>();
 
+/** The edit of a source its last replay stopped at, and whether the engine refused it (`isRefusal`). */
+const failures = new Map<SourceId, { readonly id: string; readonly refused: boolean }>();
+
 /**
  * Records what the engine now holds for `source`, unless the source was parked while the work
  * that produced `state` awaited (PF-18): the engine document is gone, so nothing is applied to
@@ -368,17 +378,65 @@ export function registerEditPreparer(kind: string, prepare: EditPreparer): () =>
   };
 }
 
-/** Runs `edit` through the engine; false (after a warning) when the engine refused it. */
-async function tryEdit(ctx: EngineContext, edit: EngineEdit | undefined): Promise<boolean> {
-  if (!edit) return false;
+/** The error codes that speak of the edit itself: it cannot be written, or what it changes is gone. */
+const REFUSALS: readonly unknown[] = ['unsupported', 'not-found'];
+
+/**
+ * Whether `error` says that the engine will never take the edit (PF-39): one of `REFUSALS`, or a
+ * text or picture edit's own reason. Anything else may pass, and so does anything unknown: a font
+ * that was not fetched, the memory full, the worker gone.
+ */
+async function isRefusal(error: unknown): Promise<boolean> {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === undefined) return false;
+  if (REFUSALS.includes(code)) return true;
+  const { imageEditFailureReason, textEditFailureReason } = await import(
+    '@pdf-editor/engine/client'
+  );
+  return (textEditFailureReason(error) ?? imageEditFailureReason(error)) !== undefined;
+}
+
+/**
+ * Runs `edit` through the engine and resolves to it with its inverse; undefined (after a warning)
+ * when it failed, `failed` told why first.
+ */
+async function tryEdit(
+  ctx: EngineContext,
+  edit: EngineEdit | undefined,
+  failed?: (error: unknown) => Promise<void>,
+): Promise<EngineEdit | undefined> {
+  if (!edit) return undefined;
   try {
     const prepare = preparers.get(edit.kind);
-    await executeEdit(ctx, prepare ? await prepare(edit) : edit);
-    return true;
+    const { recorded } = await executeEdit(ctx, prepare ? await prepare(edit) : edit);
+    return edit.inverse || !recorded.inverse ? edit : { ...edit, inverse: recorded.inverse };
   } catch (error) {
     console.warn(`Replaying ${edit.kind} ${edit.id} failed`, error);
-    return false;
+    await failed?.(error);
+    return undefined;
   }
+}
+
+/**
+ * Replays an edit of the history. One kept while it was under way has no inverse until now (PF-39):
+ * the history gets it too, so that no inverse always means the engine never took the edit.
+ */
+async function replayEdit(ctx: EngineContext, edit: EngineEdit): Promise<EngineEdit | undefined> {
+  const done = await tryEdit(ctx, edit, async (error) => {
+    // The first answer stands: a later try may find what an earlier one left half made.
+    if (failures.get(edit.source)?.id === edit.id) return;
+    failures.set(edit.source, { id: edit.id, refused: await isRefusal(error) });
+  });
+  if (done !== undefined) failures.delete(edit.source);
+  if (done !== undefined && done !== edit) {
+    committing = true;
+    try {
+      workspaceStore.getState().confirmEdit(done);
+    } finally {
+      committing = false;
+    }
+  }
+  return done;
 }
 
 /** Whether undoing `edits` needs a reopen: one of them has a replay-required inverse. */
@@ -408,8 +466,9 @@ async function rebuild(
   }
   let state: readonly EngineEdit[] = [];
   for (const edit of edits) {
-    if (!(await tryEdit(ctx, edit))) return { state, ok: false };
-    state = [...state, edit];
+    const done = await replayEdit(ctx, edit);
+    if (!done) return { state, ok: false };
+    state = [...state, done];
   }
   return { state, ok: true };
 }
@@ -480,14 +539,15 @@ async function reconcileNow(ctx: EngineContext): Promise<boolean> {
     for (let i = current.length - 1; i >= common && ok; i--) {
       const edit = current[i] as EngineEdit;
       touched.push(edit);
-      ok = await tryEdit(ctx, edit.inverse);
+      ok = (await tryEdit(ctx, edit.inverse)) !== undefined;
       if (ok) state = current.slice(0, i);
     }
     for (let i = common; i < wanted.length && ok; i++) {
       const edit = wanted[i] as EngineEdit;
       touched.push(edit);
-      ok = await tryEdit(ctx, edit);
-      if (ok) state = wanted.slice(0, i + 1);
+      const done = await replayEdit(ctx, edit);
+      ok = done !== undefined;
+      if (done) state = [...state, done];
     }
     if (!ok && !getEngineService().isParked(source)) failed = true;
     setApplied(source, state);
@@ -596,17 +656,55 @@ export function noteExecuted(edit: EngineEdit): void {
 }
 
 /**
+ * What an action will do, named before the engine is asked (PF-39), so that a page left meanwhile
+ * keeps it: asked at each write of the session, with the workspace the action comes on top of. None
+ * when there is nothing to do. The edits take new ids, and a mark made takes one it keeps, as later
+ * edits name it.
+ */
+export type ComingEdits = (ws: Workspace) => readonly EngineEdit[];
+
+/**
+ * Names `coming` to the session until the returned `end` is called. `running` is told when the
+ * action begins: from then on it counts only while the history stands where it stood, as the action
+ * is dropped otherwise. While it waits, an undo pressed after it takes it out as well.
+ */
+function nameUnderWay(coming: ComingEdits | 'untold'): {
+  readonly running: () => void;
+  readonly end: () => void;
+} {
+  if (coming === 'untold') return { running: () => undefined, end: beginUnderWay('untold') };
+  const undone = workspaceStore.getState().history.future.length;
+  let began: string | undefined;
+  const end = beginUnderWay((history: History) => {
+    const moved =
+      began === undefined
+        ? workspaceStore.getState().history.future.length > undone
+        : historyPosition() !== began;
+    return moved ? history : withStep(history, coming(history.present.workspace));
+  });
+  return {
+    running: () => {
+      began = historyPosition();
+    },
+    end,
+  };
+}
+
+/**
  * Runs a person's action in the queue: the engine first catches up with the history, then
  * `action` executes its edits through the engine (`executeEdit`) and returns them; they are
  * committed as one history entry. The edits are reverted in the engine, and nothing is
  * committed, when the action throws (the error is passed on and reported as `action`), when
  * the commit fails, or when the history moved while the action ran (an undo during a drag):
  * committing then would land on the wrong history. Resolves to the action's value, or undefined
- * when nothing was committed.
+ * when nothing was committed. `coming` says what it will do, for a page left before it is done;
+ * `untold` where only the engine can say, and leaving asks first.
  */
 export function runAction<T>(
   action: (ctx: EngineContext) => Promise<ActionResult<T> | undefined>,
+  coming: ComingEdits | 'untold',
 ): Promise<T | undefined> {
+  const named = nameUnderWay(coming);
   return enqueue(async () => {
     const ctx = await engineContext();
     await reconcileNow(ctx);
@@ -617,6 +715,7 @@ export function runAction<T>(
       await getEngineService().ensureOpen(source);
     }
     const position = historyPosition();
+    named.running();
     const executed: EngineEdit[] = [];
     executedDuringAction = executed;
     let result: ActionResult<T> | undefined;
@@ -635,6 +734,8 @@ export function runAction<T>(
       return undefined;
     }
     let mergedFrom: EngineEdit | undefined;
+    // In this step it goes from under way to the history: it is in exactly one of them.
+    named.end();
     committing = true;
     let ok: boolean;
     try {
@@ -671,7 +772,7 @@ export function runAction<T>(
     pagesChanged(result.edits);
     if (!sameAsApplied(workspaceStore.getState().workspace)) void scheduleReconcile();
     return result.value;
-  });
+  }).finally(named.end);
 }
 
 /** The engine could not be brought to the workspace's edits: an exclusive task did not run. */
@@ -772,6 +873,7 @@ function sameAsApplied(ws: Workspace): boolean {
 /** Forgets a source whose engine document is gone: its edit state and id map. */
 function forgetSource(source: SourceId): void {
   applied.delete(source);
+  failures.delete(source);
   annotationIds.forgetSource(source);
   syncDirtySources();
   // Parked while the workspace shows it (a close undone before the park landed): reopen it and
@@ -805,6 +907,12 @@ function watch(service: EngineService): void {
   });
 }
 
+/** The edit of `source` the engine refused as it was replayed last; none while it was not tried. */
+export function refusedEdit(source: SourceId): string | undefined {
+  const failure = failures.get(source);
+  return failure?.refused === true ? failure.id : undefined;
+}
+
 /** Ids of the edits the engine holds for a source (diagnostics and tests). */
 export function appliedEditIds(source: SourceId): string[] {
   return (applied.get(source) ?? []).map((edit) => edit.id);
@@ -821,6 +929,7 @@ export function appliedEdits(source: SourceId): readonly EngineEdit[] {
  */
 export function resetEditRunner(): void {
   applied.clear();
+  failures.clear();
   annotationIds.clear();
   context = null;
   unsubscribe?.();

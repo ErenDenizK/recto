@@ -168,7 +168,7 @@ describe('openDocuments', () => {
         await wait;
         const edit = { id, source, pageIndex: 0, kind: 'annotation.create', payload: {} };
         return { edits: [edit as unknown as EngineEdit], label: 'mark', value: id };
-      });
+      }, 'untold');
     let finish: () => void = () => undefined;
     const slow = new Promise<void>((resolve) => {
       finish = resolve;

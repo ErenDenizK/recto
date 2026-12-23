@@ -184,6 +184,8 @@ export type FaceLoader = (face: BundledFace) => Promise<Uint8Array>;
 /** Parsed bundled faces, loaded once per realm (the worker). */
 export class FaceCache {
   private readonly parsed = new Map<string, Promise<Font>>();
+  /** Why a face could not be loaded, the last time one could not (`ParagraphWriter.commit`). */
+  failure: unknown;
 
   constructor(private readonly load: FaceLoader = loadBundledFont) {}
 
@@ -191,7 +193,10 @@ export class FaceCache {
     let pending = this.parsed.get(face.key);
     if (!pending) {
       pending = this.load(face).then((bytes) => fontkit.create(bytes) as Font);
-      pending.catch(() => this.parsed.delete(face.key));
+      pending.catch((error: unknown) => {
+        this.parsed.delete(face.key);
+        this.failure = error;
+      });
       this.parsed.set(face.key, pending);
     }
     return pending;

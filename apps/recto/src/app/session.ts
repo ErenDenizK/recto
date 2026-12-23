@@ -16,7 +16,8 @@
  *   among the files as not saved, until the person brings it back beside what is open
  *   (`bringBack`) or throws it away (`throwAway`, DSN-150).
  * - **Said in one line** (the notice line): a document whose changes the engine could not show
- *   again (`replayFailed`: kept, not lost), documents that could not be brought back (`failed`:
+ *   again (`replayFailed`: kept, not lost), one whose last change the engine had not taken when
+ *   the page went and refuses now (`refused`, PF-39), documents that could not be brought back (`failed`:
  *   their bytes are gone, or their password was not given again), work kept by a newer build
  *   (`newer`: nothing to discard here, a newer build reads it), and kept work that cannot be
  *   read (`damaged`: the line offers to discard it, the core never drops it by itself). A document
@@ -29,6 +30,7 @@
  */
 import { finishRemovals } from '@pdf-editor/app-core/files';
 import {
+  dropRefused,
   type KeptDocument,
   type Session,
   type SessionStatus,
@@ -43,6 +45,7 @@ import { getLocale, m } from '../i18n';
 /** What the launch has to say, if anything. */
 export type LaunchNotice =
   | { readonly kind: 'session-replay'; readonly name: string }
+  | { readonly kind: 'session-refused'; readonly name: string }
   | {
       readonly kind: 'session-failed';
       readonly name: string;
@@ -88,13 +91,23 @@ export function unkept({ writeFailed, unsaved }: SessionStatus): 'full' | 'faile
   return writeFailed !== null && unsaved ? 'failed' : undefined;
 }
 
+/** The documents that came back without changes, by name: still kept, or refused by the engine. */
+function behindNotice(
+  replayFailed: readonly DocumentId[],
+  refused: readonly DocumentId[],
+): LaunchNotice | undefined {
+  const { documents } = workspaceStore.getState().workspace;
+  const names = (ids: readonly DocumentId[]) =>
+    ids.map((id) => documents[id]?.title ?? '').join(', ');
+  if (replayFailed.length > 0) return { kind: 'session-replay', name: names(replayFailed) };
+  if (refused.length > 0) return { kind: 'session-refused', name: names(refused) };
+  return undefined;
+}
+
 /** What the person must know of the restore of `tabId`, if anything. */
 function noticeOf(tabId: string, outcome: SessionRestoreOutcome): LaunchNotice | undefined {
-  if (outcome.ok && outcome.replayFailed.length > 0) {
-    const ws = workspaceStore.getState().workspace;
-    const names = outcome.replayFailed.map((id) => ws.documents[id]?.title ?? '');
-    return { kind: 'session-replay', name: names.join(', ') };
-  }
+  const behind = outcome.ok ? behindNotice(outcome.replayFailed, outcome.refused) : undefined;
+  if (behind !== undefined) return behind;
   if (outcome.failed.length === 0) return undefined;
   const lost = ('lost' in outcome ? outcome.lost : undefined) ?? outcome.failed;
   const gone = 'gone' in outcome ? outcome.gone : undefined;
@@ -226,8 +239,13 @@ export async function wake(
 ): Promise<{ readonly show: boolean; readonly said?: LaunchNotice }> {
   const woken = await wakeDocument(id);
   if (woken.ok) return { show: true };
+  if (woken.code === 'not-replayed') {
+    // As a restore does (PF-39): an edit the engine never took does not hold the others back.
+    const { replayFailed, refused } = await dropRefused([id]);
+    const said = behindNotice(replayFailed, refused);
+    return { show: true, ...(said === undefined ? {} : { said }) };
+  }
   const name = workspaceStore.getState().workspace.documents[id]?.title ?? '';
-  if (woken.code === 'not-replayed') return { show: true, said: { kind: 'session-replay', name } };
   if (woken.error.code === 'password-cancelled') return { show: false };
   return { show: false, said: { kind: 'session-failed', name, lost: [name] } };
 }

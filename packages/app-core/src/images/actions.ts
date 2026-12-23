@@ -133,18 +133,21 @@ async function commitImageEdit(
   let refusal: ImageRefusal = 'interrupted';
   let now: LocatedImage | undefined;
   try {
-    const committed = await runAction(async (ctx) => {
-      const done = await applyEngineEditWithResult(ctx.editor, edit).catch((error: unknown) => {
-        console.warn(`Image edit ${kind} refused`, error);
-        refusal = refusalOf(error);
-        return undefined;
-      });
-      if (!done) return undefined;
-      const recorded: EngineEdit = { ...done.applied, inverse: done.inverse };
-      noteExecuted(recorded);
-      now = done.image?.image;
-      return { edits: [recorded], label, value: true };
-    });
+    const committed = await runAction(
+      async (ctx) => {
+        const done = await applyEngineEditWithResult(ctx.editor, edit).catch((error: unknown) => {
+          console.warn(`Image edit ${kind} refused`, error);
+          refusal = refusalOf(error);
+          return undefined;
+        });
+        if (!done) return undefined;
+        const recorded: EngineEdit = { ...done.applied, inverse: done.inverse };
+        noteExecuted(recorded);
+        now = done.image?.image;
+        return { edits: [recorded], label, value: true };
+      },
+      () => [edit],
+    );
     if (committed !== true) return refused(refusal);
   } catch (error) {
     console.warn(`Image edit ${kind} failed`, error);
