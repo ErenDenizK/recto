@@ -6,7 +6,8 @@
  */
 import type { EngineErrorCode } from '@pdf-editor/engine';
 
-export type EngineFailureCode = EngineErrorCode | 'password-cancelled' | 'read-failed';
+/** `no-pages`: the file is a PDF without a page, so there is nothing to show (DSN-157). */
+export type EngineFailureCode = EngineErrorCode | 'password-cancelled' | 'read-failed' | 'no-pages';
 
 export interface EngineFailure {
   readonly code: EngineFailureCode;

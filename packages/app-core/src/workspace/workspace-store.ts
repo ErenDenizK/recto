@@ -720,12 +720,21 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
           return { opened, skipped: files.map(({ name }) => ({ name, error })) };
         }
         skipped.push(...result.skipped.map(({ name, error }) => ({ name, error })));
-        if (result.loaded.length > 0) {
+        // A file without a page is no document: an empty screen would say nothing (DSN-157).
+        const loaded = result.loaded.filter(({ source }) => source.document.pageCount > 0);
+        for (const { file, source } of result.loaded) {
+          if (source.document.pageCount > 0) continue;
+          skipped.push({
+            name: file.name,
+            error: { code: 'no-pages', message: 'The file has no pages' },
+          });
+        }
+        if (loaded.length > 0) {
           // Opening is no step of the document on screen: what it undid stays its own (DSN-137).
           set((s) => redoAside(s.history, s.aside));
         }
         // Each loaded source is its own document and its own "open" step, in the given order.
-        for (const { file, source } of result.loaded) {
+        for (const { file, source } of loaded) {
           let documentId: DocumentId | undefined;
           const added = commit(
             (ws) => {
