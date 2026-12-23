@@ -5,7 +5,16 @@
  */
 import { expect, type Page, test } from '@playwright/test';
 
-import { button, form, keyboard, noPicker, ON_PHONE, openSample, reader } from './pocket-kit';
+import {
+  button,
+  form,
+  keyboard,
+  noPicker,
+  ON_PHONE,
+  openSample,
+  reader,
+  still,
+} from './pocket-kit';
 import { sampleIsIssueSeven } from './issue-seven';
 
 const SCREEN = { width: 393, height: 852 };
@@ -124,10 +133,10 @@ for (const theme of ['light', 'dark'] as const) {
     // A page's own ground: the sample's cover is dark blue, and the foot of its second page is white.
     await reader(page).evaluate((el) => (el.scrollTop = 400));
     await seamless(page, 'the first page');
-    expect(Math.max(...(await told(page)).root)).toBeLessThan(80);
+    await expect.poll(async () => Math.max(...(await told(page)).root)).toBeLessThan(80);
     await reader(page).evaluate((el) => (el.scrollTop = 1000));
     await seamless(page, 'the second page');
-    expect((await told(page)).root).toEqual([255, 255, 255]);
+    await expect.poll(async () => (await told(page)).root).toEqual([255, 255, 255]);
     await reader(page).evaluate((el) => (el.scrollTop = 0));
     await seamless(page, 'back at the top');
   });
@@ -175,12 +184,19 @@ for (const theme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: theme });
     await openSample(page);
     const inSafari = (await headline(page))?.y ?? 0;
+    // A phone that lets the page under its clock says so, and nothing read stands there.
+    await page.setViewportSize(SCREEN);
+    await safeAreas(page, CLOCK);
+    await page.reload();
+    await form(page, 'reading').waitFor();
+    await expect.poll(async () => (await headline(page))?.y).toBe(inSafari + CLOCK);
     // An iPhone keeps the page below its clock, and leaves it the home indicator.
     await page.setViewportSize({ width: SCREEN.width, height: SCREEN.height - CLOCK });
     await safeAreas(page, 0);
     await page.reload();
     await form(page, 'reading').waitFor();
     await seamless(page, 'the veil');
+    await still(page);
     // The top line is as far from the strip as in Safari: the clock's room is not left twice.
     expect((await headline(page))?.y).toBe(inSafari);
     expect(inSafari).toBeGreaterThan(0);
@@ -189,15 +205,7 @@ for (const theme of ['light', 'dark'] as const) {
     );
     await reader(page).evaluate((el) => (el.scrollTop = 1080));
     await seamless(page, 'white paper');
-    expect((await told(page)).root).toEqual([255, 255, 255]);
-
-    // A phone that lets the page under its clock says so, and nothing read stands there.
-    await reader(page).evaluate((el) => (el.scrollTop = 0));
-    await page.setViewportSize(SCREEN);
-    await safeAreas(page, CLOCK);
-    await page.reload();
-    await form(page, 'reading').waitFor();
-    await expect.poll(async () => (await headline(page))?.y).toBe(inSafari + CLOCK);
+    await expect.poll(async () => (await told(page)).root).toEqual([255, 255, 255]);
   });
 }
 
