@@ -565,6 +565,10 @@ test('a file opened while another is read takes its place', async ({ page }) => 
   await button(page, 'Try again').tap();
   await form(page, 'reading').waitFor();
   await expect(button(page, /^Page 1 of (?!1,)\d{2,}/)).toBeVisible();
+  // Back closes the document once its opening, which Back would give up, is over.
+  await expect
+    .poll(() => page.evaluate(() => (history.state as Record<string, number>)['recto2:depth']))
+    .toBe(1);
   await page.goBack();
   await expect(form(page, 'home')).toBeVisible();
   await expect(page.locator('[data-sheet]')).toHaveCount(2);
