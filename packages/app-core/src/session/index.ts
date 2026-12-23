@@ -10,8 +10,10 @@ export {
   type SourceFacts,
 } from './format';
 export {
+  type KeptDocument,
   type KeptSession,
   type RestoreFailureCode,
+  type RestoreOptions,
   type RestoreOutcome,
   type SessionList,
 } from './restore';
@@ -36,3 +38,7 @@ export {
 export { beginClosing, beginTyping, type Typed } from './under-way';
 export { TAB_ID_KEY, TAB_LOCK_PREFIX } from './tabs';
 export { SNAPSHOT_DEBOUNCE_MS, SNAPSHOT_MAX_WAIT_MS, type WriterStatus } from './writer';
+/** After a document opened late was not whole (`wakeDocument`): what the engine refused goes (PF-39). */
+export { dropRefused } from './refused';
+/** Kept unopened by a quiet start, and opened as it is shown (DSN-150). */
+export { wakeDocument } from '../annotations/edit-runner';

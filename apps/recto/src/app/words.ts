@@ -3,7 +3,7 @@
  * `.pdf`, a recent file's pages and when it was opened, the room the document's name has
  * before the mode pill, and the step the page pill's zoom takes on a tap.
  */
-import { EDGE, GAP_OUT, MENU_W } from '../design';
+import { EDGE, GAP_OUT, MENU_W } from '../design/system';
 import { type Locale, m } from '../i18n';
 
 /** A file's name as the frame shows it: without `.pdf` (the workspace titles documents so). */

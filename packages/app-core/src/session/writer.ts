@@ -84,12 +84,21 @@ export interface WriterStatus {
 }
 
 /** A manifest as the store keeps it. */
-function record(manifest: SessionManifest) {
+export function record(manifest: SessionManifest) {
   return {
     tabId: manifest.tabId,
     text: JSON.stringify(manifest),
     sources: [...new Set(manifest.sources.map(bytesOf))],
   };
+}
+
+/**
+ * The same, naming only the sources of `stored`: a record that names another is refused whole. Its
+ * text still names them all, for the reader to miss.
+ */
+export function storedRecord(manifest: SessionManifest, stored: ReadonlySet<string>) {
+  const all = record(manifest);
+  return { ...all, sources: all.sources.filter((id) => stored.has(id)) };
 }
 
 export class SnapshotWriter {
@@ -196,6 +205,19 @@ export class SnapshotWriter {
    */
   retire(tabId: string, remainder?: SessionManifest): void {
     if (tabId !== this.deps.tabId) this.retiring.set(tabId, remainder);
+  }
+
+  /**
+   * The person threw away part of the session `tabId` while the next write was still to replace it
+   * (the write that took it over failed): `rest` says what is left of what that write puts back, or
+   * it would name bytes that went and be refused every time (DSN-150).
+   */
+  trimRetired(
+    tabId: string,
+    rest: (remainder: SessionManifest) => SessionManifest | undefined,
+  ): void {
+    const remainder = this.retiring.get(tabId);
+    if (remainder !== undefined) this.retiring.set(tabId, rest(remainder));
   }
 
   /**
@@ -383,8 +405,15 @@ export class SnapshotWriter {
       // always retires that session in its transaction, as `retire` is called in the step that
       // puts them in the workspace (PF-30).
       const retiring = [...this.retiring];
-      const removed = retiring.flatMap(([id, rest]) => (rest === undefined ? [id] : []));
-      const kept = retiring.flatMap(([, rest]) => (rest === undefined ? [] : [record(rest)]));
+      // What is left of one goes too where none of its bytes are there: another tab forgot
+      // everything meanwhile, and what it forgot is not put back.
+      const replace = (stored: ReadonlySet<string>) => {
+        const put = retiring
+          .flatMap(([, rest]) => (rest === undefined ? [] : [storedRecord(rest, stored)]))
+          .filter(({ sources }) => sources.length > 0);
+        const kept = new Set(put.map((rest) => rest.tabId));
+        return { put, remove: retiring.flatMap(([id]) => (kept.has(id) ? [] : [id])) };
+      };
       // Leaving: the transaction is opened at once where it can be (PF-30).
       const atOnce =
         leaving && retiring.length === 0
@@ -396,7 +425,10 @@ export class SnapshotWriter {
       const manifest = this.deps.build(this.now());
       if (manifest === undefined) {
         if (this.hasManifest || retiring.length > 0) {
-          const change = { remove: [...(this.hasManifest ? [tabId] : []), ...removed], put: kept };
+          const { put, remove } = replace(
+            retiring.length > 0 ? await storage.storedSources() : new Set(),
+          );
+          const change = { put, remove: [...(this.hasManifest ? [tabId] : []), ...remove] };
           if (retiring.length === 0) this.inflight = change;
           this.stored = new Set();
           await (atOnce?.(change) ?? storage.commit(change));
@@ -430,11 +462,11 @@ export class SnapshotWriter {
             return;
           }
           this.stored = new Set(put.sources.filter((id) => this.stored.has(id)));
-          // The record names what is stored; its text names them all, for the reader to miss.
-          const there = put.sources.filter((id) => !missing.has(id));
+          const there = new Set([...stored, ...sources.map(({ id }) => id)]);
+          const { put: rests, remove } = replace(there);
           await storage.commit({
-            put: [{ ...put, sources: there }, ...kept],
-            remove: removed,
+            put: [storedRecord(manifest, there), ...rests],
+            remove,
             sources,
           });
         }

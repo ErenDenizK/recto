@@ -298,5 +298,7 @@ it('both are named when the bytes they share are gone', async () => {
     ok: false,
     code: 'nothing-loaded',
     failed: ['simple-text', 'part'],
+    lost: ['simple-text', 'part'],
+    gone: [a, expect.any(String)],
   });
 });

@@ -35,7 +35,13 @@ import {
   type WritableFileHandle,
   writeAndVerify,
 } from './save';
-import { isInFile, resetSavedMarks, savedStore, watchSavedMarks } from './saved-marks';
+import {
+  captureState,
+  isInFile,
+  resetSavedMarks,
+  savedStore,
+  watchSavedMarks,
+} from './saved-marks';
 
 const written = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55]);
 
@@ -47,6 +53,7 @@ vi.mock(import('./export'), async (importOriginal) => ({
     Promise.resolve({
       ok: true as const,
       value: {
+        state: captureState(),
         bytes: written.slice().buffer,
         verification: { ok: true, problems: [] },
         sourceNotes: { securityRemoved: [], repaired: [] },
@@ -404,12 +411,14 @@ describe('saveDocument', () => {
     rememberDocumentHandle(id, handle);
     rotateFirstPage(id);
     vi.mocked(prepareExport).mockImplementationOnce(() => {
+      const state = captureState();
       // Another page, so the step does not join the first rotation's.
       const second = workspaceStore.getState().workspace.documents[id]?.pages[1]?.id;
       if (second) workspaceStore.getState().rotatePages([second], 90);
       return Promise.resolve({
         ok: true,
         value: {
+          state,
           bytes: written.slice().buffer,
           sourceNotes: { securityRemoved: [], repaired: [] },
         } as never,
@@ -419,6 +428,24 @@ describe('saveDocument', () => {
     expect(inFile()).toBe(false);
     workspaceStore.getState().undo();
     expect(inFile()).toBe(true);
+  });
+
+  it('a change undone while the save waits for the edit queue is not in the file', async () => {
+    const handle = stubHandle();
+    handle.permission = 'granted';
+    rememberDocumentHandle(id, handle);
+    rotateFirstPage(id);
+    const real = vi.mocked(prepareExport).getMockImplementation();
+    vi.mocked(prepareExport).mockImplementationOnce((...args) => {
+      // The queue lets the build in only after the undo: this is what it reads.
+      workspaceStore.getState().undo();
+      if (real === undefined) throw new Error('no stub');
+      return real(...args);
+    });
+    expect(await saveDocument(id, questions(), run)).toMatchObject({ kind: 'saved' });
+    expect(inFile()).toBe(true);
+    workspaceStore.getState().redo();
+    expect(inFile()).toBe(false);
   });
 
   it('a split part never writes over the file it came from; its first Save is Save as', async () => {

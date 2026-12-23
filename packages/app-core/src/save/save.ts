@@ -30,9 +30,9 @@
  * the activation of the latest one: so the prompt or the picker comes first, then the bytes
  * are built and verified, then written. A write is verified by reading the file back and
  * comparing it byte for byte; only then is the document marked saved (`markSaved`), with the
- * state captured before the build, so a change made meanwhile stays unsaved. A file the save
- * picker created that the save could not fill is removed again where the browser allows
- * (`emptyFile: 'removed'`), or the outcome says it was left.
+ * state the build read, so a change made meanwhile stays unsaved, and so does one undone before
+ * the build began. A file the save picker created that the save could not fill is removed again
+ * where the browser allows (`emptyFile: 'removed'`), or the outcome says it was left.
  */
 import type { DocumentId, Workspace } from '@pdf-editor/document-model';
 
@@ -47,7 +47,13 @@ import {
   type SourceNotes,
 } from './export';
 import { copyName, exportFileName } from './filename';
-import { captureState, isInFile, markSaved, rememberOpening, savedStore } from './saved-marks';
+import {
+  isInFile,
+  markSaved,
+  rememberOpening,
+  savedStore,
+  type WorkspaceState,
+} from './saved-marks';
 
 // ---------------------------------------------------------------------------
 // Handles
@@ -463,8 +469,7 @@ async function runSave(
       name = chosen.name;
     }
   }
-  const written = captureState();
-  const delivered = await buildAndDeliver(id, name, target, picked, options);
+  const { outcome: delivered, state } = await buildAndDeliver(id, name, target, picked, options);
   if (delivered.kind !== 'saved') {
     // A moved or deleted file: the next Save asks for a place again.
     if (delivered.kind === 'failed' && delivered.code === 'moved') {
@@ -479,7 +484,7 @@ async function runSave(
   }
   // Another file is the document's now, and Recents does not hold its handle.
   if (picked) rememberOpening(id, undefined);
-  markSaved(id, { handleKept: target !== undefined }, written);
+  markSaved(id, { handleKept: target !== undefined }, state);
   return delivered;
 }
 
@@ -499,7 +504,13 @@ export async function saveCopy(
   const chosen = await pickSaveHandle(name, questions.pickerDescription);
   if (chosen === 'cancelled') return { kind: 'cancelled' };
   if (chosen) name = chosen.name;
-  return buildAndDeliver(id, name, chosen, chosen, options);
+  return (await buildAndDeliver(id, name, chosen, chosen, options)).outcome;
+}
+
+/** What came of a delivery, and the state its bytes hold once they are delivered. */
+interface Delivered {
+  readonly outcome: SaveOutcome;
+  readonly state?: WorkspaceState | undefined;
 }
 
 /** Builds and verifies the bytes, then writes them through `target` or downloads them. */
@@ -509,18 +520,20 @@ async function buildAndDeliver(
   target: WritableFileHandle | undefined,
   picked: WritableFileHandle | undefined,
   options: SaveRunOptions,
-): Promise<SaveOutcome> {
+): Promise<Delivered> {
   const failedWith = async (
     code: SaveFailureCode,
     problems?: readonly string[],
-  ): Promise<SaveOutcome> => ({
-    kind: 'failed',
-    code,
-    name,
-    ...(problems === undefined ? {} : { problems }),
-    ...(picked === undefined
-      ? {}
-      : { emptyFile: (await removeEmptyFile(picked)) ? 'removed' : 'left' }),
+  ): Promise<Delivered> => ({
+    outcome: {
+      kind: 'failed',
+      code,
+      name,
+      ...(problems === undefined ? {} : { problems }),
+      ...(picked === undefined
+        ? {}
+        : { emptyFile: (await removeEmptyFile(picked)) ? 'removed' : 'left' }),
+    },
   });
   const result = await prepareExport(
     id,
@@ -531,7 +544,7 @@ async function buildAndDeliver(
     { ...defaultExportDependencies(), ...options.deps },
   );
   if (!result.ok) return failedWith(result.error.code, result.error.problems);
-  const { bytes, sourceNotes } = result.value;
+  const { bytes, sourceNotes, state } = result.value;
   if (target) {
     try {
       await writeAndVerify(target, bytes);
@@ -547,10 +560,13 @@ async function buildAndDeliver(
   }
   options.onProgress?.(100);
   return {
-    kind: 'saved',
-    route: target ? (picked ? 'picker' : 'in-place') : 'download',
-    name,
-    sourceNotes,
+    outcome: {
+      kind: 'saved',
+      route: target ? (picked ? 'picker' : 'in-place') : 'download',
+      name,
+      sourceNotes,
+    },
+    state,
   };
 }
 

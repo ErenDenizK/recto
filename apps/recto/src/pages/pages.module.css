@@ -148,11 +148,19 @@
   pointer-events: none;
 }
 
-/* Pages that left the grid, fading where they stood (motion.ts), over the grid. */
+/* Pages that left the grid, turned out where they stood (motion.ts), over the grid. */
 .gone {
   position: absolute;
   inset: 0;
   overflow: clip;
+  pointer-events: none;
+}
+
+/* The pictures under pages settling in their places (motion.ts). */
+.settled {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   pointer-events: none;
 }
 

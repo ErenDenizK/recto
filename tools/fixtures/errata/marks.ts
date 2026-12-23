@@ -127,19 +127,14 @@ export function coverMarks(
   return p.notes;
 }
 
-/** The ring Huygens saw, where his globe waits for it. */
+/** The ring Huygens saw, where his globe waits for it: level, so that the ellipse tool can follow it. */
 export function saturnMarks(locale: Locale, [x, y]: Pt): Note[] {
   const p = new Page(locale, 2);
-  const lean = -0.2;
   const ring = Array.from({ length: 25 }, (_, i): Pt => {
     const a = -0.5 + (i / 24) * Math.PI * 1.93;
-    const [u, v] = [38 * Math.cos(a), 10.5 * Math.sin(a)];
-    return [
-      x + u * Math.cos(lean) - v * Math.sin(lean),
-      y + u * Math.sin(lean) + v * Math.cos(lean),
-    ];
+    return [x + 38 * Math.cos(a), y + 10.5 * Math.sin(a)];
   });
-  p.note(dashes(ring, 8, 4.4), p.words(p.say.ring, x + 11, y - 25, 10, 0.12));
+  p.note(dashes(ring, 8, 4.4), p.words(p.say.ring, x + 11, y - 23, 10, 0.12));
   return p.notes;
 }
 

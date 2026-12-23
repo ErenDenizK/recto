@@ -201,7 +201,11 @@ export interface ProtectionLease {
 /** Files opened by the engine but not yet added to the model (see `loadSources`). */
 export interface LoadedSources {
   readonly loaded: readonly { readonly file: File; readonly source: OpenedSource }[];
-  readonly skipped: readonly { readonly name: string; readonly error: EngineFailure }[];
+  readonly skipped: readonly {
+    readonly name: string;
+    readonly file: File;
+    readonly error: EngineFailure;
+  }[];
 }
 
 export interface WorkspaceState {
@@ -235,8 +239,22 @@ export interface WorkspaceState {
     options?: {
       /** Awaited once the files are read, just before they are added: work in flight lands first. */
       readonly ready?: () => Promise<void>;
+      /**
+       * Aborted when the person gave the opening up while it ran: what was read is let go again,
+       * nothing is added, and every file is skipped as `aborted`.
+       */
+      readonly signal?: AbortSignal | undefined;
     },
   ) => Promise<OpenFilesReport>;
+  /**
+   * Registers kept files as the sources they were without opening them (DSN-150): each opens when
+   * its document is first shown or its bytes are wanted. Protected under `lease` as `loadSources`
+   * protects what it opens.
+   */
+  keepSources: (
+    files: readonly (readonly [id: SourceId, file: File])[],
+    lease: ProtectionLease,
+  ) => void;
   /**
    * Opens files in the engine and registers their file facts, without touching the model or
    * history. Each opened source is protected under `lease` as soon as it is registered; add it
@@ -252,6 +270,7 @@ export interface WorkspaceState {
        * reopens kept sources under the ids their snapshot refers to.
        */
       readonly sourceIds?: readonly (SourceId | undefined)[];
+      readonly signal?: AbortSignal | undefined;
     },
   ) => Promise<LoadedSources>;
   /**
@@ -593,7 +612,8 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
             if (id in now.sources && !restingSources(now).has(id)) syncParking();
           });
         }
-      } else if (engine.isParked(id) && !reopening.has(id)) {
+        // One kept asleep opens when it is shown, not because it is there (DSN-150).
+      } else if (engine.isParked(id) && !engine.isAsleep(id) && !reopening.has(id)) {
         reopening.add(id);
         void engine
           .ensureOpen(id)
@@ -635,7 +655,10 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
   const loadSources = async (
     files: readonly File[],
     protection: ProtectionLease,
-    options: { readonly sourceIds?: readonly (SourceId | undefined)[] } = {},
+    options: {
+      readonly sourceIds?: readonly (SourceId | undefined)[];
+      readonly signal?: AbortSignal | undefined;
+    } = {},
   ): Promise<LoadedSources> => {
     const lease = asLease(protection);
     if (files.length === 0) return { loaded: [], skipped: [] };
@@ -644,15 +667,15 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
     // Open in parallel; report in the order the files were given.
     const pending = files.map((file, index) => ({
       file,
-      result: service.open(file, undefined, options.sourceIds?.[index]),
+      result: service.open(file, undefined, options.sourceIds?.[index], options.signal),
     }));
     const loaded: { file: File; source: OpenedSource }[] = [];
-    const skipped: { name: string; error: EngineFailure }[] = [];
+    const skipped: { name: string; file: File; error: EngineFailure }[] = [];
     for (const { file, result: promise } of pending) {
       const result = await promise;
       set((s) => ({ opening: Math.max(0, s.opening - 1) }));
       if (!result.ok) {
-        skipped.push({ name: file.name, error: result.error });
+        skipped.push({ name: file.name, file, error: result.error });
         continue;
       }
       const source = result.value;
@@ -690,10 +713,14 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
       const opened: { name: string; documentId: DocumentId; file: File }[] = [];
       const skipped: { name: string; error: EngineFailure }[] = [];
       try {
-        const result = await loadSources(files, lease);
-        skipped.push(...result.skipped);
+        const result = await loadSources(files, lease, { signal: options.signal });
+        if (result.loaded.length > 0) await options.ready?.();
+        if (options.signal?.aborted === true) {
+          const error = { code: 'aborted', message: 'The opening was given up' } as const;
+          return { opened, skipped: files.map(({ name }) => ({ name, error })) };
+        }
+        skipped.push(...result.skipped.map(({ name, error }) => ({ name, error })));
         if (result.loaded.length > 0) {
-          await options.ready?.();
           // Opening is no step of the document on screen: what it undid stays its own (DSN-137).
           set((s) => redoAside(s.history, s.aside));
         }
@@ -730,6 +757,16 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
     },
 
     loadSources,
+
+    keepSources: (files, lease) => {
+      const holder = asLease(lease);
+      for (const [id, file] of files) {
+        holder.hold(id);
+        getEngineService().keepAsleep(id, file);
+        const { name, size, lastModified } = file;
+        set((s) => ({ files: { ...s.files, [id]: { name, size, lastModified } } }));
+      }
+    },
 
     shareSource: (source, copy, lease) => {
       const info = get().files[source];

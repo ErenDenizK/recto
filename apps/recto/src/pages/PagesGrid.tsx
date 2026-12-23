@@ -24,9 +24,12 @@
  *   control shows its place with the same bar (`pagesUi.insertAt`).
  * - **Motion.** Cells sit at a `transform` that eases over `--dur` when they move (a move, a
  *   delete, an undo, making way), so a change is seen, not jumped; reduced motion makes it zero.
- *   Each commit is compared with the last one shown: a turned sheet turns, a page that came
- *   fades in (a copy from the page it copies), a page that went fades where it stood, and a
- *   dragged page lifts from its place and comes down into its cell (`motion.ts`, DSN-125).
+ *   Each commit is compared with the last one shown: a turned sheet turns, a page that went is
+ *   turned out like a leaf of a book before the gap closes, and in again when it comes back, one
+ *   that changes rows goes out at the end of its own (DSN-151), a copy comes from the page it
+ *   copies, and a dragged page lifts from its place and comes down into its cell (`motion.ts`,
+ *   DSN-125). Moves farther than half a row are not travelled: the pages settle in their places.
+ *   Another document's pages are simply there.
  *   Opened from reading, every cell in view comes from its page's place in the reading column
  *   (`flight.ts`, DSN-132).
  * - **Escape** with nothing to let go of goes back to reading on the page the grid opened on,
@@ -162,10 +165,20 @@ interface Shown {
   /** The page it shows (source and index): a copy shows the same as its page. */
   readonly source: string;
   readonly index: number;
+  /** In the hand: its place stands faint. */
+  readonly held: boolean;
+}
+
+/** A cell just unmounted, and where it was drawn (table px) if it was on its way to its place. */
+interface Gone {
+  readonly el: HTMLElement;
+  readonly on: { readonly x: number; readonly y: number } | undefined;
 }
 
 /** A commit of the grid, for the next one to compare with. */
 interface Commit {
+  readonly document: string;
+  readonly columns: number;
   readonly order: ReadonlySet<PageId>;
   readonly cells: ReadonlyMap<PageId, Shown>;
   readonly scroll: number;
@@ -193,6 +206,7 @@ function shownOf(el: HTMLElement): Shown | undefined {
     rotation: n(el.dataset.rotation ?? ''),
     source: el.dataset.shows ?? '',
     index: n(el.getAttribute('aria-posinset') ?? '') - 1,
+    held: el.dataset.dragging !== undefined,
   };
 }
 
@@ -236,8 +250,10 @@ function DocumentGrid({
   const { sys: s, stage, wake } = useStage();
   const scrollerRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
-  /** Where pages that left fade, over the grid. */
+  /** Where pages that left are turned out, over the grid. */
   const goneRef = useRef<HTMLDivElement>(null);
+  /** What lies under pages settling in their places. */
+  const underRef = useRef<HTMLDivElement>(null);
   const marqueeRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [dpr, setDpr] = useState(() => window.devicePixelRatio || 1);
@@ -267,7 +283,7 @@ function DocumentGrid({
   const cameFrom = useRef<{ id: PageId; order: readonly PageId[] } | null>(null);
   /** The mounted cells, and those just unmounted (their pixels still drawn) for this commit. */
   const cellEls = useRef(new Map<PageId, HTMLElement>());
-  const goneEls = useRef(new Map<PageId, HTMLElement>());
+  const goneEls = useRef(new Map<PageId, Gone>());
   const cellRef = useCallback((el: HTMLElement | null) => {
     const id = el?.dataset.pageId as PageId | undefined;
     if (!el || id === undefined) return;
@@ -275,7 +291,10 @@ function DocumentGrid({
     goneEls.current.delete(id);
     return () => {
       if (cellEls.current.get(id) === el) cellEls.current.delete(id);
-      goneEls.current.set(id, el);
+      // Read while it is still in the document.
+      const moving = el.getAnimations().length > 0;
+      const drawn = moving ? new DOMMatrixReadOnly(getComputedStyle(el).transform) : undefined;
+      goneEls.current.set(id, { el, on: drawn && { x: drawn.e, y: drawn.f } });
     };
   }, []);
   /** The last commit, and the dragged page coming down at the next one (from the preview's box). */
@@ -322,12 +341,14 @@ function DocumentGrid({
     const last = Math.max(0, section.rows - 1);
     const clamp = (r: number) => Math.min(last, Math.max(0, r));
     const inFrom = clamp(Math.floor((top - section.gridTop) / pitch));
-    const inTo = clamp(Math.floor((top + height - section.gridTop) / pitch));
+    // The far end is not held to the rows there are: a row that comes (an undone delete) is shown
+    // in the same commit, so the page that goes over to it is seen going.
+    const inTo = Math.max(0, Math.floor((top + height - section.gridTop) / pitch));
     // The rows round the view wait until the pages have landed: nothing is built in flight.
     const overscan = landed.current ? Math.max(1, Math.ceil(height / pitch)) + 1 : 0;
     const next = {
       from: clamp(inFrom - overscan),
-      to: clamp(inTo + overscan),
+      to: inTo + overscan,
       inFrom,
       inTo,
     };
@@ -929,18 +950,64 @@ function DocumentGrid({
       const shown = shownOf(el);
       if (shown !== undefined) cells.set(id, shown);
     }
-    const now: Commit = { order: new Set(order), cells, scroll };
+    const columns = grid?.metrics.columns ?? 0;
+    const now: Commit = { document: doc.id, columns, order: new Set(order), cells, scroll };
     lastCommit.current = now;
-    if (was === null) return;
+    // Another document (an extract, its undo, another file) is not a change of this one: its pages
+    // are simply there.
+    if (was?.document !== doc.id) {
+      for (const el of cellEls.current.values()) {
+        const same = gone.find(
+          ([, g]) =>
+            g.el.dataset.shows === el.dataset.shows &&
+            g.el.dataset.rotation === el.dataset.rotation,
+        );
+        if (same) motion.keepPicture(el, same[1].el);
+      }
+      return;
+    }
     const layer = goneRef.current;
-    // Pages that went: a still copy fades where each stood, or goes into the page it copied.
-    for (const [id, el] of gone) {
+    const under = underRef.current;
+    if (grid === null || layer === null || under === null) return;
+    // How far pages went on and back in the order. Both, and some were taken past the others: the
+    // farther ones, as the pages they pass each step aside for them.
+    let onward = 0;
+    let back = 0;
+    for (const [id, box] of now.cells) {
+      const places = box.index - (was.cells.get(id)?.index ?? box.index);
+      onward = Math.max(onward, places);
+      back = Math.max(back, -places);
+    }
+    const passes = (places: number) =>
+      onward > 0 && back > 0 && (onward > back ? places > 0 : back > onward && places < 0);
+    // Farther than half a row, the pages do not travel: they settle in their places (DSN-151).
+    const far = onward > 0 && back > 0 ? Math.min(onward, back) : Math.max(onward, back);
+    const settles = far * 2 > columns;
+    const near = (a: number, b: number) => Math.abs(a - b) <= MAKE_WAY;
+    const seen = (y: number) => y < size.height && y + grid.metrics.rowHeight > 0;
+    const remain = (el: HTMLElement, { x, y, held }: Shown) => {
+      const at = { x, y: y - was.scroll + scroll };
+      if (held || !seen(y - was.scroll)) return;
+      const over = [...now.cells.values()].find((c) => near(c.x, at.x) && near(c.y, at.y));
+      motion.remain(el, over ?? at, over !== undefined, under, started);
+    };
+    // Pages that went: a still copy is turned out where each stood, or goes into the page it copied.
+    let turned = 0;
+    for (const [id, { el, on }] of gone) {
       const box = was.cells.get(id);
-      if (now.order.has(id) || box === undefined || layer === null) continue;
+      if (box === undefined || (now.order.has(id) && !settles)) continue;
       const into = nearestShowing(now.cells, box.source, box.index, id);
+      if (settles && (into !== undefined || now.order.has(id))) {
+        remain(el, box);
+        continue;
+      }
+      const at = on ?? box;
+      if (!seen(at.y - was.scroll)) continue;
+      if (into === undefined) turned += 1;
       motion.leave(
+        id,
         el,
-        { x: box.x, y: box.y - was.scroll },
+        { x: at.x, y: at.y - was.scroll },
         into === undefined ? null : { x: into.x, y: into.y - scroll },
         layer,
         started,
@@ -951,17 +1018,40 @@ function DocumentGrid({
       const sheet = el?.querySelector<HTMLElement>('[data-sheet]') ?? null;
       if (!el || !sheet) continue;
       const old = was.cells.get(id);
+      const places = old === undefined ? 0 : box.index - old.index;
+      const lands = landing.current?.id === id;
+      const moved = [el];
+      if (settles) {
+        const stays = old !== undefined && near(old.x, box.x) && near(old.y, box.y);
+        const copied = !was.order.has(id) && nearestShowing(was.cells, box.source, box.index, id);
+        if (old !== undefined && !stays) remain(el, old);
+        if (!stays && !lands && (was.order.has(id) || copied)) motion.settle(el, sheet, started);
+        if (copied) continue;
+      } else if (old !== undefined && places !== 0 && !lands) {
+        if (passes(places)) {
+          motion.slide(el, old, box);
+          motion.passUnder(el);
+        } else if (
+          was.columns === columns &&
+          Math.floor(old.index / columns) !== Math.floor(box.index / columns)
+        ) {
+          const { cellWidth, gapX } = grid.metrics;
+          const by = places * (cellWidth + gapX);
+          const rolled = { was: was.scroll, now: scroll };
+          const out = motion.wrap(id, el, old, box, by, size.width, rolled, layer);
+          if (out) moved.push(out);
+        } else motion.slide(el, old, box);
+      }
+      if (turned > 0 && !settles) for (const m of moved) motion.waitForLeaves(m, turned);
       if (!was.order.has(id)) {
-        // A page that came: a copy from the page it copies, if that was shown, else in place.
+        // A page that came: a copy from the page it copies, if that was shown, else turned in.
         const from = nearestShowing(was.cells, box.source, box.index, id);
-        motion.appear(
-          el,
-          sheet,
-          from === undefined
-            ? null
-            : { dx: from.x - box.x, dy: from.y - was.scroll + scroll - box.y },
-          started,
-        );
+        if (from === undefined) {
+          if (seen(box.y - scroll)) motion.comeIn(id, el, sheet, started);
+        } else {
+          const dy = from.y - was.scroll + scroll - box.y;
+          motion.appear(el, { dx: from.x - box.x, dy }, started);
+        }
       } else if (
         old !== undefined &&
         (old.rotation !== box.rotation ||
@@ -1129,6 +1219,7 @@ function DocumentGrid({
         {...fileDrag}
       >
         <div className={styles.sizer} style={{ height: grid.layout.totalHeight }}>
+          <div ref={underRef} className={styles.settled} data-under="" aria-hidden="true" />
           {cells}
           {bar !== undefined && section !== undefined ? (
             <div

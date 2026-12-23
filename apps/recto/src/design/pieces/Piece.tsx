@@ -565,10 +565,16 @@ class PieceMotion implements Sliding {
     const el = this.live?.el;
     if (!el) return;
     this.finger = null;
-    const before = this.drops.get(grip.puck);
+    const before = this.open(grip.puck);
     const drop = before ?? new Drop(el, this.vertical(), grip);
     this.drops.set(grip.puck, drop);
     drop.take(grip, this.within([px, py])[0], before === undefined);
+  }
+
+  /** The puck's drop while it is one: laid, it only settles, and a new one opens. */
+  private open(puck: Puck): Drop | undefined {
+    const drop = this.drops.get(puck);
+    return drop?.laid ? undefined : drop;
   }
 
   /** The drop in the hand. */
@@ -605,7 +611,7 @@ class PieceMotion implements Sliding {
   /** The drops as the stage draws them over the controls, `k` device px per CSS px. */
   dropsNow(k: number): LensDrop[] {
     const origin = [this.cx.x - this.rest.w / 2, this.cy.x - this.rest.h / 2] as const;
-    return [...this.drops.values()].map((d) => d.part(origin, k));
+    return [...this.drops.values()].flatMap((d) => (d.laid ? [] : [d.part(origin, k)]));
   }
 
   setPreview(on: boolean): void {
@@ -642,7 +648,7 @@ class PieceMotion implements Sliding {
 
   /** Sends a puck to where the selection is now: as a drop, or flat where nothing clears. */
   private send(p: Puck): void {
-    const before = this.drops.get(p);
+    const before = this.open(p);
     if (before) {
       before.travel();
       return;

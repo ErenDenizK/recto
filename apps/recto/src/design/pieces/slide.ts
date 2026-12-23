@@ -19,13 +19,23 @@
  *   (`aria-pressed`), are enabled and are not switches (`data-switch`: bold, italic), so never undo
  *   or redo. One fill has all of its piece's choices, across the dividers; where a piece has
  *   several, each has those between its two dividers.
+ * - **Once the blue is whole it lies under the controls again** (`laid`), while it still settles:
+ *   the chosen icon is then the browser's own, sharp, and not the picture the drop bends (DSN-151).
  *
  * Nothing here renders React. On a solid piece the drop is the flat fill, a little larger in the
  * hand; under reduced motion it follows the finger and lands at once, as large as it is.
  */
 import { clamp, reducedMotion, rubberBand, velocityTracker } from '@pdf-editor/app-core/motion';
 
-import { fromOmega, LENS_FINE, type LensDrop, type LensRow, Spring, SPRINGS } from '../../glass';
+import {
+  fromOmega,
+  LENS_FINE,
+  LENS_WHOLE,
+  type LensDrop,
+  type LensRow,
+  Spring,
+  SPRINGS,
+} from '../../glass';
 import { PAD } from '../system';
 import styles from './pieces.module.css';
 import { rowOf } from './row';
@@ -195,6 +205,8 @@ export class Drop {
   private last: number;
   /** Let go or travelling, it has come near its place: it closes, whatever the spring does then. */
   private landed = false;
+  /** It is flat on what is chosen: its piece shows it as at rest, and only its last px go on. */
+  laid = false;
   /** What is left of `TAKEN`, s. */
   private waits = 0;
 
@@ -330,6 +342,7 @@ export class Drop {
       if (this.lift.target !== open) this.lift.to(open);
     }
     if (this.lift.step(dt)) moving = true;
+    if (this.landed && this.lift.x <= LENS_WHOLE && at.target === home) this.end();
     if (this.grown.step(dt)) moving = true;
     const speed = (at.x - this.last) / Math.max(dt, 1e-3);
     this.last = at.x;
@@ -374,6 +387,7 @@ export class Drop {
       row: this.row,
       shape: { cx: origin[0] + x + r, cy: origin[1] + y + r, hw, hh, r: Math.min(hw, hh) },
       clear: this.clears ? clamp(this.lift.x, 0, 1) : 0,
+      landing: this.landed,
       size: clamp(this.grown.x, 0, 1.15),
       rest: this.size,
       fill: token('--puck'),
@@ -382,6 +396,8 @@ export class Drop {
 
   /** The puck lies under the controls again, and the chosen one has the selection's ink itself. */
   end(): void {
+    if (this.laid) return;
+    this.laid = true;
     delete this.node.dataset.slid;
     this.canvas.remove();
     this.left?.remove();

@@ -111,7 +111,10 @@ test('a placed signature keeps its mark through undo, redo, save and reopen (DSN
   expect(before.sort()).toEqual([drawn.id, picture.id].sort());
 
   const service = getEngineService();
-  const saved = await runExclusive(() => service.saveSource(source));
+  const saved = await runExclusive(
+    () => service.saveSource(source),
+    () => [source],
+  );
   if (!saved.ok) throw new Error(saved.error.message);
   const opened = await service.open(new File([saved.value], 'saved.pdf'));
   if (!opened.ok) throw new Error(opened.error.message);
