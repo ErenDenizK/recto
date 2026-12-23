@@ -325,6 +325,13 @@ export interface FreeTextAnnotation extends AnnotationBase {
    * for WinAnsi text, as before.
    */
   readonly bundledFace?: boolean;
+  /**
+   * The turn (clockwise) the page is shown at when the text reads upright (DSN-159); absent, 0:
+   * it reads along the page's own user space. The /Rect stays user space; the appearance is
+   * drawn turned back inside it. Kept in the private `/PdfEditorUpright` key and listed back,
+   * so a box turned with its page since is still edited along its own lines. Needs raw access.
+   */
+  readonly upright?: Rotation;
 }
 
 export interface NoteAnnotation extends AnnotationBase {
@@ -348,6 +355,12 @@ export interface StampAnnotation extends AnnotationBase {
    * the engine generates a text-only appearance showing the name (see STAMP_NAMES).
    */
   readonly name?: string;
+  /**
+   * The turn (clockwise) the page is shown at when an appearance made from an image or a name
+   * reads upright (DSN-159); absent, the page's own /Rotate. Only a new appearance reads it: it
+   * is in the drawing from then on, and is not listed.
+   */
+  readonly upright?: Rotation;
 }
 
 export interface LinkAnnotation extends AnnotationBase {

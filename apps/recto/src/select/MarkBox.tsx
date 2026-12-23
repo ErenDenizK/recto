@@ -83,6 +83,8 @@ export interface MarkBoxProps {
   readonly grab: Grab | null;
   /** A text box's box at a new width: its height from its lines. */
   readonly reflow?: (box: Box) => Box;
+  /** Its lines run down the page or up it, turned with it (DSN-159): its sides are above and below. */
+  readonly down?: boolean;
   /**
    * What moves in the box instead of the mark's render (a text box's text, a shape); a line
    * whose end is dragged is drawn between `ends`.
@@ -145,6 +147,7 @@ export function MarkBox({
   dpr,
   grab,
   reflow,
+  down = false,
   ghost: drawn,
   transform,
   onTap,
@@ -184,7 +187,8 @@ export function MarkBox({
     page,
     dpr,
     sheet: sheetOf,
-    shape: (to) => (reflow && to.width !== base.width ? reflow(to) : to),
+    shape: (to) =>
+      reflow && (down ? to.height !== base.height : to.width !== base.width) ? reflow(to) : to,
     commit: (box, from) => {
       if (from) return nudgeSelected(userOffset(frame, from, box));
       const ends = pulling.current;
@@ -407,6 +411,7 @@ export function MarkBox({
         data-lifted={lifted ? '' : undefined}
         data-mark-kind={kind}
         data-sizing={sizing}
+        data-down={down ? '' : undefined}
         data-mark-rect={[mark.rect.x, mark.rect.y, mark.rect.width, mark.rect.height]
           .map((v) => v.toFixed(1))
           .join(' ')}

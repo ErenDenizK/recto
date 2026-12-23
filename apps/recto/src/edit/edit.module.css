@@ -278,6 +278,17 @@
   ) {
   display: none;
 }
+/* Turned a quarter with its page (DSN-159), its lines run between its top and its foot. */
+.selectionBox[data-sizing='width'][data-down] .handle:is([data-handle='w'], [data-handle='e']) {
+  display: none;
+}
+.selectionBox[data-sizing='width'][data-down] .handle:is([data-handle='n'], [data-handle='s']) {
+  display: block;
+  margin-top: 3.5px;
+}
+.selectionBox[data-sizing='width'][data-down] .handle[data-handle='n'] {
+  margin-top: -3.5px;
+}
 
 /* The file picker behind Add image and Replace: opened by them, never seen. */
 .file {

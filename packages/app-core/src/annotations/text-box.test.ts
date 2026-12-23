@@ -110,6 +110,22 @@ describe('drafts', () => {
     expect(textBoxTop(at)).toEqual({ x: 50, y: 700 });
     expect(at.height).toBeCloseTo(2 * 10 * TEXT_BOX_LEADING, 1);
   });
+
+  it('keeps it there upright on a page turned any way, its width along its lines (DSN-159)', () => {
+    const layout = layoutTextBox('abcdef', 1, 300, tens);
+    const top = { x: 50, y: 700 };
+    const [w, h] = [60.5, 1.21];
+    const at = (upright: 0 | 90 | 180 | 270) => textBoxRectAt(top, layout, upright);
+    expect(at(0)).toEqual({ x: 50, y: 698.79, width: w, height: h });
+    expect(at(90)).toEqual({ x: 50, y: 700, width: h, height: w });
+    expect(at(180)).toEqual({ x: -10.5, y: 700, width: w, height: h });
+    expect(at(270)).toEqual({ x: 48.79, y: 639.5, width: h, height: w });
+    for (const upright of [90, 180, 270] as const) {
+      const back = textBoxTop(at(upright), upright);
+      expect(back.x).toBeCloseTo(50, 6);
+      expect(back.y).toBeCloseTo(700, 6);
+    }
+  });
 });
 
 /** A big-endian table of the font: its `tag` table's start. */

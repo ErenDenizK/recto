@@ -8,6 +8,9 @@
  * - **Size.** A new box grows right as it is typed, up to the page's margin, then wraps and grows
  *   down (`layoutTextBox`). A box whose width was set (made narrower or wider from its sides, or
  *   wrapped at its width) keeps that width when it is opened again.
+ * - **Turned pages** (DSN-159). A new box reads upright at the turn its page is shown at
+ *   (`upright`). A box opened again keeps its own, so on a page turned since it is typed along
+ *   its lines as they lie.
  * - **Leaving** (a tap outside, Escape, another tool, the mode) commits: an empty box is dropped
  *   (an emptied one deleted), anything typed is kept. The committed box is selected; the box
  *   stays shown, read-only, until the page has painted it (`settled`), so nothing jumps.
@@ -29,6 +32,8 @@ import {
   deleteAnnotations,
 } from '@pdf-editor/app-core/annotations';
 import { beginTyping, type Typed } from '@pdf-editor/app-core/session';
+import { readSize } from '@pdf-editor/app-core/viewer';
+import type { Rotation } from '@pdf-editor/app-core/workspace';
 import type { Annotation, FreeTextAnnotation, NewAnnotation } from '@pdf-editor/engine';
 
 import { set as setEdit, state as edit } from '../edit/store';
@@ -51,8 +56,10 @@ export interface TextBoxDraft {
   readonly place: MarkPlace;
   /** The box being edited again, or null for a new one. */
   readonly box: FreeTextAnnotation | null;
-  /** Its top-left, user space. */
+  /** Its top-left as read, user space. */
   readonly top: Point;
+  /** The turn the page is shown at when the box reads upright. */
+  readonly upright: Rotation;
   readonly text: string;
   readonly fontSize: number;
   /** `#RRGGBB`. */
@@ -97,12 +104,16 @@ export function draftLayout(draft: TextBoxDraft, measure: Measure): TextBoxLayou
   return draft.fixed ? { ...layout, width: draft.wrapAt } : layout;
 }
 
-/** Starts a new box at `top` (user space) that may grow to `wrapAt` points wide. */
+/**
+ * Starts a new box at `top` (user space) that may grow to `wrapAt` points wide, upright on a page
+ * shown turned `upright`.
+ */
 export function startBox(
   place: MarkPlace,
   top: Point,
   wrapAt: number,
   style: { readonly fontSize: number; readonly color: string },
+  upright: Rotation,
 ): void {
   deselectMark();
   set({
@@ -110,6 +121,7 @@ export function startBox(
       place,
       box: null,
       top,
+      upright,
       text: '',
       fontSize: style.fontSize,
       color: style.color,
@@ -131,17 +143,20 @@ export function editBox(
   measure: Measure,
 ): void {
   const grows = layoutTextBox(box.text, box.fontSize, margin, measure).width;
-  const fixed = Math.abs(grows - box.rect.width) > 0.5;
+  const upright = box.upright ?? 0;
+  const { width } = readSize(box.rect, upright);
+  const fixed = Math.abs(grows - width) > 0.5;
   deselectMark();
   set({
     draft: {
       place,
       box,
-      top: textBoxTop(box.rect),
+      top: textBoxTop(box.rect, upright),
+      upright,
       text: box.text,
       fontSize: box.fontSize,
       color: box.textColor ?? box.color ?? '#000000',
-      wrapAt: fixed ? box.rect.width : margin,
+      wrapAt: fixed ? width : margin,
       fixed,
       settling: false,
     },
@@ -188,11 +203,11 @@ type Written =
   | { readonly kind: 'delete'; readonly id: string };
 
 function writtenBy(draft: TextBoxDraft, measure: Measure): Written | undefined {
-  const rect = textBoxRectAt(draft.top, draftLayout(draft, measure));
-  const { box, fontSize, color } = draft;
+  const { box, fontSize, color, upright } = draft;
+  const rect = textBoxRectAt(draft.top, draftLayout(draft, measure), upright);
   const kept = draft.text.replace(/\s+$/, '');
   if (box === null) {
-    const made = textBoxDraft(draft.place.index, rect, kept, { fontSize, color });
+    const made = textBoxDraft(draft.place.index, rect, kept, { fontSize, color, upright });
     return made === undefined ? undefined : { kind: 'make', made };
   }
   const unchanged =

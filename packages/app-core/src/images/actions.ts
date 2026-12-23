@@ -3,7 +3,8 @@
  * replay and that survives closing and reopening the document within the session:
  *
  * - an image object (`kind: 'object'`) is moved or resized (`image.transform`, its own
- *   rotation and skew kept), given new pixels in its place (`image.replace`) or removed
+ *   rotation and skew kept), given new pixels in its place (`image.replace`, and an
+ *   `image.transform` in the same entry when their proportions are others, DSN-160) or removed
  *   (`image.remove`): an ordinary entry of `Workspace.engineEdits`, executed in the edit
  *   runner's queue and replayed by it with every other kind of edit, in the order made
  *   (`annotations/edit-runner.ts`). A transform undoes by its inverse; a removal or a
@@ -23,8 +24,8 @@
  * through the browser's decoder) and the picture placement of `annotations/AnnotationLayer.tsx`.
  * The selection store, the live-region announcements and Extract (Later) stay behind.
  */
-import type { EngineEdit, Rect } from '@pdf-editor/document-model';
-import type { LocatedImage } from '@pdf-editor/engine';
+import type { EngineEdit, Rect, Rotation } from '@pdf-editor/document-model';
+import type { LocatedImage, TextMatrix } from '@pdf-editor/engine';
 import {
   applyEngineEditWithResult,
   imageEditFailureReason,
@@ -40,6 +41,7 @@ import {
 } from '../annotations/actions';
 import type { PageTarget } from '../annotations/annotation-store';
 import { noteExecuted, readAnnotations, runAction } from '../annotations/edit-runner';
+import { shownTurn } from '../workspace/pages';
 import { workspaceStore } from '../workspace/workspace-store';
 import { isPictureStamp, objectImage, type PageImage, stampImage } from './page-images';
 import {
@@ -113,8 +115,10 @@ function refusalOf(error: unknown): ImageRefusal {
 /**
  * Makes an image-object edit of `kind` on the page of `target` as one history entry labelled
  * `label`, in the edit runner's queue (`runAction`, after the engine caught up with the
- * history). The engine verifies a page before it writes it, so a refused edit changed nothing.
- * When the history moved while the edit ran (an undo meanwhile), the runner takes it back.
+ * history). `fit` is the matrix a replacement's new pixels (`size`) take right after it, in the
+ * same entry. The engine verifies a page before it writes it, so a refused edit changed nothing;
+ * with the second refused the runner takes back the first. When the history moved while the edit
+ * ran (an undo meanwhile), the runner takes it back.
  */
 async function commitImageEdit(
   kind: 'image.transform' | 'image.remove' | 'image.replace',
@@ -122,31 +126,45 @@ async function commitImageEdit(
   image: LocatedImage,
   details: Record<string, unknown>,
   label: string,
+  fit?: { readonly matrix: TextMatrix; readonly size: PixelSize },
 ): Promise<ImageOutcome> {
-  const edit: EngineEdit = {
+  const editOf = (kind: EngineEdit['kind'], image: ImageRef, details: object): EngineEdit => ({
     id: globalThis.crypto.randomUUID(),
     source: target.source,
     pageIndex: target.pageIndex,
     kind,
     payload: { image: imageRefJson(image), ...details },
-  };
+  });
+  const edit = editOf(kind, image, details);
   let refusal: ImageRefusal = 'interrupted';
   let now: LocatedImage | undefined;
   try {
     const committed = await runAction(
       async (ctx) => {
-        const done = await applyEngineEditWithResult(ctx.editor, edit).catch((error: unknown) => {
-          console.warn(`Image edit ${kind} refused`, error);
-          refusal = refusalOf(error);
+        const edits: EngineEdit[] = [];
+        const make = async (next: EngineEdit): Promise<boolean> => {
+          const done = await applyEngineEditWithResult(ctx.editor, next).catch((error: unknown) => {
+            console.warn(`Image edit ${next.kind} refused`, error);
+            refusal = refusalOf(error);
+            return undefined;
+          });
+          if (!done) return false;
+          const recorded: EngineEdit = { ...done.applied, inverse: done.inverse };
+          noteExecuted(recorded);
+          edits.push(recorded);
+          now = done.image?.image;
+          return true;
+        };
+        if (!(await make(edit))) return undefined;
+        if (fit && now && !(await make(editOf('image.transform', now, { matrix: fit.matrix })))) {
           return undefined;
-        });
-        if (!done) return undefined;
-        const recorded: EngineEdit = { ...done.applied, inverse: done.inverse };
-        noteExecuted(recorded);
-        now = done.image?.image;
-        return { edits: [recorded], label, value: true };
+        }
+        return { edits, label, value: true };
       },
-      () => [edit],
+      () =>
+        fit
+          ? [edit, editOf('image.transform', replacedRef(image, fit.size), { matrix: fit.matrix })]
+          : [edit],
     );
     if (committed !== true) return refused(refusal);
   } catch (error) {
@@ -154,6 +172,69 @@ async function commitImageEdit(
     return refused('not-editable');
   }
   return { ok: true, ...(now ? { image: objectImage(now) } : {}) };
+}
+
+type ImageRef = Parameters<typeof imageRefJson>[0];
+type PixelSize = Pick<PreparedImage, 'width' | 'height'>;
+
+/**
+ * `image` as the engine will list it once it has new pixels of `size`: in the same bounds, and
+ * out of its form if it was in one, right after it on the page (the engine's `hoist`).
+ */
+function replacedRef(image: LocatedImage, size: PixelSize): ImageRef {
+  const [first = 0, ...inner] = image.objectPath;
+  return {
+    objectPath: [inner.length > 0 ? first + 1 : first],
+    pixelWidth: size.width,
+    pixelHeight: size.height,
+    bounds: image.bounds,
+  };
+}
+
+/** Proportions this close are the same: a picture scaled down to whole pixels is off by less. */
+const SAME_PROPORTIONS = 0.005;
+
+/**
+ * How much of a `width` × `height` box a picture of `size` fills along each side when it is as
+ * large as fits in it and keeps its proportions (DSN-160): 1 along one side; undefined when it
+ * fills the box.
+ */
+function shareOf(
+  width: number,
+  height: number,
+  size: PixelSize,
+): { readonly x: number; readonly y: number } | undefined {
+  const k = (width * size.height) / (height * size.width);
+  if (!Number.isFinite(k) || k <= 0 || Math.abs(k - 1) <= SAME_PROPORTIONS) return undefined;
+  return k > 1 ? { x: 1 / k, y: 1 } : { x: 1, y: k };
+}
+
+/** The matrix that fits a picture of `size` in the image `m` places, along its own axes. */
+function fittedMatrix(m: TextMatrix, size: PixelSize): TextMatrix | undefined {
+  const [a, b, c, d, e, f] = m;
+  const share = shareOf(Math.hypot(a, b), Math.hypot(c, d), size);
+  if (!share) return undefined;
+  const { x, y } = share;
+  // Its middle stays.
+  const at = (u: number, v: number, from: number) => from + ((1 - x) * u + (1 - y) * v) / 2;
+  return [a * x, b * x, c * y, d * y, at(a, c, e), at(b, d, f)];
+}
+
+/** `rect` with a picture of `size` fitted in it, on a page shown turned `rotation`. */
+function fittedRect(rect: Rect, rotation: Rotation, size: PixelSize): Rect {
+  // On a quarter turn the picture's width runs along user y.
+  const odd = rotation === 90 || rotation === 270;
+  const { x, y } = shareOf(
+    rect.width,
+    rect.height,
+    odd ? { width: size.height, height: size.width } : size,
+  ) ?? { x: 1, y: 1 };
+  return {
+    x: rect.x + ((1 - x) * rect.width) / 2,
+    y: rect.y + ((1 - y) * rect.height) / 2,
+    width: rect.width * x,
+    height: rect.height * y,
+  };
 }
 
 /**
@@ -210,13 +291,22 @@ function replaceObject(
   const { format, bytes } = prepared;
   const replacement = imageReplacementJson(format === 'jpeg' ? { jpeg: bytes } : { png: bytes });
   const label = wording({ action: 'replace', page: target.position });
-  return commitImageEdit('image.replace', target, image.image, { replacement }, label);
+  const matrix = fittedMatrix(image.image.matrix, prepared);
+  return commitImageEdit(
+    'image.replace',
+    target,
+    image.image,
+    { replacement },
+    label,
+    matrix && { matrix, size: prepared },
+  );
 }
 
 /**
  * Gives `image` the pixels of `file` (PNG, JPEG, or any image the decoder reads), in its place:
- * an object keeps its matrix, a picture its /Rect, so new pixels of another aspect fill the
- * same box.
+ * as large as fits inside the box it had, its own proportions kept, on the same middle
+ * (DSN-160). An object is fitted along its own axes (its matrix, turned or not), a picture in
+ * its /Rect as the reader sees it. New pixels of the box's proportions fill it.
  */
 export async function replaceImage(
   target: PageTarget,
@@ -238,8 +328,14 @@ export async function replaceImage(
   }
   if (image.stamp.flags?.locked) return refused('not-editable');
   const { stamp } = image;
+  const turn = shownTurn(workspaceStore.getState().workspace, target);
   const draft = {
-    ...imageStampDraft(stamp.pageIndex, stamp.rect, blobOf(prepared.image)),
+    ...imageStampDraft(
+      stamp.pageIndex,
+      fittedRect(stamp.rect, turn, prepared.image),
+      blobOf(prepared.image),
+      turn,
+    ),
     id: stamp.id,
   };
   try {
@@ -276,14 +372,14 @@ export async function addImage(
   if (!prepared.ok) return prepared;
   const { image } = prepared;
   const page = workspaceStore.getState().workspace.sources[target.source]?.pages[target.pageIndex];
-  const rotation = page?.rotation ?? 0;
+  const rotation = shownTurn(workspaceStore.getState().workspace, target);
   const size = page?.size ?? { width: 612, height: 792 };
   const odd = rotation === 90 || rotation === 270;
   const seen = odd ? { width: size.height, height: size.width } : size;
   const rect = placedImageRect(naturalImageSize(image.width, image.height, seen), rotation, placed);
   try {
     const created = await createAnnotations(target, [
-      imageStampDraft(target.pageIndex, rect, blobOf(image)),
+      imageStampDraft(target.pageIndex, rect, blobOf(image), rotation),
     ]);
     const stamp = created?.[0];
     if (stamp?.kind !== 'stamp') return refused('interrupted');

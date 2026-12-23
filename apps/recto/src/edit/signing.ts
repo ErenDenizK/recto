@@ -401,10 +401,9 @@ async function land(): Promise<void> {
     // Left, or something was opened or selected meanwhile.
     if (run !== started || state.card !== null || state.selected !== null) return;
     const { place, frame } = to.page;
-    const rotation = frame.intrinsicRotation ?? 0;
     const draft = placeSignature(
       appearance,
-      { pageIndex: place.index, rotation },
+      { pageIndex: place.index, rotation: frame.rotation },
       { at: to.at, width: to.width },
     );
     const created = await createAnnotations(target(place), [draft], { labelKind: 'signature' });
@@ -426,7 +425,8 @@ export function placeAt(
     const signature = defaultSignature(saved().store.getState());
     if (!signature) return false;
     const appearance = await appearanceOf(signature);
-    const rotation = frame.intrinsicRotation ?? 0;
+    // Upright to the person, whether the file or the app turned the page (DSN-159).
+    const { rotation } = frame;
     const natural = naturalSignatureSize(appearance);
     const first = placedSignatureRect(natural, rotation, { at: cssToUser(frame, tap) });
     const box = keepInside(cssBox(frame, first), page);

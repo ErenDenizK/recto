@@ -406,7 +406,7 @@ it('a whole session: open, read, mark, edit, sign, arrange, reload, undo, save, 
   });
   const edits = model().workspace.engineEdits.map((e) => e.kind);
   // The burst is a create and the update that joined its strokes; then highlight, edit,
-  // remove, replace, picture, sign.
+  // remove, replace (a square fitted in the photo's box, DSN-160), picture, sign.
   expect(edits).toEqual([
     'annotation.create',
     'annotation.update',
@@ -414,6 +414,7 @@ it('a whole session: open, read, mark, edit, sign, arrange, reload, undo, save, 
     'text.edit',
     'image.remove',
     'image.replace',
+    'image.transform',
     'annotation.create',
     'annotation.create',
   ]);

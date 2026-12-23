@@ -169,7 +169,12 @@ export function PageMarks({
       return;
     }
     event.preventDefault();
-    setGrab({ pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY });
+    setGrab({
+      pointerId: event.pointerId,
+      pointerType: event.pointerType,
+      clientX: event.clientX,
+      clientY: event.clientY,
+    });
     // The box takes the press when it comes; after the release no box may take it again.
     window.addEventListener('pointerup', () => setGrab(null), { once: true });
     selectMark(place, mark);

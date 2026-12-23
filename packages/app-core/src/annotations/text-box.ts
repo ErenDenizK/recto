@@ -18,11 +18,16 @@
  *
  * The interface measures (`measure`: a string's advance width at 1 pt, without kerning, as the
  * engine's embedded font advances) and keeps the box's top-left where it was placed.
+ *
+ * - **Turned pages** (DSN-159). A box reads upright at the turn its page was shown at when it was
+ *   made (`upright`, `viewer/upright.ts`): its lines, width and top left are the box's as read,
+ *   its /Rect is user space.
  */
-import type { Rect } from '@pdf-editor/document-model';
+import type { Rect, Rotation } from '@pdf-editor/document-model';
 import type { FreeTextAnnotation, NewAnnotation } from '@pdf-editor/engine';
 
 import { roundRect } from '../ink/commit';
+import { readPoint, readRect } from '../viewer/upright';
 
 /** The bundled face the text box is set in (the engine's `freeTextFace` for a sans family). */
 export const TEXT_BOX_FACE = { family: 'inter', weight: 400 } as const;
@@ -100,17 +105,16 @@ export function layoutTextBox(
   return { lines, width, height: lines.length * TEXT_BOX_LEADING * fontSize };
 }
 
-/** The rect of a box laid out as `layout` whose top-left is user-space point `top` (y up). */
+/**
+ * The rect of a box laid out as `layout` whose top-left as read is user-space point `top` (y up),
+ * upright at the turn `upright`.
+ */
 export function textBoxRectAt(
   top: { readonly x: number; readonly y: number },
   layout: TextBoxLayout,
+  upright: Rotation = 0,
 ): Rect {
-  return roundRect({
-    x: top.x,
-    y: top.y - layout.height,
-    width: layout.width,
-    height: layout.height,
-  });
+  return roundRect(readRect(top, layout, upright));
 }
 
 /** What a text box is drawn with. */
@@ -118,6 +122,8 @@ export interface TextBoxStyle {
   readonly fontSize: number;
   /** `#RRGGBB`. */
   readonly color: string;
+  /** The turn the page is shown at, at which the text reads upright (DSN-159). */
+  readonly upright?: Rotation;
 }
 
 /**
@@ -141,6 +147,7 @@ export function textBoxDraft(
     fontSize: style.fontSize,
     textColor: style.color,
     bundledFace: true,
+    ...(style.upright ? { upright: style.upright } : {}),
   };
 }
 
@@ -158,7 +165,10 @@ export function textBoxEdited(
   return { ...box, rect: roundRect(rect), text: kept, contents: kept, bundledFace: true };
 }
 
-/** The top-left of a box's rect, user space (y up). */
-export function textBoxTop(rect: Rect): { readonly x: number; readonly y: number } {
-  return { x: rect.x, y: rect.y + rect.height };
+/** The top-left of a box as read, upright at the turn `upright`, in user space (y up). */
+export function textBoxTop(
+  rect: Rect,
+  upright: Rotation = 0,
+): { readonly x: number; readonly y: number } {
+  return readPoint(rect, upright, 0, 0);
 }
