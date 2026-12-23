@@ -258,7 +258,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-136](decisions/design.md) | The sample is Errata: a proof of famous mistakes on A4, marked in a corrector's red pen and left to correct with the app's tools | In force; the content is for the owner to confirm | 2026-12-22 |
 | [DSN-137](decisions/design.md) | Home is a place: documents stay open there; one grid for any count; the wordmark always in glass while reading | In force | 2026-12-22 |
 | [DSN-131](decisions/design.md) | Eraser modes and sizes; select tool is a lasso; shapes grabbed by their line, sized by corners; 24 px paints | In force | 2026-12-22 |
-| [DSN-132](decisions/design.md) | Reading ⇄ pages: every page from its place in the column to its cell, all together, and back; far ones start nearer | In force; the pages from above are for the owner to confirm | 2026-12-22 |
+| [DSN-132](decisions/design.md) | Reading ⇄ pages: every page from its place in the column to its cell, all together, and back; far ones start nearer | In force; the pages above by DSN-153 | 2026-12-22 |
 | [DSN-138](decisions/design.md) | Legible first: accent selection with a white icon, type 16 and 14, icons 22 with a 2 px line, the sky steps back behind a document | In force | 2026-12-22 |
 | [DSN-139](decisions/design.md) | A paragraph is laid out no wider than its column, as its wrapped neighbours show it | In force | 2026-12-22 |
 | [DSN-140](decisions/design.md) | The selection's puck can be held and slid to another choice; it chooses on release; one mechanism in the pieces | In force; its look corrected by DSN-143 | 2026-12-22 |
@@ -273,6 +273,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-150](decisions/design.md) | Unsaved work kept here waits on its sheet, said at a start, until opened or thrown away; a phone's start asks no password | In force | 2026-12-22 |
 | [DSN-151](decisions/design.md) | A deleted page is turned out like a leaf before the gap closes, back in on undo; the glass drop lands sharp | In force; the look is for the owner to confirm | 2026-12-22 |
 | [DSN-152](decisions/design.md) | A rewritten paragraph keeps its first line's and later lines' edges and the wide space after a list marker | In force | 2026-12-22 |
+| [DSN-153](decisions/design.md) | Reading to pages and back, the pages above and below follow one rule and pass the screen's edges together | In force; the look is for the owner to confirm | 2026-12-23 |
 
 ## Motion
 
