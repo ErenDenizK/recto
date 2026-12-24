@@ -31,7 +31,8 @@ export interface Build {
 export const PATIENCE_MS = 2000;
 
 /** The app's prefix (`STORAGE_PREFIX`) and the address, as the old app is on the same origin. */
-export const cacheName = (scope: string): string => `recto2:app:${new URL(scope).pathname}`;
+export const cacheName = (scope: string): string =>
+  `${__STORAGE_PREFIX__}app:${new URL(scope).pathname}`;
 
 const isHashed = (url: string, scope: string) => url.startsWith(`${scope}assets/`);
 const isPage = (url: string, scope: string) => url === scope || url === `${scope}index.html`;
@@ -120,6 +121,17 @@ export async function dropOthers(
     if (nextComes()) return;
     if (isHashed(url, scope) && !own.has(url)) await cache.delete(url);
   }
+}
+
+/**
+ * Lets go of what `next/` kept while it had the storage the released app has now (PRC-50): once its
+ * page has gone (`moved.ts`), and no tab (`open`) is there that may still ask for the files.
+ */
+export async function dropMoved(scope: string, open: readonly string[]): Promise<void> {
+  const next = `${scope}next/`;
+  const name = `recto2:app:${new URL(next).pathname}`;
+  if (open.some((url) => url.startsWith(next)) || !(await caches.has(name))) return;
+  if ((await caches.match(next, { cacheName: name })) === undefined) await caches.delete(name);
 }
 
 /** Keeps the files the page names that no build lists (`register.ts`). */

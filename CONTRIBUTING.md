@@ -32,8 +32,9 @@ pnpm exec playwright install chromium       # once, for the tests
 
 ## Send a change
 
-- Branch from `develop`, the one branch everything lands on, and open the pull request into it. It
-  is merged with a merge commit when `checks / ok` is green. Every merge goes live.
+- Branch from `develop`, where all work lands, and open the pull request into it. It is merged
+  with a merge commit when `checks / ok` is green. A merge is live at `/recto/next/`, the build in
+  progress; the app at `/recto/` changes only with a release.
 - One subject for each pull request. A changed behaviour comes with a test, and a changed screen
   with pictures before and after.
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/), for example
@@ -44,8 +45,10 @@ pnpm exec playwright install chromium       # once, for the tests
 
 ## Releases
 
-A release is a tag on `develop`, made by hand when the maintainer decides: the version in
-`apps/recto/package.json`, the notes in `docs/releases/<version>.md`, then the Release workflow.
+`main` holds the released version and stands still between releases. A release is made by hand from
+`develop` when the maintainer decides: the version in `apps/recto/package.json`, the notes in
+`docs/releases/<version>.md`, then the Release workflow, which moves `main` forward, tags it and
+puts it live. Nobody commits to `main`.
 
 Be kind; the [code of conduct](CODE_OF_CONDUCT.md) applies. Contributions are under
 [Apache-2.0](LICENSE).

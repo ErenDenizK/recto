@@ -127,8 +127,8 @@ On return, in this order:
 - Every push to `develop` deploys: the old app at the site root, the new app at `/recto/next/`
   with a build stamp on `<html data-build>` (PRC-41), and one unmerged lane's new app at
   `/recto/preview/` when the branch `preview` exists (PRC-43, #222). The Pages environment
-  admits deploys from `develop` only: a push to `preview` builds and is then refused, so the
-  slot is filled by the next push to `develop`. A dispatch on a commit that is already deployed
+  admits deploys from `develop` only: a push to `preview` starts none, and the slot is filled by a
+  dispatch on `develop` or the next push to it. A dispatch on a commit that is already deployed
   reported success and left the live site unchanged (seen once, 2026-12-10).
 - The cores are proven together by `packages/app-core/src/together.engine.test.ts`: one whole
   session against the real engine and real IndexedDB (open, scroll and zoom, marks, a text edit,
