@@ -4,29 +4,156 @@ Copyright 2026 Recto contributors
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 It is a free, open-source PDF editor that runs entirely in the browser.
 
-Third-party components
-======================
+What others made
+================
 
-This product includes or bundles the following third-party software. Each component
-remains under its own license; the full license texts ship with the respective packages
-and are reproduced in the application's "About and licenses" view.
+Each part below remains under its own license. The first list is what the new app (apps/recto)
+ships; every build of it carries the full license texts in licenses.txt, written from the
+build itself (tooling/licenses.ts), which fails when this list misses a part. The second list is
+what only the old app (apps/web) ships; those texts are in the packages and files named there.
+
+In the new app
+==============
+
+The PDF engine
+--------------
 
 - PDFium
-  Copyright 2014 PDFium Authors (The Chromium Authors).
+  Copyright 2014 The PDFium Authors.
   License: BSD-3-Clause; portions under Apache-2.0.
-  Bundled as WebAssembly through @embedpdf/pdfium.
+  Bundled as WebAssembly through @embedpdf/pdfium. That file also holds:
+  - Abseil. Copyright The Abseil Authors. Apache-2.0.
+  - Anti-Grain Geometry 2.3. Copyright (C) 2002-2005 Maxim Shemanarev (McSeem). Its own
+    permissive license.
+  - A cloud border drawn after Apache PDFBox. Copyright 2014 The Apache Software Foundation.
+    Apache-2.0.
+  - fast_float. Copyright (c) 2021 The fast_float authors. MIT.
+  - FreeType. Portions of this software are copyright (c) The FreeType Project
+    (https://freetype.org). All rights reserved. FreeType License.
+  - ICU. Copyright (c) 2016-2025 Unicode, Inc. Unicode License V3.
+  - libjpeg-turbo. Copyright (C) 2009-2025 D. R. Commander and others. IJG License and
+    BSD-3-Clause. This software is based in part on the work of the Independent JPEG Group.
+  - libpng. Copyright (c) 1995-2024 The PNG Reference Library Authors. PNG Reference
+    Library License version 2.
+  - Little CMS. Copyright (c) 2023 Marti Maria Saguer. MIT.
+  - OpenJPEG. Copyright (c) 2002-2014 Universite catholique de Louvain and others. BSD-2-Clause.
+  - zlib. (C) 1995-2022 Jean-loup Gailly and Mark Adler. zlib License. With changes by The
+    Chromium Authors, BSD-3-Clause.
+  - The Emscripten runtime. Copyright (c) 2010-2014 Emscripten authors. MIT and the University
+    of Illinois/NCSA license. With musl (Copyright (c) 2005-2020 Rich Felker, et al., MIT), and
+    libc++, libc++abi and compiler-rt of the LLVM Project (Apache-2.0 with LLVM exceptions).
 
 - EmbedPDF (@embedpdf/pdfium, @embedpdf/engines, @embedpdf/models)
   Copyright (c) 2024 CloudPDF, Ji Chang.
   License: MIT.
 
-- @cantoo/pdf-lib, a maintained fork of pdf-lib
-  Copyright (c) 2019 Andrew Dillon (pdf-lib), and the @cantoo/pdf-lib contributors.
+Writing PDFs
+------------
+
+- pdf-lib (@cantoo/pdf-lib, a maintained fork)
+  Copyright (c) 2019 Andrew Dillon.
+  License: MIT.
+  With it: culori (Copyright (c) 2018 Dan Burzo, MIT), html-entities (Copyright (c) 2021 Dulin
+  Marat, MIT) and node-html-better-parser (Copyright 2019 Tao Qiufeng, MIT).
+
+- fontkit (@cantoo/fontkit, a maintained fork)
+  Copyright (c) 2014-present Devon Govett.
+  License: MIT.
+  With it: brotli (Devon Govett, MIT; its decoder Copyright 2013 Google Inc., Apache-2.0), dfa
+  (Devon Govett, MIT), restructure (Copyright (c) 2015-present Devon Govett, MIT) and tslib
+  (Copyright (c) Microsoft Corporation, 0BSD).
+
+- linebreak, the Unicode line breaking algorithm
+  Copyright (c) 2014-present Devon Govett.
+  License: MIT.
+  With it: unicode-trie (Copyright 2018, MIT), tiny-inflate (Copyright (c) 2015-present Devon
+  Govett, MIT) and base64-js (Copyright (c) 2014 Jameson Little,
+  MIT).
+
+- fflate
+  Copyright (c) 2026 Arjun Barrett.
   License: MIT.
 
-- Comlink
-  Copyright Google LLC.
+The interface
+-------------
+
+- React (react, react-dom, scheduler, use-sync-external-store)
+  Copyright (c) Meta Platforms, Inc. and affiliates.
+  License: MIT.
+
+- Base UI (@base-ui/react, @base-ui/utils)
+  Copyright (c) 2019 Material-UI SAS.
+  License: MIT.
+
+- Floating UI (@floating-ui/core, @floating-ui/dom, @floating-ui/react-dom, @floating-ui/utils)
+  Copyright (c) 2021-present Floating UI contributors.
+  License: MIT.
+
+- Zustand (zustand)
+  Copyright (c) 2019 Paul Henschel.
+  License: MIT.
+
+- Comlink (comlink)
+  Copyright 2017 Google Inc.
   License: Apache-2.0.
+
+- Paraglide JS (@inlang/paraglide-js), the runtime its compiler writes
+  Copyright (c) 2025 Opral US Inc.
+  License: MIT.
+
+- Helpers the bundler adds: vite (Copyright (c) 2019-present, VoidZero Inc. and Vite
+  contributors, MIT) and rolldown (Copyright (c) 2024-present VoidZero Inc. & Contributors, MIT).
+
+The glass (src/glass; the parts taken are listed in apps/recto/src/glass/NOTICE.md)
+----------------------------------------------------------------------------------
+
+- Liquid Glass UI (https://github.com/bilalgursen/liquid-glass)
+  Copyright (c) 2026 Bilal Abdullah Gursen.
+  License: MIT.
+- liquid-glass of Glass HQ (https://github.com/Glass-HQ/liquid-glass)
+  License: MIT.
+- Liquid Glass Studio (https://github.com/iyinchao/liquid-glass-studio)
+  License: MIT.
+
+Fonts, all under the SIL Open Font License 1.1, all as subsets
+--------------------------------------------------------------
+
+- Funnel Display and Funnel Sans (the interface)
+  Copyright 2023 The Funnel Project Authors (https://github.com/Dicotype/Funnel).
+- Hurricane (typed signatures)
+  Copyright 2016-2021 The Hurricane Project Authors (https://github.com/googlefonts/hurricane).
+- Written into PDFs where a document's own font lacks a character:
+  - Inter. Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter).
+  - JetBrains Mono. Copyright 2020 The JetBrains Mono Project Authors
+    (https://github.com/JetBrains/JetBrainsMono).
+  - Noto Sans and Noto Serif. Copyright 2022 The Noto Project Authors
+    (https://github.com/notofonts/latin-greek-cyrillic).
+
+In the shared engine code, for features the new app does not have
+-----------------------------------------------------------------
+
+- PKI.js (pkijs), ASN1.js (asn1js), bytestreamjs, pvutils and pvtsutils
+  Copyright (c) 2014-2024 Peculiar Ventures and GMO GlobalSign.
+  License: BSD-3-Clause; pvutils and pvtsutils: MIT.
+  With them: @noble/hashes (Copyright (c) 2022 Paul Miller, MIT).
+
+- diff (jsdiff)
+  Copyright (c) 2009-2015, Kevin Decker.
+  License: BSD-3-Clause.
+
+- pixelmatch
+  Copyright (c) 2025, Mapbox.
+  License: ISC.
+
+- tesseract.js, the code that would start it; no text recognition ships
+  Copyright (c) 2016-2025 Kevin Kwok, Guillermo Webster, Jerome Wu and contributors.
+  License: Apache-2.0.
+  With it: regenerator-runtime (Copyright (c) 2014-present, Facebook, Inc., MIT).
+
+Only in the old app
+===================
+
+Beside most of the parts above:
 
 - qpdf (v12.4.2), compiled to WebAssembly by packages/engine/qpdf/build.sh
   Copyright (c) 2005-2024 Jay Berkenbilt and the qpdf contributors.
@@ -35,14 +162,6 @@ and are reproduced in the application's "About and licenses" view.
   Mark Adler) and libjpeg-turbo (IJG License, Modified BSD and zlib License;
   Copyright (c) 2009-2024 D. R. Commander and contributors; portions Copyright (c)
   1991-2020 Thomas G. Lane, Guido Vollbeding).
-
-- React and React DOM
-  Copyright (c) Meta Platforms, Inc. and affiliates.
-  License: MIT.
-
-- Base UI (@base-ui/react)
-  Copyright (c) MUI and contributors.
-  License: MIT.
 
 - Phosphor Icons (path data from @phosphor-icons/core, generated into
   apps/web/src/ui/icons.generated.tsx by tools/icons/generate.ts)
@@ -53,10 +172,6 @@ and are reproduced in the application's "About and licenses" view.
   Copyright (c) 2021-present Tanner Linsley.
   License: MIT.
 
-- Zustand
-  Copyright (c) 2019 Paul Henschel.
-  License: MIT.
-
 - Inter (bundled via @fontsource-variable/inter)
   Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter).
   License: SIL Open Font License 1.1.
@@ -65,49 +180,9 @@ and are reproduced in the application's "About and licenses" view.
   Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono).
   License: SIL Open Font License 1.1.
 
-- @cantoo/fontkit, a maintained fork of fontkit (font parsing and subsetting for embedding)
-  Copyright (c) 2014-present Devon Govett, and the @cantoo/fontkit contributors.
-  Its dependencies brotli (MIT, Copyright Devon Govett), dfa (MIT), restructure (MIT) and
-  fflate (MIT, Copyright Arjun Barrett) are bundled with it.
+- pako, under unicode-trie
+  Copyright (C) 2014-2016 Vitaly Puzrin.
   License: MIT.
-
-- linebreak (v1.1.0), the Unicode line breaking algorithm (UAX #14)
-  Copyright (c) 2014-present Devon Govett.
-  Its dependencies unicode-trie (MIT, Copyright 2018 Devon Govett), tiny-inflate (MIT,
-  Copyright (c) 2015-present Devon Govett), pako (MIT, Copyright (C) 2014-2016 Vitaly
-  Puzrin) and base64-js (MIT) are bundled with it.
-  License: MIT.
-  Used by the paragraph editor to find where lines may break.
-
-- Fonts embedded in exported PDFs (page numbers, headers, footers, Bates numbers,
-  watermarks, and characters the paragraph editor sets in a substitute face) and used by the
-  live preview, bundled as subset static TTFs under packages/engine/assets/fonts (see
-  LICENSES.md and OFL.txt there):
-  - Inter Regular and Bold 4.001
-    Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter).
-  - JetBrains Mono Regular 2.211
-    Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono).
-  - Noto Serif Regular and Bold 2.015
-    Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic).
-  - Noto Sans Regular 2.015
-    Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic).
-  License: SIL Open Font License 1.1 (modified versions: subset, hinting removed).
-
-- jsdiff (diff)
-  Copyright (c) 2009-2015, Kevin Decker.
-  License: BSD-3-Clause.
-  Used by the document comparison (word-level text diff).
-
-- pixelmatch
-  Copyright (c) 2019, Mapbox.
-  License: ISC.
-  Used by the document comparison (pixel diff).
-
-- PKI.js (pkijs), ASN1.js (asn1js) and pvutils
-  Copyright (c) 2014-2025, Peculiar Ventures.
-  License: BSD-3-Clause.
-  Used for digital signature validation and PAdES-B signing.
-
 
 - tesseract.js
   Copyright (c) 2016-2025 Kevin Kwok, Guillermo Webster, Jerome Wu and contributors.
@@ -135,10 +210,10 @@ and are reproduced in the application's "About and licenses" view.
   Copyright (c) Google Inc. and the Tesseract OCR contributors.
   License: Apache-2.0.
 
-Downloaded on demand
-====================
+Downloaded on demand by the old app
+-----------------------------------
 
-These are not part of the application's bundle. They download only after the user agrees,
+These are not part of its bundle. They download only after the user agrees,
 the first time a Word, Excel or PowerPoint file is opened on a computer or tablet, from this
 app's own origin (ADR-0035). Their notices ship with them (convert/<version>/NOTICE.txt).
 

@@ -237,8 +237,10 @@ test('a render inside a form leaves that form as an edit elsewhere on the page f
     );
     return toBuffer(await doc.save());
   };
+  // Made once: pdf-lib writes the second it was made into a file.
+  const made = await make();
   const written = async (renderFirst: boolean) => {
-    const id = await open(await make());
+    const id = await open(made.slice(0));
     const images = await editor.locateImages(id, 0);
     const inForm = images.find((i) => i.objectPath.length > 1);
     const onPage = images.find((i) => i.objectPath.length === 1);

@@ -1,50 +1,41 @@
-# Security policy
+# Security
 
-Recto runs entirely in the browser. There is no server, no account system and no
-upload: documents are processed locally in Web Workers and never leave the device. That
-shapes what a vulnerability looks like here.
+Recto runs in the browser. There is no server and no account, and a document is never uploaded.
 
-## Reporting a vulnerability
+## Report a fault
 
-Report vulnerabilities **privately** through
-[GitHub Security Advisories](https://github.com/ErenDenizK/recto/security/advisories/new)
-("Report a vulnerability" on the repository's Security tab). Please do not open a public
-issue, discussion or pull request for a suspected vulnerability.
+Report it privately through
+[GitHub Security Advisories](https://github.com/ErenDenizK/recto/security/advisories/new), not in
+a public issue or pull request. Say what happens and what it allows, the steps, your browser and
+system, and add the smallest PDF that shows it, without personal data.
 
-Include, where possible:
+One person maintains Recto. You get an answer within a week, then we agree on when to publish.
+You are credited in the advisory unless you prefer not to be.
 
-- a description of the issue and its impact;
-- steps to reproduce, and the browser and operating system used;
-- a proof-of-concept PDF (minimal, and free of real personal data).
+## What is supported
 
-We aim to acknowledge a report within 7 days and to agree on a disclosure timeline with
-you. Credit is given in the advisory unless you prefer otherwise.
+Only the newest version: the live site, which is built from `develop`, and the newest release.
+Fixes are not carried back to older ones.
 
-## Supported versions
+## What counts
 
-Only the latest deployment is supported. The live site is built from the `develop` branch,
-and `main` holds the releases cut from it. The project is pre-1.0; fixes are not backported.
+- A PDF that runs code, breaks the app for other open documents, or changes what they hold.
+- Content of one document that appears in another, in a saved file it was not in, or in the
+  browser's storage after "Forget everything".
+- Any way to make the page run a script from a document, load something from another address, or
+  send document data off the device.
 
-## Scope
+## What does not
 
-In scope:
+- Faults in the browser or its extensions, or a device that is already taken over.
+- One tab that runs out of memory on a deliberately huge file.
+- Missing response headers. The site is on GitHub Pages, which sends none of ours, so the content
+  security policy is a tag in the page: it cannot forbid other sites to frame Recto, and a worker
+  is not bound by it in every browser.
 
-- **Malformed or hostile PDFs** that crash, hang or exhaust memory in a worker in a way
-  that takes down the application, corrupts other open documents, or executes code.
-- **Data leakage between documents**: content, metadata, form values or redacted material
-  from one document appearing in another, in an export, or in persistent storage
-  (OPFS, IndexedDB, caches) beyond what the user chose to keep.
-- **Incomplete redaction**: redacted content that remains recoverable from an exported
-  file.
-- **Content Security Policy bypass**: any way for document content or a crafted file to
-  execute script, load remote resources, or make network requests despite the CSP.
-- Anything that causes the application to send document data off the device.
+## Good to know
 
-Out of scope:
-
-- Vulnerabilities in browsers themselves, or in extensions the user installed.
-- Attacks that require a compromised device or a malicious browser.
-- Denial of service limited to the single tab that opened a deliberately huge document,
-  when the application reports the failure honestly.
-- Findings about GitHub Pages hosting headers that the project cannot configure
-  (see ADR-0004).
+- A signature in Recto is a picture of one. It proves nothing about who signed.
+- PDFs are read by PDFium, compiled to WebAssembly, in a worker. Its fixes reach Recto through
+  the `@embedpdf/pdfium` package.
+- The private keys in `tools/fixtures/keys/` and `test/fixtures/pki/` are made-up test data.
