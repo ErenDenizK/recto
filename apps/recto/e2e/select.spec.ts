@@ -444,6 +444,27 @@ async function pillAgainstBox(page: Page) {
   );
 }
 
+test('an edit that lands while the pages scroll does not stop them', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Open the sample' }).waitFor();
+  await drop(page, 'simple-text.pdf', fixture('simple-text.pdf'));
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await useTool(page, 'pen');
+  const pen = await onPage(page, 0.3, 0.3);
+  await stroke(page, [pen, { x: pen.x + 120, y: pen.y }]);
+  await expect(undo(page)).toBeEnabled();
+  // Taken back on the way there.
+  const undone = await page.locator('[data-reader-viewport]').evaluate(async (el) => {
+    el.scrollBy({ top: 2000, behavior: 'smooth' });
+    while (el.scrollTop === 0) await new Promise(requestAnimationFrame);
+    document.querySelector<HTMLElement>('[data-piece="rail"] [aria-label="Undo"]')?.click();
+    return el.scrollTop;
+  });
+  expect(undone).toBeLessThan(2000);
+  await expect(page.locator('[data-reader-viewport]')).toHaveJSProperty('scrollTop', 2000);
+  await expect(undo(page)).toBeDisabled();
+});
+
 test('the Delete pill stands beside the selected mark and goes with it', async ({
   page,
   hasTouch,
