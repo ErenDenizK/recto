@@ -220,7 +220,7 @@ export function flyoutShape(
  * cuts a label. Closing keeps `menuShape`.
  */
 export function menuOpening(p: number, button: Shape, menu: Shape): { shape: Shape; s: number } {
-  const s0 = Math.min(1, button.hh / Math.max(menu.cy + menu.hh - button.cy, 1));
+  const s0 = Math.min(1, button.hh / Math.max(Math.abs(menu.cy - button.cy) + menu.hh, 1));
   const lead = p >= 1 ? p : 1 - (1 - Math.max(p, 0)) ** MENU.openLead;
   const s = s0 + (1 - s0) * lead;
   const hw = menu.hw * s;
@@ -238,12 +238,17 @@ export function menuOpening(p: number, button: Shape, menu: Shape): { shape: Sha
 }
 
 /**
- * A button growing into the menu below it at progress `p` (springs may overshoot), after MENU:
+ * A button growing into the menu below it, or above it, at progress `p` (springs may overshoot), after MENU:
  * one shape whose edges each run their own ease. The near edge leads, so a column leaves the
  * button; its far edge follows; the side the menu reaches out to follows once the body is clear
  * of the row (so it never crosses the piece beside it); corners stay round on the way.
  */
 export function menuShape(p: number, button: Shape, menu: Shape): Shape {
+  if (menu.cy < button.cy) {
+    // Growing up is growing down, seen upside down.
+    const over = (shape: Shape): Shape => ({ ...shape, cy: -shape.cy });
+    return over(menuShape(p, over(button), over(menu)));
+  }
   const pNear = p >= 1 ? p : 1 - (1 - Math.max(p, 0)) ** MENU.lead;
   const pFar = p >= 1 ? p : smooth(MENU.liftFrom, MENU.liftTo, p);
   const pSide = p >= 1 ? p : smooth(MENU.sideFrom, 1, p);

@@ -1,6 +1,6 @@
 /**
  * The more menu's icons the design foundation does not have yet (a copy, the language, the
- * appearances, forgetting), drawn as `design/icons` draws: a 24-unit grid shown at 22 px, a
+ * appearances, installing, forgetting, the licences), drawn as `design/icons` draws: a 24-unit grid shown at 22 px, a
  * 2 px stroke, outline only. To be folded into `design/icons` by its lane.
  */
 import type { ReactNode } from 'react';
@@ -71,5 +71,22 @@ export const IconForget = () => (
     <path d="M4 6.5h16" />
     <path d="M9 6.5V4.5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 4.5v2" />
     <path d="M6 6.5l1 13a2 2 0 0 0 2 1.5h6a2 2 0 0 0 2-1.5l1-13" />
+  </Svg>
+);
+
+/** Installing: onto the screen of this device. */
+export const IconInstall = () => (
+  <Svg>
+    <path d="M9 4H5a2 2 0 0 0-2 2v8.5a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-4" />
+    <path d="M12 3v9M8.5 8.5 12 12l3.5-3.5" />
+    <path d="M8.5 20.5h7M12 16.5v4" />
+  </Svg>
+);
+
+/** The licences: the sign of whose work it is. */
+export const IconLicences = () => (
+  <Svg>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M15 9.6a4 4 0 1 0 0 4.8" />
   </Svg>
 );

@@ -7,6 +7,8 @@
  * stands, the app is kept on this device (PF-40).
  */
 import './main.css';
+// Before the browser says that it can install the app.
+import './menu/install';
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
