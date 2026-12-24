@@ -100,6 +100,33 @@ async function save(page: Page, path: string): Promise<void> {
   copyFileSync(await (await download).path(), path);
 }
 
+/** The turn of the document's first page as this device keeps it. */
+function keptTurn(page: Page): Promise<number | undefined> {
+  return page.evaluate(async () => {
+    const answer = <T>(request: IDBRequest<T>) =>
+      new Promise<T>((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error ?? new Error('no answer'));
+      });
+    const db = await answer(indexedDB.open('recto2:session:v1'));
+    const tab = sessionStorage.getItem('recto2:session:tab:v1') ?? '';
+    const store = db.transaction('recto2:manifests').objectStore('recto2:manifests');
+    const record = (await answer(store.get(tab))) as { text: string } | undefined;
+    db.close();
+    if (record === undefined) return undefined;
+    const { history } = JSON.parse(record.text) as {
+      history: {
+        present: number;
+        entries: { documents: number[] }[];
+        documents: { pages: number[] }[];
+        pages: { rotation: number }[];
+      };
+    };
+    const document = history.documents[history.entries[history.present]?.documents[0] ?? -1];
+    return history.pages[document?.pages[0] ?? -1]?.rotation;
+  });
+}
+
 test('it lands after the selected page, as that one lies, selected, in one step', async ({
   page,
 }) => {
@@ -179,6 +206,8 @@ test('it is written on, turned, brought back, extracted and saved as any page is
   await cells(page).nth(5).click();
   for (let i = 0; i < 5; i++) await page.keyboard.press('Alt+ArrowLeft');
   await expect.poll(() => selectedAt(page)).toEqual([1]);
+  // It is the one page the app has turned: first, and turned, on this device too.
+  await expect.poll(() => keptTurn(page), { timeout: 20_000 }).toBe(90);
   await page.reload();
   await toPages(page);
   await edit(page, 0);
