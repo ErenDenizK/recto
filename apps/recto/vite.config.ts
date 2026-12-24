@@ -17,6 +17,12 @@ import { licenses } from '../../tooling/licenses.ts';
 const base = process.env.VITE_BASE_PATH ?? '/';
 
 /**
+ * What the names of the app's storage start with (`STORAGE_PREFIX` of app-core). The deploy gives
+ * `next/` and `preview/` one of their own once there is a released app beside them (PRC-50).
+ */
+const storagePrefix = process.env.RECTO_STORAGE_PREFIX ?? 'recto2:';
+
+/**
  * `@embedpdf/engines` declares no `sideEffects`, so importing `PdfiumNative` and `PdfEngine`
  * from its root (the PDFium host, ADR-0011) would keep everything the root re-exports:
  * EmbedPDF's own blob-worker engine (~700 KB, a second copy of the PDFium glue) and its CDN
@@ -249,6 +255,7 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(appVersion),
     __APP_COMMIT__: JSON.stringify(commit),
     __BUILD_DATE__: JSON.stringify(date),
+    __STORAGE_PREFIX__: JSON.stringify(storagePrefix),
   },
   plugins: [
     buildStamp(),

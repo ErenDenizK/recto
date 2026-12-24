@@ -30,7 +30,8 @@ export interface Build {
 export const PATIENCE_MS = 2000;
 
 /** The app's prefix (`STORAGE_PREFIX`) and the address, as the old app is on the same origin. */
-export const cacheName = (scope: string): string => `recto2:app:${new URL(scope).pathname}`;
+export const cacheName = (scope: string): string =>
+  `${__STORAGE_PREFIX__}app:${new URL(scope).pathname}`;
 
 const isHashed = (url: string, scope: string) => url.startsWith(`${scope}assets/`);
 const isPage = (url: string, scope: string) => url === scope || url === `${scope}index.html`;

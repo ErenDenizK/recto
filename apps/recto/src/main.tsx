@@ -13,8 +13,16 @@ import { createRoot } from 'react-dom/client';
 
 import { bootEngine, onPhone } from './engine/boot';
 import { getLocale } from './i18n';
+import { goToReleased } from './offline/moved';
 import { keepOffline } from './offline/register';
 import { sayNotLoaded, startAgain, started } from './start';
+
+// A build beside the released app (PRC-50). Without it the call is not in the build at all.
+if (__STORAGE_PREFIX__ !== 'recto2:') {
+  void goToReleased(import.meta.env.BASE_URL, (home) => window.location.replace(home)).catch(
+    () => undefined,
+  );
+}
 
 const shell =
   onPhone() && window.location.hash !== '#system'
