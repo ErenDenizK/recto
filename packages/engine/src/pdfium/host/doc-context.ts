@@ -109,6 +109,13 @@ export interface OrchestratorQueue {
     options?: { priority?: number },
   ): T;
   isIdle(): boolean;
+  /** Replaces the queue's own order; the queue sorts, stably, before it takes each task. */
+  setComparator(compare: (a: QueuedTask, b: QueuedTask) => number): void;
+}
+
+/** What orders a waiting task: 3 (critical) goes first. */
+interface QueuedTask {
+  readonly priority: number;
 }
 
 /**
@@ -117,8 +124,12 @@ export interface OrchestratorQueue {
  */
 export function orchestratorQueue(engine: PdfEngine): OrchestratorQueue {
   const queue = (engine as unknown as { workerQueue?: Partial<OrchestratorQueue> }).workerQueue;
-  if (typeof queue?.enqueue !== 'function' || typeof queue.isIdle !== 'function') {
-    throw layoutError('PdfEngine.workerQueue.enqueue/isIdle is missing');
+  if (
+    typeof queue?.enqueue !== 'function' ||
+    typeof queue.isIdle !== 'function' ||
+    typeof queue.setComparator !== 'function'
+  ) {
+    throw layoutError('PdfEngine.workerQueue.enqueue/isIdle/setComparator is missing');
   }
   return queue as OrchestratorQueue;
 }

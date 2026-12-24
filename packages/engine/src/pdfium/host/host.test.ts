@@ -6,7 +6,7 @@
  * `@embedpdf/*` update, do not ship the update.
  */
 import { PdfiumNative } from '@embedpdf/engines';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
 import simpleTextUrl from '../../../../../test/fixtures/simple-text.pdf?url';
 import enginePackage from '../../../package.json';
@@ -135,6 +135,33 @@ describe('PDFium host: raw access', () => {
     expect(events).toEqual(['text', 'raw:start', 'raw:end', 'render']);
     await adapter.close(sid(id));
     await adapter.close(sid(other));
+  });
+
+  test('tasks of one priority run in the order asked, whatever ids the queue draws', async () => {
+    const id = await openFixture();
+    const order: string[] = [];
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const held = host.withRawTask(id, () => gate);
+    // EmbedPDF reads an id that starts with eight decimal digits as a late time.
+    const ids = vi
+      .spyOn(crypto, 'randomUUID')
+      .mockReturnValueOnce('12345678-0000-4000-8000-000000000000')
+      .mockReturnValueOnce('a2345678-0000-4000-8000-000000000000')
+      .mockReturnValueOnce('b2345678-0000-4000-8000-000000000000');
+    const asked = (['first', 'second', 'urgent'] as const).map((name) =>
+      host.withRawTask(id, () => order.push(name), {
+        priority: name === 'urgent' ? 'critical' : 'render',
+      }),
+    );
+    expect(ids).toHaveBeenCalledTimes(3);
+    ids.mockRestore();
+    release();
+    await Promise.all([held, ...asked]);
+    expect(order).toEqual(['urgent', 'first', 'second']);
+    await adapter.close(sid(id));
   });
 
   test('a request withdrawn by its signal never runs', async () => {
