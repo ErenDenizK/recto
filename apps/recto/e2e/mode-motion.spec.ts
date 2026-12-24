@@ -598,7 +598,9 @@ test('leaving, the rail and the bottom pill are on the screen in every frame the
     for (const name of leaving) {
       for (const f of frames.slice(0, -1)) {
         const box = f.boxes[name];
-        if (!box || box.w < 16 || box.h < 16) continue;
+        // The last 16 px of the rail are bare glass: at rest too they are all but the ground (3.0;
+        // 6.6 in the last 23), so nothing can be judged by them.
+        if (!box || box.w < 20 || box.h < 20) continue;
         const full = await difference(page, whole, last.png, box);
         expect(full, `${name} at rest, in the part compared`).toBeGreaterThan(4);
         expect(
