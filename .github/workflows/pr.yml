@@ -170,7 +170,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # One runner drives the software-drawn glass one test at a time, so the suite is split over
-    # five; each builds for itself, which is quicker than waiting for a build job (PRC-48).
+    # seven; each builds for itself, which is quicker than waiting for a build job (PRC-48).
     strategy:
       fail-fast: false
       matrix:
