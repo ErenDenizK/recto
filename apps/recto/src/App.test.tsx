@@ -5,7 +5,7 @@ import { afterEach, expect, test } from 'vitest';
 import { App } from './App';
 import { fontsReady } from './design';
 import { bootEngine } from './engine/boot';
-import { browserLocale, getLocale } from './i18n';
+import { browserLocale, getLocale, m } from './i18n';
 
 afterEach(cleanup);
 
@@ -28,5 +28,17 @@ test('the app opens on its name and its one main action, in the active locale', 
   });
   expect(await screen.findByRole('heading', { level: 1, name: 'recto' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Open a PDF' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Open the sample' })).toBeTruthy();
+  // Home's two sheets are called by the words on them, in their order (WCAG 2.5.3).
+  const plain = (text: string | null) => (text ?? '').toLowerCase().replace(/[,:]/g, '');
+  for (const name of ['Your PDF, From this device', 'Open the sample: try everything on it']) {
+    const sheet = screen.getByRole('button', { name });
+    expect(plain(name)).toContain(plain(sheet.textContent));
+  }
+});
+
+test('the sample’s sheet is called by its words in Turkish too', () => {
+  const tr = { locale: 'tr' } as const;
+  expect(m.home_sample_label({}, tr).replace(':', '').toLocaleLowerCase('tr')).toBe(
+    `${m.home_sample({}, tr)} ${m.home_sample_hint({}, tr)}`.toLocaleLowerCase('tr'),
+  );
 });

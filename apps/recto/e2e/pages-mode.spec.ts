@@ -485,6 +485,34 @@ test('keys move, select, turn and open pages', async ({ page }) => {
   await expect.poll(() => order(page)).toEqual(ids);
 });
 
+test('Delete after a key takes the page the key went to, never one left out of sight', async ({
+  page,
+}) => {
+  // Three rows of the eight pages do not fit: the first is out of sight at the end.
+  await page.setViewportSize({ width: 760, height: 480 });
+  await start(page);
+  await toPages(page);
+  const ids = await order(page);
+  await cell(page, 1).click();
+  await page.keyboard.press('End');
+  await expect(cell(page, 8)).toBeFocused();
+  await expect(cell(page, 8)).toBeInViewport();
+  await expect(cell(page, 1)).not.toBeInViewport();
+  expect(await selected(page).evaluateAll((els) => els.map((e) => e.ariaPosInSet))).toEqual(['8']);
+  await page.keyboard.press('Delete');
+  await expect.poll(() => order(page)).toEqual(ids.slice(0, 7));
+
+  // Ctrl moves the focus alone: pages that do not follow each other are chosen by keys.
+  await expect(cell(page, 7)).toBeFocused();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ControlOrMeta+ArrowLeft');
+  await page.keyboard.press('ControlOrMeta+ArrowLeft');
+  await page.keyboard.press('Space');
+  await expect(selected(page)).toHaveCount(2);
+  await page.keyboard.press('Delete');
+  await expect.poll(() => order(page)).toEqual([...ids.slice(0, 4), ids[5]]);
+});
+
 test.describe('with a finger', () => {
   test.use({ viewport: VIEWPORT.touch, hasTouch: true });
 
@@ -623,6 +651,45 @@ test('insert lands at the place shown: after the selection, or at a gap a file i
     '6',
   ]);
   await expect(page.locator('[data-title]')).toHaveText('Recto sample');
+});
+
+test('files inserted one after another keep their order, over an undo and a redo too', async ({
+  page,
+}) => {
+  await start(page);
+  await toPages(page);
+  const ids = await order(page);
+  await cell(page, 1).click();
+  const insert = button(page, 'Insert pages from a PDF');
+  /** Inserts a file and answers with the pages it brought. */
+  const add = async (name: string): Promise<string[]> => {
+    const had = await order(page);
+    const chooser = page.waitForEvent('filechooser');
+    await insert.click();
+    await (await chooser).setFiles({ name, mimeType: 'application/pdf', buffer: fixture(name) });
+    await expect.poll(() => pageCount(page)).toBeGreaterThan(had.length);
+    await expect(insert).toBeEnabled();
+    return (await order(page)).filter((id) => !had.includes(id));
+  };
+  const [first, ...rest] = ids;
+  const a = await add('simple-text.pdf');
+  const b = await add('rotated-pages.pdf');
+  expect([a.length, b.length]).toEqual([3, 4]);
+  expect(await order(page)).toEqual([first, ...a, ...b, ...rest]);
+
+  // With the last one undone, the next lands in its place.
+  await tool(page, 'Undo').click();
+  await expect.poll(() => order(page)).toEqual([first, ...a, ...rest]);
+  const c = await add('mixed-sizes.pdf');
+  expect(await order(page)).toEqual([first, ...a, ...c, ...rest]);
+
+  // Undone and redone it is as inserted, and the next follows it.
+  await tool(page, 'Undo').click();
+  await expect.poll(() => order(page)).toEqual([first, ...a, ...rest]);
+  await tool(page, 'Redo').click();
+  await expect(selected(page)).toHaveCount(c.length);
+  const d = await add('rotated-pages.pdf');
+  expect(await order(page)).toEqual([first, ...a, ...c, ...d, ...rest]);
 });
 
 // ---------------------------------------------------------------------------------------------

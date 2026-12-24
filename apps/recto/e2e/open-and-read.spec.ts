@@ -842,7 +842,7 @@ test.describe('in Turkish', () => {
   test('the sample saves and copies under its Turkish title', async ({ page }) => {
     await withoutPickers(page);
     await page.goto('./');
-    await page.getByRole('button', { name: 'Örnek belgeyi aç' }).click();
+    await page.getByRole('button', { name: /^Örnek belge: / }).click();
     await sharp(page);
     // A change to save: the second page turned in the pages mode.
     await page.getByRole('button', { name: 'Sayfalar', exact: true }).click();

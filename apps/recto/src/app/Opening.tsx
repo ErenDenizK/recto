@@ -246,7 +246,8 @@ function Sheet({
         >
           {children}
         </span>
-        <span className={styles.sheetName}>{shown}</span>
+        {/* The space parts the words where they are read as one text, as by a speech command. */}
+        <span className={styles.sheetName}>{shown}</span>{' '}
         <span className={styles.sheetMeta}>{meta}</span>
       </button>
     </Tooltip>
@@ -635,7 +636,7 @@ export function Opening({
                 cell={cells[1]}
                 paper={papers[1]}
                 name={m.home_sample()}
-                label={m.reader_open_sample()}
+                label={m.home_sample_label()}
                 meta={m.home_sample_hint()}
                 busy={pending === 'sample'}
                 onPress={onSample}

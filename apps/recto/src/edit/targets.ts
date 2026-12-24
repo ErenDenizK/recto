@@ -73,6 +73,16 @@ export function pageRefusal(targets: readonly Target[]): TextRefusal | undefined
   return one ? first.refusal : undefined;
 }
 
+/** The target a key goes to from `target` along the page's blocks, or none (TXT-30). */
+export function besides(targets: readonly Target[], target: Target, key: string): Target | null {
+  const at = targets.findIndex((t) => t.key === target.key);
+  if (key === 'ArrowDown' || key === 'ArrowRight') return targets[at + 1] ?? null;
+  if (key === 'ArrowUp' || key === 'ArrowLeft') return targets[at - 1] ?? null;
+  if (key === 'Home') return targets[0] ?? null;
+  if (key === 'End') return targets.at(-1) ?? null;
+  return null;
+}
+
 /** The first words of a target, for its accessible name. */
 export function targetText(target: Target, max = 48): string {
   const text = (target.kind === 'paragraph' ? target.block.text : target.run.text)

@@ -121,6 +121,7 @@ export interface WireRenderPixels {
   readonly pixels: ArrayBuffer;
   readonly width: number;
   readonly height: number;
+  readonly lettersMissing?: true;
 }
 export type WireParagraphEditOptions = Omit<ParagraphEditOptions, 'signal'>;
 

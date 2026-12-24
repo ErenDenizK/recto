@@ -121,6 +121,9 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PF-40](decisions/product.md) | After one visit the new app works offline, by a service worker of its own; releases need no toast | In force | 2026-12-23 |
 | [PF-41](decisions/product.md) | A part of the app that does not load is said in one line with Reload, and the document stays | In force | 2026-12-23 |
 | [PF-42](decisions/product.md) | The new app installs to a Home Screen, one app for each address, with no banner and no white start | In force | 2026-12-23 |
+| [PF-43](decisions/product.md) | At the old app's address the new app's worker takes the old one's place, even with nothing kept | In force | 2026-12-24 |
+| [PF-44](decisions/product.md) | A saved file keeps its layers as they were, and its accessibility tags when nothing of it was taken out or rewritten | In force | 2026-12-24 |
+| [PF-45](decisions/product.md) | A letter whose font is not in the file is drawn in a face of ours, or the app says that it is not | In force | 2026-12-24 |
 
 ## Design
 
@@ -470,6 +473,7 @@ Full rows: [`decisions/text-editing.md`](decisions/text-editing.md).
 | [TXT-27](decisions/text-editing.md) | A left-aligned paragraph's wrap measure never passes where its own soft-wrapped lines' next words would have fitted | In force | 2026-10-26 |
 | [TXT-28](decisions/text-editing.md) | A press in the padding round a paragraph (inside its focus ring, outside the ink) opens it as a press on its nearest run does | In force | 2026-10-27 |
 | [TXT-29](decisions/text-editing.md) | The sample's slips promise reflow only where page 3 has room; the overflow header says the run-over once | In force | 2026-10-27 |
+| [TXT-30](decisions/text-editing.md) | An edit keeps the gaps, heights, letters and lines it did not touch; hidden layers are no targets | In force | 2026-12-24 |
 
 ## Redaction
 
@@ -497,7 +501,7 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PRC-2](decisions/process.md) | Lanes and the heavy lock | In force | 2026-10-09 |
 | [PRC-3](decisions/process.md) | No fixed 3-agent cap | In force; supersedes R12 §7 "at most three" and PLAN O-7. **Mode in force from 2026-10-10: Normal, started low** (2–3 agents; the lead…) | 2026-10-09 |
 | [PRC-4](decisions/process.md) | Commits: Conventional Commits with a header of at most 100 characters and a lower-case subject, using the session's… | In force | 2026-09-26, restated 2026-10-09 |
-| [PRC-5](decisions/process.md) | Two branches per project: dev and main | In force; ADR-0006's PR rule for `main` is not used until a release | 2026-10-09, restated 2026-10-10 |
+| [PRC-5](decisions/process.md) | Two branches per project: dev and main | In force; its part on `main` superseded by PRC-49 | 2026-10-09, restated 2026-10-10 |
 | [PRC-6](decisions/process.md) | Language: the owner is addressed in Turkish | In force | 2026-10-09 |
 | [PRC-7](decisions/process.md) | No new dependencies | In force; its dependency rule superseded by PRC-37 for the new app | 2026-09-26 on |
 | [PRC-8](decisions/process.md) | Mechanical work on a lighter model | In force | 2026-10-09 |
@@ -534,7 +538,7 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PRC-38](decisions/process.md) | PRs and develop run `pr.yml` (one `ok` job); old suite and engine matrix on main and by hand; README out of link check | In force | 2026-12-10 |
 | [PRC-39](decisions/process.md) | Owner decides taste, lead technique; one maker per lane; owner sees changes first; HQ, heartbeats, metrics retired | In force | 2026-12-10 |
 | [PRC-40](decisions/process.md) | The restart's working system: `docs/restart/working.md`, the `maker` agent, old operating docs kept as record | In force | 2026-12-10 |
-| [PRC-41](decisions/process.md) | Every push to `develop` deploys; old app at the root, new app under `next/` with a build stamp; media by hand | In force; amended by PRC-43 | 2026-12-10 |
+| [PRC-41](decisions/process.md) | Every push to `develop` deploys; old app at the root, new app under `next/` with a build stamp; media by hand | Superseded by PRC-49 | 2026-12-10 |
 | [PRC-42](decisions/process.md) | Until Saturday 2026-12-12 07:00 the budget is the lead's within reason; lanes of a wave are proven together before the next | Ended early by PRC-44 | 2026-12-10 |
 | [PRC-43](decisions/process.md) | One unmerged visible lane at a time at `preview/`, pushed there by the lead; shares `recto2:` storage with `next/` | In force | 2026-12-10 |
 | [PRC-44](decisions/process.md) | The budget window is closed: one or two agents at a time, reviews only for risky changes | In force; amended by PRC-45 | 2026-12-10 |
@@ -542,6 +546,7 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PRC-46](decisions/process.md) | The limit is shared: one or two lanes; the lead's own look before a merge, a review only for storage, save and the engine seam; visible work is decided in writing before it is built | In force | 2026-12-11 |
 | [PRC-47](decisions/process.md) | A typed signature is drawn in one OFL face, Hurricane (39 KB woff2), loaded when the sign card opens | In force | 2026-12-12 |
 | [PRC-48](decisions/process.md) | Connected work by the lead in a line; at most one agent, for independent work; smoke in five shards | In force | 2026-12-22 |
+| [PRC-49](decisions/process.md) | `develop` is the one branch and is live; a release is a tag made by hand; every build carries its licences | In force | 2026-12-24 |
 
 ## Foundations (ADR titles)
 

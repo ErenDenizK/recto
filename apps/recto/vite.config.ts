@@ -10,6 +10,8 @@ import babel from '@rolldown/plugin-babel';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { defineConfig, type HtmlTagDescriptor, type Plugin, runnerImport } from 'vite';
 
+import { licenses } from '../../tooling/licenses.ts';
+
 // GitHub Pages serves project sites under `/<repo>/`; CI sets VITE_BASE_PATH accordingly
 // (ADR-0004). Every path-dependent setting must derive from `base`.
 const base = process.env.VITE_BASE_PATH ?? '/';
@@ -57,6 +59,7 @@ function buildDate(): string {
 
 const commit = appCommit();
 const date = buildDate();
+const { gather, write } = licenses(`Recto ${appVersion}`);
 
 /**
  * Writes the build stamp into `<html data-build="<sha> <time>">` (the same value as
@@ -251,6 +254,8 @@ export default defineConfig({
     buildStamp(),
     offlineWorker(),
     installable(),
+    gather(),
+    write(),
     react(),
     // React Compiler (ADR-0003), applied through Babel. Rolldown's filter in the preset
     // limits Babel to files that can contain components or hooks.
@@ -274,6 +279,7 @@ export default defineConfig({
   },
   worker: {
     format: 'es',
+    plugins: () => [gather()],
     rolldownOptions: { treeshake: { moduleSideEffects: EMBEDPDF_ENGINES_PURE } },
   },
   build: {

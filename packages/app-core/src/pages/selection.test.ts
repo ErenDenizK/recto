@@ -220,15 +220,23 @@ describe('a click, a menu and the arrow keys in the grid', () => {
     expect(gridNavigate(counts, 4, 0, 0, 'End')).toEqual({ section: 0, index: 5 });
   });
 
-  it('an arrow moves focus (and the anchor while nothing is selected); Shift extends', () => {
-    expect(focusSelection(EMPTY_SELECTION, order, c, false)).toEqual({
-      selected: new Set(),
-      anchor: c,
-      focused: c,
+  it('an arrow takes the selection along, Shift extends it, Ctrl leaves it', () => {
+    // With nothing selected only the focus and the anchor move.
+    for (const how of ['move', 'keep'] as const) {
+      expect(focusSelection(EMPTY_SELECTION, order, c, how)).toEqual({
+        selected: new Set(),
+        anchor: c,
+        focused: c,
+      });
+    }
+    const state = { selected: new Set([a, b]), anchor: b, focused: b };
+    expect(focusSelection(state, order, d, 'move')).toEqual({
+      selected: new Set([d]),
+      anchor: d,
+      focused: d,
     });
-    const state = { selected: new Set([b]), anchor: b, focused: b };
-    expect(focusSelection(state, order, d, false)).toEqual({ ...state, focused: d });
-    expect(ids(focusSelection(state, order, d, true))).toEqual([b, c, d]);
+    expect(ids(focusSelection(state, order, d, 'extend'))).toEqual([b, c, d]);
+    expect(focusSelection(state, order, d, 'keep')).toEqual({ ...state, focused: d });
   });
 });
 
@@ -280,5 +288,18 @@ describe('the store follows the workspace', () => {
     show(deletePages(ws, [p1!, p2!]));
     expect(pageSelectionStore.getState().selected.size).toBe(0);
     expect(pageSelectionStore.getState().selecting).toBe(false);
+  });
+
+  it('puts the focus on the page before one that left, on none where there is none', () => {
+    const { ws, docs } = open(['a', 4]);
+    const [p0, p1, p2] = pageIds(ws, docs[0]);
+    show(ws);
+    pageSelectionStore
+      .getState()
+      .apply({ selected: new Set([p1!, p2!]), anchor: p1!, focused: p2! });
+    show(deletePages(ws, [p1!, p2!]));
+    expect(pageSelectionStore.getState().focused).toBe(p0);
+    show(deletePages(ws, [p0!]));
+    expect(pageSelectionStore.getState().focused).toBeNull();
   });
 });

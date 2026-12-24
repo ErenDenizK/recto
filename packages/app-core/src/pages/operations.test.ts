@@ -39,6 +39,16 @@ describe('insertionTarget (Insert blank, Insert pages from file…)', () => {
     expect(insertionTarget(ws, [p2!, q1!], null, none)).toEqual({ document: b, index: 1 });
   });
 
+  it('lands after the whole run of target pages the focused one is in', () => {
+    const { ws, docs } = open(['report', 5]);
+    const [a] = docs as [DocumentId];
+    const [p1, p2, p3, p4, p5] = pageIds(ws, a);
+    const none = { document: a };
+    expect(insertionTarget(ws, [p2!, p3!, p4!], p2!, none)).toEqual({ document: a, index: 4 });
+    expect(insertionTarget(ws, [p1!, p2!, p5!], p1!, none)).toEqual({ document: a, index: 2 });
+    expect(insertionTarget(ws, [p4!, p5!], p4!, none)).toEqual({ document: a, index: 5 });
+  });
+
   it('with no target pages: after the page being read, else at the end; nothing open, none', () => {
     const { ws, docs } = open(['report', 4]);
     const [a] = docs as [DocumentId];

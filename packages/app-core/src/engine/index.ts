@@ -2,6 +2,7 @@
 export * from './engine-service';
 export { getAssembler } from './assembler-client';
 export { engineArrived } from './engine-startup';
+export { missingLettersStore } from './missing-letters';
 export {
   downloadEngineAhead,
   type PrewarmOptions,

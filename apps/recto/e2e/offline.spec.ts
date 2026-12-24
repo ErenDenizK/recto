@@ -409,6 +409,83 @@ test('a nearly full device keeps its room for the person', async ({
   await openFromDisk(page);
 });
 
+/**
+ * The old app as far as its worker goes (PF-43): a page answered from its precache, whose Reload
+ * button lets the worker that waits take over.
+ */
+const OLD_APP: Site = new Map([
+  [
+    'index.html',
+    Buffer.from(`<html><title>The old app</title><script>
+      navigator.serviceWorker.register('sw.js');
+      const reload = async () =>
+        (await navigator.serviceWorker.ready).waiting.postMessage({ type: 'SKIP_WAITING' });
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (document.querySelector('button').dataset.pressed) location.reload();
+      });
+    </script><button onclick="this.dataset.pressed = 1; reload()">Reload</button>`),
+  ],
+  [
+    'sw.js',
+    Buffer.from(`const name = 'workbox-precache-v2-' + registration.scope;
+      addEventListener('install', (event) =>
+        event.waitUntil(caches.open(name).then((own) => own.add(registration.scope))));
+      addEventListener('activate', (event) => event.waitUntil(clients.claim()));
+      addEventListener('fetch', (event) => {
+        if (event.request.mode === 'navigate')
+          event.respondWith(caches.open(name).then((own) => own.match(registration.scope)));
+      });`),
+  ],
+]);
+
+for (const [where, lacking] of [
+  ['on a device with room', undefined],
+  ['where data is saved', 'data'],
+  ['on a nearly full device', 'room'],
+] as const) {
+  test(`it takes the old app's place at its address, ${where}`, async ({ page, context }) => {
+    const next = own.site;
+    own.site = OLD_APP;
+    await page.goto(own.url);
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+
+    // The new app is served there. The old one stays on the screen, and its worker finds ours.
+    own.site = new Map(next);
+    if (lacking === 'data') {
+      const script = `Object.defineProperty(navigator, 'connection', { value: { saveData: true } });`;
+      own.site.set('sw.js', Buffer.from(`${script}${next.get('sw.js')?.toString() ?? ''}`));
+    } else if (lacking === 'room') {
+      const cdp = await context.newCDPSession(page);
+      const { origin } = new URL(own.url);
+      await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: 40_000_000 });
+    }
+    await page.reload();
+    await expect(page).toHaveTitle('The old app');
+    await expect
+      .poll(
+        () => page.evaluate(async () => (await navigator.serviceWorker.ready).waiting !== null),
+        { timeout: 40_000 },
+      )
+      .toBe(true);
+    // It waits until the person says so.
+    await expect(page).toHaveTitle('The old app');
+    await page.getByRole('button', { name: 'Reload' }).click();
+    await expect(page.getByRole('button', { name: 'Open the sample' })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(async () =>
+          (await caches.keys()).filter((name) => name.startsWith('workbox')),
+        ),
+      )
+      .toEqual([]);
+    // Its page is kept with the whole build, or not at all.
+    expect((await cached(page)).includes(own.url)).toBe(lacking === undefined);
+    await openFromDisk(page);
+  });
+}
+
 test('the preview slot has no worker, and one found there goes with what it kept', async ({
   page,
 }) => {

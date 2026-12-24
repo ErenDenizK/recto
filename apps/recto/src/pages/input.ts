@@ -3,7 +3,7 @@
  * does what, how far a press travels before it is a drag, how long a finger holds before a page
  * lifts, and how far the grid scrolls to bring a row into the room the frame's pieces leave.
  */
-import type { GridKey } from '@pdf-editor/app-core/pages';
+import type { FocusMove, GridKey } from '@pdf-editor/app-core/pages';
 
 /** A mouse press that travels this far (CSS px) is a drag or a marquee, not a click. */
 export const MOUSE_SLOP = 4;
@@ -23,8 +23,8 @@ export interface KeyInput {
 }
 
 export type GridAction =
-  /** Focus moves (Shift: the selection grows with it). */
-  | { readonly kind: 'focus'; readonly key: GridKey; readonly extend: boolean }
+  /** Focus moves, and the selection with it (Shift: it grows; Ctrl or Cmd: it stays). */
+  | { readonly kind: 'focus'; readonly key: GridKey; readonly how: FocusMove }
   /** The selected pages (else the focused one) move by one place or one row (`by`: columns). */
   | { readonly kind: 'move'; readonly by: 'one' | 'row'; readonly forward: boolean }
   | {
@@ -51,8 +51,12 @@ export function gridAction({ key, shift, mod, alt }: KeyInput): GridAction | und
       forward: key === 'ArrowRight' || key === 'ArrowDown',
     };
   }
-  if ((ARROWS.includes(key) || key === 'Home' || key === 'End') && !alt && !mod) {
-    return { kind: 'focus', key: key as GridKey, extend: shift };
+  if ((ARROWS.includes(key) || key === 'Home' || key === 'End') && !alt && !(mod && shift)) {
+    return {
+      kind: 'focus',
+      key: key as GridKey,
+      how: shift ? 'extend' : mod ? 'keep' : 'move',
+    };
   }
   const lower = key.toLowerCase();
   if (mod && !alt) {
