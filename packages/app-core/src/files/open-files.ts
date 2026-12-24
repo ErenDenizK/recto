@@ -179,7 +179,8 @@ export async function filesFromItems(
         rememberFileHandle(only, handle as FileHandleLike);
       }
       results.push(...files);
-    } else if (item.entry) {
+    } else if (item.entry?.isDirectory) {
+      // A folder only: WebKit's entry of a file that is not on the disk never gives it.
       results.push(...(await collectFromEntries([item.entry], { accept })));
     } else if (item.file && accept(item.file)) {
       results.push(item.file);
