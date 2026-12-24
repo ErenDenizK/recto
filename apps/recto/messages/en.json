@@ -270,6 +270,7 @@
   "textmarks_copy": "Copy",
   "textmarks_marking": "Marking…",
   "textmarks_failed": "The text could not be marked. Try again.",
+  "field_failed": "Some of these letters cannot be written in this form. Your text is still here.",
   "textmarks_copy_failed": "The text could not be copied. Try again.",
   "textbox_style_label": "Colour and size",
   "textbox_field": "Text box",

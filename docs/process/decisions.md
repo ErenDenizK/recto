@@ -125,6 +125,7 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PF-44](decisions/product.md) | A saved file keeps its layers as they were, and its accessibility tags when nothing of it was taken out or rewritten | In force | 2026-12-24 |
 | [PF-45](decisions/product.md) | A letter whose font is not in the file is drawn in a face of ours, or the app says that it is not | In force | 2026-12-24 |
 | [PF-46](decisions/product.md) | A private window of Safari keeps work as an ordinary one does | In force | 2026-12-24 |
+| [PF-47](decisions/product.md) | A form is filled as its file has it: only the filled fields are written, in letters every reader shows | In force | 2026-12-24 |
 
 ## Design
 
@@ -292,6 +293,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-162](decisions/design.md) | Reading has the document's text over its pages: selected, copied in the file's order, and heard | In force; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-163](decisions/design.md) | The page pill takes a page number to go to, and opens the document's outline when it has one | In force; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-164](decisions/design.md) | Selected text is highlighted, underlined, struck through or copied from a pill that stands by it | In force; the look is for the owner to confirm | 2026-12-24 |
+| [DSN-165](decisions/design.md) | A form is filled where it is read: no mode, no panel, no button | In force; the look is for the owner to confirm | 2026-12-24 |
 
 ## Motion
 

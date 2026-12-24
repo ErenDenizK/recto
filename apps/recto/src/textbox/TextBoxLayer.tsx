@@ -27,6 +27,7 @@ import { flushSync } from 'react-dom';
 import { cssBox, cssToUser } from '../edit/geometry';
 import { m } from '../i18n';
 import { textStyle } from '../mark/choice';
+import { keepAboveKeyboard } from '../reader/above-keyboard';
 import type { PageOverlayProps } from '../reader/overlay';
 import { useStore } from '../reader/use-store';
 import { PageMarks } from '../select/SelectLayer';
@@ -51,8 +52,6 @@ const MARGIN_PT = 36;
 const ROOM_PT = 72;
 /** A committed box waits at most this long for the page to paint it. */
 const SETTLE_MAX_MS = 2000;
-/** Room kept between the box and the keyboard, CSS px. */
-const KEYBOARD_GAP = 16;
 
 /** The open box's field, focused: called within the tap, so the keyboard comes up. */
 function focusEditor(): void {
@@ -163,18 +162,8 @@ function Editor({
 
   // The box stays clear of the keyboard as it comes up and as the box grows.
   useLayoutEffect(() => {
-    const viewport = window.visualViewport;
-    const el = field.current;
-    if (!viewport || !el || draft.settling) return;
-    const keep = () => {
-      const r = el.getBoundingClientRect();
-      const bottom = viewport.offsetTop + viewport.height - KEYBOARD_GAP;
-      if (r.bottom <= bottom) return;
-      el.closest<HTMLElement>('[data-reader-viewport]')?.scrollBy({ top: r.bottom - bottom });
-    };
-    keep();
-    viewport.addEventListener('resize', keep);
-    return () => viewport.removeEventListener('resize', keep);
+    if (!field.current || draft.settling) return;
+    return keepAboveKeyboard(field.current);
   }, [draft.settling, box.height, box.top]);
 
   // A committed box goes once the page shows it.
