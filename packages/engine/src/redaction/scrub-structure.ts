@@ -3,9 +3,8 @@
  *
  * A marked-content reference (an MCID kid, or an /MCR dictionary) is dangling when its
  * content stream (the page's, or the MCR's /Stm) no longer contains that MCID; an object
- * reference (/OBJR) is dangling when its annotation was removed or is gone, or when it names an
- * XObject that is not known to be drawn (it would keep a removed picture in the file).
- * Dangling kids are dropped; their element loses /ActualText and /Alt (which described the removed
+ * reference (/OBJR) is dangling when its annotation was removed or is gone. Dangling kids
+ * are dropped; their element loses /ActualText and /Alt (which described the removed
  * content); an element left with no kids at all is removed from its parent, recursively.
  * /ParentTree entries pointing to removed MCIDs or elements become null.
  *
@@ -72,14 +71,10 @@ function mcidsIn(data: Uint8Array, properties: PDFDict | undefined, context: PDF
   return ids;
 }
 
-/**
- * Prunes (or removes) the structure tree of `doc` in place. `drawn` are the XObjects the pages
- * still draw.
- */
+/** Prunes (or removes) the structure tree of `doc` in place. */
 export function pruneStructure(
   doc: PDFDocument,
   removedAnnotations: ReadonlySet<PDFDict>,
-  drawn: ReadonlySet<PDFStream> = new Set(),
 ): StructureResult {
   const { context, catalog } = doc;
   const root = context.lookupMaybe(catalog.get(N.StructTreeRoot), PDFDict);
@@ -165,12 +160,8 @@ export function pruneStructure(
         if (ok) kept.push(kid);
         else lostContent = true;
       } else if (type === PDFName.of('OBJR')) {
-        const target = context.lookup(value.get(N.Obj));
-        const there =
-          target instanceof PDFStream
-            ? drawn.has(target)
-            : target instanceof PDFDict && !removedAnnotations.has(target);
-        if (there) kept.push(kid);
+        const target = context.lookupMaybe(value.get(N.Obj), PDFDict);
+        if (target && !removedAnnotations.has(target)) kept.push(kid);
         else lostContent = true;
       } else {
         if (!(context.lookup(value.get(N.S)) instanceof PDFName)) valid = false;

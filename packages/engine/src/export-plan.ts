@@ -130,14 +130,40 @@ function createdFieldsExpectation(
   };
 }
 
-/** The pages of each source whose text was edited (`PlannedDocument.editedPages`). */
-function textEdits(ws: Workspace): { editedPages?: ReadonlyMap<SourceId, readonly number[]> } {
-  const pages = new Map<SourceId, number[]>();
-  for (const { kind, source, pageIndex } of ws.engineEdits) {
-    if (kind !== 'text.edit' && kind !== 'text.editParagraph') continue;
-    pages.set(source, [...(pages.get(source) ?? []), pageIndex]);
+/**
+ * Whether the accessibility tags of the document's file still describe it (PF-44): all of its
+ * pages and no other, in order, and no edit but marks the app added. Tags repeat what the page
+ * says (/ActualText, /Alt, /T), so after any edit that takes out or rewrites something of the file
+ * they could keep the old words; what is allowed is therefore listed, not what is refused.
+ */
+function keepsTags(ws: Workspace, doc: VirtualDocument): boolean {
+  const first = doc.pages[0]?.ref;
+  if (first?.kind !== 'source' || ws.sources[first.source]?.pageCount !== doc.pages.length) {
+    return false;
   }
-  return pages.size > 0 ? { editedPages: pages } : {};
+  const inOrder = doc.pages.every(
+    ({ ref }, i) => ref.kind === 'source' && ref.source === first.source && ref.index === i,
+  );
+  const stripped = Object.values(doc.metadata.strip ?? {}).some(Boolean);
+  const created = new Set<unknown>();
+  return (
+    inOrder &&
+    !stripped &&
+    ws.engineEdits
+      .filter((edit) => edit.source === first.source)
+      .every(({ kind, payload }) => {
+        const { annotation, annotationId } = (payload ?? {}) as {
+          annotation?: { id?: unknown };
+          annotationId?: unknown;
+        };
+        if (kind === 'annotation.create') {
+          created.add(annotation?.id);
+          return true;
+        }
+        const target = kind === 'annotation.update' ? annotation?.id : annotationId;
+        return target !== undefined && created.has(target);
+      })
+  );
 }
 
 function redactionOf(ws: Workspace, doc: VirtualDocument): { redaction?: RedactionExportPlan } {
@@ -160,7 +186,7 @@ export function planExport(
   const { bates: _run, ...unnumbered } = rest;
   const document: PlannedDocument = {
     ...unnumbered,
-    ...textEdits(ws),
+    ...(keepsTags(ws, doc) ? { keepTags: true } : {}),
     // Bates starts of a run follow the current page counts of its documents.
     ...(bates === undefined ? {} : { bates }),
     // The effective policy only: the assembler falls back to the document's own.

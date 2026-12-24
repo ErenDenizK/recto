@@ -1,8 +1,7 @@
 /**
  * PF-44: a saved file shows what the opened file showed. A layer (optional content group) that was
  * off is off in the output, whatever happened to the pages and whichever files were joined; and a
- * document saved with all of its pages in order keeps its accessibility tags, without anything the
- * edits took out.
+ * file saved whole, with nothing of it changed, keeps its accessibility tags, which go otherwise.
  */
 import {
   PDFArray,
@@ -22,7 +21,7 @@ import {
   createSequentialIdGenerator,
   createWorkspace,
   type EngineEdit,
-  type SourceId,
+  type MetadataStrip,
 } from '@pdf-editor/document-model';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -299,7 +298,8 @@ function tagged(): Promise<ArrayBuffer> {
       ctx.obj({
         Type: 'StructTreeRoot',
         K: top,
-        ParentTree: { Nums: Nums as PDFObject[] },
+        // Chrome names the type of its number tree, which has none in the standard.
+        ParentTree: { Type: 'ParentTree', Nums: Nums as PDFObject[] },
         ParentTreeNextKey: 5,
       }),
     );
@@ -350,11 +350,6 @@ const countPages = (doc: PDFDocument) =>
     .enumerateIndirectObjects()
     .filter(([, o]) => o instanceof PDFDict && o.get(name('Type')) === name('Page')).length;
 
-const BOTH: readonly (readonly [string, number])[] = [
-  ['a', 0],
-  ['a', 1],
-];
-
 const TAGS: readonly Tag[] = [
   { type: 'P', page: 0, actualText: 'spoken one' },
   { type: 'P', page: 1, actualText: 'spoken two' },
@@ -363,11 +358,61 @@ const TAGS: readonly Tag[] = [
   { type: 'Figure', page: 0, alt: 'a picture' },
 ];
 
+type ElementKid = number | PDFRef | Record<string, PDFRef | string | number>;
+const S = sid('a');
+type Edit = Pick<EngineEdit, 'kind' | 'payload'>;
+
+interface Saving {
+  readonly edits?: readonly Edit[];
+  readonly order?: readonly number[];
+  readonly turn?: 0 | 90;
+  readonly strip?: MetadataStrip;
+}
+
+/** Plans and assembles the two-page `source` as the app does. */
+async function save(source: ArrayBuffer, how: Saving = {}) {
+  const { edits = [], order = [0, 1], turn = 0, strip } = how;
+  const opened = await adapter.open(S, source.slice(0));
+  await adapter.close(S);
+  const { workspace, documentId } = addSource(
+    createWorkspace(),
+    { ...opened, name: 'Tagged.pdf', byteLength: 1 },
+    createSequentialIdGenerator(),
+    { sourceId: S },
+  );
+  const document = workspace.documents[documentId];
+  if (!document) throw new Error('No document');
+  const pages = order.map((index) =>
+    vpage({ kind: 'source', source: S, index }, { rotation: turn }),
+  );
+  const metadata = { ...document.metadata, ...(strip ? { strip } : {}) };
+  const plan = planExport(
+    {
+      ...workspace,
+      documents: { [documentId]: { ...document, pages, metadata } },
+      engineEdits: edits.map((edit, i) => ({ id: `e${i}`, source: S, pageIndex: 0, ...edit })),
+    },
+    documentId,
+  );
+  const { bytes, report } = await assembler.assemble({
+    document: plan.document,
+    sources: new Map([[S, source.slice(0)]]),
+    blobs: new Map(),
+  });
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  return { doc, removed: report.structureTreeRemoved };
+}
+
+function expectUntagged(doc: PDFDocument): void {
+  expect(doc.catalog.has(name('StructTreeRoot'))).toBe(false);
+  expect(doc.catalog.has(name('MarkInfo'))).toBe(false);
+  expect(wordsOf(doc)).not.toMatch(/StructElem|StructParents|spoken|a picture/);
+}
+
 describe('accessibility tags', () => {
   test('go along whole when the pages are the file’s own, in order', async () => {
-    const { bytes, report } = await assemble({ a: await tagged() }, BOTH);
-    const doc = await PDFDocument.load(bytes, { updateMetadata: false });
-    expect(report.structureTreeRemoved).toBe(false);
+    const { doc, removed } = await save(await tagged());
+    expect(removed).toBe(false);
     expect(tagsOf(doc)).toEqual(TAGS);
     expect(doc.catalog.lookup(name('MarkInfo'), PDFDict).get(name('Marked'))?.toString()).toBe(
       'true',
@@ -391,88 +436,128 @@ describe('accessibility tags', () => {
         : [];
     });
     expect(named.slice(0, 2)).toEqual(onPage);
+    // A structure destination would lead the copy of one page through the tree to every other.
+    expect(wordsOf(doc)).not.toContain('/SD');
   });
 
-  test('lose what was deleted: a comment does not stay in the file through its tag', async () => {
-    const id = sid('tagged-edit');
-    await adapter.open(id, await tagged());
-    const note = (await adapter.listAnnotations(id, 0)).find((a) => a.kind === 'text');
-    if (!note) throw new Error('No note');
-    expect(note.contents).toBe('deleted words');
-    await adapter.deleteAnnotation(id, 0, note.id);
-    const saved = await adapter.save(id);
-    await adapter.close(id);
-    const { bytes } = await assemble({ a: saved }, BOTH);
-    const doc = await PDFDocument.load(bytes, { updateMetadata: false });
-    expect(wordsOf(doc)).not.toContain('deleted words');
-    expect(tagsOf(doc)).toEqual(TAGS.filter((tag) => tag.type !== 'Annot'));
+  test('stay with marks the app added, changed or removed, and with turned pages', async () => {
+    const edits: Edit[] = [
+      { kind: 'annotation.create', payload: { annotation: { id: 'mine' } } },
+      { kind: 'annotation.update', payload: { annotation: { id: 'mine' } } },
+      { kind: 'annotation.delete', payload: { annotationId: 'mine' } },
+    ];
+    const { doc, removed } = await save(await tagged(), { edits, turn: 90 });
+    expect(removed).toBe(false);
+    expect(tagsOf(doc)).toEqual(TAGS);
   });
 
-  test('lose a picture the page no longer draws, with its description', async () => {
-    const source = await PDFDocument.load(await tagged());
-    const page = source.getPage(0);
-    page.node.set(name('Resources'), source.context.obj({}));
-    const { bytes } = await assemble({ a: toBuffer(await source.save()) }, BOTH);
-    const doc = await PDFDocument.load(bytes, { updateMetadata: false });
-    expect(tagsOf(doc)).toEqual(TAGS.filter((tag) => tag.type !== 'Figure'));
-    expect(wordsOf(doc)).not.toContain('/Image');
+  test.each<[EngineEdit['kind'], unknown]>([
+    ['text.edit', {}],
+    ['text.editParagraph', {}],
+    ['image.transform', {}],
+    ['image.remove', {}],
+    ['image.replace', {}],
+    ['redaction.mark', {}],
+    ['redaction.apply', { plan: { areas: [], strings: [] } }],
+    ['ocr.apply', {}],
+    ['form.set-value', { name: 'x', value: 'y' }],
+    ['annotation.update', { annotation: { id: 'note-1' } }],
+    ['annotation.delete', { annotationId: 'note-1' }],
+  ])('go once something of the file was changed or taken out: %s', async (kind, payload) => {
+    const { doc, removed } = await save(await tagged(), { edits: [{ kind, payload }] });
+    expect(removed).toBe(true);
+    expectUntagged(doc);
   });
 
-  test('lose the spoken words of a page whose text was edited', async () => {
-    const S = sid('a');
-    const opened = await adapter.open(S, await tagged());
-    await adapter.close(S);
-    const { workspace, documentId } = addSource(
-      createWorkspace(),
-      { ...opened, name: 'Tagged.pdf', byteLength: 1 },
-      createSequentialIdGenerator(),
-      { sourceId: S },
-    );
-    const edit: EngineEdit = {
-      id: 'e1',
-      source: S,
-      pageIndex: 1,
-      kind: 'text.editParagraph',
-      payload: {},
+  test('go when metadata is stripped', async () => {
+    const strip: MetadataStrip = {
+      info: true,
+      xmp: false,
+      attachments: false,
+      javascript: false,
+      pieceInfo: false,
+      thumbnails: false,
+      annotationAuthors: false,
+      customKeys: false,
     };
-    const { document } = planExport({ ...workspace, engineEdits: [edit] }, documentId);
-    const { bytes } = await assembler.assemble({
-      document,
-      sources: new Map<SourceId, ArrayBuffer>([[S, await tagged()]]),
-      blobs: new Map(),
-    });
-    const doc = await PDFDocument.load(bytes, { updateMetadata: false });
-    expect(tagsOf(doc)).toEqual(
-      TAGS.map((tag) => (tag.page === 1 ? { type: tag.type, page: 1 } : tag)),
-    );
+    const { doc, removed } = await save(await tagged(), { strip });
+    expect(removed).toBe(true);
+    expectUntagged(doc);
   });
 
   test.each([
     ['reordered', [1, 0]],
     ['deleted', [0]],
     ['duplicated', [0, 1, 1]],
-  ])('are taken out when pages were %s, with everything they name', async (_what, order) => {
-    const { bytes, report } = await assemble(
-      { a: await tagged() },
-      order.map((index) => ['a', index] as const),
-    );
-    const doc = await PDFDocument.load(bytes, { updateMetadata: false });
-    expect(report.structureTreeRemoved).toBe(true);
-    expect(doc.catalog.has(name('StructTreeRoot'))).toBe(false);
-    expect(doc.catalog.has(name('MarkInfo'))).toBe(false);
+  ])('go when pages were %s, with everything they name', async (_what, order) => {
+    const { doc, removed } = await save(await tagged(), { order });
+    expect(removed).toBe(true);
     expect(countPages(doc)).toBe(order.length);
-    expect(wordsOf(doc)).not.toMatch(/StructElem|StructParents/);
+    expectUntagged(doc);
   });
 
-  test('are taken out when the tree is damaged', async () => {
+  /** Adds an element to the tree, under the /Document one, or changes the file otherwise. */
+  type Damage = (doc: PDFDocument, add: (more: { Pg?: PDFRef; K: ElementKid }) => void) => void;
+  const SECRET = 'words of a removed thing';
+  const note = (doc: PDFDocument) =>
+    doc.context.register(
+      doc.context.obj({ Type: 'Annot', Subtype: 'Text', Contents: PDFString.of(SECRET) }),
+    );
+  test.each<[string, Damage]>([
+    [
+      'a page that is not in the file’s page tree',
+      (doc, add) => {
+        const Contents = doc.context.register(doc.context.stream('', { Words: SECRET }));
+        add({ Pg: doc.context.register(doc.context.obj({ Type: 'Page', Contents })), K: 0 });
+      },
+    ],
+    [
+      'a form no page draws',
+      (doc, add) => {
+        const Stm = doc.context.register(doc.context.stream('', { Words: SECRET }));
+        add({ K: { Type: 'MCR', Stm, MCID: 0 } });
+      },
+    ],
+    [
+      'an annotation that is on no page',
+      (doc, add) => add({ K: { Type: 'OBJR', Obj: note(doc) } }),
+    ],
+    [
+      'one through an element that stands only in the /IDTree',
+      (doc) => {
+        const element = doc.context.obj({
+          Type: 'StructElem',
+          K: { Type: 'OBJR', Obj: note(doc) },
+        });
+        doc.catalog
+          .lookup(name('StructTreeRoot'), PDFDict)
+          .set(name('IDTree'), doc.context.obj({ Names: [PDFString.of('x'), element] }));
+      },
+    ],
+    [
+      'elements nested deeper than can be copied',
+      (doc, add) => {
+        let K: PDFRef | number = 0;
+        for (let i = 0; i < 20_000; i++) {
+          K = doc.context.register(doc.context.obj({ Type: 'StructElem', S: 'Div', K }));
+        }
+        add({ K });
+      },
+    ],
+  ])('go when the tree names %s', async (_what, damage) => {
     const source = await PDFDocument.load(await tagged());
-    const root = source.catalog.lookup(name('StructTreeRoot'), PDFDict);
-    // The document element under itself.
-    const top = root.get(name('K')) as PDFRef;
-    source.context.lookup(top, PDFDict).lookup(name('K'), PDFArray).push(top);
-    const { bytes, report } = await assemble({ a: toBuffer(await source.save()) }, BOTH);
-    const doc = await PDFDocument.load(bytes, { updateMetadata: false });
-    expect(report.structureTreeRemoved).toBe(true);
-    expect(doc.catalog.has(name('StructTreeRoot'))).toBe(false);
+    const kids = source.catalog
+      .lookup(name('StructTreeRoot'), PDFDict)
+      .lookup(name('K'), PDFDict)
+      .lookup(name('K'), PDFArray);
+    damage(source, (more) =>
+      kids.push(
+        source.context.register(source.context.obj({ Type: 'StructElem', S: 'P', ...more })),
+      ),
+    );
+    const { doc, removed } = await save(toBuffer(await source.save()));
+    expect(removed).toBe(true);
+    expectUntagged(doc);
+    expect(wordsOf(doc)).not.toContain(SECRET);
   });
 });

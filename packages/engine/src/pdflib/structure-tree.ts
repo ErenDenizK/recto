@@ -1,6 +1,9 @@
 /**
- * The accessibility tags of a file that is saved with its own pages in their own order (PF-44):
- * its structure tree goes over whole, once what the edits took out is out of it too.
+ * Whether a source's accessibility tags can go into the output (PF-44). `planExport` lets them go
+ * only with a document whose own content is untouched; here the tree itself is looked at. It is
+ * never repaired: one that names anything the saved pages do not have (a page or a comment taken
+ * out by an earlier program, a form no page draws) would bring that back into the file, so it
+ * does not go at all.
  */
 import {
   PDFArray,
@@ -8,77 +11,80 @@ import {
   type PDFDocument,
   PDFName,
   type PDFObject,
+  PDFPageLeaf,
   PDFStream,
 } from '@cantoo/pdf-lib';
 
-import { pruneStructure } from '../redaction/scrub-structure';
-
 const N = {
-  ActualText: PDFName.of('ActualText'),
-  K: PDFName.of('K'),
+  MarkInfo: PDFName.of('MarkInfo'),
+  Obj: PDFName.of('Obj'),
+  Parent: PDFName.of('Parent'),
   Pg: PDFName.of('Pg'),
   Resources: PDFName.of('Resources'),
   StructTreeRoot: PDFName.of('StructTreeRoot'),
-  XObject: PDFName.of('XObject'),
+  Type: PDFName.of('Type'),
 };
 
-/** The pictures and forms the pages can draw, those inside forms included. */
-function drawnXObjects(doc: PDFDocument): Set<PDFStream> {
+/** What a tree has no business holding, however it is reached, unless it is on a page. */
+const FOREIGN: ReadonlySet<PDFObject | undefined> = new Set(
+  ['Annot', 'Catalog', 'Page', 'Pages'].map((type) => PDFName.of(type)),
+);
+
+/** Deepest nesting copied: pdf-lib's copier calls itself for every level. */
+const MAX_DEPTH = 1_000;
+
+/** Everything the pages bring into the output; a page's /Parent the copier leaves out. */
+function contentOf(doc: PDFDocument): Set<PDFObject> {
   const { context } = doc;
-  const drawn = new Set<PDFStream>();
-  const visit = (resources: PDFObject | undefined): void => {
-    const dict = context.lookupMaybe(resources, PDFDict);
-    const xObjects = context.lookupMaybe(dict?.get(N.XObject), PDFDict);
-    for (const [, ref] of xObjects?.entries() ?? []) {
-      const stream = context.lookup(ref);
-      if (!(stream instanceof PDFStream) || drawn.has(stream)) continue;
-      drawn.add(stream);
-      visit(stream.dict.get(N.Resources));
+  const seen = new Set<PDFObject>();
+  const stack: (PDFObject | undefined)[] = doc
+    .getPages()
+    .flatMap(({ node }) => [node, node.getInheritableAttribute(N.Resources)]);
+  while (stack.length > 0) {
+    const value = context.lookup(stack.pop());
+    if (value === undefined || seen.has(value)) continue;
+    if (value instanceof PDFArray) {
+      seen.add(value);
+      for (const item of value.asArray()) stack.push(item);
+    } else if (value instanceof PDFDict || value instanceof PDFStream) {
+      seen.add(value);
+      for (const [key, child] of (value instanceof PDFStream ? value.dict : value).entries()) {
+        if (key === N.Parent && value instanceof PDFPageLeaf) continue;
+        stack.push(child);
+      }
     }
-  };
-  for (const { node } of doc.getPages()) visit(node.Resources());
-  return drawn;
+  }
+  return seen;
 }
 
-/**
- * Makes the structure tree of `doc` (a private copy of the source) fit its pages as they are now,
- * and says whether it can be kept. Redaction's `pruneStructure` does the work: references to
- * marked content and annotations that are gone are dropped, so a deleted comment or picture does
- * not stay in the file through its tag. A tree it cannot read, or finds unsound, is not kept.
- *
- * `annotations` are the annotations the output will have. On `editedPages` an element's
- * /ActualText, the words a reader speaks instead of the page's, goes: it may hold the words the
- * edit replaced, and the page's own are read then.
- */
-export function prepareStructureTree(
-  doc: PDFDocument,
-  annotations: ReadonlySet<PDFDict>,
-  editedPages: readonly number[],
-): boolean {
+/** Whether the tags of `doc` name nothing but its pages, their content and `annotations`. */
+export function tagsNameOnlyPages(doc: PDFDocument, annotations: ReadonlySet<PDFObject>): boolean {
   const { context, catalog } = doc;
-  try {
-    const gone = new Set<PDFDict>();
-    for (const [, object] of context.enumerateIndirectObjects()) {
-      if (object instanceof PDFDict && !annotations.has(object)) gone.add(object);
-    }
-    const { outcome } = pruneStructure(doc, gone, drawnXObjects(doc));
-    if (outcome !== 'intact' && outcome !== 'pruned') return false;
-    const pages = doc.getPages();
-    const edited = new Set<PDFObject>(editedPages.flatMap((index) => pages[index]?.ref ?? []));
-    /** Whether `node` or anything under it is on an edited page; the pruned tree has no cycle. */
-    const forget = (node: PDFDict): boolean => {
-      const kids = context.lookup(node.get(N.K));
-      let touched = edited.has(node.get(N.Pg) as PDFObject);
-      for (const kid of kids instanceof PDFArray ? kids.asArray() : [kids]) {
-        const child = context.lookup(kid);
-        if (child instanceof PDFDict && forget(child)) touched = true;
+  if (!(context.lookup(catalog.get(N.StructTreeRoot)) instanceof PDFDict)) return false;
+  const pages = new Set<PDFObject>(doc.getPages().map(({ node }) => node));
+  const content = contentOf(doc);
+  const seen = new Set<PDFObject>();
+  // In the copier's own order, so that the depth here is the copier's.
+  const sound = (reference: PDFObject, depth: number): boolean => {
+    const value = context.lookup(reference);
+    if (value instanceof PDFStream) return content.has(value);
+    if (!(value instanceof PDFDict || value instanceof PDFArray)) return true;
+    if (seen.has(value) || pages.has(value)) return true;
+    if (depth > MAX_DEPTH) return false;
+    seen.add(value);
+    if (value instanceof PDFArray) return value.asArray().every((item) => sound(item, depth + 1));
+    if (FOREIGN.has(context.lookup(value.get(N.Type)))) return annotations.has(value);
+    return value.entries().every(([key, child]) => {
+      const target = context.lookup(child);
+      if (key === N.Pg) return target !== undefined && pages.has(target);
+      if (key === N.Obj && !(target instanceof PDFStream)) {
+        return target !== undefined && annotations.has(target);
       }
-      if (touched) node.delete(N.ActualText);
-      return touched;
-    };
-    if (edited.size > 0) forget(context.lookup(catalog.get(N.StructTreeRoot), PDFDict));
-    return true;
-  } catch {
-    return false;
-  }
+      return sound(child, depth + 1);
+    });
+  };
+  return [N.StructTreeRoot, N.MarkInfo].every((key) => {
+    const value = catalog.get(key);
+    return value === undefined || sound(value, 0);
+  });
 }

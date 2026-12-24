@@ -562,8 +562,11 @@ export interface PdfEditor {
 
 /** A document as `planExport` hands it to the assembler. */
 export interface PlannedDocument extends VirtualDocument {
-  /** Pages (0-based, of the source) whose text was edited: their tags may repeat the old words. */
-  readonly editedPages?: ReadonlyMap<SourceId, readonly number[]>;
+  /**
+   * The document is one file, whole and in order, with nothing of it taken out or rewritten: its
+   * accessibility tags still describe it and may go along (PF-44). Without it they are left out.
+   */
+  readonly keepTags?: boolean;
 }
 
 export interface AssemblyInput {
