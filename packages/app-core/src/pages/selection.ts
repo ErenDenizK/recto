@@ -5,7 +5,7 @@
  * store (`zustand/vanilla`) holds it.
  *
  * Selection may span documents. Pages that leave the workspace (a delete, the undo of an
- * insert, a closed tab) are pruned from it automatically.
+ * insert, a closed tab) are pruned from it automatically; the focus goes to the page before.
  *
  * The grid has a selection mode (PG4 §6, owner feedback F4, the Photos model): outside it a
  * click or a tap opens the page, inside it a click or a tap toggles. `gridSelecting` says
@@ -376,6 +376,22 @@ export function resetPageSelection(): void {
   pageSelectionStore.setState({ ...EMPTY_SELECTION, selecting: false });
 }
 
+/**
+ * The page the focus goes to when `id` left the workspace: the nearest one before it in its
+ * document that is still here, so that after an insert is undone the next one lands where the
+ * undone one did. None where nothing stood before it.
+ */
+function pageBefore(
+  previous: Workspace,
+  id: PageId,
+  exists: (id: PageId) => boolean,
+): PageId | null {
+  const order = Object.values(previous.documents)
+    .map((doc) => doc.pages.map((page) => page.id))
+    .find((pages) => pages.includes(id));
+  return order?.slice(0, order.indexOf(id)).findLast(exists) ?? null;
+}
+
 function pageExistsIn(ws: Workspace): (id: PageId) => boolean {
   const live = new Set<PageId>();
   for (const doc of Object.values(ws.documents)) for (const page of doc.pages) live.add(page.id);
@@ -387,9 +403,14 @@ workspaceStore.subscribe((state, previous) => {
   if (state.workspace === previous.workspace) return;
   const current = selectionSnapshot();
   if (current.selected.size === 0 && current.anchor === null && current.focused === null) return;
-  const next = pruneSelection(current, pageExistsIn(state.workspace));
+  const exists = pageExistsIn(state.workspace);
+  const next = pruneSelection(current, exists);
   if (next === current) return;
-  pageSelectionStore.getState().apply(next);
+  const focused =
+    current.focused === null || next.focused !== null
+      ? next.focused
+      : pageBefore(previous.workspace, current.focused, exists);
+  pageSelectionStore.getState().apply({ ...next, focused });
   // A removal that took every selected page ends Select too (Photos after a delete).
   if (current.selected.size > 0 && next.selected.size === 0) {
     pageSelectionStore.getState().setSelecting(false);

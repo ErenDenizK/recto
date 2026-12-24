@@ -512,10 +512,10 @@ function DocumentGrid({
     const store = pageSelectionStore.getState();
     switch (action.kind) {
       case 'undo':
-        act.undo();
-        return true;
       case 'redo':
-        act.redo();
+        act[action.kind]();
+        // The focus went with a page that left, or to one that came.
+        if (inGrid && selectionSnapshot().focused !== state.focused) refocus(now);
         return true;
       case 'escape':
         if (press.current !== null || live.current.drag !== null) {
@@ -584,7 +584,7 @@ function DocumentGrid({
     }
   };
 
-  /** After a delete, the focus lands where app-core put it. */
+  /** After a delete, an undo or a redo, the focus lands where app-core put it. */
   const refocus = (before: Workspace) => {
     const id = selectionSnapshot().focused;
     const after = workspaceStore.getState().workspace;

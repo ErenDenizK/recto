@@ -281,4 +281,17 @@ describe('the store follows the workspace', () => {
     expect(pageSelectionStore.getState().selected.size).toBe(0);
     expect(pageSelectionStore.getState().selecting).toBe(false);
   });
+
+  it('puts the focus on the page before one that left, on none where there is none', () => {
+    const { ws, docs } = open(['a', 4]);
+    const [p0, p1, p2] = pageIds(ws, docs[0]);
+    show(ws);
+    pageSelectionStore
+      .getState()
+      .apply({ selected: new Set([p1!, p2!]), anchor: p1!, focused: p2! });
+    show(deletePages(ws, [p1!, p2!]));
+    expect(pageSelectionStore.getState().focused).toBe(p0);
+    show(deletePages(ws, [p0!]));
+    expect(pageSelectionStore.getState().focused).toBeNull();
+  });
 });

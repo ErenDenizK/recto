@@ -625,6 +625,45 @@ test('insert lands at the place shown: after the selection, or at a gap a file i
   await expect(page.locator('[data-title]')).toHaveText('Recto sample');
 });
 
+test('files inserted one after another keep their order, over an undo and a redo too', async ({
+  page,
+}) => {
+  await start(page);
+  await toPages(page);
+  const ids = await order(page);
+  await cell(page, 1).click();
+  const insert = button(page, 'Insert pages from a PDF');
+  /** Inserts a file and answers with the pages it brought. */
+  const add = async (name: string): Promise<string[]> => {
+    const had = await order(page);
+    const chooser = page.waitForEvent('filechooser');
+    await insert.click();
+    await (await chooser).setFiles({ name, mimeType: 'application/pdf', buffer: fixture(name) });
+    await expect.poll(() => pageCount(page)).toBeGreaterThan(had.length);
+    await expect(insert).toBeEnabled();
+    return (await order(page)).filter((id) => !had.includes(id));
+  };
+  const [first, ...rest] = ids;
+  const a = await add('simple-text.pdf');
+  const b = await add('rotated-pages.pdf');
+  expect([a.length, b.length]).toEqual([3, 4]);
+  expect(await order(page)).toEqual([first, ...a, ...b, ...rest]);
+
+  // With the last one undone, the next lands in its place.
+  await tool(page, 'Undo').click();
+  await expect.poll(() => order(page)).toEqual([first, ...a, ...rest]);
+  const c = await add('mixed-sizes.pdf');
+  expect(await order(page)).toEqual([first, ...a, ...c, ...rest]);
+
+  // Undone and redone it is as inserted, and the next follows it.
+  await tool(page, 'Undo').click();
+  await expect.poll(() => order(page)).toEqual([first, ...a, ...rest]);
+  await tool(page, 'Redo').click();
+  await expect(selected(page)).toHaveCount(c.length);
+  const d = await add('rotated-pages.pdf');
+  expect(await order(page)).toEqual([first, ...a, ...c, ...d, ...rest]);
+});
+
 // ---------------------------------------------------------------------------------------------
 // How the grid moves as it changes (DSN-125)
 
