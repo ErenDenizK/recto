@@ -74,7 +74,8 @@ test('a number typed over the page goes there, and Escape leaves it', async ({ p
   // The number is chosen: what is typed takes its place, and letters are not taken.
   await page.keyboard.type('1x2');
   await expect(field(page)).toHaveValue('12');
-  expect(await readout(page).boundingBox()).toMatchObject({ x, width });
+  // Once the pill no longer swells from the press.
+  await expect.poll(() => readout(page).boundingBox()).toMatchObject({ x, width });
   await page.keyboard.press('Enter');
   await expect(readout(page)).toHaveText(`12 / ${PAGES}`);
   await expect(pageButton(page)).toBeFocused();
@@ -163,8 +164,10 @@ test('a document without an outline has no control for one', async ({ page }) =>
 
 test('a long outline fades where it has more, and a long heading takes a second line', async ({
   page,
+  hasTouch,
 }) => {
-  await page.setViewportSize({ width: 1180, height: 320 });
+  // Not all of its rows fit. Lower than 600, a window with touch would be a phone's (DSN-141).
+  await page.setViewportSize({ width: 1180, height: hasTouch ? 620 : 320 });
   const long = 'What is told of the harbour before the first boats came down the river to it';
   await open(page, [long, ...Array.from({ length: 24 }, (_, i) => `Chapter ${i + 2}`)]);
   await toggle(page).click();
@@ -186,14 +189,15 @@ test('a long outline fades where it has more, and a long heading takes a second 
       .first()
       .evaluate((el) => el.scrollHeight - el.clientHeight),
   ).toBe(0);
-  // Eight from the bar at the top, as pieces are from each other.
+  // Eight from the bar at the top, as pieces are from each other; in a window no lower than a
+  // tablet's it stops before that, at six tenths of the height.
   await expect
     .poll(async () => {
       const body = (await page.locator('[data-piece="outline"]').boundingBox())!;
       const mode = (await page.locator('[data-piece="mode"]').boundingBox())!;
-      return Math.round(body.y - mode.y - mode.height);
+      return Math.round(hasTouch ? body.height : body.y - mode.y - mode.height);
     })
-    .toBe(8);
+    .toBe(hasTouch ? 372 : 8);
 
   await page.keyboard.press('End');
   await expect(heading(page, 'Chapter 25')).toBeFocused();

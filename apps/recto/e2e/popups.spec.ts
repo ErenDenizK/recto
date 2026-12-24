@@ -175,6 +175,7 @@ test('the more menu opens as one object: readable by its fade’s end, no label 
   // opacity and the clock of its fade, and each row label's box.
   await page.evaluate(() => {
     interface Frame {
+      t: number;
       clock: number | null;
       opacity: number;
       glass: { l: number; t: number; r: number; b: number } | null;
@@ -200,6 +201,8 @@ test('the more menu opens as one object: readable by its fade’s end, no label 
         const timing = popup.getAnimations()[0]?.effect?.getComputedTiming();
         const r = popup.getBoundingClientRect();
         w.__menu.push({
+          // The last frame's time, which is the one the stage has drawn.
+          t: Number(document.timeline.currentTime),
           clock:
             timing?.localTime === null || timing?.localTime === undefined
               ? null
@@ -226,6 +229,7 @@ test('the more menu opens as one object: readable by its fade’s end, no label 
   const frames = await page.evaluate(() => {
     const w = window as unknown as {
       __menu: {
+        t: number;
         clock: number | null;
         opacity: number;
         glass: { l: number; t: number; r: number; b: number } | null;
@@ -239,6 +243,9 @@ test('the more menu opens as one object: readable by its fade’s end, no label 
     return w.__menu;
   });
   expect(frames.filter((f) => f.glass).length).toBeGreaterThan(2);
+  // The glass grows from the first frame it is drawn in. The fade's own clock says nothing of it:
+  // WebKit and Firefox may start it frames before, as the menu is made.
+  const began = frames.find((f) => f.glass)?.t ?? 0;
   for (const f of frames) {
     const at = `frame at ${f.clock === null ? 'no clock' : `${Math.round(f.clock)} ms`}`;
     if (!f.glass) continue;
@@ -251,10 +258,10 @@ test('the more menu opens as one object: readable by its fade’s end, no label 
       expect(l.b, `${at}: label bottom`).toBeLessThanOrEqual(f.glass.b + 1);
     }
     // Once its fade has run (`--pop-in`), it is readable: opaque and near its size.
-    if (f.clock === null || f.clock >= POP.in) {
-      expect(f.opacity, `${at}: opacity`).toBe(1);
-      expect(f.scale, `${at}: scale`).toBeGreaterThan(0.9);
-    }
+    if (f.clock === null || f.clock >= POP.in) expect(f.opacity, `${at}: opacity`).toBe(1);
+    const drawn = f.t - began;
+    if (drawn >= POP.in)
+      expect(f.scale, `${Math.round(drawn)} ms drawn: scale`).toBeGreaterThan(0.9);
   }
 });
 
@@ -343,13 +350,18 @@ test('a press looks different from a hover, on a rail tool, a capsule and a menu
   await openSample(page);
   await button(page, 'Edit').click();
   await still(page);
+  // A browser that says it has no mouse (`hover: none`, as one without a screen may) is shown no
+  // hover, as a touch screen is: there a press must differ from the control at rest.
+  const hovers = await page.evaluate(
+    () => matchMedia('(hover: hover) and (pointer: fine)').matches,
+  );
   const background = (selector: string) =>
     page.locator(selector).evaluate((el) => getComputedStyle(el).backgroundColor);
   const states = async (selector: string) => {
     const box = await page.locator(selector).boundingBox();
     if (!box) throw new Error(`${selector} has no box`);
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await expect.poll(() => background(selector)).not.toBe('rgba(0, 0, 0, 0)');
+    if (hovers) await expect.poll(() => background(selector)).not.toBe('rgba(0, 0, 0, 0)');
     const hover = await background(selector);
     await page.mouse.down();
     await expect.poll(() => background(selector)).not.toBe(hover);
@@ -483,7 +495,17 @@ test('the rail’s selection is never empty while it moves to the next tool', as
   expect(frames.at(-1)?.drop).toBe(null);
 });
 
-test('one menu row is lit at a time; the keys’ ring stays inside the menu', async ({ page }) => {
+test('one menu row is lit at a time; the keys’ ring stays inside the menu', async ({
+  page,
+  browserName,
+}) => {
+  if (browserName === 'webkit') {
+    // Playwright's WebKit says that the mouse moved by nothing, as WebKit does of a list that
+    // scrolls under a mouse at rest, and the menu leaves such a move out.
+    await page.addInitScript(() => {
+      Object.defineProperty(MouseEvent.prototype, 'movementX', { get: () => 1 });
+    });
+  }
   await openSample(page);
   await button(page, 'More').click();
   await expect(menu(page)).toHaveCSS('opacity', '1');

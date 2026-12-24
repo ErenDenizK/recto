@@ -659,10 +659,11 @@ for (const [name, size, chunk] of [
   ['phone', PHONE, 'Pocket'],
   ['desktop', { width: 1180, height: 820 }, 'App'],
 ] as const) {
-  test(`a shell that did not arrive is asked for again, then said (${name})`, async ({ page }) => {
+  const lose = async (page: Page, loads: number) => {
     await page.setViewportSize(size);
-    // How many more page loads go without it.
-    let without = 1;
+    // How many more page loads go without the shell. Each test is a first visit: WebKit keeps a
+    // shell that came once and does not ask for it again, so after that none can be lost.
+    let without = loads;
     page.on('request', (request) => {
       if (request.isNavigationRequest()) without -= 1;
     });
@@ -670,16 +671,25 @@ for (const [name, size, chunk] of [
       if (without >= 0) await route.abort();
       else await route.continue();
     });
-    const shell = page.locator(
-      name === 'phone' ? '[data-pocket-bar]' : '[data-stage], main button',
-    );
     await page.goto('./');
-    await expect(shell.first()).toBeVisible();
-    without = 2;
-    await page.reload();
+    return page
+      .locator(name === 'phone' ? '[data-pocket-bar]' : '[data-stage], main button')
+      .first();
+  };
+
+  test(`a shell that did not arrive is asked for again (${name})`, async ({ page }) => {
+    await expect(await lose(page, 1)).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+
+  test(`a shell that did not arrive twice is said, and Reload brings it (${name})`, async ({
+    page,
+  }) => {
+    const shell = await lose(page, 2);
     await expect(page.getByRole('alert')).toContainText('did not load');
     await button(page, 'Reload').tap();
-    await expect(shell.first()).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(shell).toBeVisible();
   });
 }
 

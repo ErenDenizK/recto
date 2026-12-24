@@ -479,7 +479,9 @@ test('a box turns with its page, and is typed in and made narrower along its own
   await rail(page).getByRole('button', { name: 'Undo', exact: true }).click();
   await expect
     .poll(async () => strays(letters, greyOf(await pixels(page, typed))), { timeout: 20_000 })
-    .toBeLessThan(NEAR);
+    // Firefox sets the field's turned letters up to half a pixel along their line besides, which
+    // makes the same letters score 2.6; without its last word the line scores 7.6.
+    .toBeLessThan(browserName === 'firefox' ? 3 : NEAR);
   if (browserName !== 'chromium') return;
   expect(await apart(page, before, await shot(page, typed))).toBeLessThan(SAME);
 });

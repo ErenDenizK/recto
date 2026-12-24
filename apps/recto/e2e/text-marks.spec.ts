@@ -10,15 +10,10 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
 import { button, form, noPicker, PHONE } from './pocket-kit';
 import { rawPdf } from './raw-pdf';
 
-/** Headless Chromium draws WebGL2 through SwiftShader. */
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
-
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: { width: 1440, height: 900 },
@@ -475,17 +470,23 @@ test('a clipboard that refuses is said in a line', async ({ page }) => {
 test('at the window’s foot it stands over the words, and the eraser takes its mark whole', async ({
   page,
 }) => {
-  // Low enough that the last line stands just over the page pill.
-  await page.setViewportSize({ width: 1440, height: 420 });
+  // Lower than 600, a window with touch would be a phone's (DSN-141).
+  await page.setViewportSize({ width: 1440, height: 620 });
   await open(page);
-  await drag(page, await letter(page, 0, 1, 0), await letter(page, 0, 2, 7));
+  // The second page's last line, brought to stand just over the page pill.
+  await viewport(page).evaluate((el) => (el.scrollTop += 700));
+  await expect(sheet(page, 1).locator('[data-line]')).toHaveCount(LINES.length);
+  const last = await letter(page, 1, 2, 0);
+  await viewport(page).evaluate((el, by) => (el.scrollTop += by), last.y - 520);
+  await expect.poll(async () => Math.round((await letter(page, 1, 2, 0)).y)).toBe(520);
+  await drag(page, await letter(page, 1, 1, 0), await letter(page, 1, 2, 7));
   const box = await standing(page);
-  expect(box.y + box.height).toBeLessThan((await letter(page, 0, 1, 0)).y - 4);
+  expect(box.y + box.height).toBeLessThan((await letter(page, 1, 1, 0)).y - 4);
   await action(page, 'Strike through').click();
 
   await edit(page, 'eraser');
-  const layer = page.locator('[data-marks-layer="0"]');
-  const at = await letter(page, 0, 2, 5);
+  const layer = page.locator('[data-marks-layer="1"]');
+  const at = await letter(page, 1, 2, 5);
   await page.mouse.move(at.x, at.y);
   await page.mouse.down();
   await page.mouse.move(at.x + 6, at.y);
@@ -494,7 +495,7 @@ test('at the window’s foot it stands over the words, and the eraser takes its 
   await expect(layer).toHaveAttribute('data-marks', '0');
   await expect(undo(page)).toBeEnabled();
   await undo(page).click();
-  await expect(marks(page)).toHaveCount(1);
+  await expect(marks(page, 1)).toHaveCount(1);
 });
 
 test.describe('by touch', () => {
