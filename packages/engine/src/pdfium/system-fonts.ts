@@ -8,15 +8,19 @@
  * for a document that needs them:
  *
  * - The question says which face is wanted, never for which letters, and the answer stays with
- *   the document. So before the first answer of a page, the page is copied into a document of
- *   our own and read there: the letters its fonts' encodings hold, where they are not embedded,
- *   and the letters it uses. Only when PDFium's faces lack one of them is the document marked,
- *   and answered from then on, for all its fonts, so that a page does not mix two faces.
+ *   the document. So before the first answer of a page, the page is read through a second handle
+ *   on the same bytes, whose fonts keep PDFium's own faces: the letters its fonts' encodings
+ *   hold, where they are not embedded, and the letters it uses. Only when PDFium's faces lack one
+ *   of them is the document marked, and answered from then on, for all its fonts, so that a page
+ *   does not mix two faces.
  * - A document whose fonts are embedded never asks, so it pays nothing. One whose letters
  *   PDFium's faces have keeps them, and no file is fetched.
  *
  * What no face here has (Chinese, Japanese, Korean, Arabic, …) stays undrawn, and `lettersMissing`
- * says so.
+ * says so. Known limit: letters in annotations and form fields do not count for that.
+ *
+ * When PDFium traps in a reading, the call that asked fails, as it does when loading the page
+ * itself traps; anything else that goes wrong there leaves the page to PDFium's own faces.
  */
 import type { WrappedPdfiumModule } from '@embedpdf/pdfium';
 
@@ -52,11 +56,13 @@ const ANNOT_FREE_TEXT = 3;
 const ANNOT_WIDGET = 20;
 const MODE_INVISIBLE = 3;
 
-/**
- * The last codes of a one-byte encoding, C0 to FF: where every Windows, ISO and Mac encoding of
- * another alphabet than Latin-1 has letters of it. Setting all 255 costs four times as much.
- */
-const TOP_CODES = 64;
+/** Every code of a one-byte encoding but 0: `/Differences` may put a letter at any of them. */
+const ALL_CODES = Array.from({ length: 255 }, (_, i) => i + 1);
+/** Codes with a sign that has ink in nearly every font: ASCII's. */
+const INKED_CODES = ALL_CODES.slice(32, 126);
+const SCRATCH_BYTES = 64;
+/** Pixels of the longer side a page is drawn at to see whether a layer is on. */
+const LONGEST = 800;
 
 /** What the app's faces have beside Latin-1 (`assets/fonts/LICENSES.md`). */
 const OURS =
@@ -64,31 +70,45 @@ const OURS =
 /** Text all of whose signs PDFium's own faces have. */
 const PLAIN = /^[\t\r\n\u0020-\u00FFıŁłŒœŠšŸŽžƒˆ˜–—‘’‚“”„†‡•…‰‹›€™−ﬁﬂ]*$/;
 const LETTER = /[\p{L}\p{N}]/u;
+/** A letter of an alphabet: no accent alone, and not the π and Ω of Mac encodings. */
+const ALPHABETIC = /(?![\u03C0\u03A9\u2126])[\p{Lu}\p{Ll}\p{Lt}\p{Lo}]/u;
 
 /** Signs that are not drawn: some the app's faces have, some letters no face here has. */
 interface Lacking {
   readonly ours: boolean;
   readonly nobodys: boolean;
 }
+/** What the layers of a page do to its texts. */
+interface Layers {
+  /** Whether the text stands where one can be: under a mark for it, or in a form. */
+  readonly over: (text: number) => boolean;
+  /** Whether any of the texts is on no layer that is off. */
+  readonly show: (texts: ReadonlySet<number>) => boolean;
+}
+
+/** `FPDF_LoadMemDocument`: where the bytes are, how many, and the password. */
+type OpenArguments = Parameters<WrappedPdfiumModule['FPDF_LoadMemDocument']>;
+
 const NOTHING: Lacking = { ours: false, nobodys: false };
 
 interface DocumentFonts {
   /** Answer with the app's faces. */
   ours: boolean;
-  /** A page read uses letters that only those faces have. */
-  used: boolean;
-  /** One of its fonts can hold letters no face here has: its pages are read until one does. */
+  /** One of its faces did not arrive: the others are not waited for. */
+  refused: boolean;
+  /** Its fonts can hold signs that their encodings alone do not tell: every page is read. */
   watched: boolean;
   /** A page has letters that are not drawn. */
   missing: boolean;
+  /** What the pages read so far lack in PDFium's faces, by index. */
+  readonly read: Map<number, Lacking>;
 }
 
-/** A page PDFium is loading or drawing, and whether it was read for this. */
+/** A page PDFium is loading or drawing. */
 interface PageAtHand {
   readonly doc: number;
   readonly index: number;
   readonly fonts: DocumentFonts;
-  read: boolean;
 }
 
 const installed = new WeakMap<WrappedPdfiumModule, Map<number, DocumentFonts>>();
@@ -112,6 +132,10 @@ export function installSystemFonts(
   const pages = new Map<number, PageAtHand>();
   const pdfium = module.pdfium as unknown as Runtime;
   const loadUnasked = module.FPDF_LoadPage;
+  const openUnasked = module.FPDF_LoadMemDocument;
+  const closeUnasked = module.FPDF_CloseDocument;
+  /** The bytes and password each document was opened with; the bytes stay while it is open. */
+  const sources = new Map<number, OpenArguments>();
 
   // --- The answers -----------------------------------------------------------------------------
 
@@ -129,22 +153,16 @@ export function installSystemFonts(
     if (!current) return 0;
     const { fonts } = current;
     if (CJK_CHARSETS.has(charset)) fonts.watched = true;
-    if (!current.read) {
-      current.read = true;
-      try {
-        readCopy(current);
-      } catch {
-        // PDFium is in the middle of a call: nothing may be thrown through it. The page then
-        // gets PDFium's own faces, as it did before.
-      }
-    }
-    if (!fonts.ours || CJK_CHARSETS.has(charset)) return 0;
+    readPage(current, true);
+    if (!fonts.ours || fonts.refused || CJK_CHARSETS.has(charset)) return 0;
     const face = pageFaceFor({ name, weight, italic: italic !== 0, pitchFamily: pitch });
-    if (load(face) === undefined) {
-      // Without a connection, and never kept: PDFium's own face, less the letters it lacks.
-      if (fonts.used) fonts.missing = true;
-      return 0;
+    try {
+      fonts.refused = load(face) === undefined;
+    } catch {
+      fonts.refused = true;
     }
+    // Without a connection, and never kept: PDFium's own face, less the letters it lacks.
+    if (fonts.refused) return 0;
     const at = faces.indexOf(face);
     return at < 0 ? faces.push(face) : at + 1;
   };
@@ -163,6 +181,7 @@ export function installSystemFonts(
     return String.fromCharCode(...pdfium.HEAPU8.subarray(face, end));
   };
 
+  const scratch = pdfium.wasmExports.malloc(SCRATCH_BYTES);
   const struct = pdfium.wasmExports.malloc(STRUCT_BYTES);
   // One function each: Emscripten gives a function it has seen its first address again.
   [
@@ -188,42 +207,69 @@ export function installSystemFonts(
 
   // --- Reading a page's fonts ------------------------------------------------------------------
 
-  const origin = pdfium.wasmExports.malloc(16);
-  const codes = pdfium.wasmExports.malloc(TOP_CODES * 4);
-  for (let i = 0; i < TOP_CODES; i++) pdfium.setValue(codes + i * 4, 256 - TOP_CODES + i, 'i32');
-
-  /** The fonts that are not embedded, of the text a page shows. */
-  const looseFonts = (page: number, annotations: readonly number[] = []): Set<number> => {
-    const seen = new Map<number, boolean>();
-    const look = (object: number): void => {
-      const type = module.FPDFPageObj_GetType(object);
-      if (type === OBJECT_FORM) {
-        const count = module.FPDFFormObj_CountObjects(object);
-        for (let i = 0; i < count; i++) look(module.FPDFFormObj_GetObject(object, i));
-      } else if (type === OBJECT_TEXT && !invisible(object)) {
-        const font = module.FPDFTextObj_GetFont(object);
-        if (font && !seen.has(font)) seen.set(font, module.FPDFFont_GetIsEmbedded(font) === 0);
-      }
-    };
-    const count = module.FPDFPage_CountObjects(page);
-    for (let i = 0; i < count; i++) look(module.FPDFPage_GetObject(page, i));
-    for (const annotation of annotations) {
-      const drawn = module.FPDFAnnot_GetObjectCount(annotation);
-      for (let i = 0; i < drawn; i++) look(module.FPDFAnnot_GetObject(annotation, i));
-    }
-    return new Set([...seen].filter(([, loose]) => loose).map(([font]) => font));
+  /** `text` says `codes`, whatever it said. */
+  const say = (text: number, codes: readonly number[]) => {
+    const list = pdfium.wasmExports.malloc(codes.length * 4);
+    codes.forEach((code, i) => pdfium.setValue(list + i * 4, code, 'i32'));
+    module.FPDFText_SetCharcodes(text, list, codes.length);
+    pdfium.wasmExports.free(list);
   };
-  /** Text laid under a scan to be found, not seen. */
-  const invisible = (object: number) =>
-    module.FPDFTextObj_GetTextRenderMode(object) === MODE_INVISIBLE;
+
+  /** Every text object under `objects`, with the forms it is in, outermost first. */
+  const textsIn = (
+    objects: readonly number[],
+    forms: readonly number[] = [],
+    found = new Map<number, readonly number[]>(),
+  ) => {
+    for (const object of objects) {
+      const type = module.FPDFPageObj_GetType(object);
+      if (type === OBJECT_TEXT) found.set(object, forms);
+      if (type === OBJECT_FORM) textsIn(objectsOf(object), [...forms, object], found);
+    }
+    return found;
+  };
+  const allUnder = (objects: readonly number[]): number[] =>
+    objects.flatMap((object) =>
+      module.FPDFPageObj_GetType(object) === OBJECT_FORM
+        ? [object, ...allUnder(objectsOf(object))]
+        : [object],
+    );
+  const listed = (count: number, at: (i: number) => number) =>
+    Array.from({ length: Math.max(count, 0) }, (_, i) => at(i));
+  const objectsOf = (form: number) =>
+    listed(module.FPDFFormObj_CountObjects(form), (i) => module.FPDFFormObj_GetObject(form, i));
+  const objectsOn = (page: number) =>
+    listed(module.FPDFPage_CountObjects(page), (i) => module.FPDFPage_GetObject(page, i));
+  const marksOf = (object: number) =>
+    listed(module.FPDFPageObj_CountMarks(object), (i) => module.FPDFPageObj_GetMark(object, i));
+
+  /** The font of `text`, or 0 for one laid under a scan to be found, not seen. */
+  const fontOf = (text: number) =>
+    module.FPDFTextObj_GetTextRenderMode(text) === MODE_INVISIBLE
+      ? 0
+      : module.FPDFTextObj_GetFont(text);
+
+  /** The fonts of `texts` that are not embedded. */
+  const looseFonts = (texts: Iterable<number>): Set<number> => {
+    const seen = new Set<number>();
+    for (const text of texts) seen.add(fontOf(text));
+    return new Set([...seen].filter((font) => font && module.FPDFFont_GetIsEmbedded(font) === 0));
+  };
 
   const originOf = (textPage: number, index: number): string => {
-    module.FPDFText_GetCharOrigin(textPage, index, origin, origin + 8);
-    return pdfium.HEAPU8.slice(origin, origin + 16).join();
+    module.FPDFText_GetCharOrigin(textPage, index, scratch, scratch + 8);
+    return pdfium.HEAPU8.slice(scratch, scratch + 16).join();
   };
 
-  /** What of the text on `page`, set in one of `fonts`, PDFium's own faces have no glyph for. */
-  const lackingOn = (page: number, fonts: Set<number>): Lacking => {
+  /**
+   * What of the text on `page`, set in one of `fonts`, has no glyph in the faces they have;
+   * `layers` leaves out what is switched off. With `letters`, only a letter counts as ours.
+   */
+  const lackingOn = (
+    page: number,
+    fonts: Set<number>,
+    { layers, letters = false }: { layers?: Layers; letters?: boolean } = {},
+  ): Lacking => {
     const textPage = module.FPDFText_LoadPage(page);
     const count = module.FPDFText_CountChars(textPage);
     const buffer = pdfium.wasmExports.malloc((count + 1) * 2);
@@ -231,77 +277,196 @@ export function installSystemFonts(
     const plain = PLAIN.test(pdfium.UTF16ToString(buffer));
     pdfium.wasmExports.free(buffer);
     let { ours, nobodys } = NOTHING;
+    /** Texts that lack a letter and stand where a layer can be off. */
+    const doubtful = { ours: new Set<number>(), nobodys: new Set<number>() };
     for (let i = 0; !plain && i < count && !(ours && nobodys); i++) {
       const code = module.FPDFText_GetUnicode(textPage, i);
       if (code > 0x10ffff) continue;
       const sign = String.fromCodePoint(code);
-      const known = OURS.test(sign);
-      if (PLAIN.test(sign) || (known ? ours : nobodys || !LETTER.test(sign))) continue;
-      const object = module.FPDFText_GetTextObject(textPage, i);
-      const font = object && !invisible(object) ? module.FPDFTextObj_GetFont(object) : 0;
+      const inOurs = OURS.test(sign);
+      if (PLAIN.test(sign) || !(inOurs || LETTER.test(sign))) continue;
+      const known = inOurs && (!letters || ALPHABETIC.test(sign));
+      if (known ? ours : nobodys) continue;
+      const text = module.FPDFText_GetTextObject(textPage, i);
+      const doubts = known ? doubtful.ours : doubtful.nobodys;
+      if (doubts.has(text)) continue;
+      const font = text && fontOf(text);
       if (!fonts.has(font) || module.FPDFFont_GetGlyphPath(font, code, 1) !== 0) continue;
       // One code can stand for several signs (a letter and its mark): its first one answers.
       if (i > 0 && originOf(textPage, i) === originOf(textPage, i - 1)) continue;
-      if (known) ours = true;
+      if (layers?.over(text)) doubts.add(text);
+      else if (known) ours = true;
       else nobodys = true;
     }
     module.FPDFText_ClosePage(textPage);
+    if (layers && !ours) ours = layers.show(doubtful.ours);
+    if (layers && !nobodys) nobodys = layers.show(doubtful.nobodys);
     return { ours, nobodys };
   };
 
-  /** The same for what `fonts` can say, used here or not: their top codes, on a page of `doc`. */
+  /**
+   * What `fonts` can say, used here or not, tried on a page added to `doc`, which is not kept:
+   * `ours` is a letter of the app's faces, `nobodys` anything else that only the pages can tell.
+   * That is so too for a font of more than one byte, whose codes are too many to try: a one-byte
+   * font takes a code past 255 for the one it ends in.
+   */
   const lackingIn = (doc: number, fonts: Set<number>): Lacking => {
-    const page = module.FPDFPage_New(doc, 1, 1000, 1000);
+    const page = module.FPDFPage_New(doc, module.FPDF_GetPageCount(doc), 1000, 1000);
     let y = 0;
-    for (const font of fonts) {
-      const object = module.FPDFPageObj_CreateTextObj(doc, font, 1);
-      module.FPDFText_SetCharcodes(object, codes, TOP_CODES);
-      module.FPDFPageObj_Transform(object, 1, 0, 0, 1, 0, (y += 2));
-      module.FPDFPage_InsertObject(page, object);
+    const write = (font: number, codes: readonly number[]) => {
+      const text = module.FPDFPageObj_CreateTextObj(doc, font, 1);
+      say(text, codes);
+      module.FPDFPageObj_Transform(text, 1, 0, 0, 1, 0, (y += 2));
+      module.FPDFPage_InsertObject(page, text);
+      return text;
+    };
+    for (const font of fonts) write(font, ALL_CODES);
+    const { ours, nobodys } = lackingOn(page, fonts, { letters: true });
+    const pairs = new Set([...fonts].map((font) => write(font, [65, 65 + 256])));
+    const textPage = module.FPDFText_LoadPage(page);
+    const said = new Map<number, number>();
+    let wide = false;
+    for (let i = module.FPDFText_CountChars(textPage) - 1; i >= 0 && !wide; i--) {
+      const text = module.FPDFText_GetTextObject(textPage, i);
+      if (!pairs.has(text)) continue;
+      const code = module.FPDFText_GetUnicode(textPage, i);
+      wide = (said.get(text) ?? code) !== code;
+      said.set(text, code);
     }
-    const lacking = lackingOn(page, fonts);
+    module.FPDFText_ClosePage(textPage);
     module.FPDF_ClosePage(page);
-    return lacking;
+    return { ours, nobodys: nobodys || wide };
   };
 
-  /** Reads the page in a document of our own: its fonts there are not the ones it gets here. */
-  const readCopy = ({ doc, index, fonts }: PageAtHand): void => {
-    const copy = module.FPDF_CreateNewDocument();
-    const which = pdfium.wasmExports.malloc(4);
-    pdfium.setValue(which, index, 'i32');
-    if (module.FPDF_ImportPagesByIndex(copy, doc, which, 1, 0)) {
-      during(undefined, () => {
-        const page = loadUnasked(copy, 0);
-        const annotations = openAnnotations(page);
-        const loose = looseFonts(page, annotations);
-        if (loose.size > 0) {
-          const canSay = lackingIn(copy, loose);
-          const says = lackingOn(page, loose);
-          if (says.ours) fonts.used = true;
-          if (canSay.ours || says.ours) fonts.ours = true;
-          if (canSay.nobodys) fonts.watched = true;
-          if (says.nobodys) fonts.missing = true;
-        }
-        annotations.forEach((annotation) => module.FPDFPage_CloseAnnot(annotation));
-        module.FPDF_ClosePage(page);
-      });
+  /**
+   * The layers of `page`. No call tells whether one is off, nor the layer of a form; so letters
+   * with ink take the place of the texts in question, and those are drawn alone. That changes the
+   * page, which is a reading's own.
+   */
+  const layersOf = (
+    doc: number,
+    page: number,
+    texts: ReadonlyMap<number, readonly number[]>,
+  ): Layers => {
+    const formsOf = (text: number) => texts.get(text) ?? [];
+    const activate = (objects: Iterable<number>, active: boolean) => {
+      for (const object of objects) module.FPDFPageObj_SetIsActive(object, active);
+    };
+    /** Whether the font of `text` draws those letters: if not, no ink would say nothing. */
+    const inks = (text: number) => {
+      const alone = module.FPDFTextObj_GetRenderedBitmap(doc, page, text, 1);
+      const ink = hasInk(alone);
+      module.FPDFBitmap_Destroy(alone);
+      return ink;
+    };
+    return {
+      over: (text) =>
+        formsOf(text).length > 0 || marksOf(text).some((mark) => tagOf(mark) === 'OC'),
+      show: (some) => {
+        if (some.size === 0) return false;
+        for (const text of some) say(text, INKED_CODES);
+        activate(allUnder(objectsOn(page)), false);
+        for (const text of some) activate([...formsOf(text), text], true);
+        const oneOfEachFont = new Map([...some].map((text) => [fontOf(text), text])).values();
+        return ![...oneOfEachFont].every(inks) || drawsAnything(page);
+      },
+    };
+  };
+  const drawsAnything = (page: number): boolean => {
+    const [width, height] = [module.FPDF_GetPageWidthF(page), module.FPDF_GetPageHeightF(page)];
+    const scale = Math.min(1, LONGEST / Math.max(width, height));
+    const [w, h] = [Math.ceil(width * scale), Math.ceil(height * scale)];
+    const bitmap = module.FPDFBitmap_Create(w, h, 1);
+    module.FPDFBitmap_FillRect(bitmap, 0, 0, w, h, 0);
+    module.FPDF_RenderPageBitmap(bitmap, page, 0, 0, w, h, 0, 0);
+    const ink = hasInk(bitmap);
+    module.FPDFBitmap_Destroy(bitmap);
+    return ink;
+  };
+  const hasInk = (bitmap: number): boolean => {
+    const at = module.FPDFBitmap_GetBuffer(bitmap);
+    const bytes = module.FPDFBitmap_GetStride(bitmap) * module.FPDFBitmap_GetHeight(bitmap);
+    return pdfium.HEAPU8.subarray(at, at + bytes).some((value) => value !== 0);
+  };
+  const tagOf = (mark: number): string => {
+    // A longer tag does not fit, and is none that is looked for.
+    const size = SCRATCH_BYTES - 4;
+    if (!module.FPDFPageObjMark_GetName(mark, scratch, size, scratch + size)) return '';
+    return pdfium.UTF16ToString(scratch);
+  };
+
+  /**
+   * Reads the page once, through the document's second handle: what it lacks in PDFium's faces
+   * and, before a font of it is answered, what its fonts can say. A document made here, not
+   * opened from bytes, has no second handle and is not read.
+   */
+  const readPage = ({ doc, index, fonts }: PageAtHand, asked: boolean): Lacking => {
+    const known = fonts.read.get(index);
+    if (known) return known;
+    fonts.read.set(index, NOTHING);
+    const source = sources.get(doc);
+    if (!source) return NOTHING;
+    return during(undefined, () => {
+      const second = openUnasked(...source);
+      const page = second && loadUnasked(second, index);
+      const annotations = page ? openAnnotations(page) : [];
+      let says = NOTHING;
+      try {
+        if (page) says = readFonts(second, page, annotations, fonts, asked);
+      } catch (error) {
+        // PDFium stopped half way through a call: nothing more may be asked of this instance.
+        if (error instanceof WebAssembly.RuntimeError || error instanceof RangeError) throw error;
+      }
+      for (const annotation of annotations) module.FPDFPage_CloseAnnot(annotation);
+      if (page) module.FPDF_ClosePage(page);
+      if (second) closeUnasked(second);
+      fonts.read.set(index, says);
+      return says;
+    });
+  };
+  const readFonts = (
+    doc: number,
+    page: number,
+    annotations: readonly number[],
+    fonts: DocumentFonts,
+    asked: boolean,
+  ): Lacking => {
+    const texts = textsIn(objectsOn(page));
+    const inAnnotations = textsIn(annotations.flatMap(objectsIn));
+    const loose = looseFonts([...texts.keys(), ...inAnnotations.keys()]);
+    if (loose.size === 0) return NOTHING;
+    if (asked) {
+      const canSay = lackingIn(doc, loose);
+      if (canSay.ours) fonts.ours = true;
+      if (canSay.nobodys) fonts.watched = true;
     }
-    pdfium.wasmExports.free(which);
-    module.FPDF_CloseDocument(copy);
+    for (const text of texts.keys()) showCodes(text);
+    const says = lackingOn(page, loose, { layers: layersOf(doc, page, texts) });
+    if (says.ours) fonts.ours = true;
+    return says;
+  };
+  /** Text that a mark says stands for another (/ActualText) is read as what it shows. */
+  const showCodes = (text: number) => {
+    for (const mark of marksOf(text)) {
+      if (module.FPDFPageObjMark_GetParamValueType(mark, 'ActualText') === 0) continue;
+      module.FPDFPageObj_RemoveMark(text, mark);
+    }
   };
 
   /** The annotations that set text of their own: filled fields and text boxes. */
-  const openAnnotations = (page: number): number[] => {
-    const found: number[] = [];
-    const count = module.FPDFPage_GetAnnotCount(page);
-    for (let i = 0; i < count; i++) {
-      const annotation = module.FPDFPage_GetAnnot(page, i);
-      const type = module.FPDFAnnot_GetSubtype(annotation);
-      if (type === ANNOT_WIDGET || type === ANNOT_FREE_TEXT) found.push(annotation);
-      else module.FPDFPage_CloseAnnot(annotation);
-    }
-    return found;
-  };
+  const openAnnotations = (page: number): number[] =>
+    listed(module.FPDFPage_GetAnnotCount(page), (i) => module.FPDFPage_GetAnnot(page, i)).filter(
+      (annotation) => {
+        const type = module.FPDFAnnot_GetSubtype(annotation);
+        if (type === ANNOT_WIDGET || type === ANNOT_FREE_TEXT) return true;
+        module.FPDFPage_CloseAnnot(annotation);
+        return false;
+      },
+    );
+  const objectsIn = (annotation: number) =>
+    listed(module.FPDFAnnot_GetObjectCount(annotation), (i) =>
+      module.FPDFAnnot_GetObject(annotation, i),
+    );
 
   // --- Where PDFium loads and draws ------------------------------------------------------------
 
@@ -314,28 +479,47 @@ export function installSystemFonts(
       current = outer;
     }
   };
-  type Call = (...args: number[]) => number;
+  type Call = (...args: unknown[]) => number;
   const calls = module as unknown as Record<string, Call>;
-  const wrap = (name: keyof WrappedPdfiumModule, by: (call: Call, args: number[]) => number) => {
+  const wrap = (name: keyof WrappedPdfiumModule, by: (call: Call, args: unknown[]) => number) => {
     const call = calls[name] as Call;
     calls[name] = (...args) => by(call, args);
   };
+  const fontsOf = (doc: number): DocumentFonts => {
+    let fonts = documents.get(doc);
+    if (!fonts) {
+      fonts = { ours: false, refused: false, watched: false, missing: false, read: new Map() };
+      documents.set(doc, fonts);
+    }
+    return fonts;
+  };
 
+  wrap('FPDF_LoadMemDocument', (call, args) => {
+    const doc = call(...args);
+    if (doc !== 0) sources.set(doc, args as OpenArguments);
+    return doc;
+  });
+  // A page copied into a document made here (a dry run of an edit) keeps its faces, and with them
+  // its widths.
+  wrap('FPDF_ImportPagesByIndex', (call, args) => {
+    const [into, from] = args as [number, number];
+    if (fontsOf(from).ours) fontsOf(into).ours = true;
+    return call(...args);
+  });
   for (const name of ['FPDF_LoadPage', 'EPDF_LoadPageNormalized'] as const) {
     wrap(name, (call, args) => {
       const [doc, index] = args as [number, number];
-      let fonts = documents.get(doc);
-      if (!fonts) {
-        fonts = { ours: false, used: false, watched: false, missing: false };
-        documents.set(doc, fonts);
-      }
-      const atHand: PageAtHand = { doc, index, fonts, read: false };
+      const fonts = fontsOf(doc);
+      const atHand: PageAtHand = { doc, index, fonts };
       const page = during(atHand, () => call(...args));
       if (page === 0) return page;
       pages.set(page, atHand);
-      if (fonts.watched && !fonts.missing && !atHand.read) {
-        fonts.missing = lackingOn(page, looseFonts(page)).nobodys;
-      }
+      if (fonts.missing || !(fonts.watched || fonts.read.has(index))) return page;
+      const says = readPage(atHand, false);
+      // Ours, unless the font was answered before the first such letter, or none arrived.
+      fonts.missing =
+        says.nobodys ||
+        (says.ours && lackingOn(page, looseFonts(textsIn(objectsOn(page)).keys())).ours);
       return page;
     });
   }
@@ -354,7 +538,9 @@ export function installSystemFonts(
     return call(...args);
   });
   wrap('FPDF_CloseDocument', (call, args) => {
-    documents.delete(args[0] as number);
+    const doc = args[0] as number;
+    sources.delete(doc);
+    documents.delete(doc);
     return call(...args);
   });
 }

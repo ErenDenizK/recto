@@ -52,6 +52,9 @@ export function pageFaceFor({ name, weight, italic, pitchFamily }: FaceQuestion)
   }
 }
 
+/** How long a face is waited for: 0.14 MB, on a slow connection. */
+const PATIENCE_MS = 10_000;
+
 const loaded = new Map<PageFace, Uint8Array>();
 
 /**
@@ -65,6 +68,8 @@ export function loadPageFace(face: PageFace): Uint8Array | undefined {
   try {
     const request = new XMLHttpRequest();
     request.open('GET', URLS[face], false);
+    // A window (the tests) refuses a limit here.
+    if (typeof document === 'undefined') request.timeout = PATIENCE_MS;
     // Bytes as text, one to a letter: a window (the tests) refuses another type here.
     request.overrideMimeType('text/plain; charset=x-user-defined');
     request.send();
