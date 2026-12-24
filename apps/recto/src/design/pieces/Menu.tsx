@@ -24,13 +24,14 @@ import {
   MENU,
   menuOpening,
   menuShape,
+  type Shape,
   shapeOf,
   smooth,
   Spring,
   SPRINGS,
   type Tone,
 } from '../../glass';
-import { CTL, DIV, GAP_OUT, type Item, menu, MENU_W, type Rect, run, type Sys } from '../system';
+import { CTL, DIV, GAP_OUT, type Item, menu, MENU_W, type Rect, type Sys } from '../system';
 import { Divider, InMenu } from './Divider';
 import { IconButton } from './IconButton';
 import styles from './pieces.module.css';
@@ -81,9 +82,9 @@ export function Menu({ label, icon, rows, piece, pieceName, opener, onOpenChange
   const popupRef = useRef<HTMLDivElement>(null);
   const items = itemsOf(rows);
   const rect = menu(sys, piece, items);
-  const geometry = useRef({ rect, opener, rows: run(sys, items), T: sys.T, C: sys.C });
+  const geometry = useRef({ rect, opener, T: sys.T });
   useLayoutEffect(() => {
-    geometry.current = { rect, opener, rows: run(sys, items), T: sys.T, C: sys.C };
+    geometry.current = { rect, opener, T: sys.T };
   });
   const [motion] = useState(() => new MenuMotion());
   const [entry] = useState(() => ({
@@ -171,13 +172,13 @@ export function Menu({ label, icon, rows, piece, pieceName, opener, onOpenChange
 interface MenuGeometry {
   rect: Rect;
   opener: Rect;
-  rows: { at: number; len: number }[];
   T: number;
-  C: number;
+  /** It lies over its control and grows upwards (the outline, DSN-163). */
+  up?: boolean;
 }
 
 /** The menu's growth and what it draws from it; no React. */
-class MenuMotion {
+export class MenuMotion {
   private readonly grow = new Spring(0, OPEN);
   private readonly fade = new Fade(POP_IN);
   private open = false;
@@ -211,10 +212,12 @@ class MenuMotion {
   part(tone: Tone, g: MenuGeometry, popup: HTMLElement | null): GlassPart | null {
     if (this.grow.x <= 0.001 && !this.grow.moving && this.fade.x === 0) return null;
     const reduced = reducedMotion();
-    const rest = { ...shapeOf(g.rect), r: g.T / 2 };
-    const button = shapeOf(g.opener);
+    // The growth is worked out for a menu below its control; one above it is that, turned over.
+    const turned = (s: Shape): Shape => (g.up ? { ...s, cy: -s.cy } : s);
+    const rest = turned({ ...shapeOf(g.rect), r: g.T / 2 });
+    const button = turned(shapeOf(g.opener));
     const opening = this.way === 'in' && !reduced ? menuOpening(this.grow.x, button, rest) : null;
-    const now = reduced ? rest : (opening?.shape ?? menuShape(this.grow.x, button, rest));
+    const now = turned(reduced ? rest : (opening?.shape ?? menuShape(this.grow.x, button, rest)));
     // The content's opacity is its CSS animation's; here its scale with the glass opening, and
     // its clip to the glass closing.
     if (popup) {
@@ -222,7 +225,7 @@ class MenuMotion {
       const s = opening && !settled ? opening.s : 1;
       popup.style.scale = s === 1 ? '' : s.toFixed(4);
       popup.style.transformOrigin =
-        s === 1 ? '' : `${button.cx - g.rect.x}px ${button.cy - g.rect.y}px`;
+        s === 1 ? '' : `${button.cx - g.rect.x}px ${turned(button).cy - g.rect.y}px`;
       popup.style.clipPath =
         settled || opening
           ? ''

@@ -1,4 +1,5 @@
-// What the eraser touches (DSN-115): ink, and nothing else.
+// What the eraser touches (DSN-115, DSN-164): ink and the text marks made here, nothing else.
+import { TEXT_MARK_ID_PREFIX } from '@pdf-editor/app-core/annotations';
 import type { Annotation, InkAnnotation, MarkupAnnotation } from '@pdf-editor/engine';
 import { describe, expect, test } from 'vitest';
 
@@ -42,7 +43,7 @@ describe('what the eraser reaches', () => {
     }
   });
 
-  test('not bare paper, nor a mark that is not ink', () => {
+  test('a text mark made here whole, not one the file came with, nor bare paper', () => {
     const highlight: MarkupAnnotation = {
       id: 'h',
       kind: 'highlight',
@@ -52,6 +53,11 @@ describe('what the eraser reaches', () => {
       quads: [{ x: 100, y: 90, width: 200, height: 20 }],
     };
     expect(reaches([highlight], pass(200, 90, 110), 'stroke')).toBe(false);
+    const own = { ...highlight, id: `${TEXT_MARK_ID_PREFIX}1` };
+    for (const kind of ['highlight', 'underline', 'strikeout'] as const) {
+      expect(reaches([{ ...own, kind }], pass(200, 90, 110), 'stroke')).toBe(true);
+      expect(reaches([{ ...own, kind }], pass(200, 90, 110), 'partial')).toBe(true);
+    }
     expect(reaches([], pass(200, 90, 110), 'partial')).toBe(false);
   });
 });

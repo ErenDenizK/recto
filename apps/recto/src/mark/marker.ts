@@ -43,7 +43,7 @@ import type { Annotation } from '@pdf-editor/engine';
 
 import { highlightStyle, penStyle } from './choice';
 import { lineBox, livePlace, type Point, strokeLine, whenPainted } from './draw';
-import { eraserStore, reaches } from './erase';
+import { erasable, eraserStore, reaches } from './erase';
 import { fling } from './fling';
 import { InputRules, type MarkTool } from './input';
 import { HighlightLine } from './straighten';
@@ -625,7 +625,7 @@ export class PageMarker {
     void commitErase(page.target, sweep, g.mode, {
       coalesceKey: g.coalesceKey,
       coalesceWindowMs: Number.POSITIVE_INFINITY,
-      inkOnly: true,
+      takes: erasable,
     })
       .catch((error: unknown) => {
         console.warn('Erasing failed', error);

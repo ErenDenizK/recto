@@ -95,6 +95,28 @@ export const IconHighlighter = () => (
   </Svg>
 );
 
+export const IconUnderline = () => (
+  <Svg>
+    <path d="M6 4v6a6 6 0 0 0 12 0V4" />
+    <path d="M4 20h16" />
+  </Svg>
+);
+
+export const IconStrikethrough = () => (
+  <Svg>
+    <path d="M16 4H9a3 3 0 0 0-2.8 4" />
+    <path d="M14 12a4 4 0 0 1 0 8H6" />
+    <path d="M4 12h16" />
+  </Svg>
+);
+
+export const IconCopy = () => (
+  <Svg>
+    <rect x="8" y="8" width="14" height="14" rx="2" />
+    <path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2" />
+  </Svg>
+);
+
 export const IconText = () => (
   <Svg>
     <path d="M12 4v16" />

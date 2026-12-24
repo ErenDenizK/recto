@@ -70,6 +70,19 @@ describe('the lasso', () => {
     expect(taken(loop(150, 610, 20, 10))).toEqual(['text']);
   });
 
+  test('takes a text mark by its rows', () => {
+    const mark = {
+      id: 'mark',
+      kind: 'underline',
+      pageIndex: 0,
+      rect: rect(0, 0, 200, 40),
+      quads: [rect(100, 20, 100, 20), rect(0, 0, 50, 20)],
+    } as Annotation;
+    expect(lassoed([mark], loop(120, 25, 10, 5))).toEqual([mark]);
+    expect(lassoed([mark], loop(40, 5, 40, 5))).toEqual([mark]);
+    expect(lassoed([mark], loop(120, 2, 20, 10))).toEqual([]);
+  });
+
   test('takes nothing from fewer than three points', () => {
     expect(lassoed(all, [{ x: 150, y: 100 }])).toEqual([]);
   });

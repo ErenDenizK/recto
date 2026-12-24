@@ -105,6 +105,7 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PRD-43](decisions/product.md) | The restart: full redesign, simpler product; earlier visual and brand rows void for the new app; old app not developed | In force | 2026-12-10 |
 | [PRD-44](decisions/product.md) | New app's features per `docs/restart/features.md`; text editing is core; each behind a switch, off until approved | In force | 2026-12-10 |
 | [PRD-45](decisions/product.md) | 1.0 roadmap approved; form filling waits, image editing is in, a phone gets reading only on launch day | In force | 2026-12-10 |
+| [PRD-46](decisions/product.md) | 1.0 fills in forms and inserts a blank page; find and replace, notes and saved pens go to 1.1 | In force | 2026-12-24 |
 | [PF-27](decisions/product.md) | An image's pixels ride inline in its edit, at most 8 MB per image; each session write carries them | In force | 2026-12-10 |
 | [PF-28](decisions/product.md) | A page turn, tab switch or save writes only a small view record; the manifest is rewritten only on a content change | In force | 2026-12-10 |
 | [PF-29](decisions/product.md) | An edit is refused on a page whose rewrite would drop a text clip (PDFium's writer loses them) | In force | 2026-12-11 |
@@ -289,6 +290,9 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-159](decisions/design.md) | What is put on a page stands upright at the turn it is shown at, by file or app, and turns with the page after | In force; extends DSN-81, DSN-116 | 2026-12-23 |
 | [DSN-160](decisions/design.md) | Replace keeps the new picture's proportions: as large as fits in the old box, on its middle, one undo step | In force | 2026-12-23 |
 | [DSN-161](decisions/design.md) | On the phone the sky and the page run to the glass's edges; what is pressed stays clear of the bars | In force | 2026-12-23 |
+| [DSN-162](decisions/design.md) | Reading has the document's text over its pages: selected, copied in the file's order, and heard | In force; the look is for the owner to confirm | 2026-12-24 |
+| [DSN-163](decisions/design.md) | The page pill takes a page number to go to, and opens the document's outline when it has one | In force; the look is for the owner to confirm | 2026-12-24 |
+| [DSN-164](decisions/design.md) | Selected text is highlighted, underlined, struck through or copied from a pill that stands by it | In force; the look is for the owner to confirm | 2026-12-24 |
 
 ## Motion
 

@@ -1,0 +1,37 @@
+/* The page's text over its picture (DSN-162): transparent, and only its lines are pressed. */
+.layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  contain: strict;
+  transform-origin: 0 0;
+  color: transparent;
+  font-family: sans-serif;
+  font-style: normal;
+  font-weight: 400;
+  font-kerning: none;
+  font-variant-ligatures: none;
+  letter-spacing: 0;
+  text-align: left;
+  text-rendering: geometricPrecision;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  pointer-events: none;
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.layer > :global([data-line]) {
+  position: absolute;
+  transform-origin: 0 0;
+  white-space: pre;
+  cursor: text;
+  pointer-events: auto;
+}
+/* The accent as a wash: a page is white by day and by night. */
+.layer ::selection {
+  background: color-mix(in srgb, var(--accent-mid) 34%, transparent);
+  color: transparent;
+}

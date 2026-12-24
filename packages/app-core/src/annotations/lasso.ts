@@ -2,7 +2,8 @@
  * What a lasso takes (DSN-131): the closed polygon of the drawn points, the last joining the
  * first, against each mark's own shape. A mark is taken, whole, when it touches the region: a
  * point of it lies inside (even-odd), or a part of it crosses the edge. An ink is its paths, a
- * line its two ends, a rectangle its edges, an ellipse a ring of points, anything else its box;
+ * line its two ends, a rectangle its edges, an ellipse a ring of points, a text mark its rows,
+ * anything else its box;
  * so a loop drawn inside a large empty rectangle does not take the rectangle. All of it runs in
  * page user space, so zoom and rotation do not change the result.
  *
@@ -13,6 +14,7 @@ import type { Rect } from '@pdf-editor/document-model';
 import type { Annotation } from '@pdf-editor/engine';
 
 import { boundsOf, type Point } from '../ink/ink';
+import { isTextMarkup } from './geometry';
 
 /** Points sampled on an ellipse. */
 const ELLIPSE_SAMPLES = 32;
@@ -93,11 +95,14 @@ function ellipseOutline(r: Rect): Point[] {
   });
 }
 
+/** A text mark's rows; any other mark's box. */
+const boxesOf = (a: Annotation): readonly Rect[] => (isTextMarkup(a) ? a.quads : [a.rect]);
+
 function outlines(a: Annotation): readonly (readonly Point[])[] {
   if (a.kind === 'ink') return a.paths;
   if (a.kind === 'line' && a.vertices) return [a.vertices];
   if (a.kind === 'circle') return [ellipseOutline(a.rect)];
-  return [rectOutline(a.rect)];
+  return boxesOf(a).map(rectOutline);
 }
 
 /** The marks of `marks` the lasso `polygon` (user space) takes, in their order. */
@@ -107,7 +112,7 @@ export function lassoed<T extends Annotation>(marks: readonly T[], polygon: read
   return marks.filter((a) => {
     if (outlines(a).some((path) => touches(path, polygon, bounds))) return true;
     // Text and pictures are full, not outlines: a loop drawn within one takes it.
-    const full = a.kind === 'free-text' || a.kind === 'stamp';
-    return full && pointInPolygon(polygon[0] as Point, rectOutline(a.rect));
+    const full = a.kind === 'free-text' || a.kind === 'stamp' || isTextMarkup(a);
+    return full && boxesOf(a).some((box) => pointInPolygon(polygon[0] as Point, rectOutline(box)));
   });
 }

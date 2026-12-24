@@ -8,7 +8,7 @@
  * handles (`resizeBox`, `resizedByHandle`) from `AnnotationLayer.tsx`.
  */
 import type { Rect } from '@pdf-editor/document-model';
-import type { Annotation } from '@pdf-editor/engine';
+import type { Annotation, MarkupAnnotation } from '@pdf-editor/engine';
 
 import { cssPointToUser, roundRect, userToCss } from '../ink/commit';
 import { boundsOf, type Point, snapAngle } from '../ink/ink';
@@ -51,7 +51,7 @@ export function rectFromPoints(a: Point, b: Point): Rect {
 }
 
 /** Marks over text (a file may hold squiggly and redaction marks too; the app makes neither). */
-export function isTextMarkup(a: Pick<Annotation, 'kind'>): boolean {
+export function isTextMarkup(a: Annotation): a is MarkupAnnotation {
   return (
     a.kind === 'highlight' ||
     a.kind === 'underline' ||
