@@ -203,10 +203,15 @@ const gone = async (page: Page) =>
   (await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)) ===
     0 && (await cached(page)).length === 0;
 
+/**
+ * The server goes away, and with it the connection. In WebKit the server alone: Playwright's own
+ * switch there stops the page before its service worker is asked, so a reload that the worker
+ * answers in the browser itself (seen in WebKitGTK) ends in "WebKit encountered an internal error".
+ */
 async function goOffline(context: BrowserContext): Promise<void> {
   own.down = true;
   own.server.closeAllConnections();
-  await context.setOffline(true);
+  if (context.browser()?.browserType().name() !== 'webkit') await context.setOffline(true);
 }
 
 async function openFromDisk(page: Page): Promise<void> {
@@ -558,12 +563,23 @@ test('without a connection and nothing kept, the line offers no reload that woul
   await page.goto(own.url);
   await openFromDisk(page);
   await goOffline(context);
+  // Nothing is kept here, so the switch is what tells the page that it has no connection.
+  await context.setOffline(true);
   await edit(page).click();
   await expect(line(page)).toBeVisible();
   await expect(line(page).getByRole('button', { name: 'Reload' })).toHaveCount(0);
   own.down = false;
   await context.setOffline(false);
   await expect(line(page).getByRole('button', { name: 'Reload' })).toBeVisible();
+});
+
+test('an app that did not load starts from the reload its line offers', async ({ page }) => {
+  own.lost.push(/^sw\.js$/, /^assets\/App-.{8}\.js$/);
+  await page.goto(own.url);
+  await expect(page.getByRole('alert')).toContainText('Recto did not load.');
+  own.lost.length = 1;
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await expect(page.getByRole('button', { name: 'Open the sample' })).toBeVisible();
 });
 
 test('Forget everything leaves the app’s own files, and no other', async ({ page, context }) => {

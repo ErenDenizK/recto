@@ -123,7 +123,7 @@ cause nobody has found after one honest attempt.
 
 - **What:** the lead and at most one agent (PRC-48); the most efficient way, not the cheapest.
   The limit is shared with the owner's other work (PRC-46). Before: one or two lanes at a time.
-  Locally only the specs a change touches are run; CI runs the whole smoke, in four shards. Earlier: at most three (PRC-45; PRC-44 closed the
+  Locally only the specs a change touches are run; CI runs the whole smoke, in seven parts. Earlier: at most three (PRC-45; PRC-44 closed the
   two-day window of PRC-42 the evening it opened).
   - Still one outcome per agent, and no agent without a brief.
   - An independent review only for storage, save, the engine seam and workflows. No separate
