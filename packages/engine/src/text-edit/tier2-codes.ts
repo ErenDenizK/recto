@@ -13,8 +13,9 @@
  *   WinAnsi's space and no-break space, or hyphen and soft hyphen) count as one;
  * - a code the page draws text with comes before the others: a font may hold a second glyph
  *   for a character no text of it uses (T1's "SS" reads as "ß"). Without one, a code that does
- *   not advance is no glyph of the font: a subset numbered from 1 still reads its missing code
- *   120 as "x" (TXT-30);
+ *   not advance is no glyph of the font (a subset numbered from 1 still reads its missing code
+ *   120 as "x"), and neither is one drawn as several other characters are: that is the box a
+ *   font draws for what it lacks (TXT-30);
  * - otherwise the character is `ambiguous-encoding` (tier 2 refused, tier 1 used);
  * - except the space: code 32, when it reads as a space, is the space (other codes the text
  *   page reads as a space are no-break or other white space, often glyphless in a subset).
@@ -23,6 +24,11 @@ import type { ObjectAnalysis } from './analysis';
 import type { CodeProbe, CodeProbes } from './probe';
 
 const METRIC_TOLERANCE = 0.02;
+/**
+ * Ink in one and the same box for this many other characters is the font's sign for a missing
+ * one. (Not `sameRendering`: it draws the advance too, and each missing code keeps its own.)
+ */
+const MISSING_SHARED = 8;
 
 export type CodeChoice =
   | { readonly ok: true; readonly codes: readonly number[] }
@@ -45,16 +51,27 @@ export function tier2Candidates(
   return out;
 }
 
-function sameMetrics(a: CodeProbe, b: CodeProbe): boolean {
-  const close = (x: number, y: number) =>
-    (Number.isNaN(x) && Number.isNaN(y)) || Math.abs(x - y) <= METRIC_TOLERANCE;
+const close = (x: number, y: number) =>
+  (Number.isNaN(x) && Number.isNaN(y)) || Math.abs(x - y) <= METRIC_TOLERANCE;
+
+function sameBox(a: CodeProbe, b: CodeProbe): boolean {
   return (
-    close(a.advance, b.advance) &&
     close(a.box.x, b.box.x) &&
     close(a.box.y, b.box.y) &&
     close(a.box.width, b.box.width) &&
     close(a.box.height, b.box.height)
   );
+}
+
+function sameMetrics(a: CodeProbe, b: CodeProbe): boolean {
+  return close(a.advance, b.advance) && sameBox(a, b);
+}
+
+/** The font has a glyph of its own for a code no text of the page uses. */
+function drawn(p: CodeProbe, all: readonly CodeProbe[]): boolean {
+  if (!Number.isFinite(p.advance) || p.advance === 0) return false;
+  if (p.box.width <= METRIC_TOLERANCE || p.box.height <= METRIC_TOLERANCE) return false;
+  return all.filter((q) => q.text !== p.text && sameBox(p, q)).length < MISSING_SHARED;
 }
 
 /** The code for each character of `replacement`, or why there is none. */
@@ -76,9 +93,7 @@ export function chooseTier2Codes(
     const known = reading.filter((p) => analysis.used?.has(p.code));
     // A space draws nothing and shows no advance, so it is left out of the second test.
     const candidates =
-      known.length > 0
-        ? known
-        : reading.filter((p) => ch === ' ' || (Number.isFinite(p.advance) && p.advance !== 0));
+      known.length > 0 ? known : reading.filter((p) => ch === ' ' || drawn(p, all));
     const [head, ...rest] = candidates;
     if (!head) {
       choice.set(ch, 'missing');

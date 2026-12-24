@@ -910,7 +910,8 @@ function wordGapOf(
         const advance = chars.get(a.text)?.spaced;
         if (advance === undefined) continue;
         const gap = along(model.u, a.origin, b.origin) - advance;
-        if (gap > 0 && gap <= TAB_GAP * size) gaps.push(gap);
+        // One before a dot is a leader's, one this wide a column's.
+        if (gap > 0 && gap <= TAB_GAP * size && b.text !== '.') gaps.push(gap);
       }
       return gaps.length > 0 ? [{ gaps, natural }] : [];
     });
@@ -1084,21 +1085,23 @@ function columnRight(model: ParagraphModel): number {
 }
 
 /**
- * Where the lines after the first one start, from `measure.left`, and the tab that takes a
- * list marker's words there (DSN-152). A paragraph of one line shows no such edge: it takes
- * that of the nearest paragraph of its kind and size that starts at the same place, and a
- * list item without one the place of its own first word when a wide space leads to it.
+ * Where the lines after the first one start, from `measure.left`, and the first line's tabs: the
+ * one that takes a list marker's words there (DSN-152), and every gap wide enough to be a tab
+ * stop, as a dot leader's or a form's columns are (TXT-30). A paragraph of one line shows no such
+ * edge: it takes that of the nearest paragraph of its kind and size that starts at the same
+ * place, and a list item without one the place of its own first word when a wide space leads to
+ * it.
  */
 function bodyShape(
   model: ParagraphModel,
   metrics: ReadonlyMap<string, StyleMetrics>,
-): Pick<LayoutInput['measure'], 'bodyIndent' | 'tab'> {
+): Pick<LayoutInput['measure'], 'bodyIndent' | 'tabs'> {
   const { block, u } = model;
   const { left } = block.measure;
   const head = block.lines[0];
   const natural = metrics.get(model.charStyles[0] ?? '')?.wordGap ?? 0.25 * block.size;
   const flush = (b: ParagraphBlock) => b.align === 'left' || b.align === 'justify';
-  if (!head || !flush(block)) return {};
+  if (!head) return {};
   const away = (b: ParagraphBlock) => Math.abs((b.lines[0]?.baseline ?? 0) - head.baseline);
   const shown =
     block.lines.length > 1
@@ -1117,7 +1120,9 @@ function bodyShape(
           .sort((a, b) => away(a) - away(b))[0];
   let body = shown && Math.min(...shown.lines.slice(1).map((line) => line.x0)) - left;
   // The first line's wide space: the words after it start at that edge.
-  let tab: LayoutInput['measure']['tab'];
+  let marked = !flush(block);
+  const spread = block.align === 'justify' && block.lines.length > 1;
+  const tabs: { offset: number; x: number }[] = [];
   const line = model.chars.filter((c) => c.line === 0 && c.offset >= 0 && !/\s/u.test(c.text));
   for (let i = 1; i < line.length; i++) {
     const before = line[i - 1] as OldChar;
@@ -1125,18 +1130,31 @@ function bodyShape(
     if (word.offset <= before.offset + before.text.length) continue;
     const x = word.origin.x * u.x + word.origin.y * u.y - left;
     const advance = metrics.get(before.style)?.chars.get(before.text)?.spaced;
-    const wide =
-      advance !== undefined &&
-      along(u, before.origin, word.origin) - advance > natural + STRETCH * block.size;
-    if (wide && (body === undefined ? block.marker !== undefined : Math.abs(x - body) <= natural)) {
-      tab = { offset: word.offset - 1, x };
+    if (advance === undefined) continue;
+    const gap = along(u, before.origin, word.origin) - advance;
+    const wide = gap > natural + STRETCH * block.size;
+    const spaces = word.offset - before.offset - before.text.length;
+    if (
+      !marked &&
+      wide &&
+      (body === undefined ? block.marker !== undefined : Math.abs(x - body) <= natural)
+    ) {
+      tabs.push({ offset: word.offset - 1, x });
       body ??= x;
+      marked = true;
+    } else if (
+      !spread &&
+      (word.text === '.'
+        ? gap > spaces * natural + STRETCH * block.size
+        : gap > (spaces + 1) * natural)
+    ) {
+      tabs.push({ offset: word.offset - 1, x });
     }
-    if (tab || body === undefined || x > body) break;
+    if (body === undefined || x > body) marked = true;
   }
   return {
-    ...(body !== undefined && Math.abs(body) > natural ? { bodyIndent: body } : {}),
-    ...(tab ? { tab } : {}),
+    ...(flush(block) && body !== undefined && Math.abs(body) > natural ? { bodyIndent: body } : {}),
+    ...(tabs.length > 0 ? { tabs } : {}),
   };
 }
 

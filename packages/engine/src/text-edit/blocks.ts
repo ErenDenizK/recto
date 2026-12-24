@@ -35,7 +35,8 @@
  *    order (a table therefore reads column by column).
  * 5. **Lines.** In each XY-cut leaf, pieces whose baselines are within 0.2 × size form a
  *    line, split again at gaps over 3 × space (8 × space with a space glyph in the gap; a
- *    lone list marker keeps text up to 4 × size away), the space being at least the line's
+ *    lone list marker keeps text up to 4 × size away, and a gap before a dot, a leader's, counts
+ *    as one with a space glyph), the space being at least the line's
  *    own median drawn word space (two stretched spaces of a justified line between two
  *    objects are no tab stop). A gap is kept, whatever its width,
  *    when a same-size line within 2 × size above or below has ink at its middle: a
@@ -49,6 +50,9 @@
  * 7. **Paragraphs.** Each line joins the paragraph of the nearest line above it in its
  *    column that overlaps it along the line, when that line ends its paragraph and:
  *    - no list marker starts it (`listMarker`: `•`, `–`, `1.`, `a)`…);
+ *    - it is no line of a form of its own (TXT-30): the line above ends in a dot leader (a
+ *      contents entry too); both are lone item numbers (`7`, `8a`); or such a number stands left
+ *      of it and a new sentence starts with it (a pleading's numbered lines flow on);
  *    - the dominant family, weight and size match (size within 0.5 pt);
  *    - the baseline pitch is over 0.5 × size, at most 1.6 × size, and within ±15 % of the
  *      paragraph's running leading (the first pair sets it);
@@ -203,9 +207,18 @@ const SPACED_BREAK_SPACES = 8;
  * page that writes no space glyphs (pdfTeX), or wider than this many spaces between runs.
  */
 const WORD_GAP = 0.15;
+/** White a full stop or comma brings with it (Helvetica's is 0.09, and its `n` adds 0.07). */
+const STOP_BEARING = 0.1;
 const RUN_WORD_GAP = 0.8;
 /** A lone list marker (`•`, `1.`, `a)`, `iv.`) that keeps the text after it on its line. */
 const MARKER_ONLY = /^([•◦▪▫‣⁃●○■□·–\-*]|\d{1,3}[.)]|[a-z][.)]|\(?[ivxlcdm]{1,6}[.)])$/iu;
+/** A dot leader ends the line, maybe before the number it leads to. */
+const LEADER = /(?:\.\s*){5,}\S{0,4}$/u;
+/** A line that is an item's number alone: `7`, `8a`, `b`. */
+const ITEM_ONLY = /^(?:\d{1,3} ?[a-z]?|[a-z])$/u;
+/** A line that ends what it says, and one that starts something. */
+const ENDS = /(?:[^\p{L},;-]|(?<!\p{L})\p{Lu})$/u;
+const STARTS = /^[^\p{Ll}]/u;
 /** A space glyph stands for n spaces when its step is within this of n units; n at most 8. */
 const SPACE_MULTIPLE = 0.2;
 const MAX_SPACES = 8;
@@ -291,6 +304,8 @@ interface Piece {
   column: string;
   leaf: number;
   rank: number;
+  /** The next dot of a leader, drawn on its own: where the text it follows ends (TXT-30). */
+  leadFrom?: number;
   /** Drop caps: the baseline of the top line they belong to. */
   dropFor?: number;
 }
@@ -739,7 +754,7 @@ function readingOrder(items: readonly Piece[]): void {
     if (region.length === 0) return;
     if (region.length > 1) {
       const space = median(region.map((p) => p.space)) ?? 3;
-      const v = widestGap(region, (p) => [p.x0, p.x1]);
+      const v = widestGap(region, (p) => [p.leadFrom ?? p.x0, p.x1]);
       if (v && lineCount(region) >= CHANNEL_LINES && isChannel(region, v, space)) {
         const left = region.filter((p) => (p.x0 + p.x1) / 2 < v.at);
         const right = region.filter((p) => (p.x0 + p.x1) / 2 >= v.at);
@@ -884,7 +899,11 @@ function rowsOf(
     for (const p of cluster) {
       const before = current[current.length - 1];
       const space = Math.max(p.space, before?.space ?? 0, drawn ?? 0);
-      const spaced = before?.trailBlank === true || p.leadBlank || blankIn(p, end, p.x0, blanks);
+      const spaced =
+        p.leadFrom !== undefined ||
+        before?.trailBlank === true ||
+        p.leadBlank ||
+        blankIn(p, end, p.x0, blanks);
       const limit =
         current.length === 1 && MARKER_ONLY.test(pieceText(before as Piece))
           ? MAX_INDENT * p.size
@@ -931,13 +950,17 @@ function glyphText(text: string): string {
 }
 
 /**
- * The ink gap between two pieces from which it is a word space: in text that never draws a
- * space (LaTeX) the smaller one that counts inside a run, since the page's median space is a
- * stretched one there and a last line's own would be missed (TXT-30).
+ * Whether the ink gap before a glyph is a word space. Inside a run it counts when the run draws
+ * no space of its own; between two runs that never draw one (LaTeX) by the same measure, since
+ * the page's median space is a stretched one there and a last line's own would be missed
+ * (TXT-30). A full stop or comma stands off its word by its own side bearing.
  */
-function runWordGap(piece: Piece, prev: Piece | undefined, size: number): number {
-  if (piece.prep.gaps && prev?.prep.gaps) return WORD_GAP * size;
-  return RUN_WORD_GAP * Math.max(piece.space, prev?.space ?? 0);
+function isWordGap(gap: number, text: string, piece: Piece, prev: Piece | undefined, size: number) {
+  if (prev !== piece && !(piece.prep.gaps && prev?.prep.gaps)) {
+    return gap > RUN_WORD_GAP * Math.max(piece.space, prev?.space ?? 0);
+  }
+  if (prev === piece && piece.spaces) return false;
+  return gap > (WORD_GAP + (/^[.,]$/u.test(text) ? STOP_BEARING : 0)) * size;
 }
 
 /** Width of the line's first word: up to the first space glyph or word gap. */
@@ -982,11 +1005,8 @@ function wordSpace(row: Row): number | undefined {
       if (blankAt !== undefined) steps.push(g.origin - blankAt);
       else if (prev) {
         const gap = g.x0 - prev.x1;
-        const word =
-          prevPiece === piece
-            ? !piece.spaces && gap > WORD_GAP * row.size
-            : gap > runWordGap(piece, prevPiece, row.size);
-        if (word) gaps.push(gap);
+        if (isWordGap(gap, piece.prep.run.glyphs[i]?.text ?? '', piece, prevPiece, row.size))
+          gaps.push(gap);
       }
       blankAt = undefined;
       prev = g;
@@ -1078,11 +1098,7 @@ function rowText(row: Row): { text: string; soft: boolean; flagged: boolean } {
       }
       if (prev && !spaced) {
         const gap = g.x0 - prev.x1;
-        const word =
-          prevPiece === piece
-            ? !piece.spaces && gap > WORD_GAP * row.size
-            : gap > runWordGap(piece, prevPiece, row.size);
-        if (word) out += ' ';
+        if (isWordGap(gap, text, piece, prevPiece, row.size)) out += ' ';
       }
       soft = SOFT_HYPHENS.has(text);
       flagged = i === glyphs.length - 1 && piece.prep.run.endsWithHyphen === true;
@@ -1131,9 +1147,14 @@ function joinable(
   prev: Row,
   line: Row,
   markerOf: (row: Row) => ListMarker | undefined,
+  numbered: (row: Row) => boolean,
   columnGap: number | undefined,
 ): Set<ParagraphAlign> | undefined {
   if (markerOf(line)) return undefined;
+  const above = rowText(prev).text;
+  const text = rowText(line).text;
+  if (LEADER.test(above) || (ITEM_ONLY.test(above) && ITEM_ONLY.test(text))) return undefined;
+  if (numbered(line) && ENDS.test(above) && STARTS.test(text)) return undefined;
   if (!sameStyleRows(prev, line)) return undefined;
   const size = Math.max(prev.size, line.size, 1);
   const pitch = prev.baseline - line.baseline;
@@ -1211,6 +1232,7 @@ function addRow(group: Group, row: Row, candidates: Set<ParagraphAlign>): void {
 function paragraphsOf(
   rows: readonly Row[],
   markerOf: (row: Row) => ListMarker | undefined,
+  numbered: (row: Row) => boolean,
   columnGap: number | undefined,
 ): Group[] {
   const sorted = [...rows].sort((a, b) => b.baseline - a.baseline || a.x0 - b.x0);
@@ -1222,7 +1244,7 @@ function paragraphsOf(
     const group = prev ? groupOf.get(prev) : undefined;
     const candidates =
       group && prev && group.rows[group.rows.length - 1] === prev
-        ? joinable(group, prev, row, markerOf, columnGap)
+        ? joinable(group, prev, row, markerOf, numbered, columnGap)
         : undefined;
     if (group && candidates) {
       addRow(group, row, candidates);
@@ -1652,6 +1674,16 @@ function detectFrame(
     valid.set(group, list);
   }
 
+  // The gap before a leader's dot is no column's.
+  for (const p of solid()) {
+    if (p.prep.run.glyphs[p.g0]?.text !== '.') continue;
+    const near = solid()
+      .filter((q) => Math.abs(q.baseline - p.baseline) <= BASELINE_TOLERANCE * p.size)
+      .map((q) => q.x1)
+      .filter((end) => end <= p.x0 && p.x0 - end <= SPACED_BREAK_SPACES * p.space);
+    if (near.length > 0) p.leadFrom = Math.max(...near);
+  }
+
   // Reading order and columns (tagged pieces included).
   readingOrder(solid().filter((p) => p.role !== 'dropcap'));
   const tagRows = new Map<number, Row[]>();
@@ -1728,11 +1760,19 @@ function detectFrame(
     if (!markers.has(row)) markers.set(row, listMarker(rowText(row).text));
     return markers.get(row);
   };
+  const items = allRows.filter((r) => ITEM_ONLY.test(rowText(r).text));
+  const numbered = (row: Row): boolean =>
+    items.some(
+      (item) =>
+        Math.abs(item.baseline - row.baseline) <= BASELINE_TOLERANCE * row.size &&
+        item.x1 <= row.x0 &&
+        row.x0 - item.x1 <= MAX_INDENT * row.size,
+    );
   const groups: Group[] = [];
   const byColumn = new Map<string, Row[]>();
   for (const r of flowRows) byColumn.set(r.column, [...(byColumn.get(r.column) ?? []), r]);
   for (const [column, rows] of byColumn) {
-    groups.push(...paragraphsOf(rows, markerOf, stats.gap.get(column)));
+    groups.push(...paragraphsOf(rows, markerOf, numbered, stats.gap.get(column)));
   }
   for (const r of cellRows) groups.push(newGroup(r, 'geometry', { kind: 'cell' }));
   for (const [group, rows] of tagRows) {

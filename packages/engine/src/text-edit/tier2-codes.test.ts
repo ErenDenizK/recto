@@ -47,4 +47,23 @@ describe('chooseTier2Codes', () => {
     );
     expect(choice).toEqual({ ok: true, codes: [97, 32, 97] });
   });
+
+  test('a code the page draws goes before another that only reads the same (TXT-30)', () => {
+    const list = [probe(65, 'A', 7), probe(200, 'A', 9)];
+    const used = { type0: false, used: new Set([200]) } as unknown as ObjectAnalysis;
+    expect(chooseTier2Codes(probes(list), used, 'A')).toEqual({ ok: true, codes: [200] });
+  });
+
+  test('a code without an advance, or drawn as the missing-glyph box, writes nothing (TXT-30)', () => {
+    const box = Array.from({ length: 9 }, (_, i) => probe(100 + i, String(i), 12, 10 + i));
+    const missing = { ok: false, reason: 'missing-glyphs', chars: ['x'] };
+    expect(chooseTier2Codes(probes([probe(120, 'x', 5, 0)]), SIMPLE, 'x')).toEqual(missing);
+    expect(chooseTier2Codes(probes([...box, probe(120, 'x', 12, 7)]), SIMPLE, 'x')).toEqual(
+      missing,
+    );
+    expect(chooseTier2Codes(probes([...box, probe(120, 'x', 5, 7)]), SIMPLE, 'x')).toEqual({
+      ok: true,
+      codes: [120],
+    });
+  });
 });
