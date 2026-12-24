@@ -194,6 +194,10 @@ export async function createHostedEngine(options: HostedEngineOptions): Promise<
   });
   // Fail at creation, not at the first edit, if the orchestrator's layout changed.
   const queue = orchestratorQueue(engine);
+  // Tasks of one priority run in the order they were asked for. EmbedPDF breaks the tie by a time
+  // it reads from the start of the task's id, which is a random UUID: about one id in 43 begins
+  // with eight decimal digits, and its task then waited behind every other of its priority.
+  queue.setComparator((a, b) => b.priority - a.priority);
   const memory = new PdfiumMemory(module);
   const locks = options.locks ?? new SourceLocks();
 
