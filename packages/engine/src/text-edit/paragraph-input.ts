@@ -81,6 +81,7 @@ import { analyzeObject, type ObjectAnalysis, type ObjectFacts } from './analysis
 import { type Entry, measure, type Metrics, type Sequence } from './apply';
 import { analyzePageParagraphs, type ParagraphCache } from './blocks';
 import { rewriteLosesColour } from './colour-loss';
+import { hiddenText } from './hidden-text';
 import { blockerOf, tier2Precheck } from './editability';
 import { textEditError } from './errors';
 import {
@@ -461,6 +462,16 @@ function findBlock(
       target.sourcePageIndex,
       cache,
       loses,
+      (digest) =>
+        hiddenText(
+          access,
+          raw,
+          page.pagePtr,
+          pageIndex,
+          digest,
+          target.source,
+          target.sourcePageIndex,
+        ),
     );
     const block = blocks[ref.index];
     if (

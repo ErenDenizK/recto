@@ -2183,7 +2183,7 @@ export class ParagraphCache {
 }
 
 /**
- * The paragraphs of a page inside a raw task: runs (`locatePage`), tags
+ * The paragraphs of a page inside a raw task: runs (`locatePage`, without the `hidden`), tags
  * (`readParagraphTags`), then `detectParagraphs`, reusing `cache` while the page's
  * fingerprint is unchanged.
  */
@@ -2194,12 +2194,21 @@ export function analyzePageParagraphs(
   pageIndex: number,
   cache?: ParagraphCache,
   losesColour = false,
+  hidden?: (digest: () => string) => ReadonlySet<string>,
 ): ParagraphBlock[] {
   return raw.withTextPage(pagePtr, (textPage) => {
     const digest = pageFingerprint(raw, pagePtr, textPage);
     const cached = cache?.get(source, pageIndex, digest);
     if (cached) return cached;
-    const runs = locatePage(raw, pagePtr, textPage, source, pageIndex, losesColour);
+    const runs = locatePage(
+      raw,
+      pagePtr,
+      textPage,
+      source,
+      pageIndex,
+      losesColour,
+      hidden?.(() => digest),
+    );
     const tags = readParagraphTags(raw, pagePtr);
     const box = raw.pageBox(pagePtr);
     const blocks = detectParagraphs(
