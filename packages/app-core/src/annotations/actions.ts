@@ -212,23 +212,40 @@ export interface CreateOptions {
 }
 
 /** Creates annotations on one page as one history entry. Resolves to what was created. */
-export function createAnnotations(
+export const createAnnotations = (
   target: PageTarget,
   drafts: readonly NewAnnotation[],
   options: CreateOptions = {},
+): Promise<readonly Annotation[] | undefined> => createAcross([{ target, drafts }], options);
+
+/** Drafts and the page they are named after; one page of their source, or several. */
+export interface SourceDrafts {
+  readonly target: PageTarget;
+  readonly drafts: readonly NewAnnotation[];
+}
+
+/** `createAnnotations` for pages of several files: one action, so all of them are made or none. */
+export function createAcross(
+  groups: readonly SourceDrafts[],
+  options: CreateOptions = {},
 ): Promise<readonly Annotation[] | undefined> {
+  const coming = groups.map(({ target, drafts }) => creations(target, drafts));
   return runAction(
     async (ctx): Promise<ActionResult<readonly Annotation[]> | undefined> => {
       const created: Annotation[] = [];
       const edits: EngineEdit[] = [];
-      for (const draft of drafts) {
-        if (options.signal?.aborted === true) return undefined;
-        const done = await create(ctx, target.source, stamped(draft));
-        edits.push(done.recorded);
-        if (done.annotation) created.push(done.annotation);
+      const cancelled = () => options.signal?.aborted === true;
+      for (const { target, drafts } of groups) {
+        for (const draft of drafts) {
+          if (cancelled()) return undefined;
+          const done = await create(ctx, target.source, stamped(draft));
+          edits.push(done.recorded);
+          if (done.annotation) created.push(done.annotation);
+        }
       }
+      const target = groups[0]?.target;
       const first = created[0];
-      if (!first) return undefined;
+      if (cancelled() || !target || !first) return undefined;
       const label = options.label ?? {
         kind: 'create',
         mark: options.labelKind ?? displayKind(first),
@@ -239,7 +256,7 @@ export function createAnnotations(
       }
       return { edits, label: wordLabel(label), value: created, ...coalescing(options) };
     },
-    creations(target, drafts),
+    () => coming.flatMap((edits) => edits()),
   );
 }
 

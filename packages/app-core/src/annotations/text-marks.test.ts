@@ -3,7 +3,7 @@
  * page and one undo step for all of them, named as the app's own, and the eraser that takes it.
  */
 import type { MarkupAnnotation } from '@pdf-editor/engine';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getEngineService } from '../engine';
 import { pageFrame } from '../viewer/page-frame';
@@ -41,6 +41,7 @@ const marksOf = async (opened: OpenedPage, pageIndex: number) =>
 describe('marking selected text', () => {
   beforeEach(resetCore);
   afterEach(async () => {
+    vi.restoreAllMocks();
     await whenIdle();
     resetCore();
   });
@@ -134,6 +135,88 @@ describe('marking selected text', () => {
     expect(marked).toEqual([]);
     expect(labels()).toHaveLength(entries);
     for (const page of [0, 1, 2]) expect(await marksOf(opened, page)).toEqual([]);
+  });
+
+  it('two copies of a page in the document are one page: one mark, over all that is selected', async () => {
+    const opened = await openFixture('rotated-pages.pdf');
+    const part = await select(opened, 0, [2, Infinity]);
+    const copy = { ...(await select(opened, 0, [0, 3])), target: { ...part.target, position: 9 } };
+    const told: string[] = [];
+    const marked = await markText('highlight', [part, copy], '#FFEA00', {
+      onPage: (ready, total) => told.push(`${ready}/${total}`),
+    });
+    expect(told).toEqual(['0/1', '1/1']);
+    expect(marked.map((target) => target.position)).toEqual([1, 9]);
+    const [mark, ...more] = (await marksOf(opened, 0)) as readonly MarkupAnnotation[];
+    expect(more).toEqual([]);
+    const rows = new Set(part.text.lines.map((line) => line.row)).size;
+    expect(mark?.quads).toHaveLength(rows);
+  });
+
+  describe('over two files', () => {
+    const two = async () => {
+      const opened = [await openFixture('rotated-pages.pdf'), await openFixture('simple-text.pdf')];
+      const parts = await Promise.all(opened.map((one) => select(one, 0, [0, 6])));
+      const marks = async () => (await Promise.all(opened.map((one) => marksOf(one, 0)))).flat();
+      return { parts, marks, entries: labels().length };
+    };
+    /** Runs `then` as the second file's mark is made. */
+    const atSecond = async (then: () => void) => {
+      const editor = await getEngineService().editor();
+      const create = editor.createAnnotation.bind(editor);
+      let made = 0;
+      vi.spyOn(editor, 'createAnnotation').mockImplementation(async (...args) => {
+        if ((made += 1) === 2) then();
+        return await create(...args);
+      });
+    };
+
+    it('is one step', async () => {
+      const { parts, marks, entries } = await two();
+      expect(await markText('highlight', parts, '#FFEA00')).toHaveLength(2);
+      expect(await marks()).toHaveLength(2);
+      expect(labels()).toHaveLength(entries + 1);
+      model().undo();
+      await whenIdle();
+      expect(await marks()).toEqual([]);
+    });
+
+    it('cancelled between the files, it leaves no mark and no step', async () => {
+      const { parts, marks, entries } = await two();
+      const own = new AbortController();
+      await atSecond(() => own.abort());
+      expect(await markText('highlight', parts, '#FFEA00', { signal: own.signal })).toEqual([]);
+      await whenIdle();
+      expect(await marks()).toEqual([]);
+      expect(labels()).toHaveLength(entries);
+    });
+
+    it('a page turned between the files leaves none, and says so', async () => {
+      const { parts, marks } = await two();
+      const page = parts[1]?.target.pageId;
+      await atSecond(() => page && model().rotatePages([page], 90));
+      expect(await markText('highlight', parts, '#FFEA00')).toEqual([]);
+      await whenIdle();
+      expect(await marks()).toEqual([]);
+    });
+  });
+
+  it('a page that cannot be read: nothing is marked, and it is an error', async () => {
+    const opened = await openFixture('rotated-pages.pdf');
+    const parts = await Promise.all([0, 1].map((page) => select(opened, page, [0, 6])));
+    const entries = labels().length;
+    vi.spyOn(getEngineService(), 'getPageText').mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'corrupt', message: 'unreadable' },
+    });
+    const [first, second] = parts;
+    if (!first || !second) throw new Error('no parts');
+    await expect(
+      markText('highlight', [first, { ...second, text: undefined }], '#FFEA00'),
+    ).rejects.toThrow('unreadable');
+    await whenIdle();
+    expect(labels()).toHaveLength(entries);
+    expect(await marksOf(opened, 0)).toEqual([]);
   });
 
   it('a step of another kind of mark is not one of text marks', async () => {
