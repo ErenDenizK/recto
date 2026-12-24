@@ -139,6 +139,7 @@ import {
 } from './host/annot-appearance';
 import type { RawAccess, RawAccessOptions } from './host/hosted-engine';
 import { renderPiece } from './pieces';
+import { alignTextMark } from './turned-marks';
 import { undrawnChars } from './undrawn';
 import { type ErrorContext, runTask, throwIfAborted } from './task-bridge';
 import { edgeDeviation, locateWords, OCR_RECT_TOLERANCE } from '../ocr/verify';
@@ -960,6 +961,17 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
     return true;
   }
 
+  /** An underline or strikethrough along turned text (`turned-marks.ts`); needs raw access. */
+  private async alignTextMark(id: SourceId, nm: string, mark: NewAnnotation): Promise<void> {
+    if (mark.kind !== 'underline' && mark.kind !== 'strikeout') return;
+    try {
+      await this.rawTask?.(id, (raw) => alignTextMark(raw, nm, { ...mark, id: nm }));
+    } catch (error) {
+      // PDFium's own appearance stays: the mark exists.
+      this.logger?.warn(LOG_SOURCE, 'Annotations', 'text mark not aligned to its text', error);
+    }
+  }
+
   private async findAnnotation(
     id: SourceId,
     pageIndex: number,
@@ -1245,6 +1257,7 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
         this.logger?.warn(LOG_SOURCE, 'Annotations', 'variable-width ink not written', error);
       }
     }
+    await this.alignTextMark(id, newId, annotation);
     const { id: _requested, ...rest } = annotation;
     return this.reread(id, annotation.pageIndex, newId, { ...rest, id: newId }, options);
   }
@@ -1367,6 +1380,7 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
         );
       }
     }
+    await this.alignTextMark(id, annotation.id, next);
     return this.reread(id, annotation.pageIndex, annotation.id, next, options);
   }
 
