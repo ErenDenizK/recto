@@ -1,12 +1,20 @@
-# Deploys the site to GitHub Pages (ADR-0004, ADR-0016): the frozen old app (apps/web) at the
-# site root, the new app (apps/recto) under next/, one unmerged lane's new app under preview/,
-# and the README media and social preview under media/ (docs/specs/presentation.md §2.6).
+# Deploys the site to GitHub Pages (ADR-0004, ADR-0016). What stands where (PRC-50):
+#
+#   from the first release on, when there is a branch `main`   until then
+#   /          the released app (apps/recto of `main`)         the frozen old app (apps/web)
+#   next/      the new app of `develop`                        the same
+#   preview/   the new app of the branch `preview`, if any     the same
+#   old/       the old app (apps/web of `main`)                -
+#   media/     the README media (docs/specs/presentation.md)   the same
+#
 # Actions are pinned to major tags here; Renovate (helpers:pinGitHubActionDigests) rewrites
 # them to commit digests with the tag kept as a comment.
 #
-# Branches: every push to `develop` deploys (the restart's preview, PRC-41, which supersedes
-# ADR-0017 §7's "public site from main only"), and so do a push to `preview` and a dispatch.
-# Whatever started the run, the root, next/ and the media are built from `develop`.
+# Every push to `develop` deploys, and so do a push to `preview`, a dispatch, and release.yml by a
+# dispatch once it has moved `main`. The site is always built whole, by the workflow of the commit
+# that started the run, and the Pages environment admits runs on `develop` only. A push to
+# `develop` does not change the released app: `main` stands still, and its build is the same each
+# time (tools/ci/site.sh, which builds the tree and can be run locally).
 #
 # The preview slot (PRC-43): the lead pushes the head of one unmerged visible lane to the
 # branch `preview`. When that branch exists, the `preview` job builds its new app (read-only
@@ -15,19 +23,23 @@
 # then ships without preview/. A push runs the deploy.yml of the pushed commit, so a lane
 # reaches the slot only if it contains this file's `preview` trigger.
 #
-# Two apps on one origin: the old app's service worker has scope <base>, so it also controls
-# <base>next/ and <base>preview/, but its navigation fallback answers only <base> and
-# <base>index.html (apps/web/vite.config.ts, navigateFallbackAllowlist, there since its first
-# build). A navigation to next/ or preview/ therefore always reaches the network and gets the
-# new app's own page. The new app has a service worker of its own under next/ (PF-40), which
-# answers there once a first visit has kept the app, the network first for the page; the preview
-# slot has none. Proof: tools/dev/preview-sw-check.js, apps/recto/e2e/offline.spec.ts.
+# Several apps on one origin. Storage: the old app's names start with `pdf-editor`, the released
+# app's with `recto2:`, those of next/ and preview/ beside it with `recto2-next:` and
+# `recto2-preview:` (`STORAGE_PREFIX`, packages/app-core). Service workers: the one at the root
+# covers every folder, but answers navigations only for the root's own page, whichever app it is;
+# old/ and next/ each have a worker of their own (PF-40), and preview/ has none. Proof:
+# apps/recto/e2e/offline.spec.ts, and tools/dev/preview-sw-check.js for the time before the release.
 name: Deploy
 
 on:
   push:
     branches: [develop, preview]
   workflow_dispatch:
+    inputs:
+      media:
+        description: Record the README media again (it shows the old app; about eight minutes)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -58,61 +70,67 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
 
+      # From the first release on: `main`, beside the checkout of `develop`.
+      - name: Find the release
+        id: released
+        run: |
+          set -euo pipefail
+          main=$(git ls-remote --heads origin refs/heads/main)
+          if [ -n "$main" ]; then echo 'dir=released/'; else echo 'dir='; fi | tee -a "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        if: ${{ steps.released.outputs.dir != '' }}
+        with:
+          ref: main
+          path: released
+
       - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Install the release
+        if: ${{ steps.released.outputs.dir != '' }}
+        working-directory: released
         run: pnpm install --frozen-lockfile
 
       - uses: actions/configure-pages@v5
 
-      # The Office conversion package (ADR-0035, PRC-26): a hit verifies offline, a miss
-      # downloads, checks the sha512, patches and gzips it. It ships under convert/.
+      # The old app's Office conversion package (ADR-0035, PRC-26), in the checkout the old app is
+      # built from: a hit verifies offline, a miss downloads, checks the sha512, patches and gzips
+      # it. It ships under convert/.
       - name: Restore Office package
         uses: actions/cache@v4
         with:
-          path: packages/engine/office/vendor
-          key: office-vendor-${{ hashFiles('packages/engine/office/office.lock.json', 'packages/engine/office/fetch.ts') }}
+          path: ${{ steps.released.outputs.dir }}packages/engine/office/vendor
+          key: office-vendor-${{ hashFiles(format('{0}packages/engine/office/office.lock.json', steps.released.outputs.dir), format('{0}packages/engine/office/fetch.ts', steps.released.outputs.dir)) }}
 
       - name: Fetch Office package
-        run: node --experimental-strip-types --no-warnings=ExperimentalWarning packages/engine/office/fetch.ts
+        run: node --experimental-strip-types --no-warnings=ExperimentalWarning "${{ steps.released.outputs.dir }}packages/engine/office/fetch.ts"
 
       # Project sites live under /<repository>/. With a custom domain (repository variable
-      # CUSTOM_DOMAIN), the site is served from the domain root instead. Every workspace but
-      # the new app, which is built next under its own base. Both apps stamp the build with
-      # GITHUB_SHA, the commit that started the run; each is given the commit it is built from.
+      # CUSTOM_DOMAIN), the site is served from the domain root instead.
       - name: Build
-        run: GITHUB_SHA="$(git rev-parse HEAD)" pnpm -r --workspace-concurrency=1 --filter '!@pdf-editor/recto' build
+        run: tools/ci/site.sh "$BASE" site ${RELEASED:+"$RELEASED"}
         env:
-          VITE_BASE_PATH: ${{ vars.CUSTOM_DOMAIN && '/' || format('/{0}/', github.event.repository.name) }}
+          BASE: ${{ vars.CUSTOM_DOMAIN && '/' || format('/{0}/', github.event.repository.name) }}
+          RELEASED: ${{ steps.released.outputs.dir }}
           # A deploy never ships without the package (assets.ts fails instead of skipping).
           RECTO_OFFICE_REQUIRED: '1'
-
-      # The new app at <base>next/. Its page carries the build stamp
-      # (`<html data-build="<sha> <time>">`, apps/recto/src/build.ts).
-      - name: Build new app
-        run: GITHUB_SHA="$(git rev-parse HEAD)" pnpm --filter @pdf-editor/recto build
-        env:
-          VITE_BASE_PATH: ${{ vars.CUSTOM_DOMAIN && '/next/' || format('/{0}/next/', github.event.repository.name) }}
-
-      - name: Add new app under next/
-        run: |
-          set -euo pipefail
-          test ! -e apps/web/dist/next
-          cp -R apps/recto/dist apps/web/dist/next
 
       # Not the Pages artifact yet: the `pages` job adds media/ and preview/ to it first.
       - name: Upload site
         uses: actions/upload-artifact@v7
         with:
           name: site
-          path: apps/web/dist
+          path: site
           if-no-files-found: error
           retention-days: 1
 
   media:
     name: Media
     needs: build
-    # Only on a dispatch: the media shows the frozen old app, so a push carries the published
-    # media over instead (see `pages`), which saves about six minutes per deploy.
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    # Only on a dispatch that asks for it: the media shows the frozen old app, so a push and a
+    # release carry the published media over instead (see `pages`), about six minutes less.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.media }}
     # Optional: a failed or timed-out media job never stops the deploy (see `pages`).
     continue-on-error: true
     # A plain runner, not the Playwright container (its ffmpeg is stripped).
@@ -168,16 +186,22 @@ jobs:
       exists: ${{ steps.find.outputs.exists }}
     steps:
       # Through the API, as there is no checkout yet. matching-refs finds every branch whose
-      # name starts with `preview`, hence the exact match.
+      # name starts with the one asked for, hence the exact match. With a released app at the root
+      # (`main`) the slot's storage is its own.
       - name: Find preview branch
         id: find
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          n=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/preview" \
-            --jq 'map(select(.ref == "refs/heads/preview")) | length')
-          if [ "$n" = 1 ]; then echo 'exists=true'; else echo 'exists=false'; fi | tee -a "$GITHUB_OUTPUT"
+          branch() {
+            gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/$1" \
+              --jq "any(.[]; .ref == \"refs/heads/$1\")"
+          }
+          exists=$(branch preview)
+          prefix=recto2:
+          if [ "$(branch main)" = true ]; then prefix=recto2-preview:; fi
+          printf '%s\n' "exists=$exists" "prefix=$prefix" | tee -a "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v7
         if: ${{ steps.find.outputs.exists == 'true' }}
@@ -201,8 +225,16 @@ jobs:
       # (apps/recto/vite.config.ts).
       - name: Build preview
         if: ${{ steps.find.outputs.exists == 'true' }}
-        run: GITHUB_SHA="$(git rev-parse HEAD)" pnpm --filter @pdf-editor/recto build
+        run: |
+          set -euo pipefail
+          GITHUB_SHA="$(git rev-parse HEAD)" pnpm --filter @pdf-editor/recto build
+          # A branch from before PRC-50 would write into the released app's storage.
+          if ! grep -rqF "$RECTO_STORAGE_PREFIX" apps/recto/dist/assets; then
+            echo '::error::This branch builds without a storage of its own (PRC-50): merge develop into it.'
+            exit 1
+          fi
         env:
+          RECTO_STORAGE_PREFIX: ${{ steps.find.outputs.prefix }}
           VITE_BASE_PATH: ${{ vars.CUSTOM_DOMAIN && '/preview/' || format('/{0}/preview/', github.event.repository.name) }}
 
       - name: Upload preview
@@ -273,8 +305,8 @@ jobs:
             echo "::warning title=No media carried over::No media file could be fetched from $LIVE_URL/media/."
           fi
 
-      # Served at <site>/preview/ when the branch `preview` exists (PRC-43). The old app's
-      # build has nothing named preview at its root, so the folder is the preview's alone.
+      # Served at <site>/preview/ when the branch `preview` exists (PRC-43). Neither app's build
+      # has anything named preview at its root, so the folder is the preview's alone.
       - name: Download preview
         id: preview
         if: ${{ needs.preview.outputs.exists == 'true' }}
