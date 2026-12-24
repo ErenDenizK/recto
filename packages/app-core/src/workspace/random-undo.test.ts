@@ -12,6 +12,7 @@ import {
   type DocumentId,
   type EngineEdit,
   type IdGenerator,
+  insertBlankPage,
   movePages,
   type PageId,
   rotatePages,
@@ -20,7 +21,7 @@ import {
 } from '@pdf-editor/document-model';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 
-import { deletePages, extractPages, insertBlankPage } from '../pages/operations';
+import { deletePages, extractPages } from '../pages/operations';
 import { parseSessionManifest } from '../session/format';
 import { buildSessionManifest } from '../session/snapshot';
 import { joinHistory, NO_ASIDE, ownHistory } from './own-history';
@@ -235,7 +236,10 @@ it('each document keeps its own undo and redo through random work, and any sessi
         insert(shown);
       } else if (roll < 0.33) {
         did.push('insert blank');
-        insertBlankPage({ document: shown, index: 0 });
+        model().applyOperation(
+          (ws, ids) => insertBlankPage(ws, { document: shown, index: 0 }, ids),
+          'blank',
+        );
       } else if (roll < 0.4) {
         did.push('delete');
         deletePages(pagesOf(before, shown).slice(0, 1));
