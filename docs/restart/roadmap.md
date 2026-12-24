@@ -99,6 +99,10 @@ launch.
 
 ## The scope of 1.0
 
+Changed on 2026-12-24 (PRD-46): basic form filling and a blank page come in; find and replace,
+notes and saved pens go to 1.1 ([next-release.md](next-release.md)). The table below is the plan
+of 2026-12-10.
+
 Updated to the owner's last message. The measure: when you open a PDF, you can touch every
 aspect of it in the best way. Changed items are marked.
 
