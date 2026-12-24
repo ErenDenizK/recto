@@ -22,6 +22,9 @@ const base = process.env.VITE_BASE_PATH ?? '/';
  */
 const storagePrefix = process.env.RECTO_STORAGE_PREFIX ?? 'recto2:';
 
+/** The build of `develop` or of a branch under trial, by its folder; none is the released app's. */
+const slot = /\/(next|preview)\/$/.exec(base)?.[1];
+
 /**
  * `@embedpdf/engines` declares no `sideEffects`, so importing `PdfiumNative` and `PdfEngine`
  * from its root (the PDFium host, ADR-0011) would keep everything the root re-exports:
@@ -256,6 +259,7 @@ export default defineConfig({
     __APP_COMMIT__: JSON.stringify(commit),
     __BUILD_DATE__: JSON.stringify(date),
     __STORAGE_PREFIX__: JSON.stringify(storagePrefix),
+    __RELEASED__: JSON.stringify(slot === undefined),
   },
   plugins: [
     buildStamp(),
