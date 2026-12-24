@@ -10,7 +10,12 @@ globalThis.addEventListener('install', () => void globalThis.skipWaiting());
 globalThis.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
-      .delete(`recto2:app:${new URL(registration.scope).pathname}`)
+      .keys()
+      // Whatever prefix the build had (PRC-50): the name ends with the address.
+      .then((names) =>
+        names.filter((name) => name.endsWith(`:app:${new URL(registration.scope).pathname}`)),
+      )
+      .then((names) => Promise.all(names.map((name) => caches.delete(name))))
       .finally(() => registration.unregister()),
   );
 });

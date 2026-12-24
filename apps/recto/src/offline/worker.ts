@@ -9,6 +9,7 @@ import {
   answer,
   type Build,
   cacheName,
+  dropMoved,
   dropOthers,
   isOurs,
   keepBuild,
@@ -37,7 +38,10 @@ interface Worker {
     readonly waiting: unknown;
     readonly active: unknown;
   };
-  readonly clients: { claim(): Promise<void> };
+  readonly clients: {
+    claim(): Promise<void>;
+    matchAll(options: { includeUncontrolled: boolean }): Promise<readonly { url: string }[]>;
+  };
   readonly navigator: {
     readonly connection?: { readonly saveData?: boolean };
   };
@@ -106,6 +110,17 @@ worker.addEventListener('message', (event) => {
   }
   const urls = Array.isArray(event.data) ? event.data.filter((one) => typeof one === 'string') : [];
   event.waitUntil(cache().then((own) => keepToo(own, scope, urls)));
+  // The page sends them at each start: often enough.
+  if (__STORAGE_PREFIX__ === 'recto2:') {
+    event.waitUntil(
+      worker.clients.matchAll({ includeUncontrolled: true }).then((open) =>
+        dropMoved(
+          scope,
+          open.map(({ url }) => url),
+        ),
+      ),
+    );
+  }
 });
 
 worker.addEventListener('fetch', (event) => {
