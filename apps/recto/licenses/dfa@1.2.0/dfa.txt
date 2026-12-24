@@ -1,0 +1,2 @@
+dfa is by Devon Govett (https://github.com/foliojs/dfa). Its package.json and its readme say
+"MIT"; neither the package nor the repository holds a licence text.
