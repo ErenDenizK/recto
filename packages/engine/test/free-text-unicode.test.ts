@@ -31,7 +31,8 @@ import pdfjsWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { checkAnnotationConformance } from '../src/annotations/conformance';
-import { APPEARANCE_WRAPPER, wrapFreeText } from '../src/annotations/free-text-appearance';
+import { APPEARANCE_WRAPPER } from '../src/annotations/free-text-appearance';
+import { wrapFreeText } from '../src/annotations/wrap-text';
 import { createHostedEngine, type HostedEngine } from '../src/pdfium/host';
 import { PdfiumAdapter } from '../src/pdfium/pdfium-adapter';
 import type { FreeTextAnnotation, NewAnnotation } from '../src/types';

@@ -467,7 +467,7 @@ export class PdfLibAssembler implements PdfAssembler, SourceInspector {
         const original = copied.get(ref.source)?.get(ref.index) as PDFPage;
         let page = original;
         if (used.has(key)) {
-          page = duplicatePage(out, original, pristine.get(original), warnings);
+          page = duplicatePage(out, original, pristine.get(original));
         }
         used.add(key);
         out.addPage(page);
@@ -854,8 +854,9 @@ function deepCloneDirect<T extends PDFObject | undefined>(value: T): T {
  * objects only) so each occurrence has its own dict, contents array and direct resources
  * (overlays differ per occurrence), while content streams and indirect resources stay
  * shared. /Rotate and /CropBox come from the pristine snapshot, not from the first
- * occurrence, which may already be rotated or cropped. Widgets are dropped from the
- * duplicate: a field widget can only live on one page. Other annotations are cloned with
+ * occurrence, which may already be rotated or cropped. A widget is copied as one more of its
+ * field (`copyWidget`): both pages show one value, as they do in the app. Other annotations are
+ * cloned with
  * their direct objects (actions, borders, colors); popup/parent and reply links are
  * re-pointed at the clones, and /NM gets a `~<object number>` suffix to stay unique.
  */
@@ -863,7 +864,6 @@ function duplicatePage(
   out: PDFDocument,
   original: PDFPage,
   pristine: PristineBoxes | undefined,
-  warnings: Warnings,
 ): PDFPage {
   const { context } = out;
   const leaf = deepCloneDirect(original.node);
@@ -893,7 +893,7 @@ function duplicatePage(
       const annot = context.lookupMaybe(raw, PDFDict);
       if (!annot) continue;
       if (annot.get(N.Subtype) === PDFName.of('Widget')) {
-        warnings.add('Form fields on duplicated pages were kept on the first occurrence only');
+        if (raw instanceof PDFRef) cloned.push(copyWidget(context, raw));
         continue;
       }
       const copy = deepCloneDirect(annot);
@@ -1696,6 +1696,31 @@ function splitMergedField(context: PdfContext, ref: PDFRef, container: FieldCont
   widget.set(N.Parent, fieldRef);
   container.replace(ref, fieldRef);
   return fieldRef;
+}
+
+/** One more widget like `ref` for its field, to stand on another page; returns its ref. */
+function copyWidget(context: PdfContext, ref: PDFRef): PDFRef {
+  const widget = context.lookup(ref, PDFDict);
+  const above = widget.get(N.Parent);
+  let field = above instanceof PDFRef ? above : undefined;
+  // Merged with its field: the two part first, as a field with two widgets stands apart.
+  if (field === undefined || widget.get(N.T) !== undefined) {
+    const holder = field === undefined ? rootContainer([]) : kidsContainer(context, field);
+    field = splitMergedField(context, ref, holder);
+  }
+  const copy = deepCloneDirect(widget);
+  const copyRef = context.register(copy);
+  const dict = context.lookup(field, PDFDict);
+  const kids = context.lookup(dict.get(N.Kids), PDFArray);
+  // A button's /Opt has one entry for each widget, in order.
+  const options = context.lookupMaybe(dict.get(PDFName.of('Opt')), PDFArray);
+  const at = kids.indexOf(ref);
+  const isButton = context.lookup(dict.get(PDFName.of('FT'))) === PDFName.of('Btn');
+  if (isButton && options && at !== undefined && at < options.size()) {
+    options.push(options.get(at));
+  }
+  kids.push(copyRef);
+  return copyRef;
 }
 
 /** Widgets of a terminal field (itself when merged). */

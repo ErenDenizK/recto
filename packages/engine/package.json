@@ -60,6 +60,10 @@
       "types": "./src/text-to-pdf/index.ts",
       "import": "./src/text-to-pdf/index.ts"
     },
+    "./forms": {
+      "types": "./src/forms/index.ts",
+      "import": "./src/forms/index.ts"
+    },
     "./fonts": {
       "types": "./src/fonts/index.ts",
       "import": "./src/fonts/index.ts"

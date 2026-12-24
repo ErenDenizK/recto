@@ -1,0 +1,100 @@
+/** Shows a filled field in the open document (PF-47); `save()` writes it (`forms/`). */
+import type { Font } from '@cantoo/fontkit';
+import { PdfAnnotationSubtype } from '@embedpdf/models';
+
+import { missingCharacters } from '../annotations/free-text-appearance';
+import { fieldAppearancePdf } from '../forms/field-appearance';
+import { buttonStates, faceBytes } from '../forms/fill-fields';
+import { EngineError, type FormField } from '../types';
+import type { RawAccess } from './host/hosted-engine';
+
+/**
+ * The appearance of each widget of a text or choice field, as one-page documents. Refuses
+ * letters the face lacks (as text boxes do) before anything is changed.
+ */
+export async function fieldPages(field: FormField): Promise<Uint8Array[]> {
+  const { default: fontkit } = await import('@cantoo/fontkit');
+  const out: Uint8Array[] = [];
+  for (const widget of field.widgets ?? []) {
+    const bytes = faceBytes(widget.look?.face ?? 'Arimo-Regular');
+    const text = typeof field.value === 'string' ? field.value : '';
+    const missing = missingCharacters(fontkit.create(bytes) as Font, text);
+    if (missing.length > 0) {
+      throw new EngineError(
+        'unsupported',
+        `Form fields cannot show these characters yet: ${missing.join(' ')}`,
+      );
+    }
+    out.push(await fieldAppearancePdf(field, widget, bytes, fontkit));
+  }
+  return out;
+}
+
+const WIDGET: number = PdfAnnotationSubtype.WIDGET;
+
+/** Runs `fn` with the `ordinal`th widget of a page. */
+function withWidget(raw: RawAccess, page: number, ordinal: number, fn: (annot: number) => void) {
+  const m = raw.module;
+  let left = ordinal;
+  for (let i = 0; i < m.FPDFPage_GetAnnotCount(page); i++) {
+    const annot = m.FPDFPage_GetAnnot(page, i);
+    try {
+      if (m.FPDFAnnot_GetSubtype(annot) !== WIDGET || left-- > 0) continue;
+      fn(annot);
+      return;
+    } finally {
+      m.FPDFPage_CloseAnnot(annot);
+    }
+  }
+  throw new EngineError('internal', 'A form field is no longer on its page');
+}
+
+function setAppearance(raw: RawAccess, annot: number, pdf: Uint8Array): boolean {
+  const m = raw.module;
+  return raw.memory.withMem(pdf.length, (ptr) => {
+    raw.memory.heap().HEAPU8.set(pdf, ptr);
+    const doc = m.FPDF_LoadMemDocument(ptr, pdf.length, '');
+    if (!doc) return false;
+    try {
+      return m.EPDFAnnot_SetAppearanceFromPage(annot, doc, 0);
+    } finally {
+      m.FPDF_CloseDocument(doc);
+    }
+  });
+}
+
+export function showField(raw: RawAccess, field: FormField, pages: readonly Uint8Array[]): void {
+  const m = raw.module;
+  const states = pages.length > 0 ? [] : buttonStates(field);
+  const widgets = (field.widgets ?? []).map((widget, i) => ({ widget, i }));
+  // PDFium turns the others of a group off with the one it turns on: that one goes last.
+  widgets.sort((a, b) => Number(states[a.i] !== 'Off') - Number(states[b.i] !== 'Off'));
+  // A form environment without a page: a page shown to one gets its fields redrawn.
+  const info = m.PDFiumExt_OpenFormFillInfo();
+  const form = m.PDFiumExt_InitFormFillEnvironment(raw.docPtr, info);
+  try {
+    for (const { widget, i } of widgets) {
+      const page = raw.doc.acquirePage(widget.pageIndex);
+      try {
+        withWidget(raw, page.pagePtr, widget.ordinal ?? 0, (annot) => {
+          const pdf = pages[i];
+          const state = states[i];
+          let ok = true;
+          if (pdf) ok = setAppearance(raw, annot, pdf);
+          else if (state !== undefined) {
+            const text = raw.memory.wideString(state);
+            ok = m.EPDFAnnot_SetFormFieldValue(form, annot, text);
+            raw.memory.free(text);
+          }
+          if (!ok) throw new EngineError('internal', `Could not show the field ${field.name}`);
+        });
+      } finally {
+        page.release();
+      }
+    }
+  } finally {
+    m.PDFiumExt_ExitFormFillEnvironment(form);
+    m.PDFiumExt_CloseFormFillInfo(info);
+    for (const page of new Set(field.widgets?.map((w) => w.pageIndex))) raw.dropPageCache(page);
+  }
+}
