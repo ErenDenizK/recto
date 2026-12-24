@@ -50,6 +50,7 @@ import type { OpenFailure } from '../reader/open';
 import type { TextFailure } from '../reader/text/failed';
 import { useStore } from '../reader/use-store';
 import { leaveCopy } from './leave';
+import type { LettersNotice } from './missing-letters';
 import { type Offer, offers } from './offer';
 import { type LaunchNotice, type WaitingFile, waitingText } from './session';
 import styles from './shell.module.css';
@@ -59,6 +60,7 @@ import { cutName } from './words';
 export type Notice =
   | OpenFailure
   | LaunchNotice
+  | LettersNotice
   | { readonly kind: 'missing'; readonly name: string }
   | { readonly kind: 'save'; readonly name: string }
   | { readonly kind: 'print'; readonly name: string }
@@ -92,6 +94,8 @@ export function noticeText(notice: Notice): string {
       return m.textmarks_failed();
     case 'copy':
       return m.textmarks_copy_failed();
+    case 'letters':
+      return m.letters_missing({ name: notice.name });
     case 'part':
       return m.part_failed();
     case 'session-replay':

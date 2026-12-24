@@ -123,6 +123,8 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PF-42](decisions/product.md) | The new app installs to a Home Screen, one app for each address, with no banner and no white start | In force | 2026-12-23 |
 | [PF-43](decisions/product.md) | At the old app's address the new app's worker takes the old one's place, even with nothing kept | In force | 2026-12-24 |
 | [PF-44](decisions/product.md) | A saved file keeps its layers as they were, and its accessibility tags when nothing of it was taken out or rewritten | In force | 2026-12-24 |
+| [PF-45](decisions/product.md) | A letter whose font is not in the file is drawn in a face of ours, or the app says that it is not | In force | 2026-12-24 |
+| [PF-46](decisions/product.md) | A private window of Safari keeps work as an ordinary one does | In force | 2026-12-24 |
 
 ## Design
 

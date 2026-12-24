@@ -4,8 +4,9 @@
  * it: a cover belongs to one entry and goes with it (`recents.ts` drops, prunes and clears them
  * with its entries).
  *
- * Stored in IndexedDB, database `recto2:covers:v1`, one record per entry `{ id, blob, width,
- * height }`. A database of its own and not a new store in Recents': two builds of the app share
+ * Stored in IndexedDB, database `recto2:covers:v1`, one record per entry `{ id, bytes, type, width,
+ * height }`; bytes and not a `Blob`, which WebKit does not store in a private window (records of
+ * before have a `blob`, and are read). A database of its own and not a new store in Recents': two builds of the app share
  * the origin (`next/` and `preview/`), and the older one could no longer open a database the
  * newer one had moved to a new version. When IndexedDB cannot be used the covers live in memory
  * until the tab closes; a cover is a picture that can be taken again, so a failed read or write is
@@ -49,8 +50,12 @@ const isSide = (value: unknown): value is number =>
 /** A stored record as an entry's id and cover, or null when any field is not as written. */
 export function parseCover(value: unknown): readonly [string, Cover] | null {
   if (typeof value !== 'object' || value === null) return null;
-  const { id, blob, width, height } = value as Record<string, unknown>;
+  const { id, bytes, type, width, height, ...older } = value as Record<string, unknown>;
   if (typeof id !== 'string' || id.length === 0 || id.length > 128) return null;
+  const blob =
+    bytes instanceof ArrayBuffer && typeof type === 'string'
+      ? new Blob([bytes], { type })
+      : older.blob;
   if (!(blob instanceof Blob) || !blob.type.startsWith('image/')) return null;
   if (!isSide(width) || !isSide(height)) return null;
   return [id, { blob, width, height }];
@@ -118,11 +123,17 @@ export function loadCovers(): Promise<void> {
 export async function putCover(id: string, cover: Cover): Promise<void> {
   const generation = clears;
   coversStore.setState((s) => ({ covers: { ...s.covers, [id]: cover } }));
-  await use('readwrite', (covers) => {
-    // Cleared or dropped while this waited its turn: it is not written after them.
-    if (clears === generation && coversStore.getState().covers[id] === cover)
-      covers.put({ id, ...cover });
-  }).catch(() => undefined);
+  const { blob, width, height } = cover;
+  try {
+    const bytes = await blob.arrayBuffer();
+    await use('readwrite', (covers) => {
+      // Cleared or dropped while this waited its turn: it is not written after them.
+      if (clears === generation && coversStore.getState().covers[id] === cover)
+        covers.put({ id, bytes, type: blob.type, width, height });
+    });
+  } catch {
+    // Not kept: it is there until the tab closes.
+  }
 }
 
 /**

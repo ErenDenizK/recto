@@ -148,6 +148,106 @@ describe('the session store', () => {
     });
   });
 
+  describe('where the browser stores no Blob, as WebKit in a private window', () => {
+    const putRecord = Object.getOwnPropertyDescriptor(IDBObjectStore.prototype, 'put')?.value as (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['put']>
+    ) => IDBRequest<IDBValidKey>;
+    /** Refuses records that hold a `Blob`, or all of them, at once or as the request's answer. */
+    function refuse(how: 'throws' | 'answers', every = false) {
+      return vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+        this: IDBObjectStore,
+        ...args: Parameters<IDBObjectStore['put']>
+      ) {
+        const refused = every || Object.values(args[0] as object).some((v) => v instanceof Blob);
+        if (!refused) return putRecord.apply(this, args);
+        if (how === 'throws') throw new DOMException('no Blob here', 'DataCloneError');
+        // An answer that is an error ends the transaction: the same key twice.
+        putRecord.call(this, {}, args[1]);
+        return this.add({}, args[1]);
+      });
+    }
+    const kept = (storage: SessionStorage, id: string, text: string) =>
+      storage.commit({
+        put: put('tab-a', ['s1', id]),
+        sources: [{ id: src(id), blob: new Blob([text]) }],
+      });
+
+    it.each(['throws', 'answers'] as const)('keeps the bytes: a put that %s', async (how) => {
+      const storage = await store();
+      // One kept before, by a build that had no other way.
+      await storage.commit({
+        put: put('tab-a', ['s1']),
+        sources: [{ id: src('s1'), blob: new Blob(['older']) }],
+      });
+      const spy = refuse(how);
+      await kept(storage, 's2', 'one');
+      // From then on no Blob is tried.
+      const tried = spy.mock.calls.length;
+      await storage.commit({
+        put: put('tab-a', ['s1', 's2', 's3']),
+        sources: [{ id: src('s3'), blob: new Blob(['two']) }],
+      });
+      expect(spy.mock.calls.length).toBe(tried + 2);
+      const texts = ['s1', 's2', 's3'].map(async (id) =>
+        (await storage.readSource(src(id)))?.text(),
+      );
+      expect(await Promise.all(texts)).toEqual(['older', 'one', 'two']);
+      expect(await storage.usage()).toMatchObject({ sources: 3, manifests: 1 });
+    });
+
+    it('does not take a failure that passes for a browser without Blobs', async () => {
+      const storage = await store();
+      const spy = refuse('throws');
+      const refusing = spy.getMockImplementation();
+      let first = true;
+      spy.mockImplementation(function (this: IDBObjectStore, ...args) {
+        if (!first || refusing === undefined) return putRecord.apply(this, args);
+        first = false;
+        return refusing.apply(this, args);
+      });
+      const blob = new Blob(['one']);
+      const read = vi.spyOn(blob, 'arrayBuffer');
+      await storage.commit({ put: put('tab-a', ['s1']), sources: [{ id: src('s1'), blob }] });
+      expect(first).toBe(false);
+      expect(read).not.toHaveBeenCalled();
+      expect(await (await storage.readSource(src('s1')))?.text()).toBe('one');
+    });
+
+    it("says a request's own reason, which tells a full device from another refusal", async () => {
+      const storage = await store();
+      refuse('answers', true);
+      await expect(kept(storage, 's1', 'one')).rejects.not.toThrow(/IndexedDB transaction/);
+    });
+
+    it('says so when the bytes are refused too, and keeps what was there', async () => {
+      const storage = await store();
+      refuse('throws', true);
+      await expect(kept(storage, 's1', 'one')).rejects.toMatchObject({ code: 'failed' });
+      vi.restoreAllMocks();
+      expect(await storage.usage()).toEqual({ bytes: 0, sources: 0, manifests: 0 });
+    });
+
+    it('gives way to a leave that comes while the bytes are read', async () => {
+      const storage = await store();
+      await storage.commit({ put: put('tab-a', []) });
+      refuse('throws');
+      const slow = new Blob(['one']);
+      let leave: Promise<void> | undefined;
+      slow.arrayBuffer = () => {
+        leave = storage.commitNow({ remove: ['tab-a'] });
+        return Promise.resolve(new ArrayBuffer(3));
+      };
+      const write = storage.commit({
+        put: put('tab-a', ['s1']),
+        sources: [{ id: src('s1'), blob: slow }],
+      });
+      await expect(write).rejects.toMatchObject({ code: 'superseded' });
+      await leave;
+      expect(await storage.manifests()).toEqual([]);
+    });
+  });
+
   it('Forget everything empties the database, and the store works again after it', async () => {
     const storage = await store();
     await storage.commit({

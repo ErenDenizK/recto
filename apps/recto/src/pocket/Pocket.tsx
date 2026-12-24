@@ -50,6 +50,7 @@ import { flushSync } from 'react-dom';
 
 import { takeCover } from '../app/cover';
 import { type HomeFile, homeFiles, isSample } from '../app/home-files';
+import { useMissingLetters } from '../app/missing-letters';
 import { offers } from '../app/offer';
 import { useTheme } from '../app/screen';
 import {
@@ -265,6 +266,7 @@ export function Pocket() {
   }, [aim]);
 
   useLaunch(setLaunching, setNotice, setKept, setFull);
+  useMissingLetters(here ? doc.id : undefined, notice, setNotice);
   // A part of the app that did not load, wherever it was asked for (PF-41).
   useEffect(() => onMissing(() => setNotice({ kind: 'part' })), []);
   const canReload = useCanReload();
@@ -315,7 +317,8 @@ export function Pocket() {
   // when there is none: a failure, a password not given.
   const settle = (signal: AbortSignal, failure: Notice | undefined) => {
     if (signal.aborted) return;
-    setNotice(failure);
+    // The press cleared the line, and the document may have a word of its own there by now.
+    if (failure !== undefined) setNotice(failure);
     const id = workspaceStore.getState().workspace.activeDocument;
     if (failure !== undefined || id === undefined) setPending(undefined);
     else setOpened(id);
@@ -421,7 +424,7 @@ export function Pocket() {
       if (show) await Promise.all(documentSources(shown).map((one) => engine.ensureOpen(one)));
       if (signal.aborted) return;
       if (show) workspaceStore.getState().focusDocument(id);
-      setNotice(said);
+      if (said !== undefined) setNotice(said);
       if (show) setOpened(id);
       else setPending(undefined);
     });

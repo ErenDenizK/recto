@@ -127,6 +127,7 @@ import { offers } from './offer';
 import { takeCover } from './cover';
 import { type HomeFile, homeFiles, isSample } from './home-files';
 import { noticeTop, Opening, type Pending } from './Opening';
+import { useMissingLetters } from './missing-letters';
 import { usePlace } from './place';
 import { type FrameMode, ReadingFrame } from './ReadingFrame';
 import { useSize, useTheme, useWindowSize } from './screen';
@@ -356,7 +357,11 @@ export function Shell() {
         : shown === 'frame' && phase === 'arriving'
           ? 'arriving'
           : undefined;
-  const report = (failure: OpenFailure | undefined) => setNotice(failure);
+  // What an opening ends with, if anything: its press cleared the line, and the document it
+  // brought may have a word of its own there by now.
+  const report = (said: Notice | undefined) => {
+    if (said !== undefined) setNotice(said);
+  };
   // An open the pressed control waits for: it ends when the opening screen has left (`left`), or
   // now when no document is shown (a failure, a skipped password).
   const opened = (failure: OpenFailure | undefined) => {
@@ -413,7 +418,7 @@ export function Shell() {
   // Work that waits comes back beside what is open, or goes for good (DSN-150).
   const saidAfter = async (said: Notice | undefined) => {
     await lookAgain();
-    if (said !== undefined) setNotice(said);
+    report(said);
   };
   const lookAgain = async () => setWaiting(await waitingWork(await appSession()));
   const openWaiting = async (work: readonly WaitingFile[], control: Pending) => {
@@ -423,7 +428,7 @@ export function Shell() {
     press(control);
     const said = await bringBack(await appSession(), work);
     await lookAgain();
-    setNotice(said);
+    report(said);
     // It ends when its document comes in; a password not given leaves the screen as it was.
     const { activeDocument } = workspaceStore.getState().workspace;
     if (activeDocument === undefined || activeDocument === doc?.id) setPending(undefined);
@@ -710,6 +715,8 @@ export function Shell() {
       service.setPasswordPrompt(undefined);
     };
   }, []);
+
+  useMissingLetters(reading, notice, setNotice);
 
   // A part of the app that did not load, wherever it was asked for (PF-41).
   useEffect(() => onMissing(() => setNotice({ kind: 'part' })), []);
