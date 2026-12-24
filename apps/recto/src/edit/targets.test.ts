@@ -2,7 +2,7 @@
 import type { LocatedRun, ParagraphBlock } from '@pdf-editor/engine';
 import { describe, expect, test } from 'vitest';
 
-import { pageRefusal, targetsOf, targetText } from './targets';
+import { besides, pageRefusal, targetsOf, targetText } from './targets';
 
 type Rect = ParagraphBlock['box'];
 
@@ -91,4 +91,20 @@ describe('targetText', () => {
     );
     expect(long).toBe(`${'x'.repeat(9)}…`);
   });
+});
+
+test('the arrows, Home and End go from block to block, and stop at the ends', () => {
+  const box = { x: 72, y: 600, width: 400, height: 60 };
+  const targets = targetsOf(
+    [block(0, box, 'One'), block(1, box, 'Two'), block(2, box, 'Three')],
+    [],
+  );
+  const [one, two, three] = targets;
+  if (!one || !two || !three) throw new Error('three targets');
+  const from = (key: string) => besides(targets, two, key)?.key;
+  expect(['ArrowDown', 'ArrowRight', 'End'].map(from)).toEqual(['p2', 'p2', 'p2']);
+  expect(['ArrowUp', 'ArrowLeft', 'Home'].map(from)).toEqual(['p0', 'p0', 'p0']);
+  expect(from('a')).toBeUndefined();
+  expect(besides(targets, three, 'ArrowDown')).toBeNull();
+  expect(besides(targets, one, 'ArrowUp')).toBeNull();
 });
