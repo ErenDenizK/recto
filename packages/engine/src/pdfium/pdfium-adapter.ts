@@ -74,6 +74,7 @@ import {
   type OcrWordsExpectation,
   type OpenedDocument,
   type OpenOptions,
+  type PageTextOptions,
   type PdfEditor,
   type PdfRenderer,
   type PdfVerifier,
@@ -138,6 +139,7 @@ import {
 } from './host/annot-appearance';
 import type { RawAccess, RawAccessOptions } from './host/hosted-engine';
 import { renderPiece } from './pieces';
+import { undrawnChars } from './undrawn';
 import { type ErrorContext, runTask, throwIfAborted } from './task-bridge';
 import { edgeDeviation, locateWords, OCR_RECT_TOLERANCE } from '../ocr/verify';
 import type { PageChar } from '../redaction/engine-session';
@@ -228,6 +230,8 @@ interface OpenEntry {
   readonly doc: PdfDocumentObject;
   readonly password?: string;
   readonly annotations: AnnotationState;
+  /** It has layers, or may have them in a compressed object stream. */
+  readonly layers: boolean;
 }
 
 function newAnnotationState(notes: readonly NoteStateFact[] = []): AnnotationState {
@@ -390,12 +394,12 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
       options,
       { op: 'open', passwordProvided: (options.password ?? '') !== '' },
     );
-    this.docs.set(
-      id,
-      options.password === undefined
-        ? { doc, annotations: newAnnotationState() }
-        : { doc, password: options.password, annotations: newAnnotationState() },
-    );
+    this.docs.set(id, {
+      doc,
+      annotations: newAnnotationState(),
+      layers: heuristics.layersToken || heuristics.objectStreams,
+      ...(options.password === undefined ? {} : { password: options.password }),
+    });
     try {
       const [metadata, bookmarks, signatures, inspected] = await Promise.all([
         this.run(engine.getMetadata(doc), options, 'getMetadata'),
@@ -645,12 +649,13 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
    * display space (after /Rotate) across the line's direction of flow, which is not always
    * horizontal there: text drawn horizontally in user space runs top to bottom on a
    * /Rotate 90 page, and a rotated text matrix can do the same on any page (see
-   * {@link LineBand}). Output rects are user space.
+   * {@link LineBand}). Output rects are user space. `drawn` leaves out what a layer that is off
+   * keeps from the page (`undrawn.ts`).
    */
   async getPageText(
     id: SourceId,
     pageIndex: number,
-    options: EngineCallOptions = {},
+    options: PageTextOptions = {},
   ): Promise<readonly TextRun[]> {
     const engine = await this.engine();
     const { doc, page } = this.page(id, pageIndex);
@@ -679,6 +684,14 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
       }
     });
     const g = pageGeometry(page);
+    const undrawn =
+      options.drawn && this.rawTask && this.entry(id).layers
+        ? await this.rawTask(
+            id,
+            (raw) => undrawnChars(raw, doc, page, (rect) => userToDeviceRect(g, rect)),
+            { priority: 'normal', ...(options.signal ? { signal: options.signal } : {}) },
+          )
+        : undefined;
     const lines: { text: string; glyphs: Glyph[] }[] = [];
     let current: { text: string; glyphs: Glyph[]; band: LineBand; runId: number } | undefined;
     const flush = (): void => {
@@ -688,6 +701,7 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
       current = undefined;
     };
     for (let i = 0; i < count; i++) {
+      if (undrawn?.has(i)) continue;
       const text = chars[i] ?? '';
       if (text === '\r' || text === '\n' || text === '\r\n') {
         flush();
@@ -1709,7 +1723,7 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
       );
     try {
       const doc = await reopen(bytes);
-      this.docs.set(id, { doc, annotations: entry.annotations });
+      this.docs.set(id, { doc, annotations: entry.annotations, layers: entry.layers });
     } catch (error) {
       const doc = await reopen(fallback, entry.password);
       this.docs.set(id, { ...entry, doc });
@@ -2357,6 +2371,7 @@ interface ByteHeuristics {
   readonly langToken: boolean;
   readonly outlinesToken: boolean;
   readonly popupToken: boolean;
+  readonly layersToken: boolean;
 }
 
 function indexOfAscii(haystack: Uint8Array, needle: string, limit = haystack.length): number {
@@ -2389,6 +2404,7 @@ function scanBytes(bytes: Uint8Array): ByteHeuristics {
     langToken: indexOfAscii(bytes, '/Lang') !== -1,
     outlinesToken: indexOfAscii(bytes, '/Outlines') !== -1,
     popupToken: indexOfAscii(bytes, '/Popup') !== -1,
+    layersToken: indexOfAscii(bytes, '/OCProperties') !== -1,
   };
 }
 

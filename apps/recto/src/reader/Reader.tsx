@@ -32,6 +32,8 @@
  *   a region to reveal is brought minimally between the insets (`revealScroll`), a link's point
  *   is put just under the top bar (`pointTop`, DSN-148). A wheel or a press takes the scroll
  *   back from a running jump.
+ * - **The text** of the pages is laid over them while reading (`text/`, DSN-162): what is selected
+ *   and copied, and what a screen reader reads.
  * - **On a phone** (`phone`, DSN-141) the same column is laid otherwise: every page as wide as the
  *   screen (`evenSizes`), a document always opened so, what the shell says above page 1 in place
  *   of a frame's room (`head`), and no grid under a pinch. The shell moves it through a handle:
@@ -110,6 +112,8 @@ import { PageOverlayHost, setPageOverlay, usePageOverlay } from './overlay';
 import { PageSheet } from './PageSheet';
 import styles from './Reader.module.css';
 import { useStore } from './use-store';
+import { notePagesMoved } from './text/pages';
+import { TextSelection, TextSelectionProvider } from './text/selection';
 import { setShownZoom, setZoomStepper } from './zoom';
 
 /** The page and zoom are written this long after they last changed (and on leaving the page). */
@@ -164,7 +168,7 @@ interface ReaderProps {
   readonly phone?: PhoneColumn;
   /** Room above the first page and below the last, CSS px: `layout.ts`'s `PAD_Y` by default. */
   readonly insetY?: number;
-  /** Whether the document's links are followed (the read mode). */
+  /** The read mode: the document's links are followed, and its text is there to select. */
   readonly links?: boolean;
   /** The first pages are mounted where the document opens, not yet painted. */
   readonly onLaid?: (viewport: HTMLElement) => void;
@@ -216,7 +220,15 @@ export function Reader({ insetY = PAD_Y, links = false, onLaid, phone }: ReaderP
   const doc = activeDocument(ws);
   if (doc === undefined) return null;
   return (
-    <DocumentColumn key={doc.id} ws={ws} doc={doc} insetY={insetY} onLaid={onLaid} phone={phone} />
+    <DocumentColumn
+      key={doc.id}
+      ws={ws}
+      doc={doc}
+      insetY={insetY}
+      reading={links}
+      onLaid={onLaid}
+      phone={phone}
+    />
   );
 }
 
@@ -242,12 +254,14 @@ function DocumentColumn({
   ws,
   doc,
   insetY,
+  reading,
   onLaid,
   phone,
 }: {
   readonly ws: Workspace;
   readonly doc: VirtualDocument;
   readonly insetY: number;
+  readonly reading: boolean;
   readonly onLaid: ((viewport: HTMLElement) => void) | undefined;
   readonly phone: PhoneColumn | undefined;
 }) {
@@ -310,6 +324,14 @@ function DocumentColumn({
   useLayoutEffect(() => {
     live.current = now;
   });
+
+  // Selecting text, while reading (DSN-162): let go when the document's pages are not the same.
+  const [selection] = useState(() => new TextSelection());
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!reading || !el) return;
+    return selection.attach(el, () => doc.pages, { words: !onPhone });
+  }, [reading, selection, doc.pages, onPhone]);
 
   const ready = useRef(phone?.onReady);
 
@@ -525,6 +547,7 @@ function DocumentColumn({
     if (!el) return;
     let frame = 0;
     const onScroll = () => {
+      notePagesMoved();
       if (frame === 0) {
         frame = requestAnimationFrame(() => {
           frame = 0;
@@ -598,6 +621,7 @@ function DocumentColumn({
           sync();
           return;
         }
+        notePagesMoved();
         layerRef.current?.style.setProperty('transform', transformCss(t));
         // The zoom it shows, for the readout in this frame: the committed zoom is the base.
         setShownZoom(clampZoom(live.current.shownZoom * t.scale));
@@ -897,6 +921,7 @@ function DocumentColumn({
         priority={inView ? RENDER_PRIORITY.page : RENDER_PRIORITY.visible}
         pageNumber={i + 1}
         label={m.reader_page({ number: i + 1, count: doc.pages.length })}
+        read={reading ? page : undefined}
       />,
     );
     if (overlaid) {
@@ -932,7 +957,7 @@ function DocumentColumn({
       <div className={styles.sizer} style={{ width: layout.width, height: layout.height }}>
         <div ref={layerRef} className={styles.layer} data-reader-layer="">
           {phone?.head}
-          {sheets}
+          <TextSelectionProvider value={selection}>{sheets}</TextSelectionProvider>
         </div>
       </div>
     </div>

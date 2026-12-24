@@ -22,7 +22,7 @@ import {
   type PageFrame,
   userRectToCss,
 } from './geometry';
-import { layoutTextLines, type TextRun } from './text-model';
+import { layoutPageText, type TextRun } from './text-model';
 
 const A4 = { width: 595.28, height: 841.89 };
 
@@ -195,7 +195,7 @@ describe('glyph boxes land on the rendered glyphs', () => {
         };
         expect(await inkIn(service, rotated, pageIndex, extra, away)).toBeLessThan(0.02);
         // The text layer reads it in the displayed direction.
-        const line = layoutTextLines([marker], f)[0];
+        const line = layoutPageText([marker], f).lines[0];
         expect(line?.angle).toBe(total);
         expect(line?.length).toBeCloseTo(total % 180 === 0 ? box.width : box.height);
       });

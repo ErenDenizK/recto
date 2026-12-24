@@ -37,6 +37,7 @@ import type {
   OcrRaster,
   OpenedDocument,
   OpenOptions,
+  PageTextOptions,
   ParagraphBlock,
   ParagraphEdit,
   ParagraphEditOptions,
@@ -172,7 +173,7 @@ export interface PdfiumWorkerApi {
   getPageText(
     id: SourceId,
     pageIndex: number,
-    options: WireCallOptions,
+    options: Omit<PageTextOptions, 'signal'>,
     abortPort?: MessagePort,
   ): Promise<Wire<readonly TextRun[]>>;
   /** Every `onProgress` call has been delivered when the reply arrives. */

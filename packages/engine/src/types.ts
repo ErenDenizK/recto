@@ -31,6 +31,14 @@ export interface EngineCallOptions {
   readonly priority?: 'high' | 'normal' | 'low';
 }
 
+export interface PageTextOptions extends EngineCallOptions {
+  /**
+   * Leaves out the text of a layer that is off: what the page does not show, a reader neither
+   * selects nor finds (DSN-162). Without it all text is there, which redaction has to see.
+   */
+  readonly drawn?: boolean;
+}
+
 export type ProgressCallback = (done: number, total: number) => void;
 
 export class EngineError extends Error {
@@ -197,7 +205,7 @@ export interface PdfRenderer {
   getPageText(
     id: SourceId,
     pageIndex: number,
-    options?: EngineCallOptions,
+    options?: PageTextOptions,
   ): Promise<readonly TextRun[]>;
   search(id: SourceId, query: string, options?: SearchOptions): Promise<readonly SearchHit[]>;
 }

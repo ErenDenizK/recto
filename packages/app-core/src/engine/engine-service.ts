@@ -898,7 +898,8 @@ export class EngineService {
   }
 
   /**
-   * Text runs of a page, memoized per source page (dropped by `invalidatePageText` after a
+   * Text runs of a page as it is drawn (nothing of a layer that is off, DSN-162), memoized per
+   * source page (dropped by `invalidatePageText` after a
    * text edit, and by `reopenSource`).
    * `signal` only abandons this caller's wait: the extraction still completes and is kept
    * for the next request. Failures are not cached.
@@ -947,7 +948,7 @@ export class EngineService {
     try {
       const reopened = await this.ensureOpen(sourceId);
       if (!reopened.ok) return reopened;
-      return ok(await (await this.engine()).getPageText(sourceId, index));
+      return ok(await (await this.engine()).getPageText(sourceId, index, { drawn: true }));
     } catch (error) {
       return { ok: false, error: toFailure(error) };
     }
