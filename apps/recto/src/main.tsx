@@ -7,6 +7,8 @@
  * stands, the app is kept on this device (PF-40).
  */
 import './main.css';
+// Before the browser says that it can install the app.
+import './menu/install';
 
 import { STORAGE_PREFIX } from '@pdf-editor/app-core';
 import { StrictMode } from 'react';

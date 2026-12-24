@@ -206,4 +206,15 @@ describe('menuOpening', () => {
   test('leads its spring: past nine tenths of its size at six tenths of the way', () => {
     expect(menuOpening(0.6, button, menu).s).toBeGreaterThan(0.9);
   });
+
+  test('a menu over its button opens and closes as one under it, upside down', () => {
+    const over = (shape: Shape): Shape => ({ ...shape, cy: 2 * button.cy - shape.cy });
+    for (let p = 0; p <= 1.0001; p += 0.05) {
+      const up = menuOpening(p, button, over(menu));
+      const down = menuOpening(p, button, menu);
+      expect(up.s).toBeCloseTo(down.s, 9);
+      close(up.shape, over(down.shape));
+      close(menuShape(p, button, over(menu)), over(menuShape(p, button, menu)));
+    }
+  });
 });

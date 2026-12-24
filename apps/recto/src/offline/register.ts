@@ -28,14 +28,17 @@ export function keepOffline(): void {
     void leave(base).catch(() => undefined);
     return;
   }
-  const sample = [`recto-sample-${getLocale()}.pdf`, `cover-${getLocale()}.webp`].map(
-    (name) => new URL(`${base}sample/${name}`, window.location.href).href,
-  );
+  // What the build has under names that stay: the samples in the person's language, which the worker
+  // does not know, and the licences (DSN-167).
+  const named = [
+    `sample/recto-sample-${getLocale()}.pdf`,
+    `sample/cover-${getLocale()}.webp`,
+    'licenses.txt',
+  ].map((name) => new URL(base + name, window.location.href).href);
   const start = async () => {
     await navigator.serviceWorker.register(`${base}sw.js`, { scope: base });
     const { active } = await navigator.serviceWorker.ready;
-    // The worker does not know the person's language.
-    active?.postMessage(sample);
+    active?.postMessage(named);
   };
   const run = () => void start().catch(() => undefined);
   window.setTimeout(() => {

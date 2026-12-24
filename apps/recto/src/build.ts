@@ -12,6 +12,14 @@ export const BUILD = {
   date: __BUILD_DATE__,
 } as const;
 
+/**
+ * Opens the licences of what this build holds (`licenses.txt`, PRC-49) in a new tab, from the more
+ * menu (DSN-167). The service worker keeps the file, so it opens without a connection too.
+ */
+export function openLicences(): void {
+  window.open(`${import.meta.env.BASE_URL}licenses.txt`, '_blank', 'noopener');
+}
+
 /** "<short sha> <build time>", the value of `<html data-build>`. */
 export const BUILD_STAMP = `${__APP_COMMIT__} ${__BUILD_DATE__}`;
 

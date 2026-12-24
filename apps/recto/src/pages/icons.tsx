@@ -59,7 +59,15 @@ export const IconDelete = () => (
   </Svg>
 );
 
-/** Pages from a file, in. */
+/** A page with nothing on it: `IconFile` without its lines. */
+export const IconBlank = () => (
+  <Svg>
+    <path d="M14.5 2.5h-8a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-12z" />
+    <path d="M14 2.5v4A1.5 1.5 0 0 0 15.5 8h4" />
+  </Svg>
+);
+
+/** Pages, in. */
 export const IconInsert = () => (
   <Svg>
     <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />

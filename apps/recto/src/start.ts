@@ -8,6 +8,7 @@
 import { STORAGE_PREFIX } from '@pdf-editor/app-core';
 
 import { m } from './i18n';
+import { loadAgain } from './offline/load-again';
 import styles from './start.module.css';
 
 /** Set while a start is the second try; the tab's own, and it holds nothing of the person's. */
@@ -25,7 +26,7 @@ export function startAgain(): boolean {
   } catch {
     return false;
   }
-  window.location.reload();
+  loadAgain();
   return true;
 }
 
@@ -48,7 +49,7 @@ export function sayNotLoaded(root: HTMLElement): void {
   const button = document.createElement('button');
   button.type = 'button';
   button.textContent = m.start_reload();
-  button.addEventListener('click', () => window.location.reload());
+  button.addEventListener('click', loadAgain);
   box.append(text, button);
   root.replaceChildren(box);
 }

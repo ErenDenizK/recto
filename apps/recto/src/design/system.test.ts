@@ -171,3 +171,11 @@ test('a menu is 8 under its piece, flush with its right end, MENU_W wide', () =>
     h: runLength(s, [...ctls(3), DIV, CTL]),
   });
 });
+
+test('a menu of a piece in the lower half stands 8 over it (DSN-166)', () => {
+  const s = sys('pointer');
+  const piece = { x: 1200, y: s.H - 64, w: 92, h: 48 };
+  const m = menu(s, piece, ctls(2));
+  expect(m.y + m.h).toBe(piece.y - 8);
+  expect(m.x + m.w).toBe(1292);
+});

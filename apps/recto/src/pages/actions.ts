@@ -14,6 +14,7 @@ import {
   deletePages,
   duplicatePagesInPlace,
   extractPages,
+  insertBlankPage,
   insertionTarget,
   insertPdfPages,
   pageSelectionStore,
@@ -100,6 +101,14 @@ export function insertPlace(): Place | undefined {
   return insertionTarget(ws, targets(), selectionSnapshot().focused, {
     document: ws.activeDocument ?? undefined,
   });
+}
+
+/** One blank page at `place`, as large as the page before it; it is selected (DSN-166). */
+export async function insertBlank(place: Place): Promise<void> {
+  const result = await insertBlankPage(place);
+  if (!result.ok && result.code === 'none-opened') {
+    pagesUi.set({ notice: { kind: 'insert-failed', name: m.pages_insert_blank() } });
+  }
 }
 
 /** Every page of the PDFs `files` at `place`, as one step; the inserted pages are selected. */
