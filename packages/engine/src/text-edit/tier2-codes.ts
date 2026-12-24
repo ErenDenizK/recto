@@ -11,6 +11,10 @@
  *   mapping is the one the read-back uses;
  * - candidates that draw the same glyph (same advance and box, same rendering, like
  *   WinAnsi's space and no-break space, or hyphen and soft hyphen) count as one;
+ * - a code the page draws text with comes before the others: a font may hold a second glyph
+ *   for a character no text of it uses (T1's "SS" reads as "ß"). Without one, a code that does
+ *   not advance is no glyph of the font: a subset numbered from 1 still reads its missing code
+ *   120 as "x" (TXT-30);
  * - otherwise the character is `ambiguous-encoding` (tier 2 refused, tier 1 used);
  * - except the space: code 32, when it reads as a space, is the space (other codes the text
  *   page reads as a space are no-break or other white space, often glyphless in a subset).
@@ -68,7 +72,13 @@ export function chooseTier2Codes(
   const all = [...probes.results.values()].sort((a, b) => a.code - b.code);
   const choice = new Map<string, number | 'ambiguous' | 'missing'>();
   for (const ch of wanted) {
-    const candidates = all.filter((p) => p.text === ch && !p.mapError);
+    const reading = all.filter((p) => p.text === ch && !p.mapError);
+    const known = reading.filter((p) => analysis.used?.has(p.code));
+    // A space draws nothing and shows no advance, so it is left out of the second test.
+    const candidates =
+      known.length > 0
+        ? known
+        : reading.filter((p) => ch === ' ' || (Number.isFinite(p.advance) && p.advance !== 0));
     const [head, ...rest] = candidates;
     if (!head) {
       choice.set(ch, 'missing');

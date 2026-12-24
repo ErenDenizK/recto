@@ -83,7 +83,14 @@ import { analyzePageParagraphs, type ParagraphCache } from './blocks';
 import { rewriteLosesColour } from './colour-loss';
 import { blockerOf, tier2Precheck } from './editability';
 import { textEditError } from './errors';
-import { type FaceCache, faceAdvance, familyName, missingInFace, readPanose } from './fonts';
+import {
+  type FaceCache,
+  faceAdvance,
+  familyName,
+  isBlank,
+  missingInFace,
+  readPanose,
+} from './fonts';
 import type { LayoutInput, LayoutSpan, LayoutStyle } from './linebreak';
 import {
   charsByObject,
@@ -106,11 +113,15 @@ const MEASURE_CHUNK = 32;
  * producer took from the font program while the PDF's /W rounds them (Chromium).
  */
 const KERN_NOISE = 0.005;
+/** A gap over this many sizes is a tab stop, not a word space (detection cuts lines there). */
+const TAB_GAP = 0.75;
 /**
  * A line's word gaps wider than the paragraph's narrowest line's by this fraction of the size
  * are stretched (detection's `STRETCH`, `blocks.ts`).
  */
 const STRETCH = 0.03;
+/** Text less than this many sizes off its line's baseline stands on it. */
+const MIN_RISE = 0.05;
 /** Smallest bottom margin assumed when the page gives no hint, points. */
 const MIN_MARGIN = 36;
 /** `FPDF_PAGEOBJ_*` of graphics that can sit below a paragraph. */
@@ -224,6 +235,8 @@ export interface StyleModel {
   /** Representative run and object (the style's first). */
   readonly run: TextRunRef;
   readonly object: number;
+  /** How far above its line's baseline it stands (points): a footnote mark, a subscript (TXT-30). */
+  readonly rise: number;
 }
 
 export interface ParagraphModel {
@@ -517,15 +530,18 @@ function buildModel(
       const run = runs.get(runKey(ref));
       const object = ref.objectPath[0] ?? 0;
       objects.add(object);
-      const key = styleKey(span, run?.mcid);
+      const glyphs = run?.glyphs.slice(span.glyphStart, span.glyphEnd) ?? [];
+      const first = (glyphs.find((g) => g.text.trim() !== '') ?? glyphs[0])?.origin;
+      const off = first ? along(n, { x: 0, y: 0 }, first) - line.baseline : 0;
+      const rise = Math.abs(off) < MIN_RISE * line.size ? 0 : off;
+      const key = `${styleKey(span, run?.mcid)}|${rise.toFixed(1)}`;
       let style = styleByKey.get(key);
       if (!style) {
-        style = { id: `s${styles.length}`, key, span, run: ref, object };
+        style = { id: `s${styles.length}`, key, span, run: ref, object, rise };
         styles.push(style);
         styleByKey.set(key, style);
       }
       objectStyle.set(object, objectStyle.get(object) ?? style.id);
-      const glyphs = run?.glyphs.slice(span.glyphStart, span.glyphEnd) ?? [];
       const found = line.text.indexOf(span.text, cursor);
       const at = found >= 0 ? found : cursor;
       let k = at;
@@ -709,14 +725,24 @@ async function fontCodes(
     const facts = await analyzeObject(access, raw, pagePtr, pageIndex, info);
     if (facts.blocker) return { refusal: facts.blocker };
     const chars = [...wanted].filter((c) => !/[\n\r]/.test(c));
-    const allowed = chars.filter((c) => tier2Precheck(raw, info, c).ok);
-    const candidates = tier2Candidates(facts, allowed.join(''));
+    // What the font can take: every character the page draws with it, and others with an outline.
+    // One that is not embedded takes what the document gives a width (`chooseTier2Codes`): it is
+    // drawn as the text beside it is, whichever font the reader has for it (TXT-30).
+    const takes = (c: string) =>
+      info.classified.kind === 'not-embedded'
+        ? isBlank(c) || raw.hasGlyphPath(info.font, c)
+        : tier2Precheck(raw, info, c).ok;
+    const candidates = [...(tier2Candidates(facts, chars.join('')) ?? []), ...(facts.used ?? [])];
     const codes = new Map<string, number>();
-    if (candidates && candidates.length > 0) {
+    if (candidates.length > 0) {
       const probes = probeCodes(access, raw, pagePtr, info.font, candidates);
       try {
         const stub = analysisStub(facts);
-        for (const ch of allowed) {
+        const drawn = new Set(
+          [...probes.results.values()].filter((p) => facts.used?.has(p.code)).map((p) => p.text),
+        );
+        for (const ch of chars) {
+          if (!drawn.has(ch) && !takes(ch)) continue;
           const choice = chooseTier2Codes(probes, stub, ch);
           if (choice.ok && choice.codes.length === 1 && choice.codes[0] !== undefined) {
             codes.set(ch, choice.codes[0]);
@@ -746,7 +772,7 @@ async function fontCodes(
  * `measure` of `codes` in the style's object, in one pass. `measure` times every code against
  * a marker glyph (the first entry that shows one character other than a space), so a letter
  * or digit leads every pass (a hyphen or a space makes a poor marker: the text page treats
- * them specially). A pass that fails is halved, the marker kept in both halves, until the
+ * them specially), and any other sign in a font without one (a bullet's). A pass that fails is halved, the marker kept in both halves, until the
  * characters that cannot be read back are alone.
  */
 function measureCodes(
@@ -757,7 +783,8 @@ function measureCodes(
   codes: readonly (readonly [string, number])[],
 ): Map<string, CharMetrics> {
   const out = new Map<string, CharMetrics>();
-  const markerAt = codes.findIndex(([text]) => /^[\p{L}\p{N}]$/u.test(text));
+  const letter = codes.findIndex(([text]) => /^[\p{L}\p{N}]$/u.test(text));
+  const markerAt = letter >= 0 ? letter : codes.findIndex(([text]) => !/^[\s-]$/u.test(text));
   if (markerAt < 0) return out;
   const marker = codes[markerAt] as readonly [string, number];
   const rest = codes.filter((_, i) => i !== markerAt);
@@ -800,6 +827,9 @@ function measureCodes(
   if (!pass(rest)) {
     for (let i = 0; i < rest.length; i += MEASURE_CHUNK) split(rest.slice(i, i + MEASURE_CHUNK));
   }
+  // A font whose words stand apart by gaps alone has no space (LaTeX): code 32 reads as one and
+  // takes no room, and written between words it would glue them (TXT-30).
+  if ((out.get(' ')?.spaced ?? 1) <= 0) out.delete(' ');
   return out;
 }
 
@@ -822,11 +852,15 @@ function harvestPairs(
     const advance = chars.get(a.text)?.spaced;
     if (advance === undefined || !chars.has(b.text)) continue;
     const distance = along(model.u, a.origin, b.origin);
-    // Two characters of one glyph (a ligature) share an origin.
-    if (distance < 0.2 * advance) continue;
+    // Two characters of one glyph (a ligature) share an origin. An accent set over its letter
+    // (LaTeX's "ï") does not quite: its step back is kerning, or a rewrap takes them apart.
+    if (Math.abs(distance) < KERN_NOISE * model.block.size) continue;
     // `a` is the second character of a ligature: the distance to `b` spans the whole glyph.
     const prev = model.chars[i - 1];
-    if (prev?.line === a.line && Math.abs(along(model.u, prev.origin, a.origin)) < 0.2 * advance) {
+    if (
+      prev?.line === a.line &&
+      Math.abs(along(model.u, prev.origin, a.origin)) < KERN_NOISE * model.block.size
+    ) {
       continue;
     }
     const value = Math.round((distance - advance) * 1000) / 1000;
@@ -861,24 +895,26 @@ function wordGapOf(
   const space = chars.get(' ')?.spaced;
   const drawsSpaces = model.chars.some((c) => c.style === style && c.text === ' ' && !c.generated);
   const { block } = model;
-  const byLine: { gaps: number[]; natural: boolean }[] = [];
-  block.lines.forEach((_line, li) => {
-    const natural = block.align !== 'justify' || li === block.lines.length - 1;
-    const gaps: number[] = [];
-    const own = model.chars.filter((c) => c.line === li && c.offset >= 0 && !/\s/u.test(c.text));
-    for (let i = 0; i + 1 < own.length; i++) {
-      const a = own[i];
-      const b = own[i + 1];
-      if (!a || !b || a.style !== style || /\s/u.test(a.text) || /\s/u.test(b.text)) continue;
-      // A gap in the text between them (a space the text page made up, not drawn).
-      if (b.offset <= a.offset + a.text.length) continue;
-      const advance = chars.get(a.text)?.spaced;
-      if (advance === undefined) continue;
-      const gap = along(model.u, a.origin, b.origin) - advance;
-      if (gap > 0) gaps.push(gap);
-    }
-    if (gaps.length > 0) byLine.push({ gaps, natural });
-  });
+  // The gaps after the style's characters on each line.
+  const gapsOf = (own: (c: OldChar) => boolean) =>
+    block.lines.flatMap((_line, li) => {
+      const natural = block.align !== 'justify' || li === block.lines.length - 1;
+      const gaps: number[] = [];
+      const on = model.chars.filter((c) => c.line === li && c.offset >= 0 && !/\s/u.test(c.text));
+      for (let i = 0; i + 1 < on.length; i++) {
+        const a = on[i];
+        const b = on[i + 1];
+        if (!a || !b || !own(a)) continue;
+        // A gap in the text between them (a space the text page made up, not drawn).
+        if (b.offset <= a.offset + a.text.length) continue;
+        const advance = chars.get(a.text)?.spaced;
+        if (advance === undefined) continue;
+        const gap = along(model.u, a.origin, b.origin) - advance;
+        if (gap > 0 && gap <= TAB_GAP * size) gaps.push(gap);
+      }
+      return gaps.length > 0 ? [{ gaps, natural }] : [];
+    });
+  const byLine = gapsOf((c) => c.style === style);
   // Only the least stretched lines: a justified line's spaces (Tw, TJ offsets) are wider than
   // the font's, whatever alignment detection found.
   const leastStretched = (lines: readonly { gaps: number[] }[]) => {
@@ -888,7 +924,9 @@ function wordGapOf(
     );
   };
   const natural = leastStretched(byLine.filter((l) => l.natural));
-  if (space === undefined || !drawsSpaces) return natural ?? space ?? 0.25 * size;
+  // No space of the font's to go by (LaTeX): the paragraph's own gaps, or a quarter of the size.
+  if (space === undefined) return natural ?? leastStretched(byLine) ?? 0.25 * size;
+  if (!drawsSpaces) return natural ?? space;
   // The space measured in the style's object carries that object's Tw (a justified line's).
   // Without a line to read the natural gap on, the space set in a new object (no Tw) plus
   // what the object's Tc adds to a letter, or the least stretched line's gap if narrower.
@@ -1368,7 +1406,11 @@ export async function prepareParagraph(
   if (!refusal) {
     const measured = await measureStyles(target, raw, model, chars, faces);
     metrics = measured.metrics;
-    refusal = measured.refusal;
+    // A character of the paragraph its own font has no code for: any line it is on could not be
+    // written again. Known here, before a word is typed, not when the edit is left (TXT-30).
+    const written = (c: OldChar) =>
+      Array.from(c.text).every((ch) => /\s/u.test(ch) || metrics.get(c.style)?.chars.has(ch));
+    refusal = measured.refusal ?? (model.chars.every(written) ? undefined : 'unreadable-encoding');
   }
   const input = layoutInputOf(model, metrics);
   const { gapBelow, paragraphGap, pageRoom } = overflowFacts(model);

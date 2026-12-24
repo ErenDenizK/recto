@@ -77,7 +77,8 @@
  *    into it (it keeps one glyph of a double space: a step to the next glyph of n times the
  *    line's smallest space step, within 0.2, is n spaces; `spaceCounts`), and adds a space
  *    where two runs are more than 0.8 × space apart, or, on a page with no space glyph at all
- *    (pdfTeX), where the ink gap inside a run exceeds 0.15 × size. A line-end hyphen (flagged by
+ *    (pdfTeX), where the ink gap inside a run exceeds 0.15 × size, as between two runs of
+ *    fonts the page draws no space with. A line-end hyphen (flagged by
  *    `FPDFText_IsHyphen`, or a hyphen after a letter) before a lower-case start is dropped
  *    and the word joined; before anything else it stays, with no space (`Jean-Paul`); a
  *    soft hyphen always joins. This is the Markdown converter's rule (`convert/markdown.ts`).
@@ -241,6 +242,8 @@ interface Prepared {
   readonly family: string;
   readonly bold: boolean;
   readonly refusal?: ParagraphRefusal;
+  /** No text of the page in this font draws a space: its words stand apart by gaps alone. */
+  gaps?: boolean;
 }
 
 /** A glyph projected into text space. */
@@ -927,6 +930,16 @@ function glyphText(text: string): string {
   return text === PDFIUM_HYPHEN || SOFT_HYPHENS.has(text) ? '-' : text;
 }
 
+/**
+ * The ink gap between two pieces from which it is a word space: in text that never draws a
+ * space (LaTeX) the smaller one that counts inside a run, since the page's median space is a
+ * stretched one there and a last line's own would be missed (TXT-30).
+ */
+function runWordGap(piece: Piece, prev: Piece | undefined, size: number): number {
+  if (piece.prep.gaps && prev?.prep.gaps) return WORD_GAP * size;
+  return RUN_WORD_GAP * Math.max(piece.space, prev?.space ?? 0);
+}
+
 /** Width of the line's first word: up to the first space glyph or word gap. */
 function firstWordWidth(row: Row): number {
   let end = row.x0;
@@ -972,7 +985,7 @@ function wordSpace(row: Row): number | undefined {
         const word =
           prevPiece === piece
             ? !piece.spaces && gap > WORD_GAP * row.size
-            : gap > RUN_WORD_GAP * Math.max(piece.space, prevPiece?.space ?? 0);
+            : gap > runWordGap(piece, prevPiece, row.size);
         if (word) gaps.push(gap);
       }
       blankAt = undefined;
@@ -1068,7 +1081,7 @@ function rowText(row: Row): { text: string; soft: boolean; flagged: boolean } {
         const word =
           prevPiece === piece
             ? !piece.spaces && gap > WORD_GAP * row.size
-            : gap > RUN_WORD_GAP * Math.max(piece.space, prevPiece?.space ?? 0);
+            : gap > runWordGap(piece, prevPiece, row.size);
         if (word) out += ' ';
       }
       soft = SOFT_HYPHENS.has(text);
@@ -1605,6 +1618,13 @@ function detectFrame(
   const geos = new Map<Prepared, GlyphGeo[]>();
   for (const p of preps) geos.set(p, glyphGeometry(p.run, u));
   const { ratio, spaces } = spaceRatio(preps, geos);
+  const fontOf = (p: Prepared) => p.run.fontId ?? p.run.font.baseName;
+  const spacing = new Set(
+    preps
+      .filter((p) => p.run.glyphs.some((g) => g.text === ' ' && !g.generated))
+      .map((p) => fontOf(p)),
+  );
+  for (const p of preps) p.gaps = !spacing.has(fontOf(p));
   const advances = measuredAdvances(preps, geos);
   const pieces = preps.flatMap((p) => piecesOf(p, geos.get(p) ?? [], ratio, spaces, u, advances));
   const solid = () => pieces.filter((p) => p.role !== 'blank');
