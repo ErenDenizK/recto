@@ -3,10 +3,10 @@
  * steps 2-4). Pure JS; runs on the main thread (tests) or in the assembly worker.
  *
  * Pipeline: load each source once -> sanitize cross-page references in the (private) source
- * copies -> one `copyPages` call per source -> place pages in virtual order (blank and image
- * pages included) -> rotation and crop -> resize (page-resize.ts) -> overlays -> link,
- * outline, page-label, AcroForm, structure-tree and metadata reconciliation -> optional
- * encryption -> save.
+ * copies -> copy the pages with one copier per source -> place pages in virtual order (blank
+ * and image pages included) -> rotation and crop -> resize (page-resize.ts) -> overlays -> link,
+ * outline, page-label, AcroForm, layer (optional-content.ts), structure-tree
+ * (structure-tree.ts) and metadata reconciliation -> optional encryption -> save.
  */
 
 import {
@@ -117,6 +117,7 @@ import { inspectSource } from './inspect';
 import { applyMetadata } from './metadata';
 import { diagnoseSource } from './metadata-diagnostics';
 import { nameText, namedDestinationResolver } from './named-destinations';
+import { carryLayers } from './optional-content';
 import { effectiveRanges, labelForIndex, PDF_LABEL_STYLE } from './page-labels';
 import {
   applyPageResize,
@@ -125,6 +126,7 @@ import {
   transformDestination,
   visibleBox,
 } from './page-resize';
+import { tagsNameOnlyPages } from './structure-tree';
 import { PDFLIB_LOAD_TICKS, PDFLIB_SAVE_TICKS } from './ticks';
 
 /** Private marker written on link annotations between sanitizing and rewriting. */
@@ -160,6 +162,7 @@ const N = {
   Popup: PDFName.of('Popup'),
   Prev: PDFName.of('Prev'),
   S: PDFName.of('S'),
+  SD: PDFName.of('SD'),
   St: PDFName.of('St'),
   StructParent: PDFName.of('StructParent'),
   StructParents: PDFName.of('StructParents'),
@@ -176,6 +179,8 @@ interface LoadedSource {
   readonly id: SourceId;
   readonly doc: PDFDocument;
   readonly hasStructTree: boolean;
+  /** The structure tree goes into the output (`PlannedDocument.keepTags`, structure-tree.ts). */
+  readonly keepsTags: boolean;
   readonly acroForm: PDFDict | undefined;
   readonly hasXfa: boolean;
 }
@@ -427,19 +432,23 @@ export class PdfLibAssembler implements PdfAssembler, SourceInspector {
           `Source ${sourceId} has no page ${bad} (${pageCount} pages)`,
         );
       }
-      sources.set(sourceId, prepareSource(sourceId, doc));
+      sources.set(sourceId, prepareSource(sourceId, doc, vdoc.keepTags === true));
     }
 
-    // 3. Copy pages: one copyPages call per source so shared resources are copied once.
+    // 3. Copy pages: one copier per source, so shared resources are copied once and what is
+    // copied later (layers, structure tree) names the objects the pages name.
     const out = await PDFDocument.create({ updateMetadata: false });
     const copied = new Map<SourceId, Map<number, PDFPage>>();
+    const copiers = new Map<SourceId, PDFObjectCopier>();
     // Each copied page's own /Rotate and /CropBox before placement mutates them: repeated
     // occurrences of a source page start from these, not from the first occurrence's edits.
     const pristine = new Map<PDFPage, PristineBoxes>();
     for (const [sourceId, indices] of needed) {
       throwIfAborted(signal);
       const source = sources.get(sourceId) as LoadedSource;
-      const pages = await out.copyPages(source.doc, indices);
+      const copier = PDFObjectCopier.for(source.doc.context, out.context);
+      copiers.set(sourceId, copier);
+      const pages = copyPages(out, source, copier, indices);
       for (const page of pages) pristine.set(page, snapshotBoxes(page));
       copied.set(sourceId, new Map(indices.map((index, i) => [index, pages[i] as PDFPage])));
     }
@@ -572,9 +581,22 @@ export class PdfLibAssembler implements PdfAssembler, SourceInspector {
           winAnsiText(text) ? resolveFont(FIELD_FONT_SPEC) : substituteFont(FIELD_FONT_SPEC),
         ),
     });
-    const structureTreeRemoved = [...sources.values()].some((s) => s.hasStructTree);
-    out.catalog.delete(N.StructTreeRoot);
-    out.catalog.delete(N.MarkInfo);
+    carryLayers(
+      out,
+      [...sources.values()].map(({ id, doc }) => ({
+        doc,
+        copier: copiers.get(id) as PDFObjectCopier,
+        name: input.sourceNames?.get(id) ?? String(id),
+      })),
+    );
+    for (const { id, doc, keepsTags } of sources.values()) {
+      if (!keepsTags) continue;
+      for (const key of [N.StructTreeRoot, N.MarkInfo]) {
+        const value = doc.catalog.get(key);
+        if (value) out.catalog.set(key, (copiers.get(id) as PDFObjectCopier).copy(value));
+      }
+    }
+    const structureTreeRemoved = [...sources.values()].some((s) => s.hasStructTree && !s.keepsTags);
     if (structureTreeRemoved) {
       warnings.add('Tagged PDF structure was removed; the output is not tagged');
     }
@@ -660,32 +682,60 @@ async function loadSource(sourceId: SourceId, bytes: ArrayBuffer): Promise<PDFDo
 }
 
 /**
- * Mutates the private source copy so that `copyPages` does not drag unrelated objects along:
+ * pdf-lib's `PDFDocument.copyPages` with the caller's copier. A source that keeps its tags is
+ * copied by reference: its structure tree, copied later, then names these pages instead of
+ * dragging in a second copy of each.
+ */
+function copyPages(
+  out: PDFDocument,
+  source: LoadedSource,
+  copier: PDFObjectCopier,
+  indices: readonly number[],
+): PDFPage[] {
+  const all = source.doc.getPages();
+  const pages = indices.map((index) => all[index] as PDFPage);
+  if (source.keepsTags) {
+    return pages.map(({ ref }) => {
+      const copy = copier.copy(ref);
+      return PDFPage.of(out.context.lookup(copy) as PDFPage['node'], copy, out);
+    });
+  }
+  const nodes = pages.map(({ node }) => copier.copy(node));
+  return nodes.map((node) => PDFPage.of(node, out.context.register(node), out));
+}
+
+/**
+ * Mutates the private source copy so that copying its pages drags no unrelated objects along:
  * - annotation /P (page back-pointers) would copy the referenced page and, through widgets'
  *   parent fields and their other kids, other pages;
  * - link destinations point at source pages; the page ref is replaced by null and the
  *   target index is remembered in LINK_TAG, then rewritten after placement. Named
  *   destinations are resolved here and replaced by an explicit copy of their array, because
  *   the output carries no name tree; names that do not resolve are tagged for removal;
- * - /B (article beads) and structure-tree back-pointers are removed (the structure tree is
- *   not carried over).
+ * - a structure destination (/SD, beside the /D of a GoTo action) names a tag and through it the
+ *   tree and every page, copied one inside the other until the stack ends; /D is enough;
+ * - /B (article beads) is removed, and so are the structure-tree back-pointers unless the tree
+ *   goes along (`keepTags`, and a tree that can be kept: structure-tree.ts).
  */
-function prepareSource(id: SourceId, doc: PDFDocument): LoadedSource {
+function prepareSource(id: SourceId, doc: PDFDocument, keepTags: boolean): LoadedSource {
   const { context, catalog } = doc;
   const pages = doc.getPages();
   const pageIndexByRef = new Map<string, number>(pages.map((p, i) => [p.ref.toString(), i]));
   const resolveName = namedDestinationResolver(doc);
+  /** The annotations the output will have: a link whose target is unknown is dropped. */
+  const annotations = new Set<PDFDict>();
   for (const page of pages) {
     const node = page.node;
     node.delete(N.B);
-    node.delete(N.StructParents);
     const annots = context.lookupMaybe(node.get(N.Annots), PDFArray);
     if (!annots) continue;
     for (let i = 0; i < annots.size(); i++) {
       const annot = context.lookupMaybe(annots.get(i), PDFDict);
       if (!annot) continue;
+      annotations.add(annot);
       annot.delete(N.P);
-      annot.delete(N.StructParent);
+      const target = context.lookup(annot.get(N.A));
+      if (target instanceof PDFDict) target.delete(N.SD);
       if (annot.get(N.Subtype) !== PDFName.of('Link')) continue;
       // Where the destination lives: the annotation's /Dest or its GoTo action's /D.
       let holder: PDFDict | undefined;
@@ -707,6 +757,7 @@ function prepareSource(id: SourceId, doc: PDFDocument): LoadedSource {
         const resolved = resolveName(name);
         if (!resolved) {
           annot.set(LINK_TAG, PDFNumber.of(UNRESOLVED_LINK));
+          annotations.delete(annot);
           continue;
         }
         // An explicit copy the rewrite can point at the new page (views may be shared).
@@ -727,15 +778,28 @@ function prepareSource(id: SourceId, doc: PDFDocument): LoadedSource {
           annot.set(LINK_TAG, PDFNumber.of(targetIndex));
         } else if (name !== undefined) {
           annot.set(LINK_TAG, PDFNumber.of(UNRESOLVED_LINK));
+          annotations.delete(annot);
         }
       }
     }
+  }
+  const hasStructTree = catalog.get(N.StructTreeRoot) !== undefined;
+  const keepsTags =
+    keepTags &&
+    hasStructTree &&
+    // A damaged page tree can list one page twice; the tags cannot tell the two apart.
+    pageIndexByRef.size === pages.length &&
+    tagsNameOnlyPages(doc, annotations);
+  if (!keepsTags) {
+    for (const { node } of pages) node.delete(N.StructParents);
+    for (const annot of annotations) annot.delete(N.StructParent);
   }
   const acroForm = context.lookupMaybe(catalog.get(N.AcroForm), PDFDict);
   return {
     id,
     doc,
-    hasStructTree: catalog.get(N.StructTreeRoot) !== undefined,
+    hasStructTree,
+    keepsTags,
     acroForm,
     hasXfa: acroForm?.get(N.XFA) !== undefined,
   };
