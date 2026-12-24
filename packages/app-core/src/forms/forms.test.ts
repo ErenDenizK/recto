@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetEditRunner, whenIdle } from '../annotations/edit-runner';
 import { labels, model, resetCore } from '../annotations/test-page';
 import { getEngineService } from '../engine';
-import { deletePages, insertPdfPages, movePagesTo } from '../pages';
+import { deletePages, extractPages, insertPdfPages, movePagesTo } from '../pages';
 import { defaultExportDependencies, prepareExport } from '../save/export';
 import { bootSaveTestEngine } from '../save/test-engine';
 import { withUnderWay } from '../session/under-way';
@@ -140,6 +140,16 @@ describe('filling a form', () => {
     expect(nextStop(document(), from(last.id, -1), 1)).toBeUndefined();
     deletePages([first]);
     expect(stops()).toEqual([two, two]);
+  });
+
+  it('a page taken out into a new file has what was filled on another: a field may be on both', async () => {
+    const { source, pages } = await openForm();
+    await fillField(source, 'name', 'Ayşe');
+    extractPages([pages[1] as PageId], { title: 'part', keep: true });
+    const ref = document().pages[0]?.ref;
+    if (ref?.kind !== 'source' || ref.source === source) throw new Error('not extracted');
+    ensureForm(ref.source);
+    await vi.waitFor(() => expect(value({ source: ref.source } as Opened, 'name')).toBe('Ayşe'));
   });
 
   it('two files with fields of one name keep a value each, and a copied page its fields', async () => {
