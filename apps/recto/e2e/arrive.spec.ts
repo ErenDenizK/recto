@@ -45,3 +45,13 @@ test.describe('old documents (DSN-169)', () => {
     await page.close();
   });
 });
+
+test('the page says what the app is, has an icon for its tab and may be found', async ({
+  page,
+}) => {
+  await page.goto('./');
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /whole PDF/);
+  await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+  const icon = await page.locator('link[rel="icon"]').evaluate((el: HTMLLinkElement) => el.href);
+  expect((await page.request.get(icon)).headers()['content-type']).toBe('image/png');
+});

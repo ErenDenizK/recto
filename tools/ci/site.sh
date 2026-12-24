@@ -12,6 +12,8 @@
 #   with it      <base> the released app    <base>next/ develop, on a storage of its own
 #                <base>old/ the old app, as it was at the release
 #
+# RECTO_SITE_ORIGIN (https://erendenizk.github.io) is the host: what a shared link shows needs it.
+#
 # What comes from `main` is stamped with its commit's time, so that it is the same build, byte for
 # byte, however often `develop` deploys: a returning visitor's service worker finds nothing new.
 set -euo pipefail
@@ -44,6 +46,9 @@ else
     build recto "$released" "$base" .
     build web "$released" "${base}old/" old
   )
+  # Its page stays as it is but for this: a search leads to the app there is now.
+  sed -i 's#<title>#<meta name="robots" content="noindex" />&#' "$out/old/index.html"
+  grep -q 'content="noindex"' "$out/old/index.html"
   # GitHub Pages shows the root's page for an address that does not exist: the old app's plain one,
   # which leads to the app there is now.
   sed "s#\"${base}old/\"#\"$base\"#g" "$out/old/404.html" > "$out/404.html"

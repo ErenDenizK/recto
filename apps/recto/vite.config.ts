@@ -86,6 +86,50 @@ function buildStamp(): Plugin {
 }
 
 /**
+ * What the page says of itself to a search and to whoever shares its address. A link's picture and
+ * address are absolute, so they need the host too (`RECTO_SITE_ORIGIN`, from the deploy): a build
+ * made without it, for any host, has none. Only the released app's page is for searches; `next/`
+ * and `preview/` ask to be left out, and so does `old/` (tools/ci/site.sh).
+ */
+function introduction(): Plugin {
+  const description =
+    'Edit the whole PDF, down to the text in it. Free, open source, and no server to send your file to.';
+  const origin = process.env.RECTO_SITE_ORIGIN;
+  const shared = slot === undefined && origin ? new URL(base, origin).href : undefined;
+  const picture = 'share.png';
+  const meta = (attrs: Record<string, string>): HtmlTagDescriptor => ({ tag: 'meta', attrs });
+  const og = (property: string, content: string) => meta({ property: `og:${property}`, content });
+  return {
+    name: 'recto-introduction',
+    apply: 'build',
+    buildStart() {
+      if (shared === undefined) return;
+      // Outside `assets/`: no page of the app shows it, so no device keeps it.
+      const source = readFileSync(new URL('./icons/share.png', import.meta.url));
+      this.emitFile({ type: 'asset', fileName: picture, source });
+    },
+    transformIndexHtml: () =>
+      [
+        meta({ name: 'description', content: description }),
+        ...(slot === undefined ? [] : [meta({ name: 'robots', content: 'noindex' })]),
+        ...(shared === undefined
+          ? []
+          : [
+              og('type', 'website'),
+              og('title', 'Recto'),
+              og('description', description),
+              og('url', shared),
+              og('image', shared + picture),
+              og('image:width', '1200'),
+              og('image:height', '630'),
+              og('image:alt', 'A page open in Recto, its headline being edited.'),
+              meta({ name: 'twitter:card', content: 'summary_large_image' }),
+            ]),
+      ].map((tag) => ({ ...tag, injectTo: 'head' })),
+  };
+}
+
+/**
  * Builds the service worker (`src/offline/worker.ts`, PF-40) as one script of its own, with a name
  * that stays, at the base it serves, and writes the list of the build's files into it. Left out is
  * EmbedPDF's own worker engine: the app always passes its own (ADR-0011), so nothing asks for it.
@@ -181,7 +225,8 @@ function plainSky(w: number, h: number, colours: readonly string[]): Buffer {
 /**
  * What lets the app stand on a home screen (PF-42): its manifest and icons, each address its own
  * app (`id`, `scope`), so `next/`, `preview/` and the old app lie side by side. They are hashed
- * files like the others, so the service worker keeps them (`offlineWorker`). A phone also gets the
+ * files like the others, so the service worker keeps them (`offlineWorker`); one is the browser
+ * tab's too. A phone also gets the
  * sky's colours before the first script runs, and an iPhone the picture it launches with, which is
  * the app's own first frame (`Sky.plain`); without one of its screen's exact size it shows white.
  */
@@ -207,6 +252,7 @@ function installable(): Plugin {
       });
       const skies = { light: LOOKS.day[SKY.day].rest, dark: LOOKS.night[SKY.night].rest };
       const [day = '', night = ''] = [skies.light[0], skies.dark[0]];
+      const small = icon('icon-192.png', 192);
       const manifest = {
         id: base,
         name: 'Recto',
@@ -219,17 +265,14 @@ function installable(): Plugin {
         // One colour, not one for each theme; the page takes over with its own.
         theme_color: day,
         background_color: day,
-        icons: [
-          icon('icon-192.png', 192),
-          icon('icon-512.png', 512),
-          icon('icon-maskable-512.png', 512, 'maskable'),
-        ],
+        icons: [small, icon('icon-512.png', 512), icon('icon-maskable-512.png', 512, 'maskable')],
       };
       const href = keep('manifest.webmanifest', JSON.stringify(manifest));
       const dark = '(prefers-color-scheme: dark) and ';
       const paint = (scheme: string, colour: string) =>
         `@media ${PHONES.map((phone) => scheme + phone).join(',')}{html{background:${colour}}}`;
       tags.push(
+        { tag: 'link', attrs: { rel: 'icon', href: small.src, type: small.type } },
         { tag: 'link', attrs: { rel: 'manifest', href } },
         { tag: 'style', children: paint('', day) + paint(dark, night) },
       );
@@ -264,6 +307,7 @@ export default defineConfig({
   plugins: [
     buildStamp(),
     offlineWorker(),
+    introduction(),
     installable(),
     gather(),
     write(),
