@@ -10,18 +10,18 @@
 # Actions are pinned to major tags here; Renovate (helpers:pinGitHubActionDigests) rewrites
 # them to commit digests with the tag kept as a comment.
 #
-# Every push to `develop` deploys, and so do a push to `preview`, a dispatch, and release.yml by a
-# dispatch once it has moved `main`. The site is always built whole, by the workflow of the commit
-# that started the run, and the Pages environment admits runs on `develop` only. A push to
-# `develop` does not change the released app: `main` stands still, and its build is the same each
-# time (tools/ci/site.sh, which builds the tree and can be run locally).
+# Every push to `develop` deploys, and so do a dispatch, and release.yml by one once it has moved
+# `main`. The site is always built whole, and the Pages environment admits runs on `develop` only. A
+# push to `develop` does not change the released app: `main` stands still, and its build is the same
+# each time (tools/ci/site.sh, which builds the tree and can be run locally).
 #
 # The preview slot (PRC-43): the lead pushes the head of one unmerged visible lane to the
 # branch `preview`. When that branch exists, the `preview` job builds its new app (read-only
 # permissions, apart from the site's build) and `pages` serves it under preview/, stamped
 # with its own commit and `<html data-slot="preview">`. A failed preview only warns: the site
-# then ships without preview/. A push runs the deploy.yml of the pushed commit, so a lane
-# reaches the slot only if it contains this file's `preview` trigger.
+# then ships without preview/. A push to `preview` starts nothing, as the environment would refuse
+# it: the lead dispatches this workflow on `develop` after it. (A push runs the file of the pushed
+# commit, so a lane from before this rule has to take `develop` in first.)
 #
 # Several apps on one origin. Storage: the old app's names start with `pdf-editor`, the released
 # app's with `recto2:`, those of next/ and preview/ beside it with `recto2-next:` and
@@ -33,7 +33,7 @@ name: Deploy
 
 on:
   push:
-    branches: [develop, preview]
+    branches: [develop]
   workflow_dispatch:
     inputs:
       media:
@@ -46,11 +46,9 @@ permissions:
   pages: write
   id-token: write
 
-# One deployment at a time; never cancel a deployment that is already running. Of those that wait
-# only the last is kept, so a push to `preview`, which the Pages environment refuses (PRC-43),
-# waits apart: it would take the place of a release's deploy.
+# One deployment at a time; never cancel a deployment that is already running.
 concurrency:
-  group: ${{ github.ref == 'refs/heads/preview' && 'pages-preview' || 'pages' }}
+  group: pages
   cancel-in-progress: false
 
 jobs:
@@ -59,7 +57,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      # `develop`, never the ref that started the run: a push to `preview` must not change
+      # `develop`, never the ref that started the run: a dispatch on another one must not change
       # what the root and next/ serve.
       - uses: actions/checkout@v7
         with:
