@@ -121,6 +121,7 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PF-40](decisions/product.md) | After one visit the new app works offline, by a service worker of its own; releases need no toast | In force | 2026-12-23 |
 | [PF-41](decisions/product.md) | A part of the app that does not load is said in one line with Reload, and the document stays | In force | 2026-12-23 |
 | [PF-42](decisions/product.md) | The new app installs to a Home Screen, one app for each address, with no banner and no white start | In force | 2026-12-23 |
+| [PF-44](decisions/product.md) | A saved file keeps its layers as they were, and its accessibility tags when its pages are unchanged | In force | 2026-12-24 |
 
 ## Design
 

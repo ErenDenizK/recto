@@ -38,7 +38,7 @@ import {
 } from '@pdf-editor/document-model';
 
 import { ENGINE_KIND } from './pdflib/created-field-kinds';
-import type { CreatedFieldExpectation, VerificationExpectation } from './types';
+import type { CreatedFieldExpectation, PlannedDocument, VerificationExpectation } from './types';
 import { type RedactionExportPlan, redactionExportPlan } from './redaction/export-hooks';
 
 /** The export's redaction check on the exact final bytes (see redaction/verify-output.ts). */
@@ -47,7 +47,7 @@ export type { RedactionExportPlan } from './redaction/export-hooks';
 
 export interface ExportPlan {
   /** The document to hand to `PdfAssembler.assemble`. */
-  readonly document: VirtualDocument;
+  readonly document: PlannedDocument;
   /** Sources referenced by the document, in order of first use. */
   readonly sources: readonly SourceId[];
   /** File name stems per source (form field namespaces). */
@@ -130,6 +130,16 @@ function createdFieldsExpectation(
   };
 }
 
+/** The pages of each source whose text was edited (`PlannedDocument.editedPages`). */
+function textEdits(ws: Workspace): { editedPages?: ReadonlyMap<SourceId, readonly number[]> } {
+  const pages = new Map<SourceId, number[]>();
+  for (const { kind, source, pageIndex } of ws.engineEdits) {
+    if (kind !== 'text.edit' && kind !== 'text.editParagraph') continue;
+    pages.set(source, [...(pages.get(source) ?? []), pageIndex]);
+  }
+  return pages.size > 0 ? { editedPages: pages } : {};
+}
+
 function redactionOf(ws: Workspace, doc: VirtualDocument): { redaction?: RedactionExportPlan } {
   const redaction = redactionExportPlan(ws, doc);
   return redaction === undefined ? {} : { redaction };
@@ -148,8 +158,9 @@ export function planExport(
   const { security: _documentPolicy, ...rest } = doc;
   const bates = effectiveBates(ws, documentId);
   const { bates: _run, ...unnumbered } = rest;
-  const document: VirtualDocument = {
+  const document: PlannedDocument = {
     ...unnumbered,
+    ...textEdits(ws),
     // Bates starts of a run follow the current page counts of its documents.
     ...(bates === undefined ? {} : { bates }),
     // The effective policy only: the assembler falls back to the document's own.

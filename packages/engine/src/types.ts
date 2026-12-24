@@ -560,6 +560,12 @@ export interface PdfEditor {
 // Assembly: virtual document -> bytes (pdf-lib adapter)
 // ---------------------------------------------------------------------------
 
+/** A document as `planExport` hands it to the assembler. */
+export interface PlannedDocument extends VirtualDocument {
+  /** Pages (0-based, of the source) whose text was edited: their tags may repeat the old words. */
+  readonly editedPages?: ReadonlyMap<SourceId, readonly number[]>;
+}
+
 export interface AssemblyInput {
   /**
    * The document exactly as it should be written. The assembler writes what it is given:
@@ -567,7 +573,7 @@ export interface AssemblyInput {
    * `needsPageLabels`, else `[]` so no /PageLabels is written) and an outline without
    * unresolved leaves (`dropUnresolved`).
    */
-  readonly document: VirtualDocument;
+  readonly document: PlannedDocument;
   /** Bytes for every source referenced by the document (already edited/saved by PdfEditor). */
   readonly sources: ReadonlyMap<SourceId, ArrayBuffer>;
   /** Image blobs referenced by image pages and overlays. */
