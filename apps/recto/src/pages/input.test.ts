@@ -9,9 +9,11 @@ import { gridAction, returnPage, scrollToShow } from './input';
 const key = (k: string, mods: { shift?: boolean; mod?: boolean; alt?: boolean } = {}) =>
   gridAction({ key: k, shift: false, mod: false, alt: false, ...mods });
 
-test('arrows, Home and End move the focus; Shift grows the selection with it', () => {
-  expect(key('ArrowRight')).toEqual({ kind: 'focus', key: 'ArrowRight', extend: false });
-  expect(key('End', { shift: true })).toEqual({ kind: 'focus', key: 'End', extend: true });
+test('arrows, Home and End move the focus; Shift grows the selection, Ctrl leaves it', () => {
+  expect(key('ArrowRight')).toEqual({ kind: 'focus', key: 'ArrowRight', how: 'move' });
+  expect(key('End', { shift: true })).toEqual({ kind: 'focus', key: 'End', how: 'extend' });
+  expect(key('Home', { mod: true })).toEqual({ kind: 'focus', key: 'Home', how: 'keep' });
+  expect(key('End', { mod: true, shift: true })).toBeUndefined();
 });
 
 test('Alt and an arrow move the pages: one place across, one row up or down', () => {
