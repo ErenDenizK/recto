@@ -294,7 +294,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-163](decisions/design.md) | The page pill takes a page number to go to, and opens the document's outline when it has one | In force; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-164](decisions/design.md) | Selected text is highlighted, underlined, struck through or copied from a pill that stands by it | In force; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-166](decisions/design.md) | Insert is a menu: a blank page, as large as the page before it, or pages from a PDF | In force; the look is for the owner to confirm | 2026-12-24 |
-| [DSN-167](decisions/design.md) | More menu: Install only where it can be done (one sentence on the iPad); Licences, also offline | In force; the sentence is for the owner to confirm | 2026-12-24 |
+| [DSN-167](decisions/design.md) | More menu: Install only where it can be done (one sentence on iPhone and iPad); Licences, also offline | In force; the sentence is for the owner to confirm | 2026-12-24 |
 
 ## Motion
 

@@ -3,7 +3,7 @@
  * `beforeinstallprompt`, early in the page's life, so this is listened for from the entry
  * (`main.tsx`); the event is kept and nothing is shown until the person chooses the row, which asks
  * the browser's own question. An installed app, and a browser that cannot, never send it, so there
- * is no row. An iPad sends nothing either: there the row says how, in one line.
+ * is no row. An iPhone and an iPad send nothing either: there the row says how, in one line.
  */
 import { useSyncExternalStore } from 'react';
 
