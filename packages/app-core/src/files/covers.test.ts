@@ -1,5 +1,5 @@
 /** Covers: read back checked, tied to their Recents entry, and gone with every clear. */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   type Cover,
@@ -53,6 +53,16 @@ describe('covers', () => {
     const back = coversStore.getState().covers.a;
     expect(back).toMatchObject({ width: 300, height: 424 });
     expect(await back?.blob.text()).toBe('two');
+    expect(back?.blob.type).toBe('image/webp');
+  });
+
+  it('are kept without a Blob, which a private window of WebKit does not store', async () => {
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put');
+    await putCover('a', cover('one'));
+    const record = put.mock.calls[0]?.[0] as Record<string, unknown>;
+    put.mockRestore();
+    expect(Object.values(record).filter((value) => value instanceof Blob)).toEqual([]);
+    expect(await parseCover(record)?.[1].blob.text()).toBe('one');
   });
 
   it('skip a record that is not one', () => {
