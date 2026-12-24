@@ -9,6 +9,7 @@ export * from './system';
 export * from './icons';
 export { DOCK_KEY, forgetDock, getDock, setDock, useDock } from './dock';
 export { fontsReady, textWidth } from './text';
+export { Beside, type BesideAt, sameRect } from './pieces/Beside';
 export { Button } from './pieces/Button';
 export { Divider } from './pieces/Divider';
 export { Flyout } from './pieces/Flyout';

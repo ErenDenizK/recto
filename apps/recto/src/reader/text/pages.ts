@@ -31,7 +31,7 @@ const revisionOf = (page: VirtualPage): number =>
   page.ref.kind === 'source' ? getEngineService().pageRevision(page.ref.source, page.ref.index) : 0;
 
 /** The page's frame at one px for a point. */
-function pointsOf(page: VirtualPage): PageFrame {
+export function pointsOf(page: VirtualPage): PageFrame {
   const { size, rotation } = pageGeometry(workspaceStore.getState().workspace, page);
   const source = page.ref.kind === 'source' ? page.ref : undefined;
   return pageFrame({
@@ -82,12 +82,22 @@ let running = false;
 let hurried = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
+const watchers = new Set<(resting: boolean) => void>();
+
+/** Tells `watcher` as the pages begin to move and as they come to rest, until the function returned. */
+export function watchPages(watcher: (resting: boolean) => void): () => void {
+  watchers.add(watcher);
+  return () => watchers.delete(watcher);
+}
+
 /** The pages moved (a scroll, a zoom): nothing is read until they rest again. */
 export function notePagesMoved(): void {
   resting = false;
+  for (const watcher of watchers) watcher(false);
   clearTimeout(timer);
   timer = setTimeout(() => {
     resting = true;
+    for (const watcher of watchers) watcher(true);
     void run();
   }, REST_MS);
 }

@@ -12,9 +12,10 @@ import { useStore } from '../reader/use-store';
 import { ShapeGhost } from '../shapes/ShapeGhost';
 import { textBoxHandling, useTextBoxMeasure } from '../textbox/boxing';
 import { GroupBox } from './GroupBox';
-import { markKind } from './kinds';
+import { markKind, staysPut } from './kinds';
 import { MarkBox, type MarkBoxProps } from './MarkBox';
 import { type MarkPlace, markStore, noteListed, transformSelected } from './state';
+import { StillBox } from './StillBox';
 
 const transform: MarkBoxProps['transform'] = (to, _sized, change) => transformSelected(to, change);
 
@@ -49,6 +50,9 @@ export function Selected({
   }, [entry, source, index, pageIndex, pageId]);
 
   if (group?.place.pageId === pageId) {
+    if (group.marks.some(staysPut)) {
+      return <StillBox key="group" marks={group.marks} frame={frame} />;
+    }
     return (
       <GroupBox
         key={group.marks.map((mark) => mark.id).join(' ')}
@@ -62,6 +66,7 @@ export function Selected({
   }
   if (selected?.place.pageId !== pageId) return null;
   const { mark } = selected;
+  if (staysPut(mark)) return <StillBox key={mark.id} marks={[mark]} frame={frame} />;
   const kind = markKind(mark) ?? 'pen';
   // A text box is made wider from its sides, its lines flowing again, whichever tool has it; a
   // shape moves as its outline, its line keeping its width as its box grows.

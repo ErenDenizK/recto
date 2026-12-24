@@ -8,7 +8,8 @@
  *   (`markAt`: a stroke where it passes, a box where it lies) and the quiet outline the other
  *   tools use shows it on hover; each mark is also a button for the keyboard.
  * - **A tap** selects the topmost mark under it, or, on empty paper, deselects. A press on a mark
- *   selects it and a drag moves it at once.
+ *   selects it and a drag moves it at once; a text mark never moves (DSN-164), so a drag begun on
+ *   one is the lasso's, as on paper.
  * - **The lasso** (DSN-131). A drag that begins on empty paper draws a loop round marks and takes
  *   what it touches (`lassoed`), one as a tap would, several together. Every pointer drags only a
  *   mark it is on, within the mouse's 4 px of its line; a finger's wider reach is for its tap. A
@@ -37,7 +38,7 @@ import { m } from '../i18n';
 import { markInput, watchPointers } from '../mark/marker';
 import type { PageOverlayProps } from '../reader/overlay';
 import { useStore } from '../reader/use-store';
-import { markKind, selectable } from './kinds';
+import { markKind, selectable, staysPut } from './kinds';
 import { dropFollowing, followLasso, followScroll, tapSlop } from './lasso';
 import { Selected } from './Selected';
 import { deselectMark, type MarkPlace, markStore, selectMark, selectMarks } from './state';
@@ -85,7 +86,7 @@ export function PageMarks({
   );
   const selected = useStore(markStore, (s) => s.selected);
   const group = useStore(markStore, (s) => s.group);
-  const [hover, setHover] = useState<string | null>(null);
+  const [hover, setHover] = useState<Annotation | null>(null);
   const [grab, setGrab] = useState<Grab | null>(null);
   const surface = useRef<HTMLDivElement>(null);
 
@@ -147,7 +148,7 @@ export function PageMarks({
     // finger selects by a tap and scrolls.
     if (event.pointerType !== 'mouse' && !lasso) return;
     const mark = hit(toPage(event.clientX, event.clientY), 'mouse');
-    if (!mark) {
+    if (!mark || staysPut(mark)) {
       if (!lasso || surface.current?.parentElement == null) return;
       event.preventDefault();
       followLasso(
@@ -200,7 +201,7 @@ export function PageMarks({
   };
   const onMove = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'touch') return;
-    setHover(hit(toPage(event.clientX, event.clientY), reachOf(event.pointerType))?.id ?? null);
+    setHover(hit(toPage(event.clientX, event.clientY), reachOf(event.pointerType)) ?? null);
   };
 
   return (
@@ -216,7 +217,7 @@ export function PageMarks({
         data-mark-surface=""
         data-lasso={lasso ? '' : undefined}
         ref={surface}
-        data-hovering={hover === null ? undefined : ''}
+        data-hovering={hover === null ? undefined : staysPut(hover) ? 'still' : ''}
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerLeave={() => setHover(null)}
@@ -230,7 +231,7 @@ export function PageMarks({
             aria-label={m.select_mark({ number: i + 1 })}
             className={styles.markTarget}
             data-mark-target={markKind(mark) ?? ''}
-            data-hover={hover === mark.id ? '' : undefined}
+            data-hover={hover?.id === mark.id ? '' : undefined}
             style={cssBox(frame, mark.rect)}
             onKeyDown={(event) => {
               if (event.key !== 'Enter' && event.key !== ' ') return;

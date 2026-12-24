@@ -19,6 +19,8 @@
  * tools, in the same corner, turn into each other as the mode changes (DSN-119). Its page number
  * pressed takes the one to go to, and a document's outline opens from its start (DSN-163).
  *
+ * Text selected while reading has a small pill of its own beside it (`TextPill`, DSN-164).
+ *
  * Save (DSN-110) is the one solid button: "Save" while the document holds changes its file does
  * not, which is the one place the unsaved state shows. When everything is in the file it gives
  * up its fill and reads as a state: "Saved" on a glass piece of the same place and size, like
@@ -74,6 +76,7 @@ import { sayMissing } from '../offline/missing';
 import { Part } from '../offline/Part';
 import { Outline } from '../outline';
 import { PagesFrame } from '../pages';
+import { TextPill } from '../reader/text/TextPill';
 import { useStore } from '../reader/use-store';
 import { stepZoom, useShownZoom } from '../reader/zoom';
 import styles from './shell.module.css';
@@ -349,6 +352,8 @@ export function ReadingFrame({
           outline={outline}
         />
       )}
+
+      <TextPill pagePill={f.pagePill} />
 
       {mode === 'mark' ? (
         <>

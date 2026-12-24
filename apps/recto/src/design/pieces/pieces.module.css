@@ -462,3 +462,15 @@
     border-color: transparent;
   }
 }
+
+/* The selection's pill beside its thing (DSN-128): no box of its own; the pill comes and goes as
+   every popup does (DSN-123), its glass fading with it (`present`). */
+.beside {
+  display: contents;
+}
+.beside > [data-piece] {
+  animation: var(--pop-enter);
+}
+.beside[data-going] > [data-piece] {
+  animation: var(--pop-exit);
+}

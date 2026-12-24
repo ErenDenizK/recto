@@ -14,8 +14,10 @@
  * - **Copying** gives the page's text between the marks. Pages of a long selection that were not
  *   read yet are read then, and the clipboard is filled once they are; a copy made meanwhile is
  *   the one that stays.
+ * - **What can be done to it** stands beside it once it rests (`resting.ts`, DSN-164), told of
+ *   every change of the selection and of the pages laid (`watch`).
  */
-import { rowAt, type TextRange, textNear, wordAt } from '@pdf-editor/app-core/viewer';
+import { rangeBoxes, rowAt, type TextRange, textNear, wordAt } from '@pdf-editor/app-core/viewer';
 import type { VirtualPage } from '@pdf-editor/app-core/workspace';
 import { createContext, use } from 'react';
 
@@ -52,6 +54,17 @@ interface Press {
   readonly held: boolean;
 }
 
+/** Told that the selection is another (`changed`), or only that the pages under it were laid. */
+type Watcher = (changed: boolean) => void;
+
+/** A box in the window, CSS px. */
+export interface ClientBox {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
 export class TextSelection {
   private marks: Marks | undefined;
   private readonly laid = new Map<number, Laid>();
@@ -61,6 +74,7 @@ export class TextSelection {
   private frame = 0;
   private queued = false;
   private copies = 0;
+  private readonly watchers = new Set<Watcher>();
 
   private viewport: HTMLElement | undefined;
   private pages: () => readonly VirtualPage[] = () => [];
@@ -112,9 +126,43 @@ export class TextSelection {
     };
   }
 
-  /** Whether text is selected. */
-  private get any(): boolean {
-    return this.marks !== undefined && compareMarks(this.marks.anchor, this.marks.focus) !== 0;
+  /** What is selected, its first place first; undefined when nothing is. */
+  get range(): readonly [Mark, Mark] | undefined {
+    if (!this.marks) return undefined;
+    const { anchor, focus } = this.marks;
+    const order = compareMarks(anchor, focus);
+    return order === 0 ? undefined : order < 0 ? [anchor, focus] : [focus, anchor];
+  }
+
+  /** The printed rows selected on the pages laid, in the window. */
+  rows(): ClientBox[] {
+    const { range } = this;
+    if (!range) return [];
+    const [from, to] = range;
+    return [...this.laid].flatMap(([page, { el, text, width }]) => {
+      if (page < from.page || page > to.page) return [];
+      const at = el.getBoundingClientRect();
+      const scale = at.width / width;
+      return rangeBoxes(text, [
+        page === from.page ? from.offset : 0,
+        page === to.page ? to.offset : Infinity,
+      ]).map((box) => ({
+        x: at.left + box.left * scale,
+        y: at.top + box.top * scale,
+        w: box.width * scale,
+        h: box.height * scale,
+      }));
+    });
+  }
+
+  /** Tells `watcher` of the selection until the returned function. */
+  watch(watcher: Watcher): () => void {
+    this.watchers.add(watcher);
+    return () => this.watchers.delete(watcher);
+  }
+
+  private tell(changed: boolean): void {
+    for (const watcher of this.watchers) watcher(changed);
   }
 
   /** A page's text is laid in `el`, until the returned function. */
@@ -269,8 +317,10 @@ export class TextSelection {
   // -- The system's selection -----------------------------------------------
 
   private set(marks: Marks | undefined): void {
+    const had = this.marks !== undefined;
     this.marks = marks;
     this.show();
+    if (had || marks) this.tell(true);
   }
 
   /** Shows the selection once this turn's pages have come and gone. */
@@ -281,6 +331,7 @@ export class TextSelection {
       this.queued = false;
       this.follow();
       this.show();
+      this.tell(false);
     });
   }
 
@@ -293,7 +344,7 @@ export class TextSelection {
     const from = back ? marks.focus : marks?.anchor;
     const to = back ? marks.anchor : marks?.focus;
     const pages = [...this.laid.keys()]
-      .filter((page) => from && to && this.any && page >= from.page && page <= to.page)
+      .filter((page) => from && to && this.range && page >= from.page && page <= to.page)
       .sort((a, b) => a - b);
     const first = this.laid.get(pages[0] ?? -1);
     const last = this.laid.get(pages.at(-1) ?? -1);
@@ -327,6 +378,11 @@ export class TextSelection {
   private changed(): void {
     const selection = document.getSelection();
     if (this.press || !selection || this.isShown(selection, this.shown)) return;
+    this.take(selection);
+    this.tell(true);
+  }
+
+  private take(selection: Selection): void {
     const { anchorNode, focusNode } = selection;
     if (selection.isCollapsed || !anchorNode || !focusNode) {
       if (this.shown !== undefined) this.marks = undefined;
@@ -360,39 +416,37 @@ export class TextSelection {
   // -- The clipboard ----------------------------------------------------------
 
   private copy(event: ClipboardEvent): void {
-    if (!this.any || !this.marks || event.defaultPrevented) return;
+    const { range } = this;
+    if (!range || event.defaultPrevented) return;
     if (event.target instanceof Element && event.target.closest(EDITABLE)) return;
-    const { anchor, focus } = this.marks;
-    const [from, to] = compareMarks(anchor, focus) < 0 ? [anchor, focus] : [focus, anchor];
-    const pages = this.pages().slice(from.page, to.page + 1);
-    const part = (text: string, n: number) =>
-      text.slice(
-        n === 0 ? from.offset : 0,
-        n === pages.length - 1 && to.offset !== Infinity ? to.offset : undefined,
-      );
-    const join = (texts: readonly string[]) =>
-      texts
-        .map(part)
-        .filter((text) => text !== '')
-        .join(PAGE_BREAK);
     event.preventDefault();
+    const known = this.pagesOf(range).map((page) => knownText(page)?.text);
+    if (known.every((text) => text !== undefined)) {
+      this.copies += 1;
+      event.clipboardData?.setData('text/plain', joined(known, range));
+      delete this.viewport?.dataset.copying;
+    } else this.toClipboard();
+  }
+
+  private pagesOf([from, to]: readonly [Mark, Mark]): readonly VirtualPage[] {
+    return this.pages().slice(from.page, to.page + 1);
+  }
+
+  /** Copies what is selected, reading the pages that were not in view yet. */
+  toClipboard(): void {
+    const { range, viewport } = this;
+    if (!range) return;
+    const pages = this.pagesOf(range);
     this.copies += 1;
     const own = this.copies;
-    const known = pages.map((page) => knownText(page)?.text);
-    if (known.every((text) => text !== undefined)) {
-      event.clipboardData?.setData('text/plain', join(known));
-      delete this.viewport?.dataset.copying;
-      return;
-    }
     const read = async () => {
       const texts: string[] = [];
       for (const page of pages) {
         if (own !== this.copies) throw new DOMException('Copied again', 'AbortError');
         texts.push((await readText(page, false))?.text ?? '');
       }
-      return new Blob([join(texts)], { type: 'text/plain' });
+      return new Blob([joined(texts, range)], { type: 'text/plain' });
     };
-    const { viewport } = this;
     if (viewport) viewport.dataset.copying = '';
     void navigator.clipboard
       .write([new ClipboardItem({ 'text/plain': read() })])
@@ -401,6 +455,19 @@ export class TextSelection {
         if (own === this.copies) delete viewport?.dataset.copying;
       });
   }
+}
+
+/** The part of the pages' texts between two places, the first page's from its place on. */
+function joined(texts: readonly string[], [from, to]: readonly [Mark, Mark]): string {
+  return texts
+    .map((text, n) =>
+      text.slice(
+        n === 0 ? from.offset : 0,
+        n === texts.length - 1 && to.offset !== Infinity ? to.offset : undefined,
+      ),
+    )
+    .filter((text) => text !== '')
+    .join(PAGE_BREAK);
 }
 
 const SelectionContext = createContext<TextSelection | null>(null);
