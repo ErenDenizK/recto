@@ -68,6 +68,7 @@
   font-variant-numeric: tabular-nums;
 }
 .row[aria-disabled] {
+  color: var(--ink-2);
   cursor: default;
 }
 @media (hover: hover) and (pointer: fine) {
