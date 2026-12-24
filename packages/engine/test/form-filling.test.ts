@@ -42,9 +42,10 @@ const field = async (id: ReturnType<typeof sid>, name: string) => {
   return found;
 };
 
-/** Dark pixels inside a field, page 1. */
-async function ink(id: ReturnType<typeof sid>, name: string) {
-  const { rect } = await field(id, name);
+/** Dark pixels inside a field's first widget, or another of its widgets, on page 1. */
+async function ink(id: ReturnType<typeof sid>, name: string, widget = 0) {
+  const { widgets, rect: first } = await field(id, name);
+  const rect = widgets?.[widget]?.rect ?? first;
   const r = await adapter.renderPage(id, 0, { scale: 2 });
   const canvas = new OffscreenCanvas(r.width, r.height);
   const ctx = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D;
@@ -133,6 +134,25 @@ describe('filling', () => {
     expect(saved.getForm().getTextField('two').getText()).toBe('Şişli');
   });
 
+  test('reading the marks of a page leaves its fields as the file draws them', async () => {
+    const id = await open(
+      await form((doc) => {
+        const text = doc.getForm().createTextField('name');
+        text.setText('Someone');
+        text.addToPage(doc.getPage(0), { x: 20, y: 200, width: 200, height: 24 });
+        doc.getForm().acroForm.dict.set(PDFName.of('NeedAppearances'), doc.context.obj(true));
+      }),
+    );
+    const drawn = async () =>
+      appearance(
+        await PDFDocument.load((await adapter.save(id)).slice(0)),
+        'name',
+      ).getContentsString();
+    const before = await drawn();
+    await adapter.listAnnotations(id, 0);
+    expect(await drawn()).toEqual(before);
+  });
+
   test('boxes under one name that stand for different things: one is on, or none', async () => {
     const id = await open(
       await form((doc) => {
@@ -147,6 +167,8 @@ describe('filling', () => {
     await adapter.setFormFieldValue(id, 'status', 'married');
     await adapter.setFormFieldValue(id, 'status', 'single');
     expect((await field(id, 'status')).value).toBe('single');
+    // The page shows the one that is on, whose appearance has a name of its own.
+    expect(await ink(id, 'status')).toBeGreaterThan(2 * (await ink(id, 'status', 1)));
     const states = async () => {
       const saved = await PDFDocument.load((await adapter.save(id)).slice(0));
       const { acroField } = saved.getForm().getField('status');

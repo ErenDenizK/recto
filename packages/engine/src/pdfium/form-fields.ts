@@ -82,7 +82,9 @@ export function showField(raw: RawAccess, field: FormField, pages: readonly Uint
           let ok = true;
           if (pdf) ok = setAppearance(raw, annot, pdf);
           else if (state !== undefined) {
-            const text = raw.memory.wideString(state);
+            // PDFium knows a button by what it stands for, not by its appearance's name.
+            const on = state === 'Off' ? state : (widget.exportValue ?? state);
+            const text = raw.memory.wideString(on);
             ok = m.EPDFAnnot_SetFormFieldValue(form, annot, text);
             raw.memory.free(text);
           }
