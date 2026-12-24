@@ -265,6 +265,14 @@ function installable(): Plugin {
         start_url: base,
         scope: base,
         display: 'standalone',
+        // "Open with" on a computer (src/app/launch-files.ts), for the released app alone. A file
+        // comes to the window there is: a second one would not have the work of the first.
+        ...(slot === undefined
+          ? {
+              file_handlers: [{ action: base, accept: { 'application/pdf': ['.pdf'] } }],
+              launch_handler: { client_mode: 'focus-existing' },
+            }
+          : {}),
         // One colour, not one for each theme; the page takes over with its own.
         theme_color: day,
         background_color: day,

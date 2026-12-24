@@ -128,6 +128,7 @@ import { openOldApp, useOldDocuments } from './old-documents';
 import { takeCover } from './cover';
 import { type HomeFile, homeFiles, isSample } from './home-files';
 import { noticeTop, Opening, type Pending } from './Opening';
+import { takeLaunched } from './launch-files';
 import { useMissingLetters } from './missing-letters';
 import { usePlace } from './place';
 import { type FrameMode, ReadingFrame } from './ReadingFrame';
@@ -741,6 +742,10 @@ export function Shell() {
   useEffect(() => {
     live.current = { pick, save, print, notice, drop: dropped, offered };
   });
+  // Files the system opened the app with come as a drop does, once kept work is back.
+  useEffect(() => {
+    if (!launching) takeLaunched((files) => live.current.drop(files));
+  }, [launching]);
   useEffect(() => {
     let depth = 0;
     const enter = (event: DragEvent) => {

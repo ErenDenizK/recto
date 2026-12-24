@@ -17,6 +17,7 @@ export {
   filesFromItems,
   PDF_ACCEPT,
   pickPdfFiles,
+  rememberFileHandle,
 } from './open-files';
 export {
   clearRecents,
