@@ -1,6 +1,7 @@
 /**
  * DSN-162 against the real PDFium: a page's text as it is drawn leaves out what a layer that is
- * off keeps from it, marked in the page or on a Form XObject, and nothing else; read without
+ * off keeps from it, marked in the page or on a Form XObject, and nothing else: a scan's
+ * recognised text, drawn nowhere by itself, goes by its layer too; read without
  * `drawn`, as redaction reads it, all of it is there.
  */
 import type { SourceId } from '@pdf-editor/document-model';
@@ -48,7 +49,7 @@ function layered(): ArrayBuffer {
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [6 0 R 7 0 R] /D << /OFF [6 0 R] >> >> >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents [4 0 R 11 0 R] /Resources << /Font << /F1 5 0 R >> /Properties << /P0 6 0 R /P1 7 0 R >> /XObject << /X0 8 0 R /X1 9 0 R /X2 10 0 R >> >> >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents [4 0 R 11 0 R] /Resources << /Font << /F1 5 0 R /F2 12 0 R >> /Properties << /P0 6 0 R /P1 7 0 R >> /XObject << /X0 8 0 R /X1 9 0 R /X2 10 0 R >> >> >>',
     stream('', line(700, 'always here')),
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
     '<< /Type /OCG /Name (Prices) >>',
@@ -62,9 +63,15 @@ function layered(): ArrayBuffer {
         `/OC /P0 BDC ${line(680, 'internal price 480')} EMC`,
         `/OC /P1 BDC ${line(660, 'public price 520')} EMC`,
         '/X0 Do /X1 Do /X2 Do',
+        `/OC /P0 BDC ${line(540, 'recognised on a layer off', 3)} EMC`,
+        `/OC /P1 BDC ${line(520, 'recognised on a layer on', 3)} EMC`,
+        // As scanners write it: a font whose letters have no shape at all.
+        `/OC /P1 BDC ${line(510, 'aaa', 3).replace('/F1', '/F2')} EMC`,
         line(500, 'recognised', 3),
       ].join('\n'),
     ),
+    '<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1 1] /FontMatrix [1 0 0 1 0 0] /CharProcs << /a 13 0 R >> /Encoding << /Type /Encoding /Differences [97 /a] >> /FirstChar 97 /LastChar 97 /Widths [0.5] >>',
+    stream('', '0.5 0 d0'),
   ];
   let out = '%PDF-1.7\n';
   const at = objects.map((body, i) => {
@@ -88,6 +95,8 @@ test('text on a layer that is off is not drawn text', async () => {
     'public price 520',
     'plain stamp',
     'recognised in a form',
+    'recognised on a layer on',
+    'aaa',
     'recognised',
   ];
   expect(await lines({ drawn: true })).toEqual(drawn);
@@ -100,6 +109,9 @@ test('text on a layer that is off is not drawn text', async () => {
     'hidden stamp',
     'plain stamp',
     'recognised in a form',
+    'recognised on a layer off',
+    'recognised on a layer on',
+    'aaa',
     'recognised',
   ]);
 });
