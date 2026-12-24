@@ -1,0 +1,66 @@
+/*
+ * The drawing layer over a page and the marking pill's dots (DSN-115). The layer takes every
+ * pointer on the page: the browser neither scrolls, selects nor shows a callout under a tip.
+ */
+.layer {
+  position: absolute;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* The live line and the strokes waiting for the page to paint them. */
+.layer > canvas {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* The highlighter's tint darkens the page under it, as the file's Multiply ink does. */
+.layer > canvas[data-blend='multiply'] {
+  mix-blend-mode: multiply;
+}
+
+/* The eraser's ring under a finger or a stylus, which show no cursor (DSN-131): dark and light, so
+   it shows on any page. */
+.layer > [data-eraser-ring] {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  border: 1px solid rgba(0, 0, 0, 0.7);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.35);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9);
+  pointer-events: none;
+}
+
+/* An ink or a tint in its control: the paint itself (`paint`), a little lighter where the light falls
+   (DSN-131), with the swatch ring on the ground around it, so a colour like its ground (the black ink on the night's pill and on its
+   selection fill) keeps an edge, in both themes (DSN-128). */
+.swatch {
+  width: var(--swatch);
+  height: var(--swatch);
+  border-radius: 50%;
+  background: linear-gradient(
+    165deg,
+    color-mix(in oklab, var(--paint) 80%, white),
+    var(--paint) 62%
+  );
+  /* The chosen colour stands on the selection fill inside a white ring (`--lit-ring`, the control's),
+     so a blue is told from it. */
+  box-shadow: var(--lit-ring, 0 0 0 1px var(--swatch-ring));
+}
+
+/* An eraser size: its circle, hollow, as the cursor draws it. */
+.ringDot {
+  box-sizing: border-box;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+
+/* A pen width: a dot of the control's own ink, as large as the line is thick. */
+.widthDot {
+  border-radius: 50%;
+  background: currentColor;
+}

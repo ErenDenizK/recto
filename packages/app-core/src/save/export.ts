@@ -49,10 +49,10 @@ import type {
   VerificationResult,
 } from '@pdf-editor/engine';
 
-import { appliedEdits, runExclusive } from '../annotations/edit-runner';
+import { appliedEdits, EditsNotAppliedError, runExclusive } from '../annotations/edit-runner';
 import { type EngineService, getAssembler, getEngineService, toFailure } from '../engine';
-import { workspaceStore } from '../workspace/workspace-store';
-import { asOpenedSource } from './saved-marks';
+import { documentSources, workspaceStore } from '../workspace/workspace-store';
+import { asOpenedSource, captureState, type WorkspaceState } from './saved-marks';
 
 export type ExportPhase = 'reading' | 'assembling' | 'verifying';
 
@@ -105,6 +105,11 @@ export interface PreparedExport {
   readonly pageCount: number;
   /** The file's own bytes were handed out unchanged (step 5). */
   readonly asOpened: boolean;
+  /**
+   * The state the bytes were built from, for the saved mark: read once the edit queue let the
+   * export in, so not always the one the save was asked in (an undo may lie between them).
+   */
+  readonly state: WorkspaceState;
 }
 
 export interface ExportOptions {
@@ -128,9 +133,10 @@ export interface ExportDependencies {
   readonly appliedEdits: (source: SourceId) => readonly EngineEdit[];
   /**
    * Runs the export once queued engine edits have finished, with no edit able to run until it
-   * is done: the edit runner's `runExclusive`, for the same reason.
+   * is done: the edit runner's `runExclusive`, for the same reason. It refuses while a source
+   * the export reads does not hold its edits (DSN-150).
    */
-  readonly exclusive: <T>(task: () => Promise<T>) => Promise<T>;
+  readonly exclusive: <T>(task: () => Promise<T>, sources: () => readonly SourceId[]) => Promise<T>;
   /** The source whose own bytes are the document (`asOpenedSource`); without it, step 5 is off. */
   readonly asOpened?: (ws: Workspace, documentId: DocumentId) => SourceId | undefined;
 }
@@ -240,8 +246,13 @@ export async function prepareExport(
   deps: ExportDependencies,
 ): Promise<ExportResult> {
   try {
-    return await deps.exclusive(() => prepareExportNow(documentId, options, deps));
+    const sources = () => {
+      const doc = deps.workspace().documents[documentId];
+      return doc === undefined ? [] : documentSources(doc);
+    };
+    return await deps.exclusive(() => prepareExportNow(documentId, options, deps), sources);
   } catch (error) {
+    if (error instanceof EditsNotAppliedError) return failed('edits-not-applied', error.message);
     return failed('internal', toFailure(error).message);
   }
 }
@@ -253,12 +264,13 @@ async function prepareExportNow(
 ): Promise<ExportResult> {
   const { signal, onProgress } = options;
   const ws = deps.workspace();
+  const state: WorkspaceState = { workspace: ws, entryAt: captureState().entryAt };
   const doc = ws.documents[documentId];
   if (doc === undefined) return failed('closed', 'The document is not open');
   if (doc.pages.length === 0) return failed('no-pages', 'The document has no pages');
   try {
     const original = fileAsItIs(ws, documentId, deps);
-    if (original !== undefined) return await passThrough(ws, doc, original, options, deps);
+    if (original !== undefined) return await passThrough(state, doc, original, options, deps);
     const { annotationIdsOfEdits, finalizeContentEdits, finalizeTextEdits, planExport } =
       await import('@pdf-editor/engine');
     const plan = planExport(ws, documentId);
@@ -354,7 +366,12 @@ async function prepareExportNow(
     return await verified(
       assembled.bytes,
       expectation,
-      { report: assembled.report, sourceNotes: { securityRemoved, repaired }, asOpened: false },
+      {
+        report: assembled.report,
+        sourceNotes: { securityRemoved, repaired },
+        asOpened: false,
+        state,
+      },
       pageCount,
       options,
       deps,
@@ -369,7 +386,7 @@ async function prepareExportNow(
 async function verified(
   bytes: ArrayBuffer,
   expectation: VerificationExpectation,
-  facts: Pick<PreparedExport, 'report' | 'sourceNotes' | 'asOpened'>,
+  facts: Pick<PreparedExport, 'report' | 'sourceNotes' | 'asOpened' | 'state'>,
   pageCount: number,
   options: ExportOptions,
   deps: ExportDependencies,
@@ -422,6 +439,33 @@ function fileAsItIs(
   return source;
 }
 
+/** What a file written now would not have of the files its pages are from. */
+export interface SaveLosses {
+  /** It opens without the password one of them asks for. */
+  readonly password: boolean;
+  /** The digital signature of one of them does not hold in it: the bytes it signs are others. */
+  readonly signature: boolean;
+}
+
+/**
+ * What writing document `documentId` now would lose, for the app to say before it does (DSN-157);
+ * nothing where the file's own bytes are handed out (step 5). A file that opens without a password
+ * and only restricts what may be done with it has none to lose.
+ */
+export function saveLosses(documentId: DocumentId): SaveLosses {
+  const deps = defaultExportDependencies();
+  const ws = deps.workspace();
+  const doc = ws.documents[documentId];
+  if (doc === undefined || fileAsItIs(ws, documentId, deps) !== undefined) {
+    return { password: false, signature: false };
+  }
+  const flags = documentSources(doc).map((source) => ws.sources[source]?.flags);
+  return {
+    password: flags.some((f) => f?.encrypted === true && f.passwordProtected !== false),
+    signature: flags.some((f) => f?.hasSignatures === true),
+  };
+}
+
 const EMPTY_REPORT: ReconciliationReport = {
   outlineNodesKept: 0,
   outlineNodesDropped: 0,
@@ -436,12 +480,13 @@ const EMPTY_REPORT: ReconciliationReport = {
 
 /** Step 5: the file's own bytes, opened again like any save before they are offered. */
 async function passThrough(
-  ws: Workspace,
+  state: WorkspaceState,
   doc: VirtualDocument,
   source: SourceId,
   options: ExportOptions,
   deps: ExportDependencies,
 ): Promise<ExportResult> {
+  const ws = state.workspace;
   options.onProgress?.({ phase: 'reading', done: 0, total: 1 });
   const read = await deps.engine.sourceBytes(source);
   if (!read.ok) {
@@ -457,7 +502,12 @@ async function passThrough(
       pageSizes: expectation.pageSizes,
       ...(expectation.rotations ? { rotations: expectation.rotations } : {}),
     },
-    { report: EMPTY_REPORT, sourceNotes: { securityRemoved: [], repaired: [] }, asOpened: true },
+    {
+      report: EMPTY_REPORT,
+      sourceNotes: { securityRemoved: [], repaired: [] },
+      asOpened: true,
+      state,
+    },
     doc.pages.length,
     options,
     deps,

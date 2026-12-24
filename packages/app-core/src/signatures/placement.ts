@@ -12,17 +12,23 @@
  * - **Size.** A tap places a signature at its natural size: a drawn one at one point per pad
  *   unit, an image at two pixels per point; at most 180 pt wide and at least 24, its aspect
  *   kept. A given width, or a drag, sets the width instead.
- * - **Upright** (DSN-81): on a page with /Rotate the signature reads upright to the viewer. The
- *   engine turns a stamp's appearance itself; an ink's points are turned here, and a quarter
- *   turn swaps the /Rect's sides for both.
+ * - **Upright** (DSN-81, DSN-159): the signature reads upright to the viewer at the turn the page
+ *   is shown at, whether the file or the app turned it. The engine turns a stamp's appearance
+ *   itself (`upright`); an ink's points are turned here, and a quarter turn swaps the /Rect's
+ *   sides for both.
  * - **Move and resize.** A move shifts the /Rect and an ink's points. A resize always keeps the
  *   aspect (a stamp's rule in the old app, now every signature's) and scales an ink's widths
  *   with it, so a smaller signature is a finer line, not a bolder one.
+ * - **Marked** (DSN-116): a placed signature's /NM starts with `SIGNATURE_ID_PREFIX`. /NM is
+ *   the standard annotation name: no reader shows it, the engine writes a requested one, and
+ *   save, reopen, undo and replay keep it. So the sign tool knows its own from a picture or a
+ *   pen stroke in the same ink. Signatures placed before the mark read as pictures and inks.
  */
 import type { Rect, Rotation } from '@pdf-editor/document-model';
-import type { InkAnnotation, NewAnnotation, StampAnnotation } from '@pdf-editor/engine';
+import type { Annotation, InkAnnotation, NewAnnotation, StampAnnotation } from '@pdf-editor/engine';
 
 import { imageStampDraft } from '../images/placement';
+import { readPoint } from '../viewer/upright';
 import type { SignatureInk, StrokePoint } from './signature-ink';
 import { smoothPoints } from './smooth-ink';
 import { typedSignatureImage } from './typed-signature';
@@ -135,7 +141,7 @@ export type SignaturePlacement =
 
 /**
  * The /Rect (user space) of a signature of `natural` size (as the viewer sees it) placed on a
- * page with `rotation` (its /Rotate): centred on a tap, at its natural size or the given
+ * page shown turned `rotation`: centred on a tap, at its natural size or the given
  * width; or by a drag, whose width as seen decides (at least 12 pt), the aspect kept, at the
  * box's top as seen. A quarter turn swaps the /Rect's sides (DSN-81).
  */
@@ -168,23 +174,6 @@ export function placedSignatureRect(
   return { x: placed.at.x - width / 2, y: placed.at.y - height / 2, width, height };
 }
 
-/**
- * A point of the box as the viewer sees it (`u` right, `v` down from its top-left) in user
- * space, inside `rect` on a page with `rotation` (viewers turn pages clockwise).
- */
-function boxToUser(rect: Rect, rotation: Rotation, u: number, v: number) {
-  switch (rotation) {
-    case 90:
-      return { x: rect.x + v, y: rect.y + u };
-    case 180:
-      return { x: rect.x + rect.width - u, y: rect.y + v };
-    case 270:
-      return { x: rect.x + rect.width - v, y: rect.y + rect.height - u };
-    default:
-      return { x: rect.x + u, y: rect.y + rect.height - v };
-  }
-}
-
 const q = (v: number) => Math.round(v * 100) / 100;
 
 /**
@@ -211,17 +200,35 @@ function outlineBounds(
   return { x: q(minX), y: q(minY), width: q(maxX - minX), height: q(maxY - minY) };
 }
 
+/** The start of every placed signature's /NM: the mark that says it is one (DSN-116). */
+export const SIGNATURE_ID_PREFIX = 'recto-signature-';
+
+/** A new placed signature's /NM. */
+export function signatureId(): string {
+  return `${SIGNATURE_ID_PREFIX}${globalThis.crypto.randomUUID()}`;
+}
+
+/** Whether `a` is a signature placed by the sign tool: its mark, an ink or a picture, shown. */
+export function isPlacedSignature(a: Annotation): a is PlacedSignature {
+  return (
+    a.id.startsWith(SIGNATURE_ID_PREFIX) &&
+    (a.kind === 'ink' || a.kind === 'stamp') &&
+    a.flags?.hidden !== true
+  );
+}
+
 /** The page a signature is placed on. */
 export interface SignaturePage {
   readonly pageIndex: number;
-  /** The page's own /Rotate (the app's view rotation is not countered). */
+  /** The turn the page is shown at (`PageFrame.rotation`): its /Rotate and the app's together. */
   readonly rotation: Rotation;
 }
 
 /**
  * The annotation that places a signature: a Stamp for an image, an Ink for a drawn one, its
- * points and widths scaled to the placed size and turned upright for the viewer. An ink's
- * /Rect is its outline's box, as the engine writes and lists it back.
+ * points and widths scaled to the placed size and turned upright for the viewer, its /NM
+ * marked (`signatureId`). An ink's /Rect is its outline's box, as the engine writes and lists
+ * it back.
  */
 export function placeSignature(
   appearance: SignatureAppearance,
@@ -229,12 +236,15 @@ export function placeSignature(
   placed: SignaturePlacement,
 ): NewAnnotation {
   const rect = placedSignatureRect(naturalSignatureSize(appearance), page.rotation, placed);
-  if (appearance.kind === 'image') return imageStampDraft(page.pageIndex, rect, appearance.blob);
+  const id = signatureId();
+  if (appearance.kind === 'image') {
+    return { ...imageStampDraft(page.pageIndex, rect, appearance.blob, page.rotation), id };
+  }
   const odd = page.rotation === 90 || page.rotation === 270;
   const scale = (odd ? rect.height : rect.width) / appearance.width;
   const paths = appearance.strokes.map((stroke) =>
     stroke.map((p) => {
-      const user = boxToUser(rect, page.rotation, p.x * scale, p.y * scale);
+      const user = readPoint(rect, page.rotation, p.x * scale, p.y * scale);
       return { x: q(user.x), y: q(user.y) };
     }),
   );
@@ -243,6 +253,7 @@ export function placeSignature(
   );
   return {
     kind: 'ink',
+    id,
     pageIndex: page.pageIndex,
     rect: outlineBounds(paths, widths),
     color: SIGNATURE_INK,

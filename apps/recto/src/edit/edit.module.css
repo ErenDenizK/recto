@@ -1,0 +1,601 @@
+/*
+ * The edit text layer over a page (DSN-109): quiet targets, the open editor's caret, selection
+ * and field, and the engine's preview of the edit. Colours are the theme's tokens; the page is
+ * paper in both themes, so what lies on it uses the day accent.
+ */
+
+/* Laid over a page at its box; only the targets and the editor take the pointer. */
+.layer {
+  position: absolute;
+  pointer-events: none;
+  outline: none;
+}
+
+/* A block that can be pointed at: nothing until hover or focus, then a quiet outline. */
+.target {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 4px;
+  pointer-events: auto;
+  cursor: text;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    box-shadow var(--dur-quick) var(--ease),
+    background-color var(--dur-quick) var(--ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .target:not([data-refused], [data-pressed]):hover {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-mid) 70%, transparent);
+  }
+}
+.target:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent-mid);
+}
+/* Pressed: the open editor's outline and the press's deeper wash at once, while the engine opens
+   the block (DSN-124), so a mouse's press answers apart from its hover (DSN-128). */
+.target[data-pressed] {
+  box-shadow: 0 0 0 1px var(--accent-mid);
+  background-color: var(--press);
+}
+/* Text that cannot be edited: no outline offers it; the pointer says so before the press. */
+.target[data-refused] {
+  cursor: not-allowed;
+}
+/* Pointed at and refused: outlined until the line goes. */
+.refused {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px var(--ink-off);
+}
+
+/* The open editor: the block's outline, the surface that takes presses, the caret. */
+.editing {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px var(--accent-mid);
+  pointer-events: auto;
+  touch-action: none;
+  cursor: text;
+}
+.editing[data-settling] {
+  box-shadow: none;
+  pointer-events: none;
+}
+.marks {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.selection {
+  fill: color-mix(in srgb, var(--accent-mid) 30%, transparent);
+}
+.caret {
+  stroke: var(--accent);
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  animation: blink 1.06s steps(1) infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .caret {
+    animation: none;
+  }
+}
+
+/* The engine's dry run of the edit, drawn over the paragraph it replaces. */
+.preview {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* The paragraph's keys arrive here: present for the keyboard, IME and assistive technology,
+   never seen (the page shows the text). */
+.field {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  resize: none;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  font-size: 16px;
+  color: transparent;
+  background: transparent;
+  caret-color: transparent;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* A line outside paragraphs is typed in place, on paper. */
+.line {
+  position: absolute;
+  box-sizing: content-box;
+  min-inline-size: 1ch;
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 2px;
+  outline: none;
+  box-shadow: 0 0 0 1px var(--accent-mid);
+  background: var(--paper);
+  pointer-events: auto;
+  transform-origin: 0 0;
+  field-sizing: content;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.line::selection {
+  background: color-mix(in srgb, var(--accent-mid) 30%, transparent);
+}
+.line[data-settling] {
+  box-shadow: none;
+}
+
+/* What the piece says, for assistive technology as it changes. */
+.status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The image tool (DSN-112). An image that can be selected: the same quiet outline as a text
+   target. A finger dragged on it scrolls the page; a mouse moves it at once. */
+.imageTarget {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: auto;
+  cursor: move;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: box-shadow var(--dur-quick) var(--ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .imageTarget:hover {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-mid) 70%, transparent);
+  }
+}
+.imageTarget:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent-mid);
+}
+
+/* The selection box: the open editor's outline, eight small marks, and the finger's. */
+.selectionBox {
+  --hit: 16px;
+  position: absolute;
+  box-sizing: border-box;
+  box-shadow: 0 0 0 1px var(--accent-mid);
+  pointer-events: auto;
+  touch-action: none;
+  cursor: move;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+:global([data-size='touch']) .selectionBox {
+  --hit: var(--C);
+}
+.selectionBox:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent-mid);
+}
+/* Round marks that do not move (DSN-164): no handles, and a press goes through to the page. */
+.selectionBox[data-still] {
+  --hit: 0px;
+  pointer-events: none;
+}
+/* A handle's hit area, its mark drawn inside on the handle's point. On a large box it is centred
+   there; as the box gets small it moves outwards (`--out-x`, `--out-y`) and its mark stays, so the
+   middle always moves the box (DSN-131). What it keeps of the box on each axis is a quarter of
+   what the box has beyond 24 px (MIN_GRIP); a side's keeps clear even of a thinner box, a corner
+   and a line's end stop at the edge, so their marks can still be pressed. */
+.handle {
+  --least: 0px;
+  --keeps-x: max(var(--least), min(var(--hit) / 2, (var(--w) - 24px) / 4));
+  --keeps-y: max(var(--least), min(var(--hit) / 2, (var(--h) - 24px) / 4));
+  --shift-x: calc(var(--out-x) * (var(--hit) / 2 - var(--keeps-x)));
+  --shift-y: calc(var(--out-y) * (var(--hit) / 2 - var(--keeps-y)));
+  position: absolute;
+  width: var(--hit);
+  height: var(--hit);
+  transform: translate(calc(var(--shift-x) - 50%), calc(var(--shift-y) - 50%));
+  touch-action: none;
+}
+.handle:is([data-handle='n'], [data-handle='e'], [data-handle='s'], [data-handle='w']) {
+  --least: -6px;
+}
+.handle::after {
+  content: '';
+  position: absolute;
+  left: calc(50% - var(--shift-x));
+  top: calc(50% - var(--shift-y));
+  width: 8px;
+  height: 8px;
+  box-sizing: border-box;
+  border: 1px solid var(--accent-mid);
+  border-radius: 50%;
+  background: var(--paper);
+  transform: translate(-50%, -50%);
+}
+.handle:is([data-handle='nw'], [data-handle='se']) {
+  cursor: nwse-resize;
+}
+.handle:is([data-handle='ne'], [data-handle='sw']) {
+  cursor: nesw-resize;
+}
+.handle:is([data-handle='n'], [data-handle='s']) {
+  cursor: ns-resize;
+}
+.handle:is([data-handle='e'], [data-handle='w']) {
+  cursor: ew-resize;
+}
+
+/* A text box is made wider or narrower from its sides only (DSN-116): its height is its lines.
+   Its outline stands a little clear of the letters, as the box being typed does
+   (textbox.module.css), and the two handles on it. */
+.selectionBox[data-sizing='width'] {
+  box-shadow: none;
+  outline: 1px solid var(--accent-mid);
+  outline-offset: 3px;
+}
+.selectionBox[data-sizing='width']:focus-visible {
+  box-shadow: none;
+  outline-width: 2px;
+}
+.selectionBox[data-sizing='width'] .handle[data-handle='w'] {
+  margin-left: -3.5px;
+}
+.selectionBox[data-sizing='width'] .handle[data-handle='e'] {
+  margin-left: 3.5px;
+}
+.selectionBox[data-sizing='width']
+  .handle:is(
+    [data-handle='n'],
+    [data-handle='s'],
+    [data-handle='nw'],
+    [data-handle='ne'],
+    [data-handle='sw'],
+    [data-handle='se']
+  ) {
+  display: none;
+}
+/* Turned a quarter with its page (DSN-159), its lines run between its top and its foot. */
+.selectionBox[data-sizing='width'][data-down] .handle:is([data-handle='w'], [data-handle='e']) {
+  display: none;
+}
+.selectionBox[data-sizing='width'][data-down] .handle:is([data-handle='n'], [data-handle='s']) {
+  display: block;
+  margin-top: 3.5px;
+}
+.selectionBox[data-sizing='width'][data-down] .handle[data-handle='n'] {
+  margin-top: -3.5px;
+}
+
+/* The file picker behind Add image and Replace: opened by them, never seen. */
+.file {
+  display: none;
+}
+
+/* The sign tool (DSN-114). The page takes a tap to sign; a finger still scrolls it. */
+.signSurface {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+/* A signature on the page: the same quiet outline as an image or a text target. */
+.signTarget {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: auto;
+  cursor: move;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: box-shadow var(--dur-quick) var(--ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .signTarget:hover {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-mid) 70%, transparent);
+  }
+}
+.signTarget:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent-mid);
+}
+
+/* The signature card: the password card's surface, radius and padding (app/shell.module.css,
+   `.form`), its rows C tall and 4 apart, so each control is concentric with its corners. */
+.signCard {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-in);
+  padding: var(--pad);
+  border-radius: calc(var(--T) / 2);
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--hair),
+    var(--shadow-piece);
+  color: var(--ink);
+  outline: none;
+  animation: var(--pop-enter);
+}
+/* Closed, it leaves the way every popup does, out of reach (DSN-123). */
+.signCard[data-leaving] {
+  animation: var(--pop-exit);
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  .signCard {
+    border: 1px solid CanvasText;
+  }
+}
+/* The pad: paper, dimmed by night (--sign-pad), with the field's hairline; the core's ratio. */
+.signArea {
+  position: relative;
+  aspect-ratio: 440 / 160;
+  overflow: hidden;
+  border-radius: calc(var(--C) / 2);
+  background: var(--sign-pad);
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.signArea:focus-within {
+  box-shadow: inset 0 0 0 2px var(--accent-mid);
+}
+/* The empty pad's one line, in its middle, until the first stroke. */
+.signHint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--sign-hint);
+  font: var(--type-ui);
+  pointer-events: none;
+}
+.signPad {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+/* The typed way: the name in the typed face, in the signature's ink, centred on the pad. */
+.signTyped {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0 var(--C);
+  border: 0;
+  outline: none;
+  background: none;
+  text-align: center;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.signTyped::placeholder {
+  color: var(--sign-hint);
+  font: var(--type-ui);
+  opacity: 1;
+}
+.signPhoto {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: var(--C);
+  object-fit: contain;
+}
+/* A row: quiet text actions whose text starts 20 in (the sentence starts there too), the end
+   action or the primary at its right end. */
+.signRow {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-in);
+  min-height: var(--C);
+}
+.signRow > button {
+  flex: none;
+  height: var(--C);
+  border-radius: calc(var(--C) / 2);
+}
+.signQuiet {
+  height: var(--C);
+  padding: 0 var(--button-side);
+  border: 0;
+  border-radius: calc(var(--C) / 2);
+  background: none;
+  color: var(--ink);
+  font: var(--type-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+/* The way of signing: one choice of three in a hairline capsule; the one in use carries the
+   selection's fill and ink, as a selected control does (DSN-123). */
+.signWays {
+  display: flex;
+  flex: none;
+  border-radius: calc(var(--C) / 2);
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.signWay {
+  height: var(--C);
+  padding: 0 var(--button-side);
+  border: 0;
+  border-radius: calc(var(--C) / 2);
+  background: none;
+  color: var(--ink);
+  font: var(--type-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.signWay[aria-pressed='true'] {
+  background: var(--puck);
+  color: var(--puck-ink);
+  cursor: default;
+}
+.signQuiet:disabled,
+.signWay:disabled {
+  color: var(--ink-off);
+  cursor: default;
+}
+@media (hover: hover) and (pointer: fine) {
+  .signQuiet:hover:not(:disabled),
+  .signWay:hover:not(:disabled, [aria-pressed='true']),
+  .signPick:hover {
+    background: var(--hover);
+  }
+}
+.signQuiet:active:not(:disabled),
+.signWay:active:not(:disabled, [aria-pressed='true']),
+.signPick:active {
+  background: var(--press);
+}
+.signQuiet:focus-visible,
+.signWay:focus-visible,
+.signPick:focus-visible {
+  outline: 2px solid var(--accent-mid);
+  outline-offset: 2px;
+}
+.signEnd {
+  margin-inline-start: auto;
+}
+.signNote {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding-inline: var(--button-side) 16px;
+  color: var(--ink-2);
+  font: var(--type-small);
+  text-wrap: pretty;
+}
+/* The list: a row is the default's check in a C-wide column, the ink after it, and Remove. */
+.signList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-in);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.signItem {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-in);
+}
+.signPick {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: var(--C) minmax(0, 1fr);
+  align-items: center;
+  min-width: 0;
+  height: var(--C);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--C) / 2);
+  background: none;
+  color: var(--ink);
+  text-align: start;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.signPick > svg {
+  justify-self: center;
+}
+.signPreview {
+  display: flex;
+  align-items: center;
+  height: calc(var(--C) - 2 * var(--pad));
+  overflow: hidden;
+  white-space: nowrap;
+}
+.signPreview > svg {
+  width: auto;
+  max-width: 100%;
+  height: 100%;
+}
+/* A picture's ink drawn in the interface's ink: its alpha is the mask. */
+.signMask {
+  height: 100%;
+  max-width: 100%;
+  background: currentColor;
+  mask-position: left center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+}
+
+/* The style pill's B and I: letters of the interface's own type, bold and slanted (DSN-118). */
+.styleLetter {
+  font: 700 17px / 1 var(--font-ui);
+}
+.styleLetter[data-style='italic'] {
+  font-weight: 500;
+  font-style: italic;
+}
+/* The select and text box tools (DSN-116). The page takes the pointer; the mark under it, found
+   by its stroke or its box, shows the quiet outline the other tools' targets do. Each mark is a
+   button for the keyboard too. */
+.markTarget {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  outline: none;
+  transition: box-shadow var(--dur-quick) var(--ease);
+}
+.markTarget[data-hover] {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-mid) 70%, transparent);
+}
+.markTarget:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent-mid);
+}
+/* The select tool draws its lasso on empty paper: the layer takes the finger, as the pen's does. */
+[data-mark-surface][data-lasso] {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: crosshair;
+}
+[data-mark-surface][data-hovering] {
+  cursor: move;
+}
+[data-mark-surface][data-hovering='still'] {
+  cursor: pointer;
+}
+/* The lasso as it is drawn: the line under the pointer and the region it closes. */
+.lasso {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+  fill: color-mix(in srgb, var(--accent-mid) 10%, transparent);
+  fill-rule: evenodd;
+  stroke: var(--accent-mid);
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: opacity var(--dur-quick) var(--ease);
+}
+.lasso[data-done] {
+  opacity: 0;
+}
+/* The text box tool writes: the page shows the text cursor, on a box too (a tap opens it). */
+[data-marks-tool='textbox'] > [data-mark-surface] {
+  cursor: text;
+}

@@ -18,6 +18,7 @@ import {
   type RawText,
   type Rgba,
 } from './raw';
+import { holdsTextClip } from './text-clip';
 
 /** Deepest form nesting walked (page → form → form → text). */
 const MAX_FORM_DEPTH = 3;
@@ -26,6 +27,8 @@ const MAX_FORM_DEPTH = 3;
 export interface ObjectPlace {
   readonly path: readonly number[];
   readonly forms: readonly number[];
+  /** An edit of the object would rewrite a stream that draws text as a clip (PF-29), or loses a colour (PF-38). */
+  readonly textClip: boolean;
 }
 
 export interface CharInfo {
@@ -75,19 +78,33 @@ export interface ResolvedRun {
   readonly located: LocatedRun;
 }
 
-/** Every text object of the page (forms walked up to `MAX_FORM_DEPTH`). */
-export function objectTree(raw: RawText, pagePtr: number): Map<number, ObjectPlace> {
+/**
+ * Every text object of the page (forms walked up to `MAX_FORM_DEPTH`). `losesColour`: a rewrite of
+ * the page would lose a colour (`colour-loss.ts`), so every run is refused as a text clip's are.
+ */
+export function objectTree(
+  raw: RawText,
+  pagePtr: number,
+  losesColour = false,
+): Map<number, ObjectPlace> {
   const out = new Map<number, ObjectPlace>();
-  const walk = (objects: readonly number[], path: number[], forms: number[]): void => {
+  const walk = (
+    objects: readonly number[],
+    path: number[],
+    forms: number[],
+    textClip: boolean,
+  ): void => {
     objects.forEach((obj, i) => {
       const type = raw.objectType(obj);
-      if (type === PAGEOBJ_TEXT) out.set(obj, { path: [...path, i], forms });
+      if (type === PAGEOBJ_TEXT) out.set(obj, { path: [...path, i], forms, textClip });
       else if (type === PAGEOBJ_FORM && forms.length < MAX_FORM_DEPTH) {
-        walk(raw.formObjects(obj), [...path, i], [...forms, obj]);
+        const inner = raw.formObjects(obj);
+        walk(inner, [...path, i], [...forms, obj], textClip || holdsTextClip(raw, inner));
       }
     });
   };
-  walk(raw.pageObjects(pagePtr), [], []);
+  const page = raw.pageObjects(pagePtr);
+  walk(page, [], [], losesColour || holdsTextClip(raw, page));
   return out;
 }
 
@@ -270,6 +287,7 @@ export function toLocatedRun(
     direction: u,
     font: info.classified,
     renderMode: info.renderMode,
+    ...(info.place.textClip ? { textClip: true as const } : {}),
     ...(info.mcid >= 0 ? { mcid: info.mcid } : {}),
     inForm: info.place.forms.length > 0,
     vertical: info.vertical,
@@ -298,20 +316,22 @@ export function charsByObject(raw: RawText, textPage: number): Map<number, numbe
   return out;
 }
 
-/** Every run of the page, in text-page order. */
+/** Every run of the page but those of the objects at `hidden` (`hiddenText`), in text-page order. */
 export function locatePage(
   raw: RawText,
   pagePtr: number,
   textPage: number,
   source: SourceId,
   pageIndex: number,
+  losesColour = false,
+  hidden?: ReadonlySet<string>,
 ): LocatedRun[] {
-  const tree = objectTree(raw, pagePtr);
+  const tree = objectTree(raw, pagePtr, losesColour);
   const ids = fontIds(raw, tree);
   const runs: LocatedRun[] = [];
   for (const [obj, indices] of charsByObject(raw, textPage)) {
     const place = tree.get(obj);
-    if (!place) continue;
+    if (!place || hidden?.has(place.path.join('/'))) continue;
     const info = objectInfo(raw, textPage, obj, place, indices, ids);
     for (const [from, to] of lineRanges(info)) {
       runs.push(toLocatedRun(source, pageIndex, info, from, to));
@@ -348,11 +368,16 @@ export function resolveRun(
   pagePtr: number,
   textPage: number,
   ref: TextRunRef,
+  losesColour = false,
 ): ResolvedRun {
   const obj = objectAt(raw, pagePtr, ref.objectPath);
   if (!obj) throw stale(ref, 'no text object there');
-  const tree = objectTree(raw, pagePtr);
-  const place = tree.get(obj) ?? { path: ref.objectPath, forms: [] };
+  const tree = objectTree(raw, pagePtr, losesColour);
+  const place = tree.get(obj) ?? {
+    path: ref.objectPath,
+    forms: [],
+    textClip: losesColour || holdsTextClip(raw, raw.pageObjects(pagePtr)),
+  };
   const indices = charsByObject(raw, textPage).get(obj) ?? [];
   const info = objectInfo(raw, textPage, obj, place, indices, fontIds(raw, tree));
   const from = info.chars.findIndex((c) => c.index === ref.charStart);

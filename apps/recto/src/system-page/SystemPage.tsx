@@ -56,6 +56,7 @@ const COLOURS = [
   'outer',
   'ink',
   'ink-2',
+  'ink-off',
   'accent',
   'accent-mid',
   'on-accent',
@@ -153,11 +154,11 @@ export function SystemPage() {
             <span className={styles.wordmark}>{m.wordmark()}</span>
           </p>
           <p className={styles.typeRow}>
-            <span className={styles.typeName}>ui 500 15/20</span>
+            <span className={styles.typeName}>ui 500 16/20</span>
             <span className={styles.typeUi}>{FILE}</span>
           </p>
           <p className={styles.typeRow}>
-            <span className={styles.typeName}>small 400 13/18</span>
+            <span className={styles.typeName}>small 450 14/18</span>
             <span className={styles.typeSmall}>{m.system_states()}</span>
           </p>
         </div>

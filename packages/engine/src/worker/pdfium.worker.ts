@@ -24,12 +24,14 @@ import type { SourceId } from '@pdf-editor/document-model';
 
 import { createHostedEngine, type HostedEngine } from '../pdfium/host/hosted-engine';
 import { SourceLocks } from '../pdfium/host/source-lock';
+import { lettersMissing } from '../pdfium/system-fonts';
 import { compilePdfiumWasm } from '../pdfium/wasm-module';
 import { PdfiumAdapter } from '../pdfium/pdfium-adapter';
 import { applyRedactions, RedactionFailedError } from '../redaction/apply';
 import { withForensicDeps } from '../redaction/engine-session';
 import { computeSaveReceiptOn } from '../redaction/receipt';
 import { verifyRedactedOutput } from '../redaction/verify-output';
+import { Snapshots } from '../image-objects/absence';
 import { createImageEditor, type HostedImageEditor } from '../image-objects/editor';
 import { createTextEditor, type HostedTextEditor } from '../text-edit/editor';
 import { throwIfAborted } from '../pdfium/task-bridge';
@@ -51,6 +53,7 @@ import {
   type PdfiumWorkerConfig,
   type Wire,
 } from './pdfium-protocol';
+import { gateWrites } from './write-gate';
 
 let config: PdfiumWorkerConfig | undefined;
 let inspector: SourceInspector | undefined;
@@ -115,10 +118,13 @@ function getTextEditor(): Promise<HostedTextEditor> {
   return textEditor;
 }
 
+/** The image editor's kept snapshot, told of every write (`gateWrites`, DSN-120). */
+const snapshots = new Snapshots(true);
+
 /** The image editor on the hosted engine; like the text editor, not wrapped in `onSource`. */
 function getImageEditor(): Promise<HostedImageEditor> {
   if (!imageEditor) {
-    const created = host().then((hosted) => createImageEditor(hosted));
+    const created = host().then((hosted) => createImageEditor(hosted, snapshots));
     created.catch(() => {
       if (imageEditor === created) imageEditor = undefined;
     });
@@ -197,6 +203,14 @@ function onSource<T>(
   return locks.run(id, 'shared', () => fn(getAdapter()), signal);
 }
 
+/** A render's result, saying so when its document has letters no face here can draw (PF-45). */
+async function sayMissing<T extends object>(id: SourceId, result: T) {
+  const hosted = await host();
+  return lettersMissing(hosted.module, hosted.docContext(id).docPtr)
+    ? { ...result, lettersMissing: true as const }
+    : result;
+}
+
 const withSignal = <O extends object>(options: O, signal: AbortSignal | undefined) =>
   signal ? { ...options, signal } : options;
 
@@ -266,7 +280,9 @@ const api: PdfiumWorkerApi = {
       return call(
         abortPort,
         (signal) =>
-          onSource(id, signal, (a) => a.renderPage(id, pageIndex, withSignal(options, signal))),
+          onSource(id, signal, async (a) =>
+            sayMissing(id, await a.renderPage(id, pageIndex, withSignal(options, signal))),
+          ),
         (result) => [result.bitmap],
       );
     }
@@ -280,7 +296,7 @@ const api: PdfiumWorkerApi = {
             pageIndex,
             withSignal(options, signal),
           );
-          return { pixels: data.buffer, width, height };
+          return sayMissing(id, { pixels: data.buffer, width, height });
         }),
       (result) => [result.pixels],
     );
@@ -444,6 +460,12 @@ const api: PdfiumWorkerApi = {
     return call(abortPort, async (signal) =>
       (await getImageEditor()).locateImages(id, pageIndex, withSignal(options, signal)),
     );
+  },
+  imageAbsenceAt(id, pageIndex, point, options, abortPort) {
+    return call(abortPort, async (signal) => {
+      const editor = await getImageEditor();
+      return editor.imageAbsenceAt(id, pageIndex, point, withSignal(options, signal));
+    });
   },
   extractImage(ref, options, abortPort) {
     return call(
@@ -618,5 +640,7 @@ const api: PdfiumWorkerApi = {
     await current?.destroy();
   },
 };
+
+gateWrites(api, snapshots);
 
 expose(api);

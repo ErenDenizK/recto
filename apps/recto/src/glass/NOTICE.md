@@ -6,7 +6,8 @@ marked "MIT" in a comment where it is used.
 ## Liquid Glass UI (bilalgursen/liquid-glass), MIT
 
 Copyright (c) 2026 Bilal Abdullah Gürşen. https://github.com/bilalgursen/liquid-glass
-(source read from `src/components/liquid-glass/engine.ts` and `glass-layer.tsx`).
+(source read from `src/components/liquid-glass/engine.ts`, `glass-layer.tsx` and
+`glass-lens.tsx`).
 
 Taken from it:
 
@@ -14,9 +15,15 @@ Taken from it:
   1.08); the LIGHT constants (size, sizeMin, sizeMax, rise, riseBounce, fade); COHESION's idea
   and its reach (a softness eased in as the gap closes); BUD's seed and grown; the MENU constants
   (open/close spring periods and bounces, round, roundFrom, roundUntil, contentFrom/To,
-  frostFrom/To).
+  frostFrom/To); HOVER's lean, the share by which the rim light turns towards the cursor (its
+  cursor light, `uLightMix * 0.4`).
 - `shader.ts`: the golden-angle Gaussian frost (`frosted`) with a mip per tap, and the peaked
-  neck falloff of the smooth minimum (`blobSoft`).
+  neck falloff of the smooth minimum (`blobSoft`); the rim's two lobes aimed at the cursor.
+- `lens.ts`: the clear drop's optics and their numbers (the bevel's height, the magnified middle,
+  the bend's falloff and its split of colours, the inner shading, the rim's light, the shadow),
+  from the shader's `main` and `glass-lens.tsx`.
+- `design/pieces/slide.ts`: how near its place a travelling drop closes, from
+  `glass-lens.tsx`.
 
 The reference itself credits, for the parts used here:
 

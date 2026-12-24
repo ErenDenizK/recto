@@ -1,29 +1,79 @@
 /**
  * A menu: rows of an icon and a label, opened from a control on a piece (DSN-104). It sits 8
- * under its piece, flush with the piece's right end, MENU_W wide; rows are C tall, 4 apart,
- * inside 4 of padding; a divider runs the width less 12 a side. Its glass grows out of the
- * control and melts with its piece (MENU, GLS-30); the content shows as it settles.
+ * under its piece, or over one in the stage's lower half (DSN-166), flush with the piece's right
+ * end, MENU_W wide; rows are C tall, 4 apart, inside 4 of padding; a divider runs the width less
+ * 12 a side. Its glass grows out of the control and melts with its piece (MENU, GLS-30) on the
+ * flyout's springs, and its content comes and goes as every popup's does (DSN-123): it fades in
+ * over `--pop-in` from the frame it mounts and out over `--pop-out`, staying mounted until that has ended (Base UI waits for the popup's
+ * animations before it unmounts it). Opening, glass and content are one object (DSN-129): the
+ * body grows by scale out of the control and the content is scaled with it, so it is readable as
+ * it fades in and never cut by the glass. Closing, the body shrinks back into its row
+ * (`menuShape`) with the content clipped to it as it fades.
  *
  * Base UI does the behaviour: `menu` and `menuitem` roles, arrow keys and typeahead, Escape and a
  * press outside close it and return focus to its control. Non-modal: the page stays usable.
  */
 import { Menu as Base } from '@base-ui/react/menu';
-import { reducedMotion, spring } from '@pdf-editor/app-core/motion';
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { reducedMotion } from '@pdf-editor/app-core/motion';
+import { type ComponentProps, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 
-import { Fade, FROST, MENU, menuShape, shapeOf, smooth, Spring, type Tone } from '../../glass';
-import { CTL, DIV, GAP_OUT, menu, MENU_W, PAD, type Rect, run } from '../system';
+import {
+  Fade,
+  FROST,
+  fromOmega,
+  MENU,
+  menuOpening,
+  menuShape,
+  type Shape,
+  shapeOf,
+  smooth,
+  Spring,
+  SPRINGS,
+  type Tone,
+} from '../../glass';
+import {
+  CTL,
+  DIV,
+  GAP_OUT,
+  type Item,
+  menu,
+  MENU_W,
+  opensUp,
+  type Rect,
+  type Sys,
+} from '../system';
 import { Divider, InMenu } from './Divider';
 import { IconButton } from './IconButton';
 import styles from './pieces.module.css';
 import { type GlassPart, useGlassEntry, useStage } from './stage';
 
-const OPEN = spring(MENU.open, MENU.openBounce);
-const CLOSE = spring(MENU.close, MENU.closeBounce);
+/** The flyout's springs: every popup with a glass body grows and shrinks on these (DSN-123). */
+const OPEN = fromOmega(SPRINGS.budOut);
+const CLOSE = fromOmega(SPRINGS.budIn);
+/** The glass's label floor follows the content's fade: tokens.css `--pop-in`, in seconds. */
+const POP_IN = 0.16;
 
-export type MenuRow = { label: string; icon: ReactNode; onSelect?: () => void } | 'divider';
+/** A row, a divider, or a note: a line of quiet text that is not an action (the build, DSN-121). */
+export type MenuRow =
+  | { label: string; icon: ReactNode; onSelect?: () => void }
+  | { note: string }
+  | 'divider';
 
-interface MenuProps {
+/** A note's height: its small line with room above and below, on the u grid. */
+const NOTE_H = 28;
+
+const itemsOf = (rows: readonly MenuRow[]): Item[] =>
+  rows.map((r) => (r === 'divider' ? DIV : 'note' in r ? { kind: 'cap', len: NOTE_H } : CTL));
+
+/** Where a menu of these rows lies, open, by its piece. */
+export const menuRect = (s: Sys, piece: Rect, rows: readonly MenuRow[]): Rect =>
+  menu(s, piece, itemsOf(rows));
+
+interface MenuProps
+  extends Pick<
+    ComponentProps<'button'>,
+    'disabled' | 'onPointerEnter' | 'onPointerLeave' | 'onFocus' | 'onBlur'
+  > {
   /** The control's label (and the menu's name). */
   label: string;
   icon: ReactNode;
@@ -32,17 +82,33 @@ interface MenuProps {
   piece: Rect;
   pieceName: string;
   opener: Rect;
+  /** Told when it opens and closes: the piece puts a selection fill under the opener. */
+  onOpenChange?: (open: boolean) => void;
 }
 
-export function Menu({ label, icon, rows, piece, pieceName, opener }: MenuProps) {
+export function Menu({
+  label,
+  icon,
+  rows,
+  piece,
+  pieceName,
+  opener,
+  onOpenChange,
+  disabled,
+  ...control
+}: MenuProps) {
   const { sys, stage, wake } = useStage();
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    onOpenChange?.(next);
+  };
   const popupRef = useRef<HTMLDivElement>(null);
-  const items = rows.map((r) => (r === 'divider' ? DIV : CTL));
+  const items = itemsOf(rows);
   const rect = menu(sys, piece, items);
-  const geometry = useRef({ rect, opener, rows: run(sys, items), T: sys.T, C: sys.C });
+  const geometry = useRef({ rect, opener, T: sys.T });
   useLayoutEffect(() => {
-    geometry.current = { rect, opener, rows: run(sys, items), T: sys.T, C: sys.C };
+    geometry.current = { rect, opener, T: sys.T };
   });
   const [motion] = useState(() => new MenuMotion());
   const [entry] = useState(() => ({
@@ -77,7 +143,7 @@ export function Menu({ label, icon, rows, piece, pieceName, opener }: MenuProps)
     <Base.Root open={open} onOpenChange={setOpen} modal={false}>
       <Base.Trigger
         render={
-          <IconButton label={label} expanded={open}>
+          <IconButton label={label} expanded={open} disabled={disabled} {...control}>
             {icon}
           </IconButton>
         }
@@ -85,7 +151,7 @@ export function Menu({ label, icon, rows, piece, pieceName, opener }: MenuProps)
       <Base.Portal container={stage}>
         <Base.Positioner
           anchor={anchor}
-          side="bottom"
+          side={opensUp(sys, piece) ? 'top' : 'bottom'}
           align="end"
           sideOffset={GAP_OUT}
           collisionAvoidance={{ side: 'none', align: 'none' }}
@@ -103,6 +169,10 @@ export function Menu({ label, icon, rows, piece, pieceName, opener }: MenuProps)
                 row === 'divider' ? (
                   // Dividers have no identity of their own.
                   <Divider key={`d${i}`} />
+                ) : 'note' in row ? (
+                  <div key={row.note} className={styles.note} style={{ height: NOTE_H }}>
+                    {row.note}
+                  </div>
                 ) : (
                   <Base.Item
                     key={row.label}
@@ -126,58 +196,66 @@ export function Menu({ label, icon, rows, piece, pieceName, opener }: MenuProps)
 interface MenuGeometry {
   rect: Rect;
   opener: Rect;
-  rows: { at: number; len: number }[];
   T: number;
-  C: number;
+  /** It lies over its control and grows upwards (the outline, DSN-163). */
+  up?: boolean;
 }
 
 /** The menu's growth and what it draws from it; no React. */
-class MenuMotion {
+export class MenuMotion {
   private readonly grow = new Spring(0, OPEN);
-  private readonly fade = new Fade();
+  private readonly fade = new Fade(POP_IN);
   private open = false;
+  /** Which way the body takes: scaled out of its control, or back into its row (DSN-129). */
+  private way: 'in' | 'out' = 'in';
+  /** Opened, not yet drawn: its first frame is drawn where it starts, as its content's is. */
+  private fresh = false;
 
   setOpen(open: boolean): void {
     if (open === this.open) return;
     this.open = open;
+    // A turn mid-way keeps the way it is on, so the body never jumps from one to the other.
+    if (open && this.grow.x <= 0.001) {
+      this.way = 'in';
+      this.fresh = true;
+    }
+    if (!open && this.grow.x >= 0.999) this.way = 'out';
     this.grow.to(open ? 1 : 0, open ? OPEN : CLOSE);
     this.fade.target = open ? 1 : 0;
   }
 
   step(dt: number): boolean {
-    const a = this.grow.step(dt);
-    const b = this.fade.step(dt);
+    // The content's CSS animation shows its first frame at its start; so does the glass.
+    const t = this.fresh ? 0 : dt;
+    this.fresh = false;
+    const a = this.grow.step(t);
+    const b = this.fade.step(t);
     return a || b;
   }
 
   part(tone: Tone, g: MenuGeometry, popup: HTMLElement | null): GlassPart | null {
     if (this.grow.x <= 0.001 && !this.grow.moving && this.fade.x === 0) return null;
     const reduced = reducedMotion();
-    const rest = { ...shapeOf(g.rect), r: g.T / 2 };
-    const button = shapeOf(g.opener);
-    const now = reduced ? rest : menuShape(this.grow.x, button, rest);
-    const content = reduced
-      ? this.fade.x
-      : this.open
-        ? smooth(MENU.contentFrom, MENU.contentTo, this.grow.x)
-        : smooth(0.7, 1, this.grow.x);
+    // The growth is worked out for a menu below its control; one above it is that, turned over.
+    const turned = (s: Shape): Shape => (g.up ? { ...s, cy: -s.cy } : s);
+    const rest = turned({ ...shapeOf(g.rect), r: g.T / 2 });
+    const button = turned(shapeOf(g.opener));
+    const opening = this.way === 'in' && !reduced ? menuOpening(this.grow.x, button, rest) : null;
+    const now = turned(reduced ? rest : (opening?.shape ?? menuShape(this.grow.x, button, rest)));
+    // The content's opacity is its CSS animation's; here its scale with the glass opening, and
+    // its clip to the glass closing.
     if (popup) {
-      popup.style.opacity = content.toFixed(3);
       const settled = Math.abs(now.hh - rest.hh) < 0.01 && Math.abs(now.hw - rest.hw) < 0.01;
-      popup.style.clipPath = settled
-        ? ''
-        : `inset(${Math.max(0, now.cy - now.hh - g.rect.y).toFixed(2)}px ${Math.max(0, g.rect.x + g.rect.w - (now.cx + now.hw)).toFixed(2)}px ${Math.max(0, g.rect.y + g.rect.h - (now.cy + now.hh)).toFixed(2)}px ${Math.max(0, now.cx - now.hw - g.rect.x).toFixed(2)}px round ${now.r.toFixed(2)}px)`;
+      const s = opening && !settled ? opening.s : 1;
+      popup.style.scale = s === 1 ? '' : s.toFixed(4);
+      popup.style.transformOrigin =
+        s === 1 ? '' : `${button.cx - g.rect.x}px ${turned(button).cy - g.rect.y}px`;
+      popup.style.clipPath =
+        settled || opening
+          ? ''
+          : `inset(${Math.max(0, now.cy - now.hh - g.rect.y).toFixed(2)}px ${Math.max(0, g.rect.x + g.rect.w - (now.cx + now.hw)).toFixed(2)}px ${Math.max(0, g.rect.y + g.rect.h - (now.cy + now.hh)).toFixed(2)}px ${Math.max(0, now.cx - now.hw - g.rect.x).toFixed(2)}px round ${now.r.toFixed(2)}px)`;
     }
     const frost = smooth(MENU.frostFrom, MENU.frostTo, this.grow.x);
-    const inks = g.rows
-      .filter((r) => r.len > 1)
-      .map((r) => ({
-        cx: g.rect.x + g.rect.w / 2,
-        cy: g.rect.y + r.at + r.len / 2,
-        hw: (g.rect.w - 2 * PAD) / 2 - 8,
-        hh: 11,
-        alpha: content,
-      }));
     return {
       shape: {
         ...now,
@@ -188,7 +266,7 @@ class MenuMotion {
         sigma: FROST.sigma + (FROST.sigmaMenu - FROST.sigma) * frost,
         tintAlpha: tone.tintAlpha + (tone.menuAlpha - tone.tintAlpha) * frost,
       },
-      inks,
+      ink: this.fade.x,
       light: [0, 0, 0, 0],
       alpha: reduced ? this.fade.x : undefined,
     };

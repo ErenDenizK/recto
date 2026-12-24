@@ -159,7 +159,7 @@ function measure(): Row[] {
     same.every((v) => near(v, T)),
   );
 
-  // 2. Every control: C by C, radius C/2; icons 20 centred; swatches 20; width samples.
+  // 2. Every control: C by C, radius C/2; icons 22 centred; swatches 24; width samples.
   const ctls = [...stageEl.querySelectorAll('[data-piece] [data-control]')].filter(vis);
   const bad = ctls.filter((c) => {
     const r = R(c);
@@ -200,39 +200,39 @@ function measure(): Row[] {
   const icons = ctls
     .map((c) => [c, c.querySelector('svg[data-icon]')] as const)
     .filter((pair): pair is readonly [HTMLElement, SVGSVGElement] => pair[1] !== null);
-  const inset = (C - 20) / 2;
+  const inset = (C - 22) / 2;
   const badI = icons.filter(([c, i]) => {
     const cr = R(c);
     const ir = R(i);
     return (
-      !near(ir.w, 20) || !near(ir.h, 20) || !near(ir.x - cr.x, inset) || !near(ir.y - cr.y, inset)
+      !near(ir.w, 22) || !near(ir.h, 22) || !near(ir.x - cr.x, inset) || !near(ir.y - cr.y, inset)
     );
   });
   add(
-    `icons: 20 box, centred in C (n=${icons.length})`,
-    `20, inset ${inset}`,
-    badI.length ? `${badI.length} off` : `all 20, inset ${inset}`,
+    `icons: 22 box, centred in C (n=${icons.length})`,
+    `22, inset ${inset}`,
+    badI.length ? `${badI.length} off` : `all 22, inset ${inset}`,
     badI.length === 0 && icons.length > 0,
   );
   const firstIcon = icons[0]?.[1];
   const strokePx = firstIcon
-    ? (Number.parseFloat(getComputedStyle(firstIcon).strokeWidth) * 20) / 24
+    ? (Number.parseFloat(getComputedStyle(firstIcon).strokeWidth) * 22) / 24
     : 0;
-  add('icon stroke (rendered)', '1.75 px', `${f(strokePx)} px`, near(strokePx, 1.75));
+  add('icon stroke (rendered)', '2 px', `${f(strokePx)} px`, near(strokePx, 2));
   if (pieces.flyout) {
     const dots = [...pieces.flyout.querySelectorAll('[data-swatch]')];
     add(
-      'swatches: 20 px discs',
-      '20×20 ×4',
+      'swatches: 24 px discs',
+      '24×24 ×4',
       dots.map((d) => `${f(R(d).w)}×${f(R(d).h)}`).join(' '),
-      dots.length === 4 && dots.every((d) => near(R(d).w, 20) && near(R(d).h, 20)),
+      dots.length === 4 && dots.every((d) => near(R(d).w, 24) && near(R(d).h, 24)),
     );
     const lns = [...pieces.flyout.querySelectorAll('[data-width-sample]')];
     add(
-      'width samples: 20 long, 2/4/7 thick',
-      '20×2 20×4 20×7',
+      'width samples: 22 long, 2/4/7 thick',
+      '22×2 22×4 22×7',
       lns.map((d) => `${f(R(d).w)}×${f(R(d).h)}`).join(' '),
-      lns.length === 3 && lns.every((d, i) => near(R(d).w, 20) && near(R(d).h, [2, 4, 7][i] ?? 0)),
+      lns.length === 3 && lns.every((d, i) => near(R(d).w, 22) && near(R(d).h, [2, 4, 7][i] ?? 0)),
     );
   }
 
@@ -429,12 +429,12 @@ function measure(): Row[] {
     const name = menuEl.querySelector('[data-row] span');
     const ns = name ? getComputedStyle(name) : null;
     add(
-      'menu text: 15/20, 500',
-      '15/20 500',
+      'menu text: 16/20, 500',
+      '16/20 500',
       ns
         ? `${Number.parseFloat(ns.fontSize)}/${Number.parseFloat(ns.lineHeight)} ${ns.fontWeight}`
         : '-',
-      ns?.fontSize === '15px' && ns.lineHeight === '20px' && ns.fontWeight === '500',
+      ns?.fontSize === '16px' && ns.lineHeight === '20px' && ns.fontWeight === '500',
     );
   }
 
@@ -446,10 +446,10 @@ function measure(): Row[] {
   ] as const) {
     const ts = getComputedStyle(one(sel));
     add(
-      `${label} text: Funnel Sans 15/20 500`,
-      '15/20 500',
+      `${label} text: Funnel Sans 16/20 500`,
+      '16/20 500',
       `${Number.parseFloat(ts.fontSize)}/${Number.parseFloat(ts.lineHeight)} ${ts.fontWeight}`,
-      ts.fontSize === '15px' &&
+      ts.fontSize === '16px' &&
         ts.lineHeight === '20px' &&
         ts.fontWeight === '500' &&
         ts.fontFamily.includes('Funnel Sans'),
@@ -471,7 +471,7 @@ function measure(): Row[] {
     num.fontVariantNumeric,
     num.fontVariantNumeric.includes('tabular-nums'),
   );
-  const faces = ['500 15px "Funnel Sans"', '600 24px "Funnel Display"'];
+  const faces = ['500 16px "Funnel Sans"', '600 24px "Funnel Display"'];
   add(
     'faces loaded (self-hosted)',
     faces.join(', '),
@@ -502,7 +502,7 @@ function measure(): Row[] {
       ok,
     );
   }
-  add('optical inset', '0.5', f(k), near(k, 0.5));
+  add('optical inset', '0', f(k), near(k, 0));
   add('glass mode', 'glass', stageEl.inspect.mode(), stageEl.inspect.mode() === 'glass');
   return rows;
 }
@@ -546,6 +546,8 @@ for (const sc of SCENARIOS) {
 test('the state sheet shows every state', async ({ page }) => {
   await page.setViewportSize(VIEWPORT.pointer);
   await open(page, 'pointer', 'left');
+  // The tooltip shown at rest has come in (DSN-123).
+  await page.waitForFunction(() => document.getAnimations().length === 0);
   const rows = await page.evaluate((): Row[] => {
     const stage = document.querySelector('[data-stage="states"]');
     if (!stage) throw new Error('no states stage');
@@ -563,6 +565,13 @@ test('the state sheet shows every state', async ({ page }) => {
       bg(ctl('hover')),
       !bg(ctl('hover')).includes('rgba(0, 0, 0, 0)'),
     );
+    // A press is its own look, deeper than a hover (DSN-123).
+    add(
+      'pressed differs from hover',
+      `not ${bg(ctl('hover'))}`,
+      bg(ctl('pressed')),
+      !bg(ctl('pressed')).includes('rgba(0, 0, 0, 0)') && bg(ctl('pressed')) !== bg(ctl('hover')),
+    );
     add(
       'rest is clear',
       'transparent',
@@ -576,12 +585,18 @@ test('the state sheet shows every state', async ({ page }) => {
       ctl('selected')?.ariaPressed === 'true',
     );
     const disabled = ctl('disabled');
+    // A disabled control is drawn in --ink-off, which keeps 3:1 over the glass (GLS-31).
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--ink-off)';
+    stage.append(probe);
+    const off = getComputedStyle(probe).color;
+    probe.remove();
     add(
-      'disabled is dimmed and unavailable',
-      '0.36, disabled',
-      `${disabled ? getComputedStyle(disabled).opacity : '-'}, ${disabled?.hasAttribute('data-disabled') || disabled?.hasAttribute('disabled') ? 'disabled' : 'enabled'}`,
+      'disabled is in --ink-off and unavailable',
+      `${off}, disabled`,
+      `${disabled ? getComputedStyle(disabled).color : '-'}, ${disabled?.hasAttribute('data-disabled') || disabled?.hasAttribute('disabled') ? 'disabled' : 'enabled'}`,
       !!disabled &&
-        getComputedStyle(disabled).opacity === '0.36' &&
+        getComputedStyle(disabled).color === off &&
         (disabled.hasAttribute('data-disabled') || disabled.hasAttribute('disabled')),
     );
     const focus = ctl('focus');
@@ -615,6 +630,156 @@ test('the state sheet shows every state', async ({ page }) => {
   expect(rows.filter((r) => !r[3])).toEqual([]);
 });
 
+// The legibility floor (GLS-31): the glass behind a piece's text, icon and disabled icon,
+// measured from the drawn pixels over the darkest page and over white paper in both themes,
+// with the labels hidden; and the solid fallback's surface from its token.
+test('the legibility floor holds over the darkest page and white paper', async ({ page }) => {
+  await page.setViewportSize(VIEWPORT.pointer);
+  await open(page, 'pointer', 'left');
+  await page.mouse.move(2, 2);
+  const rows: Row[] = [];
+  const f = (v: number) => v.toFixed(2);
+  for (const night of [false, true]) {
+    if (night) await page.click('[data-switch="night"]');
+    const theme = night ? 'night' : 'day';
+    const stage = page.locator('[data-stage="states"]');
+    await expect(stage).toHaveAttribute('data-theme', theme);
+    await page.waitForFunction(() => {
+      const el = document.querySelector<HTMLElement & { inspect?: { settled(): boolean } }>(
+        '[data-stage="states"]',
+      );
+      return el?.inspect?.settled() === true;
+    });
+    const inks = await stage.evaluate((el) => {
+      const s = getComputedStyle(el);
+      const v = (n: string) => s.getPropertyValue(n).trim();
+      return { ink: v('--ink'), ink2: v('--ink-2'), off: v('--ink-off'), solid: v('--solid') };
+    });
+    // The selected control: its ink against its fill, its fill against the ground (DSN-138).
+    const chosen = await stage.evaluate((el) => {
+      const s = getComputedStyle(el);
+      const lum = (n: string) => {
+        const code = s.getPropertyValue(n).trim().slice(1);
+        // The build writes #ffffff as #fff.
+        const hex = Number.parseInt(code.length === 3 ? code.replace(/./g, '$&$&') : code, 16);
+        const lin = [16, 8, 0].map((at) => {
+          const v = ((hex >> at) & 255) / 255;
+          return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * (lin[0] ?? 0) + 0.7152 * (lin[1] ?? 0) + 0.0722 * (lin[2] ?? 0);
+      };
+      const ratio = (a: string, b: string) =>
+        (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+      return {
+        ink: ratio('--puck-ink', '--puck'),
+        fill: ratio('--puck', '--glass-floor'),
+        words: ratio('--accent-ink', '--ground'),
+      };
+    });
+    rows.push([`${theme}: selected ink on its fill`, '≥ 4.5', f(chosen.ink), chosen.ink >= 4.5]);
+    rows.push([`${theme}: selected fill on the glass`, '≥ 3', f(chosen.fill), chosen.fill >= 3]);
+    rows.push([
+      `${theme}: accent words on the ground`,
+      '≥ 4.5',
+      f(chosen.words),
+      chosen.words >= 4.5,
+    ]);
+    for (const name of ['floor-dark', 'floor-white']) {
+      const piece = stage.locator(`[data-piece="${name}"]`);
+      await piece.scrollIntoViewIfNeeded();
+      const boxes = await piece.evaluate((el) => {
+        const p = el.getBoundingClientRect();
+        return [...el.children].map((c) => {
+          const r = c.getBoundingClientRect();
+          // The label's own box: the text line or the icon, 10 in from the item's edge.
+          return { x: r.x - p.x + 10, y: r.y - p.y + 10, w: r.width - 20, h: r.height - 20 };
+        });
+      });
+      await piece.evaluate((el) => {
+        for (const c of el.children) (c as HTMLElement).style.visibility = 'hidden';
+      });
+      const png = (await piece.screenshot()).toString('base64');
+      await piece.evaluate((el) => {
+        for (const c of el.children) (c as HTMLElement).style.visibility = '';
+      });
+      const measured = await page.evaluate(
+        async ({ png, boxes, inks }) => {
+          const img = new Image();
+          img.src = `data:image/png;base64,${png}`;
+          await img.decode();
+          const c = document.createElement('canvas');
+          c.width = img.width;
+          c.height = img.height;
+          const ctx = c.getContext('2d');
+          if (!ctx) throw new Error('no 2d');
+          ctx.drawImage(img, 0, 0);
+          const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+          const lum = (r: number, g: number, b: number) =>
+            0.2126 * lin(r / 255) + 0.7152 * lin(g / 255) + 0.0722 * lin(b / 255);
+          const hex = (h: string) => {
+            const n = Number.parseInt(h.slice(1), 16);
+            return lum((n >> 16) & 255, (n >> 8) & 255, n & 255);
+          };
+          const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+          const worst = (box: { x: number; y: number; w: number; h: number }, ink: string) => {
+            const d = ctx.getImageData(
+              Math.round(box.x),
+              Math.round(box.y),
+              Math.round(box.w),
+              Math.round(box.h),
+            ).data;
+            let least = Number.POSITIVE_INFINITY;
+            for (let i = 0; i < d.length; i += 4) {
+              least = Math.min(
+                least,
+                ratio(lum(d[i] ?? 0, d[i + 1] ?? 0, d[i + 2] ?? 0), hex(ink)),
+              );
+            }
+            return least;
+          };
+          const [text, icon, disabled] = boxes;
+          if (!text || !icon || !disabled) throw new Error('three items');
+          return {
+            text: worst(text, inks.ink),
+            text2: worst(text, inks.ink2),
+            icon: worst(icon, inks.ink),
+            disabled: worst(disabled, inks.off),
+            apart: ratio(hex(inks.ink), hex(inks.off)),
+            solid: [
+              ratio(hex(inks.solid), hex(inks.ink)),
+              ratio(hex(inks.solid), hex(inks.ink2)),
+              ratio(hex(inks.solid), hex(inks.off)),
+            ],
+          };
+        },
+        { png, boxes, inks },
+      );
+      const at = `${theme}, ${name}`;
+      rows.push([`${at}: text (--ink)`, '≥ 4.5', f(measured.text), measured.text >= 4.5]);
+      rows.push([`${at}: text (--ink-2)`, '≥ 4.5', f(measured.text2), measured.text2 >= 4.5]);
+      rows.push([`${at}: icon`, '≥ 3', f(measured.icon), measured.icon >= 3]);
+      rows.push([`${at}: disabled icon`, '≥ 3', f(measured.disabled), measured.disabled >= 3]);
+      if (name === 'floor-dark') {
+        rows.push([
+          `${theme}: disabled apart from active`,
+          '≥ 2',
+          f(measured.apart),
+          measured.apart >= 2,
+        ]);
+        const [s1 = 0, s2 = 0, s3 = 0] = measured.solid;
+        rows.push([
+          `${theme}: solid, text / second / disabled`,
+          '≥ 4.5 / 4.5 / 3',
+          `${f(s1)} / ${f(s2)} / ${f(s3)}`,
+          s1 >= 4.5 && s2 >= 4.5 && s3 >= 3,
+        ]);
+      }
+    }
+  }
+  report('legibility floor', rows);
+  expect(rows.filter((r) => !r[3])).toEqual([]);
+});
+
 test('the dock switch moves the rail and is remembered', async ({ page }) => {
   await page.setViewportSize(VIEWPORT.pointer);
   await open(page, 'pointer', 'left');
@@ -629,6 +794,8 @@ test('Escape closes the pen flyout and returns focus to its opener', async ({ pa
   await page.setViewportSize(VIEWPORT.pointer);
   await open(page, 'pointer', 'left');
   const flyout = page.locator('[data-stage="frame"] [data-piece="flyout"]');
+  // A tooltip opens for focus that follows a key that moves it (DSN-129).
+  await page.keyboard.press('Tab');
   await flyout.locator('[data-control]').first().focus();
   // Escape closes the top layer first: the focused control's tooltip, then the flyout.
   const tip = page.locator('[data-stage="frame"] [data-tip]');

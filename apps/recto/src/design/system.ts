@@ -15,15 +15,23 @@ export const GAP_IN = 4;
 export const GAP_OUT = 8;
 export const EDGE = 16;
 /**
- * Optical correction, CSS px a side: a glass body is drawn this much inside its box. Light, rimmed
- * glass beside the dark solid button reads larger at the same size (irradiation); this is the
- * one number off the u grid, and the measuring test checks it as drawn.
+ * Optical correction, CSS px a side: a glass body is drawn this much inside its box. DSN-102 set
+ * 0.5, when a wide shadow halo made glass read larger than the solid button beside it; on the one
+ * shadow recipe the glass's visible edge already falls inside its box (its rim light starts
+ * inside the edge), and at 0.5 it read 0.5 to 1 px short of the solid button on every side.
+ * Measured at 4x, at 0 the two agree within 0.5 px over the ground and over paper, day and night
+ * (DSN-107). The measuring test checks it as drawn.
  */
-export const OPTICAL_GLASS_INSET = 0.5;
+export const OPTICAL_GLASS_INSET = 0;
 export const HAIR = 1;
-export const ICON = 20;
-export const SWATCH = 20;
+export const ICON = 22;
+/** An icon's line as shown, px, and in the units of its 24-unit grid (DSN-138). */
+export const ICON_LINE = 2;
+export const ICON_STROKE = (ICON_LINE * 24) / ICON;
+export const SWATCH = 24;
 export const MENU_W = 240;
+/** The opening screen's card and the cards of the reader's states (DSN-102, DSN-105). */
+export const CARD_W = 560;
 export const TIP_H = 28;
 /** A text capsule is its text plus this much a side (the page pill's two readouts). */
 export const CAP_SIDE = 12;
@@ -79,6 +87,7 @@ export function cssVars(s: Sys): Record<string, string> {
     '--icon': `${ICON}px`,
     '--swatch': `${SWATCH}px`,
     '--menu-w': `${MENU_W}px`,
+    '--card-w': `${CARD_W}px`,
     '--tip-h': `${TIP_H}px`,
     '--cap-side': `${CAP_SIDE}px`,
     '--button-side': `${BUTTON_SIDE}px`,
@@ -151,8 +160,20 @@ export interface Frame {
 }
 
 /**
+ * Under this width the top row cannot hold the mode pill beside find, more and Save (their widest,
+ * "Kaydedildi", at the touch size), and a piece over another takes its presses (DSN-135).
+ */
+export const ONE_ROW = 664;
+
+/** The top bar's rows: the mode pill takes one of its own in a narrow window. */
+export const barRows = (s: Sys): 1 | 2 => (s.W < ONE_ROW ? 2 : 1);
+
+/** Where the top bar's last row ends. */
+export const barEnd = (s: Sys): number => EDGE + barRows(s) * (s.T + GAP_OUT) - GAP_OUT;
+
+/**
  * The fixed pieces of the reading frame: the brand at the top left, the mode pill centred at the
- * top, the primary button at the top right with its cluster 8 to its left, and the page pill at
+ * top (on a second row in a narrow window, `barRows`), the primary button at the top right with its cluster 8 to its left, and the page pill at
  * the bottom right. `buttonW` and the item lists come from measured text.
  */
 export function frame(
@@ -170,7 +191,7 @@ export function frame(
   const buttonX = s.W - EDGE - parts.buttonW;
   return {
     brand: { x: EDGE, y: EDGE, w: 0, h: s.T },
-    mode: { x: snap((s.W - modeW) / 2), y: EDGE, w: modeW, h: s.T },
+    mode: { x: snap((s.W - modeW) / 2), y: barEnd(s) - s.T, w: modeW, h: s.T },
     button: { x: buttonX, y: EDGE, w: parts.buttonW, h: s.T },
     cluster: { x: buttonX - GAP_OUT - clusterW, y: EDGE, w: clusterW, h: s.T },
     pagePill: { x: s.W - EDGE - pillW, y: s.H - EDGE - s.T, w: pillW, h: s.T },
@@ -185,6 +206,20 @@ export function rail(s: Sys, dock: Dock, items: readonly Item[]): Rect {
   return dock === 'left'
     ? { x: EDGE, y, w: s.T, h: len }
     : { x: s.W - EDGE - s.T, y, w: s.T, h: len };
+}
+
+/** How far past the stage's edge a piece waits off stage: clear of its shadow (the prototype's). */
+export const OFF_STAGE = 24;
+
+/**
+ * `r` moved past the stage's `edge`, the same size: where a piece arrives from and leaves to
+ * (DSN-119), as the approved frame's rail slides in from its dock's edge.
+ */
+export function offStage(s: Sys, r: Rect, edge: Dock | 'top'): Rect {
+  if (edge === 'left') return { ...r, x: -r.w - OFF_STAGE };
+  if (edge === 'right') return { ...r, x: s.W + OFF_STAGE };
+  if (edge === 'top') return { ...r, y: -r.h - OFF_STAGE };
+  return { ...r, y: s.H + OFF_STAGE };
 }
 
 /** The dock nearest to a point on the stage: whichever of the left, right and bottom edges. */
@@ -225,10 +260,14 @@ export function flyout(
   return { x, y: railRect.y - GAP_OUT - s.T, w: len, h: s.T };
 }
 
-/** A menu: 8 under its piece, flush with the piece's right end (a concentric corner). */
+/** Whether a piece's menu opens upwards: the piece lies in the stage's lower half (DSN-166). */
+export const opensUp = (s: Sys, piece: Rect): boolean => piece.y + piece.h / 2 > s.H / 2;
+
+/** A menu: 8 off its piece, under or over it, flush with its right end (a concentric corner). */
 export function menu(s: Sys, piece: Rect, items: readonly Item[]): Rect {
   const h = runLength(s, items);
-  return { x: piece.x + piece.w - MENU_W, y: piece.y + piece.h + GAP_OUT, w: MENU_W, h };
+  const y = opensUp(s, piece) ? piece.y - GAP_OUT - h : piece.y + piece.h + GAP_OUT;
+  return { x: piece.x + piece.w - MENU_W, y, w: MENU_W, h };
 }
 
 export type Side = 'top' | 'bottom' | 'left' | 'right';

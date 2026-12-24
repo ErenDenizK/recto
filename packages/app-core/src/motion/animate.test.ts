@@ -385,6 +385,29 @@ describe('animateStyle: elements on Web Animations', () => {
     expect(getComputedStyle(el).transform).toBe('none');
   });
 
+  it('with `delay`, shows its start while it waits, then moves; a retarget does not wait', async () => {
+    const el = box();
+    const motion = animateStyle(el, 'transform', [0, 100], [0, 0], {
+      spring: S.quick,
+      delay: 0.2,
+    });
+    const [waiting] = el.getAnimations();
+    // Read at pinned times on the animation's own clock, never after a wall-clock wait.
+    if (waiting) waiting.currentTime = 150;
+    expect(renderedY(el)).toBeCloseTo(100, 0);
+    expect(motion.value[1]).toBeCloseTo(100, 5);
+    if (waiting) waiting.currentTime = 260;
+    expect(renderedY(el)).toBeLessThan(100);
+    expect(renderedY(el)).toBeGreaterThan(0);
+    const [, y = 0] = motion.value;
+    expect(Math.abs(renderedY(el) - y)).toBeLessThan(2);
+    motion.retarget([0, 0]);
+    const [turn] = el.getAnimations();
+    expect(Number(turn?.effect?.getTiming().delay)).toBe(0);
+    await motion.finished;
+    expect(getComputedStyle(el).transform).toBe('none');
+  });
+
   it('settles if its animation is cancelled from outside, and clears will-change', async () => {
     const el = box();
     const onComplete = vi.fn();

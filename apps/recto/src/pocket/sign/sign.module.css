@@ -1,0 +1,115 @@
+/* Signing on the phone (DSN-156). */
+.pad {
+  position: relative;
+  aspect-ratio: 440 / 200;
+  overflow: hidden;
+  border-radius: 22px;
+  background: var(--sign-pad);
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.sheet,
+.tip {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.sheet {
+  touch-action: none;
+}
+.tip {
+  pointer-events: none;
+}
+.hint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--sign-hint);
+  font: 500 16px / 20px var(--font-ui);
+  pointer-events: none;
+}
+.pad[data-inked] .hint {
+  opacity: 0;
+}
+.honest {
+  margin: 0;
+  padding: 10px 12px 12px;
+  color: var(--ink-2);
+  font: 450 14px / 18px var(--font-ui);
+  text-align: center;
+}
+
+.over {
+  position: absolute;
+  pointer-events: none;
+}
+.hole {
+  position: absolute;
+}
+.held {
+  position: absolute;
+  outline: none;
+  transition:
+    left 220ms var(--ease),
+    top 220ms var(--ease),
+    width 220ms var(--ease),
+    height 220ms var(--ease);
+}
+.held[data-moving] {
+  transition: none;
+}
+.held > svg,
+.flying > svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: visible;
+  width: 100%;
+  height: 100%;
+}
+/* On its way from the pad, over the bar. */
+.flying {
+  position: fixed;
+  z-index: 4;
+  pointer-events: none;
+}
+.held[data-coming] > svg {
+  visibility: hidden;
+}
+/* What is held: a frame round it, and the corner that sizes it. */
+.held::before,
+.held::after {
+  position: absolute;
+  opacity: 0;
+  transition: opacity 160ms;
+  content: '';
+}
+/* While the ink is on its way there is no frame, not even one that fades. */
+.held[data-coming]::before,
+.held[data-coming]::after {
+  transition: none;
+}
+.held::before {
+  inset: -7px;
+  border: 1.5px solid var(--accent-mid);
+  border-radius: 8px;
+}
+.held::after {
+  right: -15px;
+  bottom: -15px;
+  width: 12px;
+  height: 12px;
+  border: 2.5px solid #fff;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 1px 4px rgba(11, 26, 46, 0.35);
+}
+.held[data-sign-held='held']:not([data-coming])::before,
+.held[data-sign-held='held']:not([data-coming])::after {
+  opacity: 1;
+}
+.held:focus-visible::before {
+  border-width: 2.5px;
+}

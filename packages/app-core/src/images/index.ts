@@ -14,5 +14,6 @@
 export * from './actions';
 export * from './handles';
 export * from './page-images';
+export * from './pieces';
 export * from './placement';
 export * from './prepare';

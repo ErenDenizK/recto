@@ -18,24 +18,25 @@
  * - *Download* (Firefox, Safari): a new copy through the browser's downloads; the opened file
  *   is unchanged.
  *
- * **The handle.** A document's file handle is the one `rememberDocumentHandle` was given, else
- * the one Recents holds for the file the document *is* (`originOf`: never a split part, an
- * extract or a combine made from its pages), read on the press only and never on Chromium 153
- * (`storedHandlesReadable`). The open path does not remember handles per document yet
- * (`files/open-documents.ts`), so a file opened this session is reached through its Recents
- * entry, which carries the handle for the session.
+ * **The handle.** A document's file handle is the one it was opened with
+ * (`rememberDocumentHandle`, `files/open-documents.ts`) or saved into since. After a reload it is
+ * the one Recents holds, and only while its entry is still at the opening the document kept
+ * (`savedStore`'s `openings`): read on the press, never on Chromium 153 (`storedHandlesReadable`).
+ * It is never guessed from a file's name and size, which two files in two folders may share; a
+ * document without one (a split part, an extract, a combine, a file whose entry another one took
+ * over) asks where to save.
  *
  * **Order.** Each question needs the person's press, and the write prompt and the picker need
  * the activation of the latest one: so the prompt or the picker comes first, then the bytes
  * are built and verified, then written. A write is verified by reading the file back and
  * comparing it byte for byte; only then is the document marked saved (`markSaved`), with the
- * state captured before the build, so a change made meanwhile stays unsaved. A file the save
- * picker created that the save could not fill is removed again where the browser allows
- * (`emptyFile: 'removed'`), or the outcome says it was left.
+ * state the build read, so a change made meanwhile stays unsaved, and so does one undone before
+ * the build began. A file the save picker created that the save could not fill is removed again
+ * where the browser allows (`emptyFile: 'removed'`), or the outcome says it was left.
  */
 import type { DocumentId, Workspace } from '@pdf-editor/document-model';
 
-import { recentHandle, recentsStore, storedHandlesReadable } from '../files/recents';
+import { openingOf, recentHandle, recentsStore, storedHandlesReadable } from '../files/recents';
 import { workspaceStore } from '../workspace/workspace-store';
 import {
   defaultExportDependencies,
@@ -46,7 +47,13 @@ import {
   type SourceNotes,
 } from './export';
 import { copyName, exportFileName } from './filename';
-import { captureState, isInFile, markSaved, originOf } from './saved-marks';
+import {
+  isInFile,
+  markSaved,
+  rememberOpening,
+  savedStore,
+  type WorkspaceState,
+} from './saved-marks';
 
 // ---------------------------------------------------------------------------
 // Handles
@@ -66,6 +73,7 @@ export interface WritableFileHandle {
   createWritable(): Promise<WritableLike>;
   queryPermission?(descriptor: { mode: 'read' | 'readwrite' }): Promise<PermissionState>;
   requestPermission?(descriptor: { mode: 'read' | 'readwrite' }): Promise<PermissionState>;
+  isSameEntry?(other: unknown): Promise<boolean>;
   /** Deletes the file (Chromium); the empty-file rule uses it on a picked file. */
   remove?(): Promise<void>;
 }
@@ -95,17 +103,21 @@ export function rememberDocumentHandle(id: DocumentId, handle: unknown): void {
   if (isWritableHandle(handle)) handles.set(id, handle);
 }
 
-/** The handle Recents holds for the file document `id` is, read now (see the module comment). */
-async function recentHandleFor(
-  ws: Workspace,
-  id: DocumentId,
-): Promise<WritableFileHandle | undefined> {
-  const origin = originOf(ws, id);
-  const source = origin === undefined ? undefined : ws.sources[origin];
-  if (source === undefined) return undefined;
-  const entry = recentsStore
-    .getState()
-    .entries.find((e) => e.name === source.name && e.size === source.byteLength);
+/**
+ * Whether `handle` is known to be another file than the one document `id` is in: a copy in another
+ * folder has the same name, size and date. Without both handles there is no telling.
+ */
+export async function isOtherFile(id: DocumentId, handle: unknown): Promise<boolean> {
+  const own = handles.get(id);
+  if (own?.isSameEntry === undefined || !isWritableHandle(handle)) return false;
+  return !(await own.isSameEntry(handle).catch(() => true));
+}
+
+/** The handle Recents holds for document `id`'s file, read now (see the module comment). */
+async function recentHandleFor(id: DocumentId): Promise<WritableFileHandle | undefined> {
+  const opening = savedStore.getState().openings[id];
+  if (opening === undefined) return undefined;
+  const entry = recentsStore.getState().entries.find((e) => openingOf(e) === opening);
   if (entry === undefined) return undefined;
   if (entry.handle === undefined && (entry.handleStored !== true || !storedHandlesReadable())) {
     return undefined;
@@ -429,7 +441,7 @@ async function runSave(
 ): Promise<SaveOutcome> {
   let handle = handles.get(id);
   if (handle === undefined) {
-    handle = await recentHandleFor(ws, id);
+    handle = await recentHandleFor(id);
     if (handle) handles.set(id, handle);
   }
   const plan = planSave({
@@ -457,18 +469,22 @@ async function runSave(
       name = chosen.name;
     }
   }
-  const written = captureState();
-  const delivered = await buildAndDeliver(id, name, target, picked, options);
+  const { outcome: delivered, state } = await buildAndDeliver(id, name, target, picked, options);
   if (delivered.kind !== 'saved') {
     // A moved or deleted file: the next Save asks for a place again.
-    if (delivered.kind === 'failed' && delivered.code === 'moved') handles.delete(id);
+    if (delivered.kind === 'failed' && delivered.code === 'moved') {
+      handles.delete(id);
+      rememberOpening(id, undefined);
+    }
     return delivered;
   }
   if (target) {
     handles.set(id, target);
     answered.add(target);
   }
-  markSaved(id, { handleKept: target !== undefined }, written);
+  // Another file is the document's now, and Recents does not hold its handle.
+  if (picked) rememberOpening(id, undefined);
+  markSaved(id, { handleKept: target !== undefined }, state);
   return delivered;
 }
 
@@ -488,7 +504,13 @@ export async function saveCopy(
   const chosen = await pickSaveHandle(name, questions.pickerDescription);
   if (chosen === 'cancelled') return { kind: 'cancelled' };
   if (chosen) name = chosen.name;
-  return buildAndDeliver(id, name, chosen, chosen, options);
+  return (await buildAndDeliver(id, name, chosen, chosen, options)).outcome;
+}
+
+/** What came of a delivery, and the state its bytes hold once they are delivered. */
+interface Delivered {
+  readonly outcome: SaveOutcome;
+  readonly state?: WorkspaceState | undefined;
 }
 
 /** Builds and verifies the bytes, then writes them through `target` or downloads them. */
@@ -498,18 +520,20 @@ async function buildAndDeliver(
   target: WritableFileHandle | undefined,
   picked: WritableFileHandle | undefined,
   options: SaveRunOptions,
-): Promise<SaveOutcome> {
+): Promise<Delivered> {
   const failedWith = async (
     code: SaveFailureCode,
     problems?: readonly string[],
-  ): Promise<SaveOutcome> => ({
-    kind: 'failed',
-    code,
-    name,
-    ...(problems === undefined ? {} : { problems }),
-    ...(picked === undefined
-      ? {}
-      : { emptyFile: (await removeEmptyFile(picked)) ? 'removed' : 'left' }),
+  ): Promise<Delivered> => ({
+    outcome: {
+      kind: 'failed',
+      code,
+      name,
+      ...(problems === undefined ? {} : { problems }),
+      ...(picked === undefined
+        ? {}
+        : { emptyFile: (await removeEmptyFile(picked)) ? 'removed' : 'left' }),
+    },
   });
   const result = await prepareExport(
     id,
@@ -520,7 +544,7 @@ async function buildAndDeliver(
     { ...defaultExportDependencies(), ...options.deps },
   );
   if (!result.ok) return failedWith(result.error.code, result.error.problems);
-  const { bytes, sourceNotes } = result.value;
+  const { bytes, sourceNotes, state } = result.value;
   if (target) {
     try {
       await writeAndVerify(target, bytes);
@@ -536,10 +560,13 @@ async function buildAndDeliver(
   }
   options.onProgress?.(100);
   return {
-    kind: 'saved',
-    route: target ? (picked ? 'picker' : 'in-place') : 'download',
-    name,
-    sourceNotes,
+    outcome: {
+      kind: 'saved',
+      route: target ? (picked ? 'picker' : 'in-place') : 'download',
+      name,
+      sourceNotes,
+    },
+    state,
   };
 }
 

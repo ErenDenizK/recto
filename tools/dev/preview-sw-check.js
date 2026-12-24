@@ -1,13 +1,18 @@
 // Proves the Pages layout of .github/workflows/deploy.yml: the old app (apps/web) at /recto/
 // and the new app (apps/recto) at /recto/next/, on one origin. The old app's service worker
 // has scope /recto/, so it also controls /recto/next/; this checks that a visitor it already
-// controls still gets the new app's page there, on the first visit and on the next.
+// controls still gets the new app's page there, on the first visit and on the next. With
+// `--preview`, the same holds for the preview slot at /recto/preview/ (PRC-43), and each visit
+// shows which of the two builds answered.
 //
 // Usage (both apps built as the workflow builds them, see deploy.yml):
 //   VITE_BASE_PATH=/recto/ pnpm -r --filter '!@pdf-editor/recto' build
 //   VITE_BASE_PATH=/recto/next/ pnpm --filter @pdf-editor/recto build
+//   (optional, in a checkout of the lane) VITE_BASE_PATH=/recto/preview/ pnpm --filter \
+//     @pdf-editor/recto build
 //   tools/dev/heavy.sh node tools/dev/preview-sw-check.js --old apps/web/dist \
-//     --next apps/recto/dist [--before <an earlier apps/web/dist>] [--port 4199]
+//     --next apps/recto/dist [--preview <the lane's apps/recto/dist>] \
+//     [--before <an earlier apps/web/dist>] [--port 4199]
 //
 // The server stands in for GitHub Pages: files under /recto/, a directory answers with its
 // index.html, a miss with the site's 404.html and status 404, and every response carries
@@ -29,7 +34,7 @@ const args = Object.fromEntries(
 );
 if (!args.old || !args.next) {
   console.error(
-    'usage: preview-sw-check.js --old <dir> --next <dir> [--before <dir>] [--port <n>]',
+    'usage: preview-sw-check.js --old <dir> --next <dir> [--preview <dir>] [--before <dir>] [--port <n>]',
   );
   process.exit(2);
 }
@@ -43,6 +48,9 @@ const after = path.join(work, 'after');
 fs.cpSync(path.resolve(args.before ?? args.old), before, { recursive: true });
 fs.cpSync(path.resolve(args.old), after, { recursive: true });
 fs.cpSync(path.resolve(args.next), path.join(after, 'next'), { recursive: true });
+if (args.preview) {
+  fs.cpSync(path.resolve(args.preview), path.join(after, 'preview'), { recursive: true });
+}
 // A deploy rebuilds the old app, so its worker script changes by a byte at least: a visitor's
 // browser then finds an update, which waits for the user (registerType 'prompt') while the
 // worker from `before` keeps control.
@@ -89,7 +97,7 @@ const server = http.createServer((req, res) => {
 
 /**
  * What the page is after going to `url` (or reloading): its status, whether the service
- * worker answered it, whether one controls the page, and the new app's stamp and heading.
+ * worker answered it, whether one controls the page, and the new app's stamp, slot and heading.
  */
 async function visit(page, url) {
   const response = url === 'reload' ? await page.reload() : await page.goto(url);
@@ -102,6 +110,7 @@ async function visit(page, url) {
         fromWorker,
         controlled: globalThis.navigator.serviceWorker.controller !== null,
         build: doc.documentElement.getAttribute('data-build'),
+        slot: doc.documentElement.getAttribute('data-slot'),
         heading: doc.querySelector('#root h1')?.textContent ?? null,
       };
     },
@@ -120,13 +129,19 @@ async function becomeOldAppVisitor(page) {
 }
 
 const NEW = 'new app';
+const PREVIEW = 'preview';
 const OLD = 'old app';
 const NOT_FOUND = '404';
 
-/** What a result shows: the new app (stamped), the old app (unstamped), or a 404. */
+/**
+ * What a result shows: the new app (stamped), the preview slot's build (stamped and marked
+ * `data-slot="preview"`), the old app (unstamped), or a 404.
+ */
 function kind(r) {
   if (r.status === 404) return NOT_FOUND;
-  if (r.status === 200 && r.build !== null && r.heading !== null) return NEW;
+  if (r.status === 200 && r.build !== null && r.heading !== null) {
+    return r.slot === 'preview' ? PREVIEW : NEW;
+  }
   if (r.status === 200 && r.build === null) return OLD;
   return 'other';
 }
@@ -152,6 +167,9 @@ async function main() {
       const { context, page } = await visitor(after);
       await step('A', 'old app (after deploy)', page, `${origin}/recto/`, OLD);
       await step('A', 'first visit next/', page, `${origin}/recto/next/`, NEW);
+      if (args.preview) {
+        await step('A', 'first visit preview/', page, `${origin}/recto/preview/`, PREVIEW);
+      }
       await step('A', 'back to the old app', page, `${origin}/recto/`, OLD);
       await context.close();
     }
@@ -163,6 +181,10 @@ async function main() {
       await step('B', 'first visit next/', page, `${origin}/recto/next/`, NEW);
       await step('B', 'second visit next/', page, `${origin}/recto/next/`, NEW);
       await step('B', 'reload next/', page, 'reload', NEW);
+      if (args.preview) {
+        await step('B', 'first visit preview/', page, `${origin}/recto/preview/`, PREVIEW);
+        await step('B', 'reload preview/', page, 'reload', PREVIEW);
+      }
       await step('B', 'back to the old app', page, `${origin}/recto/`, OLD);
       await context.close();
     }
@@ -194,7 +216,7 @@ async function main() {
     process.exit(1);
   }
   process.stdout.write(
-    'OK: every visitor gets the new app at /recto/next/; the old app is intact.\n',
+    `OK: every visitor gets the new app at /recto/next/${args.preview ? ' and the preview slot at /recto/preview/' : ''}; the old app is intact.\n`,
   );
 }
 

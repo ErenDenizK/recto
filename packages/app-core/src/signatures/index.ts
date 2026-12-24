@@ -3,6 +3,7 @@ export { imageInk } from './image-ink';
 export {
   type Box,
   type Handle,
+  isPlacedSignature,
   moveSignature,
   naturalSignatureSize,
   placedSignatureRect,
@@ -10,12 +11,14 @@ export {
   placeSignature,
   resizeSignature,
   resizeSignatureBox,
+  SIGNATURE_ID_PREFIX,
   SIGNATURE_INK,
   SIGNATURE_LINE,
   type SignatureAppearance,
   signatureAppearance,
   type SignaturePage,
   type SignaturePlacement,
+  signatureId,
 } from './placement';
 export {
   createSavedSignatures,

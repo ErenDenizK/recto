@@ -70,6 +70,8 @@ export interface GridMetrics {
   readonly columns: number;
   readonly padX: number;
   readonly gapX: number;
+  /** The space between rows, under each row's label line. */
+  readonly gapY: number;
 }
 
 export interface GridMetricsOptions {
@@ -83,6 +85,11 @@ export interface GridMetricsOptions {
   readonly items?: number;
   /** The thumbnail box's aspect, height / width (`boxAspectOf`); defaults to `GRID.boxAspect`. */
   readonly boxAspect?: number;
+  /**
+   * The space between cells, across and down; defaults to `GRID.gapX` and `GRID.gapY`. The new
+   * app's grid spaces its cells on its own proportion system (DSN-108).
+   */
+  readonly gap?: number;
 }
 
 /**
@@ -113,19 +120,19 @@ export function gridMetrics(
 ): GridMetrics {
   const aspect = clamp(options.boxAspect ?? GRID.boxAspect, GRID.minBoxAspect, GRID.boxAspect);
   const boxHeight = Math.round(cellWidth * aspect);
-  const columns = Math.max(
-    1,
-    Math.floor((width - GRID.padX * 2 + GRID.gapX) / (cellWidth + GRID.gapX)),
-  );
+  const gapX = options.gap ?? GRID.gapX;
+  const gapY = options.gap ?? GRID.gapY;
+  const columns = Math.max(1, Math.floor((width - GRID.padX * 2 + gapX) / (cellWidth + gapX)));
   const filled = Math.max(1, Math.min(columns, options.items ?? columns));
-  const used = filled * cellWidth + (filled - 1) * GRID.gapX;
+  const used = filled * cellWidth + (filled - 1) * gapX;
   return {
     cellWidth,
     boxHeight,
-    rowHeight: boxHeight + GRID.metaHeight + GRID.gapY,
+    rowHeight: boxHeight + GRID.metaHeight + gapY,
     columns,
     padX: options.centre === true ? Math.max(GRID.padX, Math.floor((width - used) / 2)) : GRID.padX,
-    gapX: GRID.gapX,
+    gapX,
+    gapY,
   };
 }
 
@@ -359,7 +366,7 @@ export function cellRect(section: SectionLayout, metrics: GridMetrics, index: nu
     left,
     top,
     right: left + metrics.cellWidth,
-    bottom: top + metrics.rowHeight - GRID.gapY,
+    bottom: top + metrics.rowHeight - metrics.gapY,
   };
 }
 
@@ -511,6 +518,8 @@ export interface PagesGridOptions {
   readonly overTop?: number;
   /** Room under the last row (the Pages bar's inset and its clearance). */
   readonly padBottom?: number;
+  /** The space between cells (`GridMetricsOptions.gap`). */
+  readonly gap?: number;
 }
 
 /**
@@ -535,6 +544,7 @@ export function layoutPagesGrid(
     centre: true,
     items,
     boxAspect: boxAspectOf(sizes),
+    ...(options.gap === undefined ? {} : { gap: options.gap }),
   });
   const specs = sections.map((s) => ({
     id: s.doc.id,

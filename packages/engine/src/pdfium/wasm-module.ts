@@ -15,8 +15,14 @@
  *   download and compile. `postableModule` checks first that this browser can post one.
  *
  * Same bytes, same imports: the instance is the one `init({ wasmBinary })` made.
+ *
+ * Every instance made here answers PDFium's questions for a font the file does not carry
+ * (`system-fonts.ts`, PF-45).
  */
+import type { WrappedPdfiumModule } from '@embedpdf/pdfium';
+
 import { EngineError } from '../types';
+import { installSystemFonts } from './system-fonts';
 
 /** `pdfium.wasm` as a URL, its bytes, or an already compiled module. */
 export type PdfiumWasm = string | ArrayBuffer | WebAssembly.Module;
@@ -68,7 +74,7 @@ export function compilePdfiumWasm(wasm: PdfiumWasm): Promise<WebAssembly.Module>
  * compiled module of `wasm`, through `Module.instantiateWasm` instead of its own fetch and
  * compile. A failed instantiation rejects (Emscripten would wait for it forever).
  */
-export async function initFromModule<T>(
+export async function initFromModule<T extends WrappedPdfiumModule>(
   init: (overrides: never) => Promise<T>,
   wasm: PdfiumWasm,
 ): Promise<T> {
@@ -86,7 +92,15 @@ export async function initFromModule<T>(
       return {};
     },
   };
-  return Promise.race([init(overrides as never), failed]);
+  const pdfium = await Promise.race([init(overrides as never), failed]);
+  // PDFium takes the answers only once it is started, and its users start it themselves.
+  const start = pdfium.PDFiumExt_Init;
+  return Object.assign(pdfium, {
+    PDFiumExt_Init: () => {
+      start();
+      installSystemFonts(pdfium);
+    },
+  });
 }
 
 /**

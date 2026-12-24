@@ -55,6 +55,11 @@ export interface ScrollRequest {
    */
   readonly reveal?: Rect;
   /**
+   * A point of the page (unrotated user space) to put at the top of the view, where a page's own
+   * top lands: a link's destination (DSN-148).
+   */
+  readonly at?: { readonly x: number; readonly y: number };
+  /**
    * How the page view gets there (motion-2026-10 viewer.md §1): `jump` (the default) scrolls
    * on an eased curve and softly highlights where it landed; `step` scrolls the same way
    * without the highlight (previous / next page, a find hit that rings itself); `instant`
@@ -103,10 +108,7 @@ export interface ViewState {
   setCurrentPage: (index: number) => void;
   setVisibleRange: (first: number, last: number) => void;
   setLayout: (layout: ReadLayout) => void;
-  scrollToPage: (
-    pageId: PageId,
-    options?: { readonly reveal?: Rect; readonly motion?: ScrollMotion },
-  ) => void;
+  scrollToPage: (pageId: PageId, options?: Pick<ScrollRequest, 'reveal' | 'at' | 'motion'>) => void;
   setNavTarget: (index: number | null) => void;
   /**
    * Back to the first page with nothing in view and nothing in flight, for a document that
@@ -150,6 +152,7 @@ export const viewStore = createStore<ViewState>()((set) => ({
         pageId,
         serial: (s.scrollRequest?.serial ?? 0) + 1,
         ...(options?.reveal === undefined ? {} : { reveal: options.reveal }),
+        ...(options?.at === undefined ? {} : { at: options.at }),
         ...(options?.motion === undefined ? {} : { motion: options.motion }),
       },
     })),

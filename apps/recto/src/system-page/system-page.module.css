@@ -92,6 +92,11 @@
   font-family: var(--font-brand);
   letter-spacing: var(--type-brand-tracking);
 }
+/* In the frame the wordmark is raised to sit level with the pieces beside it (DSN-107). */
+.brand > .wordmark {
+  position: relative;
+  top: var(--type-brand-shift);
+}
 .title {
   font: var(--type-ui);
 }
@@ -99,13 +104,7 @@
   position: absolute;
 }
 
-/* A pen colour and a pen width inside their controls. */
-.swatch {
-  width: var(--swatch);
-  height: var(--swatch);
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1px var(--swatch-ring);
-}
+/* A pen width inside its control. */
 .widthSample {
   width: var(--icon);
   border-radius: 99px;

@@ -35,6 +35,45 @@ lane's result is known and reads the table every Saturday (`working.md`, rule 7)
 | 2026-12-10 | Search core (#218) | builder | 304K | 41 | Merged after a second pass on ligature text. |
 | 2026-12-10 | Join of the cores (#219) | builder | 439K | 58 | Merged after review. Found that text edits were never recorded or replayed: three lanes green alone, broken together. |
 | 2026-12-10 | Review of the join | builder | 102K | 3 | No blocker. Showed the whole-session test did not prove the restore replay; fixed. |
+| 2026-12-10 | Image core (#221), preview slot (#222), fold (#223), forget everything (#224), session write cost (#226) | builder | not recorded | n/a | All merged; the preview slot and the session change were reviewed. Per-lane totals were lost when the lead's context was summarised. |
+| 2026-12-10 | First real screen, open and read (#227) | builder | about 1.5M over three rounds | n/a | Waits for the owner. Round one missed the approved prototype because the brief did not name it: about 600K wasted, the lead's mistake (PRC-44). |
+| 2026-12-11 | Frame after the owner's notes (#230) | builder | 168K | 70 | Merged. Wordmark on the name's baseline, glass at its box, pointer response, sky, password card. |
+| 2026-12-11 | Pages mode (#231) | builder | 199K | n/a | Merged. Stopped once for budget and resumed. Finger drag and a real tablet not proven. |
+| 2026-12-11 | Edit mode and text editing (#232) | builder | 266K | n/a | Merged. Found export broken, no restore, and the cover losing its background on edit. |
+| 2026-12-11 | Cover edit: cause and refusal (#233) | builder | 263K | 30 | Merged. Cause inside PDFium's writer (text clips). Not reviewed; the lead read the diff. |
+| 2026-12-11 | Save, session at launch, more menu (#234) | builder | 355K | 55 | Merged. Found the loss of a change made just before a reload. |
+| 2026-12-11 | Loose ends of the step (#235) | builder | 302K | 56 | Merged. The "download" file name was the lead's test machine, not the app. |
+| 2026-12-11 | Write at leaving (#236) | builder | 279K | 71 | Merged after review and one fix. |
+| 2026-12-11 | Review of the write at leaving | builder | 85K | 5 | One blocker, reproduced: a leave write could name a source already swept. |
+| 2026-12-11 | Find (#237) | builder | 319K | 42 | Merged. |
+| 2026-12-11 | Known flaws of the interface (#239) | builder | 304K | 58 | Merged. Edit note to the bottom band, one refusal line per page, find searches again, the name-block test reads frame time. |
+| 2026-12-11 | Session flaws (#240) and its review | builder | 241K + 124K | n/a | Merged. Takeover at restore, write after 0.1 s of quiet (PF-31). The lost reload change was not reproduced. |
+| 2026-12-11 | Image tool (#241) | builder | 365K | 52 | Merged. The lead formatted a spec with the wrong formatter and had to redo it. |
+| 2026-12-11 | Links and print (#242) | builder | 339K | 58 | Merged. Print as page images after measuring (PF-32). |
+| 2026-12-12 | Sign tool (#243) | builder | 89K (after a context summary) | 50 | Merged. Typed face not shipped; marker left for the next lane. |
+| 2026-12-12 | Pen, highlighter, eraser (#244) | builder | 307K | 64 | Merged. First-stroke stall found, cause left open. |
+| 2026-12-12 | Text style probe | builder | 258K | 23 | No code. Colour and synthetic bold and slant are truthful; size is not. |
+| 2026-12-12 | Select and text box (#245), its review and CI fix | builder | 504K + 60K + 180K | 110 | Merged. CI was red on a text measure that passed locally: CI hints text. Found from an evidence line printed by the test. |
+| 2026-12-12 | Second round of flaws (#246) | builder | 83K (after a context summary) | 76 | Merged. Pen stall cause found by trace: glass fade plus canvas setup. |
+| 2026-12-12 | Shapes (#247) | builder | 247K | 27 | Merged. |
+| 2026-12-12 | Paragraph style (#248) and its review | builder | 333K + 78K | 53 | Merged after two review fixes. The maker stopped after the engine thinking time was up; resumed for the interface. |
+| 2026-12-12 | Build line in the more menu (#252) | builder | 153K | 40 | Merged. Stopped once to ask for two shared menu files. |
+| 2026-12-12 | Move the thing itself (#253) and two reviews | builder | 786K + 142K | 321 | Merged after four rounds. Reviews found a missed shared form (silent loss) and a kept snapshot; a nudge race was a product bug. |
+| 2026-12-12 | Mode motion, pages flight, scroll bars (#251) | builder | 917K | 367 | Merged after three rounds. CI red twice: an old frame-step limit stretched every motion on a slow machine; the smoke job outgrew 15 minutes. |
+| 2026-12-12 | Scroll ways prototype (#254) | builder | 82K | 32 | Prototype only; the owner chooses. |
+| 2026-12-12 | Signature face (#255) | builder | 256K | 85 | Merged. A cut last stroke found and fixed in the core. |
+| 2026-12-12 | First stroke on CI (#256) | builder | 229K | 120 | Cause found by evidence printed on CI after five local conditions failed to reproduce it; the lead's first reading was wrong. |
+| 2026-12-18 | Two audits of the live build, frame by frame | builder | not recorded | n/r | 24 items, then 14 fixed, 2 partly, 6 not; one item was the audit's own error (a late screenshot). |
+| 2026-12-18 | Marks and pieces feel (#257) | builder | not recorded | n/r | Merged. First CI run died at checkout; rerun green. |
+| 2026-12-18 | Popups and states (#258) | builder | not recorded | n/r | Merged after one fix by the lead: new colour transitions still ran at a stroke's press. |
+| 2026-12-18 | Edit mode answers (#259) | builder | not recorded | n/r | Merged after a second round; a hover refusal was dropped. |
+| 2026-12-18 | Pages mode feel (#260) | builder | not recorded | n/r | Merged first time. |
+| 2026-12-18 | Glass cost in software (#261) | builder | not recorded | n/r | Merged on the third CI run; held once by the lead until the new path was kept off real GPUs. Its new test proves nothing on CI. |
+| 2026-12-18 | Loose ends (#262) | builder | not recorded | n/r | Merged on a rerun: the old first-stroke test failed three of three. |
+| 2026-12-19 | Arriving and zooming (#263) | builder | 247K | 181 | CI red once: the glass's per-group canvases of #261 did not fade, seen only after merging develop. Landed through #264; its own second run fell on the first-stroke test. |
+| 2026-12-19 | The selection's answer (#264) | builder | 202K | 124 | Ten repeats of its own test found a one-frame flash; fixed in the lane. |
+| 2026-12-19 | Frame pieces (#265) | builder | 139K | 145 | Stopped at a time check with repeats not run; the lead's smoke found two older specs behind the new rules and one flaky new test, loosened and recorded. |
+| 2026-12-22 | Package 1: eraser, lasso, shapes, paints | lead | | | Written in one line by the lead (PRC-48); tokens not read per package. |
 
 Lanes run earlier on 2026-12-10 (scaffold #201, brand lab, feature table, glass study and spike,
 port plan, decisions docs) were not recorded per lane.

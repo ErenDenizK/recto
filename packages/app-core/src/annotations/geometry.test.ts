@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { cssPointToUser, userToCss } from '../ink/commit';
 import { mergeLineQuads } from '../ink/quads';
 import type { PageFrame } from '../viewer/geometry';
-import { textMarkDraft } from './drafts';
+import { dragShapeDraft, lineRect, textMarkDraft } from './drafts';
 import { correctRotatedRect } from './engine-quirks';
 import {
   cssBoxToUser,
@@ -274,5 +274,32 @@ describe('text markup quads', () => {
       { rect: { x: 200, y: 0, width: 10, height: 10 }, dir: 'h' },
     ]);
     expect(merged).toHaveLength(2);
+  });
+});
+
+describe('a line’s /Rect', () => {
+  it('holds its two ends and its caps, as drawn and as either end is moved', () => {
+    const style = { color: '#1A1A1A', opacity: 1, strokeWidth: 4 };
+    const drawn = dragShapeDraft(
+      'line',
+      frame(0, 1),
+      0,
+      { x: 100, y: 100 },
+      { x: 180, y: 140 },
+      false,
+      style,
+    );
+    const vertices = drawn && 'vertices' in drawn ? (drawn.vertices ?? []) : [];
+    expect(drawn?.rect).toEqual(lineRect(vertices, 4));
+    // One end moved past the other: the box holds both, 2 + 6 clear of each.
+    expect(
+      lineRect(
+        [
+          { x: 50, y: 300 },
+          { x: 20, y: 310.5 },
+        ],
+        4,
+      ),
+    ).toEqual({ x: 12, y: 292, width: 46, height: 26.5 });
   });
 });

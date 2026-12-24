@@ -26,7 +26,14 @@ import type { NewAnnotation, TextRun } from '@pdf-editor/engine';
 
 import type { PageFrame } from '../viewer/geometry';
 import { cssPointToUser, inkDraft, type InkStyle, roundRect } from './commit';
-import { boundsOf, distanceToPolyline, finishInkStroke, type Point, snapAngle } from './ink';
+import {
+  boundsOf,
+  distanceToPolyline,
+  finishInkStroke,
+  inkTolerance,
+  type Point,
+  snapAngle,
+} from './ink';
 import { type GlyphRef, quadsForGlyphs, type TextLine, textLines } from './quads';
 import type { InkStrokeInput } from './stroke';
 
@@ -370,7 +377,13 @@ export function extendToWords(
  * The committed centre line of a highlighter stroke, user space: smoothed and simplified as
  * a pen stroke (`finishInkStroke`), Shift a straight line, a tap a short dot.
  */
-export function highlighterPath(stroke: InkStrokeInput, frame: PageFrame, width: number): Point[] {
+export function highlighterPath(
+  stroke: InkStrokeInput,
+  frame: PageFrame,
+  width: number,
+  /** Device px a CSS px where it was drawn (`inkCommit`). */
+  dpr = 1,
+): Point[] {
   const first = stroke.points[0];
   const last = stroke.points[stroke.points.length - 1];
   if (!first || !last) return [];
@@ -380,6 +393,7 @@ export function highlighterPath(stroke: InkStrokeInput, frame: PageFrame, width:
   } else {
     path = finishInkStroke(
       stroke.points.map((p) => ({ ...cssPointToUser(frame, p), w: width })),
+      inkTolerance(frame.scale * dpr),
     ).points;
   }
   const bounds = boundsOf([path]);

@@ -12,6 +12,7 @@ import {
   type PdfAnnotationFlagName,
   type PdfAnnotationObject,
   PdfAnnotationSubtype,
+  type PdfDestinationObject,
   type PdfFreeTextAnnoObject,
   type PdfHighlightAnnoObject,
   type PdfInkAnnoObject,
@@ -291,20 +292,49 @@ export function fromEmbedPdf(a: PdfAnnotationObject, g: PageGeometry): Annotatio
       const base = baseFrom(a, g, 'link');
       withColors(base, l.strokeColor, undefined, undefined);
       const target = l.target;
-      if (target?.type === 'destination') {
-        return { ...base, kind: 'link', targetPageIndex: target.destination.pageIndex };
+      const destination =
+        target?.type === 'destination'
+          ? target.destination
+          : target?.type === 'action' && target.action.type === PdfActionType.Goto
+            ? target.action.destination
+            : undefined;
+      if (destination !== undefined) {
+        const point = destinationPoint(destination);
+        return {
+          ...base,
+          kind: 'link',
+          targetPageIndex: destination.pageIndex,
+          ...(point === undefined ? {} : { targetPoint: point }),
+        };
       }
-      if (target?.type === 'action') {
-        const action = target.action;
-        if (action.type === PdfActionType.URI) {
-          return { ...base, kind: 'link', uri: action.uri };
-        }
-        if (action.type === PdfActionType.Goto) {
-          return { ...base, kind: 'link', targetPageIndex: action.destination.pageIndex };
-        }
+      if (target?.type === 'action' && target.action.type === PdfActionType.URI) {
+        return { ...base, kind: 'link', uri: target.action.uri };
       }
       return { ...base, kind: 'link' };
     }
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The point a destination's view starts at, in user space (`LinkAnnotation.targetPoint`): /XYZ
+ * left and top, /FitH and /FitBH top (left 0), /FitR its rectangle's left and top. PDFium gives a
+ * null coordinate as 0, so a top of 0 counts as none: no reader means the bottom edge.
+ */
+export function destinationPoint(
+  d: PdfDestinationObject,
+): { readonly x: number; readonly y: number } | undefined {
+  const point = (x: number | undefined, y: number | undefined) =>
+    y === undefined || y === 0 || !Number.isFinite(y) ? undefined : { x: x ?? 0, y };
+  switch (d.zoom.mode) {
+    case PdfZoomMode.XYZ:
+      return point(d.zoom.params.x, d.zoom.params.y);
+    case PdfZoomMode.FitHorizontal:
+    case PdfZoomMode.FitBoundingBoxHorizontal:
+      return point(0, d.view[0]);
+    case PdfZoomMode.FitRectangle:
+      return point(d.view[0], d.view[3]);
     default:
       return undefined;
   }
@@ -382,6 +412,9 @@ function pointsBounds(points: readonly { x: number; y: number }[], pad: number):
   };
 }
 
+/** Clear space kept round an ink's paths, past the half stroke PDFium adds (points). */
+const INK_RECT_MARGIN = 1;
+
 /**
  * The /Rect written for an annotation. Box kinds use `rect` as given. Kinds whose geometry
  * lives elsewhere (quads, ink paths, vertices) get the smallest rect that encloses both the
@@ -400,8 +433,9 @@ export function effectiveRect(a: NewAnnotation): Rect {
       geometry = unionRect(a.quads);
       break;
     case 'ink':
-      geometry = pointsBounds(a.paths.flat(), a.strokeWidth / 2);
-      break;
+      // PDFium widens /Rect by half the stroke each time it draws an ink's appearance, so the rect
+      // is taken from the paths alone: given back as it was listed, it grew with every write.
+      return pointsBounds(a.paths.flat(), INK_RECT_MARGIN) ?? a.rect;
     case 'line':
     case 'polygon':
     case 'polyline': {

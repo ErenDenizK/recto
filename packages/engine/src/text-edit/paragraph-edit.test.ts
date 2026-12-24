@@ -9,8 +9,9 @@
  */
 import { PDFDocument, PDFName, PDFString } from '@cantoo/pdf-lib';
 import type { EngineEdit, Rect, SourceId } from '@pdf-editor/document-model';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
+import sampleUrl from '../../../../apps/recto/public/sample/recto-sample-en.pdf?url';
 import taggedUrl from '../../../../test/fixtures/tagged.pdf?url';
 import latexUrl from '../../../../test/fixtures/text-edit-corpus/latex-justified.pdf?url';
 import twoColumnUrl from '../../../../test/fixtures/text-edit-corpus/two-column.pdf?url';
@@ -25,13 +26,24 @@ import {
   replayEngineEdits,
 } from '../edits';
 import type { ParagraphBlock, ParagraphEdit, ParagraphEditResult } from '../types';
+import { loadBundledFont } from '../fonts/bundled-fonts';
+import { EngineError } from '../types';
 import { createPdfiumProxy } from '../worker/pdfium-proxy';
+import { createTextEditor } from './editor';
 import { textEditFailureReason } from './errors';
 import { finalizeTextEdits } from './finalize';
 import { layoutParagraph } from './linebreak';
 import { decideOverflow } from './overflow';
 import { paragraphRefusalReason } from './paragraph-input';
-import { createHarness, fixture, type Harness, rawPdf, rejection, sameBytes } from './test-helpers';
+import {
+  createHarness,
+  fixture,
+  type Harness,
+  rawPdf,
+  rejection,
+  runWith,
+  sameBytes,
+} from './test-helpers';
 
 let h: Harness;
 let target: EditTarget;
@@ -309,6 +321,42 @@ describe('corpus edits', () => {
     expect(g?.font.baseName).not.toBe('Helvetica');
     await h.adapter.close(id);
   });
+
+  test('one that only a face not fetched can write fails for the font, not as refused (PF-39)', async () => {
+    const id = await h.open(
+      await rawPdf({ content: 'BT /F1 12 Tf 20 100 Td (The harbour master walked) Tj ET' }),
+    );
+    let online = false;
+    const editor = createTextEditor(h.host, {
+      loadFace: (face) =>
+        online || face.family !== 'noto-sans'
+          ? loadBundledFont(face)
+          : Promise.reject(new EngineError('font-load', 'offline')),
+    });
+    const [block] = await editor.analyzeParagraphs(id, 0);
+    if (!block) throw new Error('no paragraph');
+    const edit = replace(block, 'master', '\u0250');
+    const error = await rejection(editor.applyParagraphEdit(id, 0, edit, { commit: true }));
+    expect(error).toMatchObject({ code: 'font-load' });
+    online = true;
+    await editor.applyParagraphEdit(id, 0, edit, { commit: true });
+    expect((await editor.analyzeParagraphs(id, 0))[0]?.text).toBe(edit.text);
+    await h.adapter.close(id);
+  });
+});
+
+test('a paragraph none of whose faces can be fetched fails for the font (PF-41)', async () => {
+  const id = await h.open(
+    await rawPdf({ content: 'BT /F1 12 Tf 20 100 Td (The harbour master walked) Tj ET' }),
+  );
+  const editor = createTextEditor(h.host, {
+    loadFace: () => Promise.reject(new EngineError('font-load', 'offline')),
+  });
+  const [block] = await editor.analyzeParagraphs(id, 0);
+  if (!block) throw new Error('no paragraph');
+  const error = await rejection(editor.analyzeParagraphLayout(block.ref));
+  expect(error).toMatchObject({ code: 'font-load' });
+  await h.adapter.close(id);
 });
 
 describe('dry runs and previews', () => {
@@ -383,12 +431,328 @@ describe('dry runs and previews', () => {
       1.5,
     );
     console.warn(`[t5] word-tagged preview (dry run + render): ${ms(t)}`);
-    expect(preview.clip).toEqual(preview.result.box);
+    // The paragraph and the 1 pt round it the edit may change, in whole pixels.
+    const { box } = preview.result;
     expect(preview.width).toBe(
-      Math.ceil((preview.clip.x + preview.clip.width) * 1.5) - Math.floor(preview.clip.x * 1.5),
+      Math.ceil((box.x + box.width + 1) * 1.5) - Math.floor((box.x - 1) * 1.5),
     );
+    expect(preview.clip.width).toBeCloseTo(preview.width / 1.5, 9);
+    expect(preview.clip.height).toBeCloseTo(preview.height / 1.5, 9);
     expect(preview.bitmap.width).toBe(preview.width);
     preview.bitmap.close();
+    await h.adapter.close(id);
+  });
+});
+
+describe('the preview over the page it was made for', () => {
+  /**
+   * The page as shown at `scale` with the preview of emptying its first paragraph laid at
+   * `clip`, and the page once the edit is committed: the same picture, or something of the old
+   * text or of what stands beside it is wrong.
+   */
+  async function laid(bytes: ArrayBuffer, scale: number) {
+    const id = await h.open(bytes);
+    const [block] = await blocksOf(id);
+    if (!block) throw new Error('no paragraph');
+    const edit = { ref: block.ref, text: '', caretSpan: { start: 0, end: block.text.length } };
+    const before = await pixels(id, scale);
+    const preview = await h.editor.renderParagraphPreview(id, 0, edit, scale);
+    const canvas = new OffscreenCanvas(before.width, before.height);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('no 2d context');
+    ctx.putImageData(before, 0, 0);
+    const left = preview.clip.x * scale;
+    const top = (PAGE[1] - preview.clip.y - preview.clip.height) * scale;
+    ctx.drawImage(preview.bitmap, Math.round(left), Math.round(top));
+    preview.bitmap.close();
+    const shown = ctx.getImageData(0, 0, before.width, before.height);
+    const result = await h.editor.applyParagraphEdit(id, 0, edit, { commit: true });
+    expect(result.committed).toBe(true);
+    const after = await pixels(id, scale);
+    await h.adapter.close(id);
+    // Nothing of the page is left out.
+    const everywhere = { x: -100, y: -100, width: 0, height: 0 };
+    return {
+      /** Pixels that are not the committed page's. */
+      wrong: changedOutside(shown, after, everywhere, PAGE[1], scale),
+      changed: changedOutside(before, after, everywhere, PAGE[1], scale),
+      /** How far the clip is from whole pixels. */
+      off: Math.max(...[left, top].map((v) => Math.abs(v - Math.round(v)))),
+      size: [
+        preview.clip.width * scale - preview.width,
+        preview.clip.height * scale - preview.height,
+      ],
+      left,
+      top,
+    };
+  }
+  const PAGE: [number, number] = [400, 200];
+  const LINES = 'BT /F1 11 Tf 14 TL 40.3 120.4 Td (Quay, jolly fog) Tj T* (gypsy jig) Tj ET';
+  /** Rules inside the margin the preview covers, above, under and to the left of the text. */
+  const RULES = '0.8 0.1 0.1 RG 0.4 w 20 103.2 m 200 103.2 l S 39.4 90 m 39.4 150 l S';
+  /** A line of another size right under it, and one beside it. */
+  const NEXT = 'BT /F1 18 Tf 40 86 Td (Hdlbk) Tj ET BT /F1 30 Tf 250 104 Td (Next) Tj ET';
+
+  test.each([1, 2, 2.52, 1.337])(
+    'shows the committed page pixel for pixel at %s, its rules and neighbours kept',
+    async (scale) => {
+      const seen = await laid(await rawPdf({ content: `${RULES} ${LINES} ${NEXT}` }), scale);
+      expect(seen.changed).toBeGreaterThan(50);
+      expect(seen.wrong).toBe(0);
+      expect(seen.off).toBeLessThan(1e-6);
+      for (const size of seen.size) expect(Math.abs(size)).toBeLessThan(1e-6);
+    },
+  );
+
+  test.each([1, 2, 1.337])('stops at the page’s edge at %s', async (scale) => {
+    // Its last line stands on the bottom edge and its text starts at the left one.
+    const content = 'BT /F1 11 Tf 14 TL 0 17 Td (Quay, jolly fog) Tj T* (gypsy jig) Tj ET';
+    const seen = await laid(await rawPdf({ content }), scale);
+    expect(seen.left).toBeCloseTo(0, 9);
+    expect(seen.wrong).toBe(0);
+    for (const size of seen.size) expect(Math.abs(size)).toBeLessThan(1e-6);
+  });
+});
+
+describe('the previews of an open paragraph', () => {
+  const TWO =
+    'BT /F1 11 Tf 14 TL 40 160 Td (Quay, jolly fog) Tj T* (gypsy jig) Tj ET BT /F1 18 Tf 40 80 Td (Under it) Tj ET';
+
+  /** A preview's pixels, and the same area of the page as it is now. */
+  async function drawn(id: SourceId, edit: ParagraphEdit) {
+    const { bitmap, clip, width, height } = await h.editor.renderParagraphPreview(id, 0, edit, 2);
+    const ctx = new OffscreenCanvas(width, height).getContext('2d');
+    if (!ctx) throw new Error('no 2d context');
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    return {
+      preview: ctx.getImageData(0, 0, width, height).data,
+      page: async () => {
+        const all = await pixels(id);
+        const whole = new OffscreenCanvas(all.width, all.height).getContext('2d');
+        if (!whole) throw new Error('no 2d context');
+        whole.putImageData(all, 0, 0);
+        const top = all.height - Math.round((clip.y + clip.height) * 2);
+        return whole.getImageData(Math.round(clip.x * 2), top, width, height).data;
+      },
+    };
+  }
+
+  test('one key loads the page once and draws the paragraph alone', async () => {
+    const id = await h.open(await rawPdf({ content: TWO }));
+    const [block] = await blocksOf(id);
+    if (!block) throw new Error('no paragraph');
+    await h.editor.analyzeParagraphLayout(block.ref);
+    const load = vi.spyOn(h.host.module, 'FPDF_LoadPage');
+    const render = vi.spyOn(h.host.module, 'FPDF_RenderPageBitmap');
+    try {
+      // Letters the paragraph has, and one it has not.
+      for (const word of ['jig', 'jigs', 'Wig']) {
+        load.mockClear();
+        render.mockClear();
+        await drawn(id, replace(block, 'jig', word));
+        expect([load.mock.calls.length, render.mock.calls.length]).toEqual([1, 1]);
+      }
+    } finally {
+      load.mockRestore();
+      render.mockRestore();
+    }
+    await h.adapter.close(id);
+  });
+
+  test('a later key is drawn as it will be committed', async () => {
+    const id = await h.open(await rawPdf({ content: TWO }));
+    const [block] = await blocksOf(id);
+    if (!block) throw new Error('no paragraph');
+    await h.editor.analyzeParagraphLayout(block.ref);
+    await drawn(id, replace(block, 'jig', 'w'));
+    // A letter in the font, and one only a substitute has.
+    const edit = replace(block, 'jig', 'wжg');
+    const { preview, page } = await drawn(id, edit);
+    await h.editor.applyParagraphEdit(id, 0, edit, { commit: true });
+    expect(await page()).toEqual(preview);
+    await h.adapter.close(id);
+  });
+
+  /** Changes the page through PDFium itself: `change` gets the module and the page. */
+  const onPage = (id: SourceId, change: (m: Harness['host']['module'], page: number) => void) =>
+    h.host.withRawAccess(id, (access) => {
+      const page = access.doc.acquirePage(0);
+      change(access.module, page.pagePtr);
+      page.release();
+      access.dropPageCache(0);
+    });
+  const same = (block: ParagraphBlock) => ({
+    ref: block.ref,
+    text: block.text,
+    caretSpan: { start: 0, end: 0 },
+  });
+  /** Each changes one thing the preparation was made with; `below` is the other paragraph. */
+  const changes: Record<
+    string,
+    (id: SourceId, block: ParagraphBlock, below: ParagraphBlock) => Promise<unknown>
+  > = {
+    'its colour': (id, block) => {
+      const red = { ...same(block), restyle: { fill: [200, 0, 0] as const } };
+      return h.editor.applyParagraphEdit(id, 0, red, { commit: true });
+    },
+    'the place of the text below': (id, _, below) => {
+      const moved = { ...same(below), frame: { dx: 0, dy: -20 } };
+      return h.editor.applyParagraphEdit(id, 0, moved, { commit: true });
+    },
+    // Letters of the same width, height and place.
+    'the letters of the text below': (id, _, below) =>
+      h.editor.applyParagraphEdit(id, 0, replace(below, 'Under', 'Undre'), { commit: true }),
+    'the page box': (id) => onPage(id, (m, page) => m.FPDFPage_SetMediaBox(page, 0, 0, 400, 180)),
+    'the rotation': (id) => onPage(id, (m, page) => m.FPDFPage_SetRotation(page, 2)),
+  };
+  test.each(Object.keys(changes))('nothing kept outlives a change of %s', async (what) => {
+    const id = await h.open(await rawPdf({ content: TWO }));
+    const [block, below] = await blocksOf(id);
+    if (!block || !below) throw new Error('no paragraph');
+    await h.editor.analyzeParagraphLayout(block.ref);
+    const measured = vi.spyOn(h.host.module, 'FPDFText_SetCharcodes');
+    try {
+      await drawn(id, replace(block, 'jig', 'jigs'));
+      const warm = measured.mock.calls.length;
+      await changes[what]?.(id, block, below);
+      const [now] = await blocksOf(id);
+      if (!now) throw new Error('no paragraph');
+      measured.mockClear();
+      const edit = replace(now, 'jig', 'jigs');
+      const { preview, page } = await drawn(id, edit);
+      expect(measured.mock.calls.length).toBeGreaterThan(warm);
+      await h.editor.applyParagraphEdit(id, 0, edit, { commit: true });
+      // The adapter draws the page in the box and the rotation it was opened with.
+      if (what !== 'the page box' && what !== 'the rotation') expect(await page()).toEqual(preview);
+    } finally {
+      measured.mockRestore();
+    }
+    await h.adapter.close(id);
+  });
+
+  // Letters drawn with a wide line: their ink reaches far outside their glyph boxes.
+  const HEAVY = TWO.replace('BT', 'BT 1 Tr 12 w');
+
+  test('what the page cannot take is drawn, and refused by the check and by the commit', async () => {
+    const id = await h.open(await rawPdf({ content: HEAVY }));
+    const saved = await h.adapter.save(id);
+    const [block] = await blocksOf(id);
+    if (!block) throw new Error('no paragraph');
+    const edit = replace(block, 'gypsy jig', '');
+    const { bitmap, result } = await h.editor.renderParagraphPreview(id, 0, edit, 2);
+    bitmap.close();
+    // Not looked at, and said so.
+    expect(result.verification).not.toHaveProperty('changedPixelsOutside');
+    for (const commit of [false, true]) {
+      const error = await rejection(h.editor.applyParagraphEdit(id, 0, edit, { commit }));
+      expect(textEditFailureReason(error)).toBe('verification-failed');
+      expect((error as Error).message).toMatch(/pixels changed outside/);
+    }
+    expect(sameBytes(await h.adapter.save(id), saved)).toBe(true);
+    await h.adapter.close(id);
+  });
+
+  test('a page render goes ahead of the rest of a check that runs', async () => {
+    const id = await h.open(await rawPdf({ size: [300, 900], content: TWO }));
+    const [block] = await blocksOf(id);
+    if (!block) throw new Error('no paragraph');
+    const order: string[] = [];
+    const edit = replace(block, 'jig', 'jigs');
+    const draw = h.host.module.FPDF_RenderPageBitmap;
+    const render = vi.spyOn(h.host.module, 'FPDF_RenderPageBitmap');
+    try {
+      let page: Promise<unknown> | undefined;
+      render.mockImplementationOnce((...strip) => {
+        page = h.adapter.renderPage(id, 0, { scale: 1 }).then(({ bitmap }) => {
+          bitmap.close();
+          order.push('page');
+        });
+        return draw(...strip);
+      });
+      const options = { commit: false, background: true };
+      const { verification } = await h.editor.applyParagraphEdit(id, 0, edit, options);
+      order.push('check');
+      await page;
+      expect(order).toEqual(['page', 'check']);
+      expect(verification.changedPixelsOutside).toBe(0);
+    } finally {
+      render.mockRestore();
+    }
+    await h.adapter.close(id);
+  });
+
+  test('a page too heavy to compare in short turns is not compared, and not waited for', async () => {
+    const id = await h.open(await rawPdf({ size: [300, 900], content: TWO }));
+    const [block] = await blocksOf(id);
+    if (!block) throw new Error('no paragraph');
+    const edit = replace(block, 'jig', 'jigs');
+    const draw = h.host.module.FPDF_RenderPageBitmap;
+    const render = vi.spyOn(h.host.module, 'FPDF_RenderPageBitmap');
+    try {
+      // The engine is busy with one strip for longer than a key may wait.
+      render.mockImplementation((...strip) => {
+        const began = performance.now();
+        while (performance.now() - began < 300);
+        return draw(...strip);
+      });
+      const options = { commit: false, background: true };
+      const { verification } = await h.editor.applyParagraphEdit(id, 0, edit, options);
+      expect(verification).not.toHaveProperty('changedPixelsOutside');
+      expect(render.mock.calls.length).toBe(1);
+      // The commit compares it all the same.
+      const written = await h.editor.applyParagraphEdit(id, 0, edit, { commit: true });
+      expect(written.verification.changedPixelsOutside).toBe(0);
+    } finally {
+      render.mockRestore();
+    }
+    await h.adapter.close(id);
+  });
+
+  test('a check that runs is given up between two strips of the page', async () => {
+    const id = await h.open(await rawPdf({ size: [300, 900], content: TWO }));
+    const [block] = await blocksOf(id);
+    if (!block) throw new Error('no paragraph');
+    const edit = replace(block, 'jig', 'jigs');
+    const key = new AbortController();
+    const draw = h.host.module.FPDF_RenderPageBitmap;
+    const render = vi.spyOn(h.host.module, 'FPDF_RenderPageBitmap');
+    try {
+      const options = { commit: false, background: true, signal: key.signal };
+      const whole = await h.editor.applyParagraphEdit(id, 0, edit, options);
+      expect(whole.verification.changedPixelsOutside).toBe(0);
+      const strips = render.mock.calls.length;
+      render.mockClear();
+      // The key comes while the first strip is drawn.
+      render.mockImplementationOnce((...strip) => {
+        key.abort();
+        return draw(...strip);
+      });
+      const error = await rejection(h.editor.applyParagraphEdit(id, 0, edit, options));
+      expect((error as Error).name).toBe('AbortError');
+      expect(strips).toBeGreaterThan(2);
+      expect(render.mock.calls.length).toBe(1);
+    } finally {
+      render.mockRestore();
+    }
+    // The next letter is drawn as ever.
+    await drawn(id, edit);
+    await h.adapter.close(id);
+  });
+
+  test('goes ahead of the page renders that wait', async () => {
+    const id = await h.open(await rawPdf({ content: TWO }));
+    const [block] = await blocksOf(id);
+    if (!block) throw new Error('no paragraph');
+    const order: string[] = [];
+    const renders = [1, 2, 3].map(async (scale) => {
+      (await h.adapter.renderPage(id, 0, { scale })).bitmap.close();
+      order.push('page');
+    });
+    const key = drawn(id, replace(block, 'jig', 'jigs')).then(() => order.push('key'));
+    await Promise.all([...renders, key]);
+    // Behind the one that runs, at most.
+    expect(order.indexOf('key')).toBeLessThanOrEqual(1);
     await h.adapter.close(id);
   });
 });
@@ -1263,5 +1627,57 @@ describe('tightening the whole paragraph', () => {
     expect(after[0]?.lines).toHaveLength(3);
     expect(after[1]?.text).toBe('The next paragraph starts here and stays put.');
     await h.adapter.close(id);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The shape of a paragraph (DSN-152)
+// ---------------------------------------------------------------------------
+
+describe('a rewritten paragraph keeps the shape it had', () => {
+  const line = (x: number, y: number, text: string) =>
+    `BT /F1 12 Tf 1 0 0 1 ${x} ${y} Tm (${text}) Tj ET`;
+  const PAGE = [
+    line(40, 270, '1.'),
+    line(58, 270, 'Any harbour master walked along the quay and'),
+    line(58, 255.6, 'counted boats.'),
+    line(40, 231.6, '2.'),
+    line(58, 231.6, 'Another short point.'),
+    line(58, 180, 'The keeper of the light climbed up the stairs'),
+    line(40, 165.6, 'at dusk and lit the lamp for the boats out at sea,'),
+    line(40, 151.2, 'as he did each night.'),
+    line(58, 127.2, 'Lastly a short line.'),
+  ].join('\n');
+  const MORE = 'with a good many more words than it had before ';
+
+  test.each([
+    ['a numbered entry', '1.', 'master ', [40, 58, 58]],
+    ['a numbered entry of one line', '2.', 'short ', [40, 58]],
+    ['a first line that is indented', 'The keeper', 'light ', [58, 40, 40, 40]],
+    ['an indented line alone, like its neighbour', 'Lastly', 'short ', [58, 40]],
+  ])('%s', async (_, start, word, edges) => {
+    const id = await h.open(await twoFontPdf(PAGE));
+    const block = (await blocksOf(id)).find((b) => b.text.startsWith(start))!;
+    await h.editor.applyParagraphEdit(id, 0, replace(block, word, word + MORE), { commit: true });
+    const after = await blocksOf(id);
+    // The lines as they stand on the page, whatever paragraph they are read as.
+    const at = after.findIndex((b) => b.text.startsWith(start));
+    const lines = after.slice(at).flatMap((b) => b.lines);
+    expect(lines.slice(0, edges.length).map((l) => Math.round(l.x0))).toEqual(edges);
+    // The entry's first word stands where it stood, after its number or without one.
+    const first = block.text.split(' ')[block.marker ? 1 : 0]!;
+    const run = await runWith(h, id, 0, first);
+    expect(run.glyphs[run.text.indexOf(first)]!.origin.x).toBeCloseTo(58, 3);
+  });
+
+  test('an entry with a hanging indent and no marker (the sample dictionary)', async () => {
+    const id = await h.open(await fixture(sampleUrl));
+    const block = (await blocksOf(id, 3)).find((b) => b.text.startsWith('dord ('))!;
+    const [head, body] = block.lines.map((l) => l.x0) as [number, number];
+    expect(body - head).toBeCloseTo(8, 1);
+    await h.editor.applyParagraphEdit(id, 3, replace(block, 'n. ', 'n. ' + MORE), { commit: true });
+    const after = (await blocksOf(id, 3)).find((b) => b.text.startsWith('dord ('))!;
+    expect(after.lines.length).toBeGreaterThan(block.lines.length);
+    for (const [i, l] of after.lines.entries()) expect(l.x0).toBeCloseTo(i === 0 ? head : body, 1);
   });
 });

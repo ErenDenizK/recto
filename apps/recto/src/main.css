@@ -7,3 +7,12 @@
 body {
   margin: 0;
 }
+
+/* No native scroll bar on any surface (DSN-119): the reader, the pages grid and every list still
+   scroll by wheel, touch, keys and script, without the browser's grey bar. */
+* {
+  scrollbar-width: none;
+}
+*::-webkit-scrollbar {
+  display: none;
+}

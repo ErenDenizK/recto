@@ -1,0 +1,171 @@
+/* The Pocket Edition's screen (DSN-141). The colours are the app's tokens; what is the phone's own
+   is the bar's glass, the marker's amber and the inks that stand on the sky. */
+/* The document stands still and is as tall as the glass: longer than the window by what lies over it
+   and under the browser's bar, and nothing in it is a fixed box at an edge (DSN-161, `Ground.tsx`,
+   `keyboard.ts`). */
+:global(html[data-shell='pocket']) {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  transition: background-color 300ms var(--ease);
+}
+.app {
+  --bar: rgba(228, 240, 255, 0.56);
+  --bar-tray: rgba(244, 248, 254, 0.92);
+  --bar-field: rgba(255, 255, 255, 0.78);
+  --bar-rim:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.5),
+    inset 1px 1.5px 1px -0.5px rgba(255, 255, 255, 0.95),
+    inset -1px -1.5px 1px -0.5px rgba(255, 255, 255, 0.6);
+  --bar-shadow: 0 8px 28px -8px rgba(11, 26, 46, 0.34), 0 1px 3px rgba(11, 26, 46, 0.1);
+  --paper-shadow: 0 10px 26px -12px rgba(11, 26, 46, 0.42), 0 1px 2px rgba(11, 26, 46, 0.12);
+  --paper-lifted: 0 22px 44px -16px rgba(11, 26, 46, 0.55), 0 2px 5px rgba(11, 26, 46, 0.16);
+  --field: rgba(255, 255, 255, 0.78);
+  --veil: rgba(228, 238, 251, 0.86);
+  --on-sky: #33455c;
+  --hit: rgba(255, 196, 46, 0.5);
+  --hit-now: rgba(255, 150, 20, 0.62);
+  --red: #b3261e;
+
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: calc(var(--over) + 100vh + var(--under));
+  height: calc(var(--over) + 100dvh + var(--under));
+  overflow: hidden;
+  overflow: clip;
+  color: var(--ink);
+  font: 500 16px / 20px var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+.app[data-theme='night'] {
+  --bar: rgba(21, 46, 90, 0.5);
+  --bar-tray: rgba(16, 33, 58, 0.94);
+  --bar-field: rgba(6, 16, 34, 0.42);
+  --bar-rim:
+    inset 0 0 0 0.5px rgba(214, 229, 250, 0.22),
+    inset 1px 1.5px 1px -0.5px rgba(255, 255, 255, 0.5),
+    inset -1px -1.5px 1px -0.5px rgba(255, 255, 255, 0.28);
+  --bar-shadow: 0 10px 30px -8px rgba(0, 0, 0, 0.7), 0 1px 3px rgba(0, 0, 0, 0.35);
+  --paper-shadow: 0 12px 30px -12px rgba(0, 0, 0, 0.75);
+  --paper-lifted: 0 24px 48px -14px rgba(0, 0, 0, 0.9);
+  --field: rgba(230, 237, 247, 0.1);
+  --veil: rgba(9, 20, 37, 0.82);
+  --on-sky: #b9c7da;
+  --red: #ff8a80;
+}
+.app button {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.sky,
+.veil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.sky > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.sky > :global([data-sky]) {
+  animation: sky-in 480ms var(--ease) backwards;
+}
+@keyframes sky-in {
+  from {
+    opacity: 0;
+  }
+}
+/* Over the page the browser has one colour, and cloud is not one: the sky's first px pass into it. */
+.edge {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 28px;
+  background: linear-gradient(currentColor, transparent);
+  pointer-events: none;
+}
+/* While a document is read the sky steps back. */
+.veil {
+  background: var(--veil);
+  opacity: 0;
+  transition: opacity 300ms var(--ease);
+}
+.veil[data-on] {
+  opacity: 1;
+}
+.reading {
+  position: absolute;
+  inset: 0;
+}
+/* The paper between the home page and a document (DSN-155), placed in the window. */
+.air {
+  position: absolute;
+  inset: var(--over) 0 0;
+  pointer-events: none;
+}
+.leaf {
+  position: absolute;
+  overflow: hidden;
+  background: var(--paper);
+  box-shadow: var(--paper-shadow);
+  color: #44566e;
+  transform-origin: 0 0;
+}
+.leaf > canvas,
+.cover > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.leaf > svg,
+.cover > svg {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  margin: auto;
+}
+.cover {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: var(--paper);
+}
+.left {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* What lies behind an open menu takes the press that closes it. */
+.away {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+}
+.status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .veil,
+  .sky > :global([data-sky]),
+  :global(html[data-shell='pocket']) {
+    animation-duration: 120ms;
+    transition-duration: 120ms;
+  }
+}

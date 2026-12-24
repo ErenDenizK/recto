@@ -15,6 +15,7 @@
  */
 import type { DocumentId } from '@pdf-editor/document-model';
 
+import { whenIdle } from '../annotations/edit-runner';
 import type { EngineFailure } from '../engine';
 import { type OpenFilesReport, workspaceStore } from '../workspace/workspace-store';
 
@@ -104,13 +105,23 @@ export type SampleOpen =
  * could not: `offline` before the first load with a connection, `failed` for any other fetch
  * failure, `open-failed` with the engine's failure.
  */
-export async function openSample(url: string, locale: SampleLocale): Promise<SampleOpen> {
+export async function openSample(
+  url: string,
+  locale: SampleLocale,
+  /** Aborted when the person gave the opening up: `open-failed` with `aborted`. */
+  signal?: AbortSignal,
+): Promise<SampleOpen> {
   const loaded = await fetchSampleBytes(url);
   if (!loaded.ok) return loaded;
   const file = sampleFile(locale, loaded.bytes, openTitles());
-  const report: OpenFilesReport = await workspaceStore.getState().openFiles([file]);
+  const report: OpenFilesReport = await workspaceStore
+    .getState()
+    .openFiles([file], { ready: whenIdle, signal });
   const documentId = report.opened[0]?.documentId;
-  if (documentId !== undefined) return { ok: true, documentId };
+  if (documentId !== undefined) {
+    workspaceStore.getState().focusDocument(documentId);
+    return { ok: true, documentId };
+  }
   const error = report.skipped[0]?.error ?? { code: 'internal', message: 'Not opened' };
   return { ok: false, reason: 'open-failed', error };
 }

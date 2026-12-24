@@ -7,15 +7,18 @@ import {
   decideOverflow,
   layoutParagraph,
   type LocatedRun,
+  type ParagraphEditResult,
   type ParagraphLayoutAnalysis,
+  type PdfTextEditor,
   type TextEditability,
 } from '@pdf-editor/engine';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { TextEditPages } from './pages';
 import { ADVANCE, FONT, LEFT, paragraph, TOP } from './paragraph-fixtures';
 import { insertText, moveTo } from './paragraph-model';
 import {
+  checkParagraph,
   chooseFit,
   openParagraphSession,
   openRunSession,
@@ -148,6 +151,7 @@ function pagesFor(
   } as unknown as ParagraphLayoutAnalysis;
   return {
     paragraphLayout: () => Promise.resolve(analysis),
+    pageParagraphs: () => Promise.resolve([setup.block]),
     engine: { paragraphLayout: () => Promise.resolve({ layoutParagraph, decideOverflow }) },
   } as unknown as TextEditPages;
 }
@@ -241,5 +245,50 @@ describe('the paragraph editor session', () => {
       insertText(moveTo(s, s.text.length, false), long),
     );
     expect(paragraphCommitPlan(off, 'overlap')).toEqual({ kind: 'off-page' });
+    // Known without the engine.
+    const never = new AbortController().signal;
+    expect(await checkParagraph(pagesFor(setup), off, never)).toBe('off-page');
+  });
+
+  it('asks the engine whether the text can be written, and what it answers', async () => {
+    const setup = paragraph(LINES);
+    const open = await openParagraphSession(pagesFor(setup), setup.block, 0, { caret: 3 });
+    if (!open.ok) throw new Error('refused');
+    const typed = updateParagraph(open.session, (s) => insertText(s, 'n'));
+    const applyParagraphEdit = vi.fn<PdfTextEditor['applyParagraphEdit']>();
+    const pages = {
+      engine: { textEditor: () => Promise.resolve({ applyParagraphEdit }) },
+    } as unknown as TextEditPages;
+    const key = new AbortController();
+    const { signal } = key;
+
+    // Unchanged: nothing to ask.
+    expect(await checkParagraph(pages, open.session, signal)).toBe('writable');
+    expect(applyParagraphEdit).not.toHaveBeenCalled();
+
+    const answer = (changedPixelsOutside?: number) =>
+      applyParagraphEdit.mockResolvedValueOnce({
+        verification: { changedPixelsOutside },
+      } as ParagraphEditResult);
+    answer(0);
+    expect(await checkParagraph(pages, typed, signal)).toBe('writable');
+    const { source, pageIndex } = setup.block.ref;
+    expect(applyParagraphEdit).toHaveBeenCalledWith(source, pageIndex, paragraphDraft(typed), {
+      commit: false,
+      background: true,
+      signal,
+    });
+    answer();
+    expect(await checkParagraph(pages, typed, signal)).toBe('unchecked');
+
+    applyParagraphEdit.mockRejectedValueOnce(new Error('[text-edit:verification-failed]'));
+    expect(await checkParagraph(pages, typed, signal)).toBe('refused');
+
+    // Given up is no answer.
+    applyParagraphEdit.mockImplementationOnce(() => {
+      key.abort();
+      return Promise.reject(new Error('aborted'));
+    });
+    await expect(checkParagraph(pages, typed, signal)).rejects.toThrow('aborted');
   });
 });

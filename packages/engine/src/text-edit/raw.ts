@@ -298,15 +298,26 @@ export class RawText {
 
   // --- Marked content ---
 
+  markName(mark: number): string {
+    return this.utf16Out((buf, len, outLen) =>
+      this.m.FPDFPageObjMark_GetName(mark, buf, len, outLen),
+    );
+  }
+
+  /** The marks of `obj` with this tag: objects of one marked sequence share the handle. */
+  markHandles(obj: number, tag: string): number[] {
+    return Array.from({ length: Math.max(0, this.m.FPDFPageObj_CountMarks(obj)) }, (_, k) =>
+      this.m.FPDFPageObj_GetMark(obj, k),
+    ).filter((mark) => mark !== 0 && this.markName(mark) === tag);
+  }
+
   marks(obj: number): MarkSnapshot[] {
     const out: MarkSnapshot[] = [];
     const count = this.m.FPDFPageObj_CountMarks(obj);
     for (let k = 0; k < count; k++) {
       const mark = this.m.FPDFPageObj_GetMark(obj, k);
       if (!mark) continue;
-      const name = this.utf16Out((buf, len, outLen) =>
-        this.m.FPDFPageObjMark_GetName(mark, buf, len, outLen),
-      );
+      const name = this.markName(mark);
       const params: MarkSnapshot['params'][number][] = [];
       const paramCount = this.m.FPDFPageObjMark_CountParams(mark);
       for (let i = 0; i < paramCount; i++) {

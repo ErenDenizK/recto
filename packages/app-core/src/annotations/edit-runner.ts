@@ -53,11 +53,23 @@
  * app) and stamp images kept by id outside the log (the workspace store has no blob store yet:
  * an image travels inline as base64, PF-27).
  */
-import type { EngineEdit, SourceId, Workspace } from '@pdf-editor/document-model';
+import {
+  type DocumentId,
+  type EngineEdit,
+  type History,
+  type SourceId,
+  type Workspace,
+} from '@pdf-editor/document-model';
 import type { Annotation, PdfEditor } from '@pdf-editor/engine';
 
-import { type EngineService, getEngineService } from '../engine';
-import { workspaceStore } from '../workspace/workspace-store';
+import {
+  type EngineFailure,
+  type EngineResult,
+  type EngineService,
+  getEngineService,
+} from '../engine';
+import { beginUnderWay, withStep } from '../session/under-way';
+import { documentSources, workspaceStore } from '../workspace/workspace-store';
 import { type RectFix, rotatedRectFix } from './engine-quirks';
 
 /** The annotation id an edit addresses (create / update payload id, delete id). */
@@ -216,6 +228,8 @@ export async function readAnnotations(
   ctx?: EngineContext,
 ): Promise<readonly Annotation[]> {
   const { editor, fix } = ctx ?? (await engineContext());
+  // It may be opening again: a document just extracted, or not looked at for a while (DSN-137).
+  await getEngineService().ensureOpen(source);
   const list = await editor.listAnnotations(source, pageIndex);
   return list.map((a) => toUi(source, a, fix));
 }
@@ -323,6 +337,9 @@ function enqueue<T>(task: () => Promise<T>): Promise<T> {
 /** Edits the engine has executed, per source, oldest first. */
 const applied = new Map<SourceId, readonly EngineEdit[]>();
 
+/** The edit of a source its last replay stopped at, and whether the engine refused it (`isRefusal`). */
+const failures = new Map<SourceId, { readonly id: string; readonly refused: boolean }>();
+
 /**
  * Records what the engine now holds for `source`, unless the source was parked while the work
  * that produced `state` awaited (PF-18): the engine document is gone, so nothing is applied to
@@ -361,17 +378,65 @@ export function registerEditPreparer(kind: string, prepare: EditPreparer): () =>
   };
 }
 
-/** Runs `edit` through the engine; false (after a warning) when the engine refused it. */
-async function tryEdit(ctx: EngineContext, edit: EngineEdit | undefined): Promise<boolean> {
-  if (!edit) return false;
+/** The error codes that speak of the edit itself: it cannot be written, or what it changes is gone. */
+const REFUSALS: readonly unknown[] = ['unsupported', 'not-found'];
+
+/**
+ * Whether `error` says that the engine will never take the edit (PF-39): one of `REFUSALS`, or a
+ * text or picture edit's own reason. Anything else may pass, and so does anything unknown: a font
+ * that was not fetched, the memory full, the worker gone.
+ */
+async function isRefusal(error: unknown): Promise<boolean> {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === undefined) return false;
+  if (REFUSALS.includes(code)) return true;
+  const { imageEditFailureReason, textEditFailureReason } = await import(
+    '@pdf-editor/engine/client'
+  );
+  return (textEditFailureReason(error) ?? imageEditFailureReason(error)) !== undefined;
+}
+
+/**
+ * Runs `edit` through the engine and resolves to it with its inverse; undefined (after a warning)
+ * when it failed, `failed` told why first.
+ */
+async function tryEdit(
+  ctx: EngineContext,
+  edit: EngineEdit | undefined,
+  failed?: (error: unknown) => Promise<void>,
+): Promise<EngineEdit | undefined> {
+  if (!edit) return undefined;
   try {
     const prepare = preparers.get(edit.kind);
-    await executeEdit(ctx, prepare ? await prepare(edit) : edit);
-    return true;
+    const { recorded } = await executeEdit(ctx, prepare ? await prepare(edit) : edit);
+    return edit.inverse || !recorded.inverse ? edit : { ...edit, inverse: recorded.inverse };
   } catch (error) {
     console.warn(`Replaying ${edit.kind} ${edit.id} failed`, error);
-    return false;
+    await failed?.(error);
+    return undefined;
   }
+}
+
+/**
+ * Replays an edit of the history. One kept while it was under way has no inverse until now (PF-39):
+ * the history gets it too, so that no inverse always means the engine never took the edit.
+ */
+async function replayEdit(ctx: EngineContext, edit: EngineEdit): Promise<EngineEdit | undefined> {
+  const done = await tryEdit(ctx, edit, async (error) => {
+    // The first answer stands: a later try may find what an earlier one left half made.
+    if (failures.get(edit.source)?.id === edit.id) return;
+    failures.set(edit.source, { id: edit.id, refused: await isRefusal(error) });
+  });
+  if (done !== undefined) failures.delete(edit.source);
+  if (done !== undefined && done !== edit) {
+    committing = true;
+    try {
+      workspaceStore.getState().confirmEdit(done);
+    } finally {
+      committing = false;
+    }
+  }
+  return done;
 }
 
 /** Whether undoing `edits` needs a reopen: one of them has a replay-required inverse. */
@@ -401,8 +466,9 @@ async function rebuild(
   }
   let state: readonly EngineEdit[] = [];
   for (const edit of edits) {
-    if (!(await tryEdit(ctx, edit))) return { state, ok: false };
-    state = [...state, edit];
+    const done = await replayEdit(ctx, edit);
+    if (!done) return { state, ok: false };
+    state = [...state, done];
   }
   return { state, ok: true };
 }
@@ -414,6 +480,16 @@ function syncDirtySources(): void {
   const current = workspaceStore.getState().dirtySources;
   if (current.size === dirty.size && [...dirty].every((id) => current.has(id))) return;
   workspaceStore.setState({ dirtySources: dirty });
+}
+
+/**
+ * Whether `source` is kept unopened (DSN-150): nothing of it is in the engine, so nothing is
+ * behind. Its edits are replayed once it is opened, or as its document is shown.
+ */
+function waitsAsleep(ws: Workspace, source: SourceId): boolean {
+  if (!getEngineService().isAsleep(source)) return false;
+  const shown = ws.activeDocument === undefined ? undefined : ws.documents[ws.activeDocument];
+  return shown === undefined || !documentSources(shown).includes(source);
 }
 
 /**
@@ -431,7 +507,7 @@ async function reconcileNow(ctx: EngineContext): Promise<boolean> {
   for (const source of new Set([...applied.keys(), ...target.keys()])) {
     // A source out of the workspace (its document closed) keeps its engine state: undo may
     // bring it back, and then nothing needs replaying.
-    if (ws.sources[source] === undefined) continue;
+    if (ws.sources[source] === undefined || waitsAsleep(ws, source)) continue;
     // A parked source (its document closed, PF-18) opens again from its original bytes.
     const reopened = await getEngineService().ensureOpen(source);
     if (!reopened.ok) {
@@ -463,14 +539,15 @@ async function reconcileNow(ctx: EngineContext): Promise<boolean> {
     for (let i = current.length - 1; i >= common && ok; i--) {
       const edit = current[i] as EngineEdit;
       touched.push(edit);
-      ok = await tryEdit(ctx, edit.inverse);
+      ok = (await tryEdit(ctx, edit.inverse)) !== undefined;
       if (ok) state = current.slice(0, i);
     }
     for (let i = common; i < wanted.length && ok; i++) {
       const edit = wanted[i] as EngineEdit;
       touched.push(edit);
-      ok = await tryEdit(ctx, edit);
-      if (ok) state = wanted.slice(0, i + 1);
+      const done = await replayEdit(ctx, edit);
+      ok = done !== undefined;
+      if (done) state = [...state, done];
     }
     if (!ok && !getEngineService().isParked(source)) failed = true;
     setApplied(source, state);
@@ -496,9 +573,15 @@ export function scheduleReconcile(): Promise<void> {
   });
 }
 
-/** Resolves once every queued engine edit and replay has finished (tests, save). */
-export function whenIdle(): Promise<void> {
-  return queue.then(() => undefined);
+/**
+ * Resolves once every engine edit and replay has finished, those queued meanwhile too: what
+ * follows at once moves the history under none of them (opening and leaving a document, save).
+ */
+export async function whenIdle(): Promise<void> {
+  for (let last: unknown; last !== queue; ) {
+    last = queue;
+    await queue;
+  }
 }
 
 let committing = false;
@@ -573,21 +656,66 @@ export function noteExecuted(edit: EngineEdit): void {
 }
 
 /**
+ * What an action will do, named before the engine is asked (PF-39), so that a page left meanwhile
+ * keeps it: asked at each write of the session, with the workspace the action comes on top of. None
+ * when there is nothing to do. The edits take new ids, and a mark made takes one it keeps, as later
+ * edits name it.
+ */
+export type ComingEdits = (ws: Workspace) => readonly EngineEdit[];
+
+/**
+ * Names `coming` to the session until the returned `end` is called. `running` is told when the
+ * action begins: from then on it counts only while the history stands where it stood, as the action
+ * is dropped otherwise. While it waits, an undo pressed after it takes it out as well.
+ */
+function nameUnderWay(coming: ComingEdits | 'untold'): {
+  readonly running: () => void;
+  readonly end: () => void;
+} {
+  if (coming === 'untold') return { running: () => undefined, end: beginUnderWay('untold') };
+  const undone = workspaceStore.getState().history.future.length;
+  let began: string | undefined;
+  const end = beginUnderWay((history: History) => {
+    const moved =
+      began === undefined
+        ? workspaceStore.getState().history.future.length > undone
+        : historyPosition() !== began;
+    return moved ? history : withStep(history, coming(history.present.workspace));
+  });
+  return {
+    running: () => {
+      began = historyPosition();
+    },
+    end,
+  };
+}
+
+/**
  * Runs a person's action in the queue: the engine first catches up with the history, then
  * `action` executes its edits through the engine (`executeEdit`) and returns them; they are
  * committed as one history entry. The edits are reverted in the engine, and nothing is
  * committed, when the action throws (the error is passed on and reported as `action`), when
  * the commit fails, or when the history moved while the action ran (an undo during a drag):
  * committing then would land on the wrong history. Resolves to the action's value, or undefined
- * when nothing was committed.
+ * when nothing was committed. `coming` says what it will do, for a page left before it is done;
+ * `untold` where only the engine can say, and leaving asks first.
  */
 export function runAction<T>(
   action: (ctx: EngineContext) => Promise<ActionResult<T> | undefined>,
+  coming: ComingEdits | 'untold',
 ): Promise<T | undefined> {
+  const named = nameUnderWay(coming);
   return enqueue(async () => {
     const ctx = await engineContext();
     await reconcileNow(ctx);
+    // The document on screen may still be opening in the engine (one just extracted).
+    const { activeDocument, documents } = workspaceStore.getState().workspace;
+    const shown = activeDocument === undefined ? undefined : documents[activeDocument];
+    for (const source of shown === undefined ? [] : documentSources(shown)) {
+      await getEngineService().ensureOpen(source);
+    }
     const position = historyPosition();
+    named.running();
     const executed: EngineEdit[] = [];
     executedDuringAction = executed;
     let result: ActionResult<T> | undefined;
@@ -606,6 +734,8 @@ export function runAction<T>(
       return undefined;
     }
     let mergedFrom: EngineEdit | undefined;
+    // In this step it goes from under way to the history: it is in exactly one of them.
+    named.end();
     committing = true;
     let ok: boolean;
     try {
@@ -642,7 +772,7 @@ export function runAction<T>(
     pagesChanged(result.edits);
     if (!sameAsApplied(workspaceStore.getState().workspace)) void scheduleReconcile();
     return result.value;
-  });
+  }).finally(named.end);
 }
 
 /** The engine could not be brought to the workspace's edits: an exclusive task did not run. */
@@ -654,15 +784,68 @@ export class EditsNotAppliedError extends Error {
   }
 }
 
+/** Opens those of `sources` that are kept asleep; the first failure, if any. */
+async function openAsleep(sources: readonly SourceId[]): Promise<EngineResult<void>> {
+  const service = getEngineService();
+  for (const source of sources) {
+    if (!service.isAsleep(source)) continue;
+    const opened = await service.ensureOpen(source);
+    if (!opened.ok) return opened;
+  }
+  return { ok: true, value: undefined };
+}
+
+/**
+ * Opens a document kept unopened since the start (DSN-150) and brings its edits back into the
+ * engine, before it is shown: `not-opened` (its password was not given, its bytes do not open) or
+ * `not-replayed` when that fails. Its edits stay in the history, and so on the device, either way.
+ */
+export async function wakeDocument(
+  id: DocumentId,
+): Promise<
+  | { readonly ok: true }
+  | { readonly ok: false; readonly code: 'not-opened'; readonly error: EngineFailure }
+  | { readonly ok: false; readonly code: 'not-replayed' }
+> {
+  const doc = workspaceStore.getState().workspace.documents[id];
+  const sources = doc === undefined ? [] : documentSources(doc);
+  const asleep = sources.some((source) => getEngineService().isAsleep(source));
+  // Open is not enough: an earlier try may have opened it and failed to bring its edits back.
+  if (!asleep && sources.every(holdsEdits)) return { ok: true };
+  const opened = await openAsleep(sources);
+  if (!opened.ok) return { ok: false, code: 'not-opened', error: opened.error };
+  try {
+    await scheduleReconcile();
+  } catch (error) {
+    console.warn('Replaying the kept edits failed', error);
+  }
+  return sources.every(holdsEdits) ? { ok: true } : { ok: false, code: 'not-replayed' };
+}
+
+/** Whether the engine holds exactly the edits the workspace has for `source`. */
+export function holdsEdits(source: SourceId): boolean {
+  const wanted = workspaceStore.getState().workspace.engineEdits.filter((e) => e.source === source);
+  const held = applied.get(source) ?? [];
+  return held.length === wanted.length && held.every((edit, i) => edit.id === wanted[i]?.id);
+}
+
 /**
  * Runs `task` with the engine in step with the workspace and no engine edit able to run
  * meanwhile: save reads and serializes sources inside it. Rejects with `EditsNotAppliedError`,
  * without running `task`, when the replay failed and the engine does not hold every edit of
  * the workspace. The replay is tried again on every call, so a passing failure heals.
+ *
+ * This is how bytes leave the app, so it is here that a document whose edits were not replayed
+ * cannot (DSN-150): `sources` names what the task takes bytes of, and each is opened and holds its
+ * edits before the task runs.
  */
-export function runExclusive<T>(task: () => Promise<T>): Promise<T> {
+export function runExclusive<T>(
+  task: () => Promise<T>,
+  sources: () => readonly SourceId[],
+): Promise<T> {
   return enqueue(async () => {
     const ctx = await engineContext();
+    if (!(await openAsleep(sources())).ok) throw new EditsNotAppliedError();
     // A history move while the replay ran leaves the engine behind without any failure: catch
     // up (bounded); a refused step fails at once.
     for (let attempt = 0; ; attempt++) {
@@ -671,6 +854,7 @@ export function runExclusive<T>(task: () => Promise<T>): Promise<T> {
       const moved = workspaceStore.getState().workspace.engineEdits !== edits;
       if (!moved || attempt >= 2) throw new EditsNotAppliedError();
     }
+    if (!sources().every(holdsEdits)) throw new EditsNotAppliedError();
     return task();
   });
 }
@@ -678,7 +862,7 @@ export function runExclusive<T>(task: () => Promise<T>): Promise<T> {
 function sameAsApplied(ws: Workspace): boolean {
   const target = historyEdits(ws);
   for (const source of new Set([...applied.keys(), ...target.keys()])) {
-    if (ws.sources[source] === undefined) continue;
+    if (ws.sources[source] === undefined || waitsAsleep(ws, source)) continue;
     const a = applied.get(source) ?? [];
     const b = target.get(source) ?? [];
     if (a.length !== b.length || a.some((edit, i) => edit.id !== b[i]?.id)) return false;
@@ -689,6 +873,7 @@ function sameAsApplied(ws: Workspace): boolean {
 /** Forgets a source whose engine document is gone: its edit state and id map. */
 function forgetSource(source: SourceId): void {
   applied.delete(source);
+  failures.delete(source);
   annotationIds.forgetSource(source);
   syncDirtySources();
   // Parked while the workspace shows it (a close undone before the park landed): reopen it and
@@ -714,9 +899,18 @@ function watch(service: EngineService): void {
   watched.add(service);
   service.onSourceClosed(forgetSource);
   service.onSourceParked(forgetSource);
+  service.onSourceWoken(() => {
+    if (!sameAsApplied(workspaceStore.getState().workspace)) void scheduleReconcile();
+  });
   service.onWorkerEnded(() => {
     if (context?.service === service) context = null;
   });
+}
+
+/** The edit of `source` the engine refused as it was replayed last; none while it was not tried. */
+export function refusedEdit(source: SourceId): string | undefined {
+  const failure = failures.get(source);
+  return failure?.refused === true ? failure.id : undefined;
 }
 
 /** Ids of the edits the engine holds for a source (diagnostics and tests). */
@@ -735,6 +929,7 @@ export function appliedEdits(source: SourceId): readonly EngineEdit[] {
  */
 export function resetEditRunner(): void {
   applied.clear();
+  failures.clear();
   annotationIds.clear();
   context = null;
   unsubscribe?.();

@@ -26,5 +26,9 @@ export {
   whenIdle,
 } from './edit-runner';
 export * from './geometry';
+export * from './hit';
 export * from './labels';
+export { lassoed } from './lasso';
+export * from './text-box';
 export * from './text-contrast';
+export * from './text-marks';

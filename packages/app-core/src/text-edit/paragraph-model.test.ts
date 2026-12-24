@@ -15,8 +15,10 @@ import { ADVANCE, LEADING, LEFT, monoStyle, paragraph, TOP } from './paragraph-f
 import {
   caretAt,
   caretLines,
+  columnRight,
   deleteBackward,
   deleteForward,
+  fromTextSpace,
   initialState,
   insertText,
   type LayoutFunctions,
@@ -24,6 +26,7 @@ import {
   moveLineEdge,
   moveVertical,
   offsetAtPoint,
+  originalStylesOf,
   type ParagraphState,
   paragraphEdit,
   paragraphOfRun,
@@ -33,6 +36,7 @@ import {
   selectionOf,
   selectionRects,
   stylesOf,
+  toTextSpace,
   wordRange,
 } from './paragraph-model';
 
@@ -233,6 +237,35 @@ describe('an emptied paragraph', () => {
     expect(insertText(all, 'Y').styles).toEqual(['bold']);
   });
 
+  it('original text typed again has its own styles back, and what follows it goes on in the last', () => {
+    // A dictionary's entry: a bold head word, then regular text.
+    const setup = paragraph(['dord n. density'], { width: 300 });
+    const input = {
+      ...setup.input,
+      spans: [
+        { start: 0, end: 4, style: 'bold' },
+        { start: 4, end: 15, style: 's0' },
+      ],
+      styles: { s0: monoStyle(), bold: monoStyle() },
+    };
+    const text = 'dord n. a ghost';
+    const mixed = Array.from(text, (_, i) => (i < 4 ? 'bold' : 's0'));
+    const whole = selectAll(initialState(input, 0));
+    const typed = Array.from(text).reduce((s, ch) => insertText(s, ch), whole);
+    expect(typed).toMatchObject({ text, styles: mixed, anchor: 15, focus: 15 });
+    // Dictated or pasted at once, and typed after a delete: the same.
+    expect(insertText(whole, text).styles).toEqual(mixed);
+    expect(insertText(deleteBackward(whole), text).styles).toEqual(mixed);
+    // Only the words that differ are an edit; the same text again is none.
+    const original = originalStylesOf(input);
+    expect(paragraphEdit(input.text, typed, original)).toMatchObject({ start: 8, end: 15 });
+    expect(paragraphEdit(input.text, insertText(whole, input.text), original)).toBeNull();
+    // Another text takes the first character's style, whole.
+    expect(new Set(insertText(whole, 'Dord n. a ghost').styles)).toEqual(new Set(['bold']));
+    // Where nothing was taken away, typed text goes on in the style before the caret.
+    expect(insertText(initialState(input, 4), ' n').styles.slice(4, 6)).toEqual(['bold', 'bold']);
+  });
+
   it('an empty paragraph from the start types in the input’s first style', () => {
     const setup = paragraph(['x']);
     const input = { ...setup.input, text: '', spans: [], lines: [{ start: 0, y: 0 }] };
@@ -380,6 +413,43 @@ describe('layout and caret geometry', () => {
   });
 });
 
+describe('columnRight', () => {
+  /** A block of `chars` characters a line, the engine's estimate of its right edge `wrap`. */
+  const set = (chars: number, wrap: number, lines = 2): ParagraphBlock => {
+    const line = 'x'.repeat(chars);
+    const { block } = paragraph(
+      Array.from({ length: lines }, () => line),
+      { width: chars * ADVANCE },
+    );
+    return { ...block, wrapRight: wrap };
+  };
+
+  it('holds a paragraph to where the wrapped ones of its column were wrapped', () => {
+    const mine = set(20, 400);
+    const column = [mine, set(24, 240), set(22, 230), set(18, 420, 1)];
+    expect(columnRight(mine, column, 400)).toBe(230);
+    // Never short of a line the column has.
+    const long = set(30, 500);
+    expect(columnRight(mine, [...column, long], 400)).toBe(LEFT + 30 * ADVANCE);
+    // Nor wider than the engine's own edge.
+    expect(columnRight(mine, [...column, long], 220)).toBe(220);
+  });
+
+  it('takes nothing from another column, another size or a line that never wrapped', () => {
+    const mine = set(20, 400);
+    const narrow = set(4, 100);
+    const beside = { ...narrow, measure: { left: LEFT + 200, right: LEFT + 224 } };
+    const larger = { ...narrow, size: narrow.size * 2 };
+    const centred: ParagraphBlock = { ...narrow, align: 'center' };
+    const turned = { ...narrow, direction: { x: 0, y: 1 } };
+    const single = set(4, 100, 1);
+    const blocks = [mine, beside, larger, centred, turned, single];
+    expect(columnRight(mine, blocks, 400)).toBe(400);
+    // A centred paragraph keeps its own measure.
+    expect(columnRight({ ...mine, align: 'center' }, [mine, set(18, 200)], 400)).toBe(400);
+  });
+});
+
 describe('paragraphOfRun', () => {
   it('counts the spaces a space glyph stands for (a double space the text page folded)', () => {
     // The run draws "a b c" (the text page kept one of the two spaces after "a"); detection
@@ -400,5 +470,21 @@ describe('paragraphOfRun', () => {
     expect(paragraphOfRun([block], run, 2)?.offset).toBe(3);
     expect(paragraphOfRun([block], run, 4)?.offset).toBe(5);
     expect(paragraphOfRun([block], run, 1)?.offset).toBe(1);
+  });
+});
+
+describe('text space', () => {
+  it('maps text space back to user space on a turned line (the caret drawn on the page)', () => {
+    const turned = { direction: { x: Math.SQRT1_2, y: Math.SQRT1_2 } };
+    const upright = { direction: { x: 1, y: 0 } };
+    const down = { direction: { x: 0, y: -1 } };
+    const point = { x: 120, y: 640 };
+    for (const block of [turned, upright, down]) {
+      const back = fromTextSpace(block, toTextSpace(block, point));
+      expect(back.x).toBeCloseTo(point.x, 9);
+      expect(back.y).toBeCloseTo(point.y, 9);
+    }
+    // Ten points along a line written downwards are ten points down the page.
+    expect(fromTextSpace(down, { x: 10, y: 0 })).toEqual({ x: 0, y: -10 });
   });
 });

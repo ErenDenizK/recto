@@ -1,62 +1,36 @@
-name: Bug report
-description: Something does not work as documented or expected.
-title: 'bug: '
+name: Something is wrong
+description: Recto does not do what it should.
 labels: [bug, triage]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. Please do **not** attach PDFs that contain personal or
-        confidential data. For security issues, follow `SECURITY.md` instead of filing here.
+        Issues are public. Do **not** attach a PDF that holds personal or confidential data.
+        For a security fault, follow `SECURITY.md` instead.
   - type: textarea
     id: what-happened
     attributes:
       label: What happened
-      description: What you did, what you expected, and what happened instead.
-    validations:
-      required: true
-  - type: textarea
-    id: steps
-    attributes:
-      label: Steps to reproduce
-      placeholder: |
-        1. Open a PDF with ...
-        2. Drag page 3 to ...
-        3. Export ...
+      description: What you did, step by step, what you expected and what you got.
     validations:
       required: true
   - type: textarea
     id: pdf
     attributes:
-      label: Sample PDF
+      label: The PDF
       description: >-
-        Attach a minimal, redistributable PDF that reproduces the problem, or describe it
-        (producer, page count, forms, encryption, outlines).
+        A small file that shows it and that anyone may see. If you cannot share one, say which
+        program made it, how many pages it has, and whether it has a password or a form.
   - type: input
-    id: version
+    id: browser
     attributes:
-      label: Version or commit
-      description: Shown in the app's About dialog, or the deployed commit.
-  - type: dropdown
-    id: browsers
-    attributes:
-      label: Browser
-      multiple: true
-      options:
-        - Chrome / Edge / other Chromium
-        - Firefox
-        - Safari
-        - Other
+      label: Browser and device
+      placeholder: Safari 26.1 on an iPad
     validations:
       required: true
   - type: input
-    id: os
+    id: version
     attributes:
-      label: Operating system and browser version
-      placeholder: macOS 26.1, Safari 26.1
-  - type: textarea
-    id: logs
-    attributes:
-      label: Console output
-      description: Errors from the browser developer console, if any.
-      render: text
+      label: Build
+      description: The last line of the menu under ⋯, if you can see it.
+      placeholder: cf1d8bf · Dec 24, 1:03 PM

@@ -5,8 +5,8 @@
  * (`viewer/geometry.ts`, the one place where rotation and the CropBox origin apply).
  *
  * - **Ink** (`inkCommit`, `inkAnnotation`): `finishInkStroke` (dedupe 0.5 pt, Catmull-Rom,
- *   Douglas–Peucker 0.3 pt, outline within 0.1 pt) with the widths resampled to the points it
- *   keeps. Shift draws a straight line at the nominal width; a tap becomes a short dot so it
+ *   Douglas–Peucker 0.3 pt, finer zoomed in or on a dense screen: `inkTolerance`; outline
+ *   within 0.1 pt) with the widths resampled to the points it keeps. Shift draws a straight line at the nominal width; a tap becomes a short dot so it
  *   leaves a mark. `/BS /W` is the preset's width, the stroke's nominal width: a pressure of
  *   0.5 or a moderate speed draws exactly it.
  * - **Shapes** (`shapeDraft`, motion-2026-10/ink-shapes.md §4): a line is a /Line (an arrow a
@@ -22,7 +22,7 @@ import type { Rect } from '@pdf-editor/document-model';
 import type { NewAnnotation } from '@pdf-editor/engine';
 
 import { displayRectToUser, type PageFrame, userRectToCss } from '../viewer/geometry';
-import { boundsOf, finishInkStroke, type Point, snapAngle } from './ink';
+import { boundsOf, finishInkStroke, inkTolerance, type Point, snapAngle } from './ink';
 import { axisAligned, outline } from './shape-outline';
 import type { ShapeGeometry, ShapeKind } from './shapes';
 import type { InkStrokeInput } from './stroke';
@@ -74,6 +74,8 @@ export function inkCommit(
   stroke: InkStrokeInput,
   frame: PageFrame,
   nominal: number,
+  /** Device px a CSS px where it was drawn: a denser screen keeps more points. */
+  dpr = 1,
 ): InkCommit | undefined {
   const first = stroke.points[0];
   const last = stroke.points[stroke.points.length - 1];
@@ -90,6 +92,7 @@ export function inkCommit(
         ...cssPointToUser(frame, p),
         w: stroke.widths[i] ?? nominal,
       })),
+      inkTolerance(frame.scale * dpr),
     );
     path = done.points;
     widths = done.widths;

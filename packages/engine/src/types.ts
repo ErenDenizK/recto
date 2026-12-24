@@ -31,6 +31,14 @@ export interface EngineCallOptions {
   readonly priority?: 'high' | 'normal' | 'low';
 }
 
+export interface PageTextOptions extends EngineCallOptions {
+  /**
+   * Leaves out the text of a layer that is off: what the page does not show, a reader neither
+   * selects nor finds (DSN-162). Without it all text is there, which redaction has to see.
+   */
+  readonly drawn?: boolean;
+}
+
 export type ProgressCallback = (done: number, total: number) => void;
 
 export class EngineError extends Error {
@@ -52,6 +60,10 @@ export type EngineErrorCode =
   | 'unsupported'
   | 'out-of-memory'
   | 'aborted'
+  /** A bundled font could not be fetched: the same edit may well work on another try. */
+  | 'font-load'
+  /** The annotation an edit names is not on the page. */
+  | 'not-found'
   | 'internal';
 
 // ---------------------------------------------------------------------------
@@ -112,13 +124,43 @@ export interface RenderOptions extends EngineCallOptions {
   readonly withAnnotations?: boolean;
   readonly withForms?: boolean;
   readonly background?: 'white' | 'transparent';
+  /**
+   * The page as it would be without this piece (PF-34): it is left out of this render only,
+   * and nothing of the document changes. Needs the adapter's raw access.
+   */
+  readonly without?: PagePiece;
+  /**
+   * This piece alone, on a transparent background (PF-34): the page's other content and every
+   * other annotation are left out of this render only. `background`, `withAnnotations` and
+   * `withForms` do not apply. Needs the adapter's raw access.
+   */
+  readonly only?: PagePiece;
+  /**
+   * What is drawn over this image object, on a transparent background (PF-34): the content
+   * painted after it, and the annotations and forms unless `withAnnotations` or `withForms` is
+   * false. Image objects only. Needs the adapter's raw access.
+   */
+  readonly over?: Extract<PagePiece, { kind: 'image' }>;
 }
+
+/** One thing on a page that a render can leave out or draw alone (PF-34). */
+export type PagePiece =
+  | { readonly kind: 'image'; readonly ref: ImageObjectRef }
+  /** An annotation, by its /NM (`Annotation.id`). */
+  | { readonly kind: 'annotation'; readonly id: string }
+  /**
+   * Several annotations at once (PF-36). One that cannot be left out or drawn alone (without
+   * /F, without an appearance) is passed over, so the render still serves the others.
+   */
+  | { readonly kind: 'annotations'; readonly ids: readonly string[] };
 
 export interface RenderResult {
   /** Transferred to the caller; the adapter must not retain it. */
   readonly bitmap: ImageBitmap;
   readonly width: number;
   readonly height: number;
+  /** A page of the document has letters that are not drawn: no face here has them (PF-45). */
+  readonly lettersMissing?: true;
 }
 
 export interface Glyph {
@@ -165,7 +207,7 @@ export interface PdfRenderer {
   getPageText(
     id: SourceId,
     pageIndex: number,
-    options?: EngineCallOptions,
+    options?: PageTextOptions,
   ): Promise<readonly TextRun[]>;
   search(id: SourceId, query: string, options?: SearchOptions): Promise<readonly SearchHit[]>;
 }
@@ -285,6 +327,21 @@ export interface FreeTextAnnotation extends AnnotationBase {
   readonly fontSize: number;
   readonly fontFamily?: string;
   readonly textColor?: string;
+  /**
+   * Opt-in: set the text in the bundled face (Inter for a sans family) even when WinAnsi could
+   * show it, so the box looks the same whatever it holds (the new app's text box, DSN-116).
+   * Kept in the private `/PdfEditorFace` key and listed back, so an undo, a replay or a reopened
+   * file keeps it. Needs raw access; without it, or absent, PDFium's WinAnsi appearance stays
+   * for WinAnsi text, as before.
+   */
+  readonly bundledFace?: boolean;
+  /**
+   * The turn (clockwise) the page is shown at when the text reads upright (DSN-159); absent, 0:
+   * it reads along the page's own user space. The /Rect stays user space; the appearance is
+   * drawn turned back inside it. Kept in the private `/PdfEditorUpright` key and listed back,
+   * so a box turned with its page since is still edited along its own lines. Needs raw access.
+   */
+  readonly upright?: Rotation;
 }
 
 export interface NoteAnnotation extends AnnotationBase {
@@ -308,12 +365,24 @@ export interface StampAnnotation extends AnnotationBase {
    * the engine generates a text-only appearance showing the name (see STAMP_NAMES).
    */
   readonly name?: string;
+  /**
+   * The turn (clockwise) the page is shown at when an appearance made from an image or a name
+   * reads upright (DSN-159); absent, the page's own /Rotate. Only a new appearance reads it: it
+   * is in the drawing from then on, and is not listed.
+   */
+  readonly upright?: Rotation;
 }
 
 export interface LinkAnnotation extends AnnotationBase {
   readonly kind: 'link';
   readonly uri?: string;
   readonly targetPageIndex?: number;
+  /**
+   * Where on the target page the destination points, in user space: its left and top (an
+   * /XYZ, /FitH, /FitBH or /FitR view). Absent for a destination that shows the whole page,
+   * and for an /XYZ or /FitH whose top is null (PDFium reads a null as 0).
+   */
+  readonly targetPoint?: { readonly x: number; readonly y: number };
 }
 
 export type Annotation =
@@ -501,6 +570,15 @@ export interface PdfEditor {
 // Assembly: virtual document -> bytes (pdf-lib adapter)
 // ---------------------------------------------------------------------------
 
+/** A document as `planExport` hands it to the assembler. */
+export interface PlannedDocument extends VirtualDocument {
+  /**
+   * The document is one file, whole and in order, with nothing of it taken out or rewritten: its
+   * accessibility tags still describe it and may go along (PF-44). Without it they are left out.
+   */
+  readonly keepTags?: boolean;
+}
+
 export interface AssemblyInput {
   /**
    * The document exactly as it should be written. The assembler writes what it is given:
@@ -508,7 +586,7 @@ export interface AssemblyInput {
    * `needsPageLabels`, else `[]` so no /PageLabels is written) and an outline without
    * unresolved leaves (`dropUnresolved`).
    */
-  readonly document: VirtualDocument;
+  readonly document: PlannedDocument;
   /** Bytes for every source referenced by the document (already edited/saved by PdfEditor). */
   readonly sources: ReadonlyMap<SourceId, ArrayBuffer>;
   /** Image blobs referenced by image pages and overlays. */
@@ -1028,6 +1106,8 @@ export interface LocatedRun extends TextRunRef {
   readonly font: TextRunFont;
   /** Text render mode (Tr); 3 is invisible (OCR layers). */
   readonly renderMode: number;
+  /** Editing the run would rewrite a stream that draws text as a clip (PF-29) or loses a colour (PF-38): refused. */
+  readonly textClip?: true;
   /** Marked-content id of the object, when it is tagged content. */
   readonly mcid?: number;
   /** The text is drawn by a Form XObject (`objectPath.length > 1`). */
@@ -1093,7 +1173,11 @@ export type TextEditHonesty =
  * - `clipped`: the text is clipped and the edit would re-create glyphs outside the clip
  *   (new objects cannot carry the clip), so they would become visible;
  * - `unreadable-encoding`: the original character codes of the text could not be read from
- *   the content stream, so the kept glyphs cannot be re-created exactly.
+ *   the content stream, so the kept glyphs cannot be re-created exactly;
+ * - `text-clip`: the edit would rewrite a content stream that draws text as a clip (render
+ *   modes 4–7), and PDFium's writer drops text clips, so what they clip would cover the page
+ *   (PF-29, `text-edit/text-clip.ts`); or the page holds a spot, `Indexed` or `Lab` colour, which
+ *   the writer turns black (PF-38, `text-edit/colour-loss.ts`).
  */
 export type TextEditBlocker =
   | 'type3'
@@ -1103,7 +1187,8 @@ export type TextEditBlocker =
   | 'nested-form'
   | 'shared-form'
   | 'clipped'
-  | 'unreadable-encoding';
+  | 'unreadable-encoding'
+  | 'text-clip';
 
 /**
  * Why tier 2 (the original font) cannot take the replacement. Besides the font reasons:
@@ -1337,10 +1422,14 @@ export type ParagraphAlign = 'left' | 'right' | 'center' | 'justify';
 /**
  * Why paragraph mode is not offered for a block (it stays editable per line where the run
  * allows it): a run blocker (`TextEditBlocker`: Type 3, text without a font drawn as paths,
- * invisible, vertical, nested forms), or a drop cap (a large initial spanning several lines).
+ * invisible, vertical, nested forms, a text clip on the page), or a drop cap (a large initial
+ * spanning several lines).
  */
 export type ParagraphRefusal =
-  | Extract<TextEditBlocker, 'type3' | 'paths' | 'invisible' | 'vertical' | 'nested-form'>
+  | Extract<
+      TextEditBlocker,
+      'type3' | 'paths' | 'invisible' | 'vertical' | 'nested-form' | 'text-clip'
+    >
   | 'drop-cap';
 
 /**
@@ -1924,13 +2013,14 @@ export interface LocatedImage extends ImageObjectRef {
    * is itself a stencil mask. Saving the original JPEG (`ExtractedImage.original`) drops it.
    */
   readonly hasSMask: boolean;
-  /**
-   * The image is drawn by a Form XObject (`objectPath.length > 1`). A form may be drawn more
-   * than once (other pages, or several places on this one), and changing an image inside it
-   * changes every place the form is drawn; PDFium does not tell which forms are shared, so
-   * the UI warns for every image in a form.
-   */
+  /** The image is drawn by a Form XObject (`objectPath.length > 1`). */
   readonly inForm: boolean;
+  /**
+   * Set by `locateImages` when a form around the image is drawn more than once (other pages,
+   * or several places on this one): an edit takes the image out of its form, so the other
+   * places would lose it, and every edit of it is refused (`shared-form`, DSN-120).
+   */
+  readonly sharedForm?: boolean;
   /** Bits per pixel and colour space (`FPDFImageObj_GetImageMetadata`), when known. */
   readonly bitsPerPixel: number;
   readonly colorSpace: string;
@@ -2010,7 +2100,23 @@ export interface PdfImageEditor {
     replacement: ImageReplacement,
     options?: EngineCallOptions,
   ): Promise<ImageEditResult>;
+  /**
+   * Why the image tool lists nothing at `point` (user space) on the page (`ImageAbsence`,
+   * DSN-120); undefined: nothing to say (text, paper, a background, a listed image). Read-only.
+   */
+  imageAbsenceAt?(
+    source: SourceId,
+    pageIndex: number,
+    point: { readonly x: number; readonly y: number },
+    options?: EngineCallOptions,
+  ): Promise<ImageAbsence | undefined>;
 }
+
+/**
+ * Why the image tool lists nothing at a place (DSN-120): an image in forms nested deeper than
+ * it walks (`nested`), or a drawn shape, which is no image (`drawing`).
+ */
+export type ImageAbsence = 'nested' | 'drawing';
 
 // ---------------------------------------------------------------------------
 // Digital signatures (M5, spec recognize-and-compare §3, ADR-0013)
@@ -3190,6 +3296,42 @@ export interface ParagraphFrameChange {
   readonly measure?: { readonly left: number; readonly right: number };
 }
 
+/**
+ * A style change of the whole paragraph (PF-33), set on its own text objects with no reflow:
+ * its fill colour, a synthetic bold (fill and stroke, `SYNTHETIC_BOLD_STROKE` em, in the fill
+ * colour) and a synthetic slant (`ITALIC_SKEW`). Off removes only what a style change added.
+ * `before` is recorded by the first application; a replay on a page that reads otherwise
+ * fails with `stale-run`.
+ */
+export interface ParagraphRestyle {
+  /** The new fill colour, RGB 0–255. */
+  readonly fill?: readonly [number, number, number];
+  readonly bold?: boolean;
+  readonly italic?: boolean;
+  readonly before?: ParagraphLook;
+}
+
+/**
+ * How a paragraph is drawn, as a style change reads it (PF-33). `bold` and `italic`: `none`,
+ * `font` (every object's font is bold or italic), `synthetic` (every object is, some by a
+ * style change), `mixed` (some are, some are not).
+ */
+export interface ParagraphLook {
+  /** The fill every object shares, RGB 0–255; absent when they differ. */
+  readonly fill?: readonly [number, number, number];
+  readonly bold: 'none' | 'font' | 'synthetic' | 'mixed';
+  readonly italic: 'none' | 'font' | 'synthetic' | 'mixed';
+}
+
+/**
+ * Why a paragraph's style cannot be changed (PF-33), failing like the others with
+ * `(paragraph:<code>)`:
+ * - `style-drawn`: its text is drawn with an outline, a render mode or a slant of its own,
+ *   which the change would lose;
+ * - `style-font`: the bold or slant asked off is the font's own.
+ */
+export type ParagraphStyleRefusal = 'style-drawn' | 'style-font';
+
 /** How a style of the paragraph is drawn (for the overlay) and its tier-1 substitute. */
 export interface ParagraphStyleInfo {
   /** The style's `FPDF_FONT` number on the page (`LocatedRun.fontId`). */
@@ -3301,6 +3443,11 @@ export interface ParagraphEdit {
    * new `measure` lays the whole paragraph out again.
    */
   readonly frame?: ParagraphFrameChange;
+  /**
+   * Restyles the whole paragraph (PF-33) instead of writing text: `text` must be the
+   * paragraph's own, with no `frame`.
+   */
+  readonly restyle?: ParagraphRestyle;
 }
 
 export interface ParagraphEditOptions extends EngineCallOptions {
@@ -3309,6 +3456,12 @@ export interface ParagraphEditOptions extends EngineCallOptions {
    * same on the source, ending with one `GenerateContent`.
    */
   readonly commit: boolean;
+  /**
+   * A dry run nobody waits for: in short turns, between which the page renders and the previews
+   * that wait go first and `signal` gives it up. A page whose turns are not short (its objects or
+   * images are too many) is not compared (`changedPixelsOutside` absent).
+   */
+  readonly background?: boolean;
 }
 
 /** An annotation moved with the words it lies on. */
@@ -3331,8 +3484,12 @@ export interface ParagraphEditVerification {
   readonly maxDrift: number;
   /** Largest difference of a glyph box from the plan, points (tolerance 0.05). */
   readonly maxBoxError: number;
-  /** Pixels that differ outside the paragraph box at scale 2 (must be 0). */
-  readonly changedPixelsOutside: number;
+  /**
+   * Pixels that differ outside the paragraph box and 1 pt round it at scale 2 (must be 0). Absent
+   * where the page was not compared: in a preview, and in a `background` dry run of a page that
+   * costs too much. Whether such an edit can be written is known only from the commit.
+   */
+  readonly changedPixelsOutside?: number;
   /** Text objects written (reused containers and new objects) and moved. */
   readonly objectsWritten: number;
   readonly objectsMoved: number;
@@ -3359,6 +3516,8 @@ export interface ParagraphEditResult {
   readonly translated?: { readonly dx: number; readonly dy: number };
   /** Some glyphs are written in new objects in DeviceRGB while the original is not RGB. */
   readonly colorSpaceChanged?: boolean;
+  /** A style change (`ParagraphEdit.restyle`): the paragraph as read before and after it. */
+  readonly restyled?: { readonly before: ParagraphLook; readonly after: ParagraphLook };
   readonly verification: ParagraphEditVerification;
   /** The area the edit may change (old and new paragraph), unrotated user space. */
   readonly box: Rect;
@@ -3366,7 +3525,10 @@ export interface ParagraphEditResult {
 
 /** The dry-run page's paragraph area rendered for the overlay's settled preview. */
 export interface ParagraphPreview extends RenderResult {
-  /** The rendered area (`ParagraphEditResult.box`), unrotated user space. */
+  /**
+   * The rendered area, unrotated user space: `ParagraphEditResult.box` and 1 pt round it, in
+   * whole pixels, within the page.
+   */
   readonly clip: Rect;
   readonly result: ParagraphEditResult;
 }
@@ -3390,7 +3552,10 @@ export interface PdfParagraphEditor {
     edit: ParagraphEdit,
     options: ParagraphEditOptions,
   ): Promise<ParagraphEditResult>;
-  /** The dry run's paragraph area at `scale` (as `renderPage` with `clip` would draw it). */
+  /**
+   * The dry run's paragraph area at `scale` (as `renderPage` with `clip` would draw it), ahead of
+   * the page renders that wait unless `priority` is `normal`.
+   */
   renderParagraphPreview(
     source: SourceId,
     pageIndex: number,

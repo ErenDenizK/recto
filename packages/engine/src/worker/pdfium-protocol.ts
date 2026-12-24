@@ -21,6 +21,7 @@ import type {
   ForensicReport,
   FormField,
   GlyphOutlineSegment,
+  ImageAbsence,
   ImageEditResult,
   InkAnnotation,
   ImageObjectRef,
@@ -36,6 +37,7 @@ import type {
   OcrRaster,
   OpenedDocument,
   OpenOptions,
+  PageTextOptions,
   ParagraphBlock,
   ParagraphEdit,
   ParagraphEditOptions,
@@ -120,6 +122,7 @@ export interface WireRenderPixels {
   readonly pixels: ArrayBuffer;
   readonly width: number;
   readonly height: number;
+  readonly lettersMissing?: true;
 }
 export type WireParagraphEditOptions = Omit<ParagraphEditOptions, 'signal'>;
 
@@ -171,7 +174,7 @@ export interface PdfiumWorkerApi {
   getPageText(
     id: SourceId,
     pageIndex: number,
-    options: WireCallOptions,
+    options: Omit<PageTextOptions, 'signal'>,
     abortPort?: MessagePort,
   ): Promise<Wire<readonly TextRun[]>>;
   /** Every `onProgress` call has been delivered when the reply arrives. */
@@ -311,6 +314,13 @@ export interface PdfiumWorkerApi {
     options: WireCallOptions,
     abortPort?: MessagePort,
   ): Promise<Wire<readonly LocatedImage[]>>;
+  imageAbsenceAt(
+    id: SourceId,
+    pageIndex: number,
+    point: { readonly x: number; readonly y: number },
+    options: WireCallOptions,
+    abortPort?: MessagePort,
+  ): Promise<Wire<ImageAbsence | undefined>>;
   /** The pixels (and original bytes) are transferred to the caller. */
   extractImage(
     ref: ImageObjectRef,

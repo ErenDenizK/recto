@@ -4,6 +4,7 @@
  * first used: by the assembler (in its worker) when an export embeds it, and by the app's
  * furniture preview (as a FontFace). The fonts are never part of a JavaScript chunk.
  */
+import { EngineError } from '../types';
 import type { BundledFace } from './font-catalog';
 
 const URLS: Readonly<Record<string, string>> = {
@@ -25,14 +26,27 @@ export function bundledFontUrl(face: BundledFace): string {
 
 const cache = new Map<string, Promise<Uint8Array>>();
 
-/** Fetches a bundled face's bytes once per realm (worker or window). */
+async function fetchFont(face: BundledFace): Promise<Uint8Array> {
+  const url = bundledFontUrl(face);
+  let why: string;
+  try {
+    const response = await fetch(url);
+    if (response.ok) return new Uint8Array(await response.arrayBuffer());
+    why = `HTTP ${response.status}`;
+  } catch (error) {
+    why = error instanceof Error ? error.message : String(error);
+  }
+  throw new EngineError('font-load', `Font ${face.key}: ${why}`);
+}
+
+/**
+ * Fetches a bundled face's bytes once per realm (worker or window); `font-load` when it cannot,
+ * and the next call tries again.
+ */
 export function loadBundledFont(face: BundledFace): Promise<Uint8Array> {
   let pending = cache.get(face.key);
   if (!pending) {
-    pending = fetch(bundledFontUrl(face)).then(async (response) => {
-      if (!response.ok) throw new Error(`Font ${face.key}: HTTP ${response.status}`);
-      return new Uint8Array(await response.arrayBuffer());
-    });
+    pending = fetchFont(face);
     pending.catch(() => cache.delete(face.key));
     cache.set(face.key, pending);
   }

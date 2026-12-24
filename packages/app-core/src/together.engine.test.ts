@@ -22,11 +22,7 @@ import type { Annotation } from '@pdf-editor/engine';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 
 import { createAnnotations, markSelectedText } from './annotations/actions';
-import {
-  annotationStore,
-  type PageTarget,
-  resetAnnotationStore,
-} from './annotations/annotation-store';
+import { type PageTarget, resetAnnotationStore } from './annotations/annotation-store';
 import { createPenBursts, type PenBursts, type Schedule } from './annotations/bursts';
 import {
   appliedEditIds,
@@ -36,8 +32,9 @@ import {
 } from './annotations/edit-runner';
 import { getEngineService } from './engine';
 import { openDocuments } from './files/open-documents';
+import { forgetEverything } from './forget';
+import { COVERS_DB_NAME, setCoversDatabase } from './files/covers';
 import {
-  clearRecents,
   indexedDbRecentsBackend,
   loadRecents,
   RECENTS_DB_NAME,
@@ -46,7 +43,10 @@ import {
 } from './files/recents';
 import { addImage, deleteImage, listPageImages, replaceImage } from './images';
 import { STORAGE_PREFIX } from './index';
+import { createEraserStore } from './ink/eraser';
+import { createInputPolicyStore } from './ink/input-policy';
 import { createPenStore, presetStyle } from './ink/presets';
+import { createRecentsStore } from './ink/recents';
 import { movePagesTo, rotatePages } from './pages/operations';
 import { resetPageSelection } from './pages/selection';
 import {
@@ -74,7 +74,6 @@ import { TextEditPages } from './text-edit/pages';
 import { checkRun, openRunSession, runCommitPlan, setRunText } from './text-edit/session';
 import {
   documentFingerprint,
-  forgetPositions,
   goToPageIndex,
   POSITIONS_KEY,
   recallPosition,
@@ -92,6 +91,7 @@ const suffix = `-together-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const SESSION_DB = `${SESSION_DB_NAME}${suffix}`;
 const SIGNATURES_DB = `${SAVED_SIGNATURES_DB}${suffix}`;
 const RECENTS_DB = `${RECENTS_DB_NAME}${suffix}`;
+const COVERS_DB = `${COVERS_DB_NAME}${suffix}`;
 
 /** The pen's pause timer, never fired: the three strokes come within it. */
 const noPause: Schedule = () => () => undefined;
@@ -139,6 +139,7 @@ interface PageLoad {
 
 async function pageLoad(): Promise<PageLoad> {
   setRecentsBackend(indexedDbRecentsBackend(indexedDB, RECENTS_DB));
+  setCoversDatabase(COVERS_DB);
   const opened = await openSessionStorage({ name: SESSION_DB });
   if (!opened.ok) throw new Error(`IndexedDB unavailable: ${opened.reason}`);
   const session = await openSession({ storage: opened.storage, debounceMs: 0, maxWaitMs: 0 });
@@ -254,8 +255,9 @@ afterEach(async () => {
   resetWorkspace();
   resetEditRunner();
   setRecentsBackend(undefined);
+  setCoversDatabase();
   sessionStorage.removeItem(TAB_ID_KEY);
-  for (const name of [SESSION_DB, SIGNATURES_DB, RECENTS_DB]) {
+  for (const name of [SESSION_DB, SIGNATURES_DB, RECENTS_DB, COVERS_DB]) {
     await new Promise((resolve) => {
       const req = indexedDB.deleteDatabase(name);
       req.onsuccess = req.onerror = req.onblocked = resolve;
@@ -404,7 +406,7 @@ it('a whole session: open, read, mark, edit, sign, arrange, reload, undo, save, 
   });
   const edits = model().workspace.engineEdits.map((e) => e.kind);
   // The burst is a create and the update that joined its strokes; then highlight, edit,
-  // remove, replace, picture, sign.
+  // remove, replace (a square fitted in the photo's box, DSN-160), picture, sign.
   expect(edits).toEqual([
     'annotation.create',
     'annotation.update',
@@ -412,6 +414,7 @@ it('a whole session: open, read, mark, edit, sign, arrange, reload, undo, save, 
     'text.edit',
     'image.remove',
     'image.replace',
+    'image.transform',
     'annotation.create',
     'annotation.create',
   ]);
@@ -539,21 +542,27 @@ it('a whole session: open, read, mark, edit, sign, arrange, reload, undo, save, 
     (await imageEditor.locateImages(file.id, page)).map((i) => [i.pixelWidth, i.pixelHeight]);
   expect([await sizes(0), await sizes(1), await sizes(2)]).toEqual([[[32, 32]], [[160, 120]], []]);
   const added = (await editor.listAnnotations(file.id, 1)).find((a) => a.kind === 'stamp');
-  expect(added?.rect.width).toBeCloseTo(40, 1);
+  // 40 px at 150 dpi is 19.2 pt; a first picture's longer side is at least 24 (DSN-120).
+  expect(added?.rect.width).toBeCloseTo(24, 1);
   expect(inFile[0]?.text).toContain('PAGE 2 EDITED');
   expect(inFile[1]?.text).toContain('PAGE 3');
   expect(inFile[2]?.text).toContain('PAGE 1');
   await engine().close(file.id);
 
   // Forget everything: every database and key the session touched is empty.
-  expect(await load.session.forgetEverything()).toBe(true);
-  expect(await load.signatures.clear()).toBe(true);
-  expect(await clearRecents()).toBe(true);
-  pen.getState().forget();
-  annotationStore.getState().forgetToolStyles();
-  forgetPositions();
+  const forgotten = await forgetEverything({
+    session: load.session,
+    signatures: load.signatures,
+    pen,
+    inkRecents: createRecentsStore(),
+    eraser: createEraserStore(),
+    inputPolicy: createInputPolicyStore(),
+  });
+  for (const [store, outcome] of Object.entries(forgotten)) {
+    expect({ store, outcome }).toEqual({ store, outcome: { cleared: true } });
+  }
   const touched = [...databases].filter((name) => name.startsWith(STORAGE_PREFIX)).sort();
-  expect(touched).toEqual([RECENTS_DB, SESSION_DB, SIGNATURES_DB].sort());
+  expect(touched).toEqual([COVERS_DB, RECENTS_DB, SESSION_DB, SIGNATURES_DB].sort());
   for (const name of touched) {
     expect({ name, records: await records(name) }).toEqual({ name, records: 0 });
   }

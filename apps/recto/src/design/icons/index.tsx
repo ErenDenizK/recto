@@ -1,14 +1,11 @@
 /**
- * The interface's icons (DSN-104): one family, drawn on a 24-unit grid and shown in a 20 px box,
- * so a 2.1-unit stroke renders 1.75 px. Outline only; a selected control changes its ink, not
+ * The interface's icons (DSN-104): one family, drawn on a 24-unit grid and shown in a 22 px box,
+ * its line 2 px wide as shown. Outline only; a selected control changes its ink, not
  * its icon. Decorative: the control that holds an icon carries the label.
  */
 import type { ReactNode } from 'react';
 
-import { ICON } from '../system';
-
-/** The stroke in grid units that renders 1.75 px at `ICON` px. */
-const STROKE = (1.75 * 24) / ICON;
+import { ICON, ICON_STROKE } from '../system';
 
 function Svg({ children }: { children: ReactNode }) {
   return (
@@ -18,7 +15,7 @@ function Svg({ children }: { children: ReactNode }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={STROKE}
+      strokeWidth={ICON_STROKE}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -98,6 +95,28 @@ export const IconHighlighter = () => (
   </Svg>
 );
 
+export const IconUnderline = () => (
+  <Svg>
+    <path d="M6 4v6a6 6 0 0 0 12 0V4" />
+    <path d="M4 20h16" />
+  </Svg>
+);
+
+export const IconStrikethrough = () => (
+  <Svg>
+    <path d="M16 4H9a3 3 0 0 0-2.8 4" />
+    <path d="M14 12a4 4 0 0 1 0 8H6" />
+    <path d="M4 12h16" />
+  </Svg>
+);
+
+export const IconCopy = () => (
+  <Svg>
+    <rect x="8" y="8" width="14" height="14" rx="2" />
+    <path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2" />
+  </Svg>
+);
+
 export const IconText = () => (
   <Svg>
     <path d="M12 4v16" />
@@ -120,9 +139,12 @@ export const IconEraser = () => (
   </Svg>
 );
 
+/** A lasso: the select tool draws one round what it takes (DSN-131). */
 export const IconSelect = () => (
   <Svg>
-    <path d="M4 4.7a.5.5 0 0 1 .7-.7l16 6.5a.5.5 0 0 1-.1 1l-6.1 1.6a2 2 0 0 0-1.4 1.4l-1.6 6.1a.5.5 0 0 1-1 .1z" />
+    <path d="M7 14.9C4.6 13.9 3 12.1 3 10c0-3.3 4-6 9-6s9 2.7 9 6-4 6-9 6c-.7 0-1.3 0-2-.1" />
+    <circle cx="8.3" cy="16" r="1.7" />
+    <path d="M8.3 17.700c.1 1.5-.7 2.5-2.3 3.3" />
   </Svg>
 );
 

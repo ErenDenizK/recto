@@ -2,7 +2,7 @@
 import type { Rect } from '@pdf-editor/document-model';
 import { describe, expect, it } from 'vitest';
 
-import { normalizeQuery, type PageRun, pageMatches } from './match';
+import { bareMatches, normalizeQuery, type PageRun, pageMatches } from './match';
 
 const ANY = { matchCase: false, wholeWord: false };
 
@@ -71,9 +71,49 @@ describe('pageMatches', () => {
     expect(pageMatches(page, 'file', { ...ANY, matchCase: true })).toHaveLength(1);
   });
 
+  it('finds a word stored decomposed by its composed spelling, marks inside the hit', () => {
+    // "bu şehir güneş" with ş, ü and ş decomposed: each mark is a glyph of its own here.
+    const page = [run('bu s\u0327ehir gu\u0308nes\u0327', 100)];
+    expect(pageMatches(page, 'ŞEHİR', ANY)).toEqual([[{ x: 30, y: 100, width: 60, height: 12 }]]);
+    // A hit ending on a letter with a mark takes the mark; the next word is not shifted.
+    expect(pageMatches(page, 'gün', ANY)).toEqual([[{ x: 100, y: 100, width: 40, height: 12 }]]);
+    expect(pageMatches(page, 'güneş', ANY)).toEqual([[{ x: 100, y: 100, width: 70, height: 12 }]]);
+    // And the other way round: a decomposed query finds the composed word.
+    expect(pageMatches([run('bu şehir', 100)], 's\u0327ehir', ANY)).toEqual([
+      [{ x: 30, y: 100, width: 50, height: 12 }],
+    ]);
+  });
+
   it('finds nothing for an empty query or a page without text', () => {
     expect(pageMatches([run('text', 0)], '', ANY)).toEqual([]);
     expect(pageMatches([], 'text', ANY)).toEqual([]);
     expect(normalizeQuery('  \n ')).toBe('');
+  });
+});
+
+describe('matching without marks (Find, when nothing matches as written)', () => {
+  const ANY = { matchCase: false, wholeWord: false };
+  const bare = (text: string, query: string, options = ANY) => bareMatches(text, query, options);
+
+  it('finds a word whose marks were not typed, composed or decomposed, whole', () => {
+    expect(bare('Satürn', 'saturn')).toEqual([{ start: 0, end: 6 }]);
+    expect(bare('Satu\u0308rn', 'saturn')).toEqual([{ start: 0, end: 7 }]);
+    expect(bare('bir kış', 'KIS')).toEqual([{ start: 4, end: 7 }]);
+    expect(bare('kıs\u0327', 'kis')).toEqual([{ start: 0, end: 4 }]);
+    // A mark no letter is composed with goes too, and the match takes it along.
+    expect(bare('ax\u0301b', 'x')).toEqual([{ start: 1, end: 3 }]);
+  });
+
+  it('keeps exact case and whole words where they are asked for', () => {
+    expect(bare('Satürn satürn', 'saturn', { ...ANY, matchCase: true })).toEqual([
+      { start: 7, end: 13 },
+    ]);
+    expect(bare('gülleri gül', 'gul', { ...ANY, wholeWord: true })).toEqual([
+      { start: 8, end: 11 },
+    ]);
+  });
+
+  it('answers nothing for a mark alone', () => {
+    expect(bare('s\u0327', '\u0327')).toEqual([]);
   });
 });

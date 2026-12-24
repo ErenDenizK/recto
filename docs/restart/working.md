@@ -47,13 +47,23 @@ cause nobody has found after one honest attempt.
 
 ### 1. The owner's eye is the bottleneck
 
-- **What:** nothing that changes what the owner sees or approved merges before he has seen it.
-  At most one piece of visible work waits for him at a time. Taste questions arrive as two or
-  three real screens or working pages with the lead's pick, never as text alone. Questions are
+- **What:** the owner looks in batches (PRC-45). Visible work merges after the lead has looked
+  at its images himself (PRC-46); he sees it live under `next/` when a step is done. A maker
+  writes how a visible thing should look before building it: where the eye lands, the one
+  primary action, the shared lines, what can go.
+  A question of taste or scope that changes the product still goes to him first. Taste
+  questions arrive as two or three real screens or working pages with the lead's pick, never as text alone. Questions are
   batched, each with a default the lead will take if he does not answer.
 - **Why:** he decides fast and visually, and a pile of unseen work is where the old product
   drifted.
 - **Where:** everything under `apps/recto` that renders.
+- **How a lane reaches him:** the lead pushes the lane's head to the branch `preview` (no one
+  else does); the deploy serves it at `<site>/preview/`, beside `next/`, and he opens it on his
+  tablet. The Pages environment admits `develop` only, so the push starts nothing: the lead
+  dispatches the deploy on `develop`, and checks the live address before he sends the link. The
+  lane merges after his word, and the next lane takes the slot. The lane must have taken in
+  `develop`'s present `deploy.yml`, and one that changes a stored format is weighed first: until the first release it shares the `recto2:` storage with `next/` (PRC-43). From then
+  on the slot has a storage of its own, and a lane older than PRC-50 is not served.
 - **Look again:** if he asks for more to look at per sitting.
 
 ### 2. One maker, one outcome, its own files
@@ -68,7 +78,12 @@ cause nobody has found after one honest attempt.
 
 ### 3. Parallel where independent, linear where seen
 
-- **What:** lanes that own different files and need no taste decision run at the same time
+- **What (PRC-48):** connected work, the same files or one feeling, is written by the lead, one
+  package after another. An agent takes only work that shares no file with it, at most one at a
+  time. A package is several of the owner's asks that belong together, in one pull request; it
+  ends with the live address and three to five things to look at. The earlier form, for when he
+  asks for more at once:
+- **Then:** lanes that own different files and need no taste decision run at the same time
   (core slices, tests, checks, option studies). Visible slices run one after the other, each on
   the approved design of the one before.
 - **Why:** two unseen visible piles cannot both be approved; two core slices can both be
@@ -107,20 +122,37 @@ cause nobody has found after one honest attempt.
 
 ### 7. Budget
 
-- **What:** until Saturday 2026-12-12 07:00 (Istanbul) the budget is the lead's, within reason
-  (owner, 2026-12-10, PRC-42). The lead may raise an agent's tier or run more lanes in parallel
-  where that gives a better or faster result, and starts nothing that is not needed. After that
-  time: one or two agents at a time, unless the owner says otherwise.
+- **What:** the lead and at most one agent (PRC-48); the most efficient way, not the cheapest.
+  The limit is shared with the owner's other work (PRC-46). Before: one or two lanes at a time.
+  Locally only the specs a change touches are run; CI runs the whole smoke, in seven parts. Earlier: at most three (PRC-45; PRC-44 closed the
+  two-day window of PRC-42 the evening it opened).
   - Still one outcome per agent, and no agent without a brief.
-  - About six agents at once: more than that on one machine disturbs test timing.
+  - An independent review only for storage, save, the engine seam and workflows. No separate
+    design critique: the lead looks at the lane's images before it merges.
+  - A brief for visible work names the approved reference screens and the measures that must
+    match them, so the screen does not come back for a second round.
   - The lanes of a wave are joined in one build and proven together (one run through the app,
-    from opening a file to saving it) before the next wave builds on them. The owner's
-    condition for the budget is that every piece works in harmony with the others.
+    from opening a file to saving it) before the next wave builds on them.
   - The usage week resets on Saturday 07:00 Istanbul time; the ledger is read then.
 - **Why:** a burst spends a week's budget in a day. The cheap way to spend less is fewer
   hand-overs and fewer re-dos, not a lower tier.
 - **Where:** all agents the lead starts.
 - **Look again:** every Saturday, against the ledger.
+
+### 8. `main` stands still, `develop` moves
+
+- **What:** `main` is the released app, served at the site's root. All work lands on `develop`,
+  served at `next/` with a storage of its own. A release is a larger update that the owner asks
+  for, with a note a person can read (`docs/releases/<version>.md`): what came, what is fixed.
+  Only the Release workflow moves `main`, and only forward (PRC-50).
+- **How:** the version in `apps/recto/package.json` and its note go into `develop` by a pull
+  request; when `checks / ok` is green on `develop`, run Release on `develop`; it moves `main`,
+  tags, publishes and starts the deploy. A version with a dash is a pre-release and leaves `main`
+  and the site alone. Until the first release there is no `main`, and the old app is at the root.
+- **Why:** the owner does not want a released version to keep changing under people (2026-12-24).
+- **Where:** everything that ships. A serious fault in the released app is a release too, from
+  `develop`; if `develop` is not ready for that, say so to the owner.
+- **Look again:** the first time a fix cannot wait for `develop` to be ready.
 
 ## Writing a brief
 

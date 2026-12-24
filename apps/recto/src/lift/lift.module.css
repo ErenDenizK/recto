@@ -1,0 +1,28 @@
+/*
+ * A lifted thing while it moves (PF-34, DSN-120): the page without it at its old place and the
+ * thing itself in the box. Neither takes a pointer.
+ */
+.under,
+.thing,
+.veil {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* The prepared canvas fills its place. */
+.under > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* A highlighter is drawn multiplied, as the page draws it. */
+.thing[data-multiply] {
+  mix-blend-mode: multiply;
+}
+
+/* Where the engine cannot leave the thing out: the paper, not quite opaque (lane Q2). */
+.veil {
+  background: var(--paper);
+  opacity: 0.9;
+}

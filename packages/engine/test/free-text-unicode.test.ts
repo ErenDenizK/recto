@@ -31,7 +31,7 @@ import pdfjsWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { checkAnnotationConformance } from '../src/annotations/conformance';
-import { wrapFreeText } from '../src/annotations/free-text-appearance';
+import { APPEARANCE_WRAPPER, wrapFreeText } from '../src/annotations/free-text-appearance';
 import { createHostedEngine, type HostedEngine } from '../src/pdfium/host';
 import { PdfiumAdapter } from '../src/pdfium/pdfium-adapter';
 import type { FreeTextAnnotation, NewAnnotation } from '../src/types';
@@ -69,10 +69,14 @@ function textBox(text: string, extra: Partial<FreeTextAnnotation> = {}): NewAnno
 }
 
 /** A blank Letter page with one text box, saved. */
-async function savedWith(text: string, id: string): Promise<Uint8Array> {
+async function savedWith(
+  text: string,
+  id: string,
+  extra: Partial<FreeTextAnnotation> = {},
+): Promise<Uint8Array> {
   const source = sid(id);
   await adapter.open(source, await makePdf([{ size: [612, 792] }]));
-  await adapter.createAnnotation(source, textBox(text));
+  await adapter.createAnnotation(source, textBox(text, extra));
   const bytes = new Uint8Array(await adapter.save(source));
   await adapter.close(source);
   return bytes;
@@ -210,13 +214,47 @@ describe('Turkish free text (M2-a)', () => {
 
   test('WinAnsi text keeps PDFium’s own appearance (standard Helvetica, not embedded)', async () => {
     const saved = await savedWith('Plain Latin text, çöü', 'ft-latin');
-    const { form, doc } = await appearanceOf(saved);
+    const { form, doc, annot } = await appearanceOf(saved);
     const resources = doc.context.lookup(form.dict.get(PDFName.of('Resources'))) as PDFDict;
     const fonts = doc.context.lookup(resources.get(PDFName.of('Font'))) as PDFDict;
     const helv = doc.context.lookup(fonts.get(PDFName.of('Helv'))) as PDFDict;
     expect(helv.get(PDFName.of('Subtype'))).toBe(PDFName.of('Type1'));
     const content = new TextDecoder().decode(decodePDFRawStream(form).decode());
     expect(content).toContain('/Helv 14 Tf');
+    // Without the opt-in nothing of it is written or listed.
+    expect(annot.get(PDFName.of('PdfEditorFace'))).toBeUndefined();
+    const reopened = sid('ft-latin-reopen');
+    await adapter.open(reopened, saved.slice().buffer);
+    const [box] = await adapter.listAnnotations(reopened, 0);
+    expect((box as FreeTextAnnotation).bundledFace).toBeUndefined();
+    await adapter.close(reopened);
+  });
+
+  test('a box that asks for the bundled face gets it for WinAnsi text too, kept through reopening and updates', async () => {
+    const plain = 'Plain Latin text, çöü';
+    const saved = await savedWith(plain, 'ft-face', { bundledFace: true });
+    const { annot, form } = await appearanceOf(saved);
+    // Our appearance (the bundled face, embedded), not PDFium's Helvetica one.
+    const content = new TextDecoder().decode(decodePDFRawStream(form).decode());
+    expect(content).toContain(APPEARANCE_WRAPPER);
+    expect(content).not.toContain('/Helv 14 Tf');
+    // The appearance's glyphs are the embedded face's: they extract to the text.
+    const { text } = await pdfjsRead(await appearanceAsPage(saved), 2);
+    expect(squash(text)).toBe(squash(plain));
+    expect((annot.get(PDFName.of('PdfEditorFace')) as PDFString).decodeText()).toBe('bundled');
+    expect((await checkAnnotationConformance(saved.slice().buffer)).problems).toEqual([]);
+
+    const reopened = sid('ft-face-reopen');
+    await adapter.open(reopened, saved.slice().buffer);
+    const [box] = (await adapter.listAnnotations(reopened, 0)) as FreeTextAnnotation[];
+    expect(box?.bundledFace).toBe(true);
+    // An update that no longer asks goes back to PDFium's appearance and says so.
+    const { bundledFace: _face, ...rest } = box as FreeTextAnnotation;
+    const updated = await adapter.updateAnnotation(reopened, { ...rest, text: 'Plain' });
+    expect((updated as FreeTextAnnotation).bundledFace).toBeUndefined();
+    const [after] = (await adapter.listAnnotations(reopened, 0)) as FreeTextAnnotation[];
+    expect(after?.bundledFace).toBeUndefined();
+    await adapter.close(reopened);
   });
 
   test('text the bundled font cannot show is refused, and nothing is written', async () => {

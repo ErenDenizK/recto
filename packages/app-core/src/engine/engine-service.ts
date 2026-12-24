@@ -77,6 +77,7 @@ import { CallGate } from './engine-gate';
 import type * as Parking from './engine-parking';
 import { type EngineResult, fail, ok, toFailure } from './engine-result';
 import { setPdfiumModule, startupMark } from './engine-startup';
+import { forgetMissingLetters, noteMissingLetters } from './missing-letters';
 import {
   type Job,
   RenderQueue,
@@ -267,7 +268,8 @@ export class EngineService {
   get running(): number {
     return this.queue.running;
   }
-  private passwordPrompt: PasswordPrompt | undefined;
+  /** @internal engine-parking.ts */
+  passwordPrompt: PasswordPrompt | undefined;
   /** Content revision per `${sourceId}:${index}`, bumped by `invalidatePage`. */
   private readonly revisions = new Map<string, number>();
   private readonly revisionListeners = new Set<() => void>();
@@ -295,6 +297,14 @@ export class EngineService {
    */
   /** @internal engine-parking.ts */
   readonly parked = new Set<SourceId>();
+  /**
+   * Parked sources that were never open in this page (DSN-150), by their file's name: a start
+   * keeps them without opening them. The first `ensureOpen` wakes one, asking for its password.
+   */
+  /** @internal engine-parking.ts */
+  readonly asleep = new Map<SourceId, string>();
+  /** @internal engine-parking.ts */
+  readonly wakeListeners = new Set<(sourceId: SourceId) => void>();
   /** @internal engine-parking.ts */
   readonly parking = new Map<SourceId, Promise<void>>();
   /** @internal engine-parking.ts */
@@ -380,6 +390,28 @@ export class EngineService {
   /** Whether the source is parked (closed in the worker, kept for undo). */
   isParked(sourceId: SourceId): boolean {
     return this.parked.has(sourceId);
+  }
+
+  /** Whether the source is kept and was never open here: no edit of it is in the engine yet. */
+  isAsleep(sourceId: SourceId): boolean {
+    return this.asleep.has(sourceId);
+  }
+
+  /** Called when a source that was asleep is open: its edits are still to be replayed. */
+  onSourceWoken(listener: (sourceId: SourceId) => void): () => void {
+    this.wakeListeners.add(listener);
+    return () => this.wakeListeners.delete(listener);
+  }
+
+  /**
+   * Keeps `file` as source `sourceId` without opening it (DSN-150): parked from the start, so the
+   * engine is not even started for it.
+   */
+  keepAsleep(sourceId: SourceId, file: File): void {
+    this.userSources.add(sourceId);
+    this.retained.set(sourceId, file);
+    this.asleep.set(sourceId, file.name);
+    this.parked.add(sourceId);
   }
 
   /**
@@ -610,10 +642,12 @@ export class EngineService {
     file: File,
     password?: string,
     sourceId?: SourceId,
+    /** The person gave the opening up: it asks for no password any more, and its caller drops it. */
+    signal?: AbortSignal,
   ): Promise<EngineResult<OpenedSource>> {
     this.opening += 1;
     try {
-      return await this.openFile(file, password, sourceId);
+      return await this.openFile(file, password, sourceId, signal);
     } finally {
       this.opening -= 1;
       this.armIdle();
@@ -628,6 +662,7 @@ export class EngineService {
      * reopens a kept source under the id its snapshot's model and edits refer to.
      */
     sourceId?: SourceId,
+    signal?: AbortSignal,
   ): Promise<EngineResult<OpenedSource>> {
     const id = sourceId ?? this.newSourceId();
     // The user's document from here on (kept for undo's reopen, so never removed: ids are small).
@@ -670,6 +705,7 @@ export class EngineService {
         const locked =
           failure.code === 'password-required' || failure.code === 'password-incorrect';
         if (!locked || this.passwordPrompt === undefined) return { ok: false, error: failure };
+        if (signal?.aborted === true) return fail('aborted', `${file.name}: opening given up`);
         let answer: string | null;
         try {
           answer = await this.passwordPrompt({ fileName: file.name, incorrect: tries > 0 });
@@ -717,8 +753,10 @@ export class EngineService {
     }
     // Synchronous up to here, listeners included: views and the edit runner forget the source
     // at once (a content revision read right after `close` already differs).
+    this.asleep.delete(sourceId);
     const wasParked = this.parked.delete(sourceId);
     this.openSources.delete(sourceId);
+    forgetMissingLetters(sourceId);
     for (const listener of this.closeListeners) listener(sourceId);
     await this.parking.get(sourceId);
     await this.reopening.get(sourceId);
@@ -791,6 +829,25 @@ export class EngineService {
     return ok(undefined);
   }
 
+  /**
+   * Makes `copy` a second source of the file `source` was opened from (an extracted document,
+   * DSN-137): the kept bytes are the same object, never a copy. It starts parked, so PDFium opens
+   * a document of its own for it on first use; the two change apart, and each closes alone.
+   */
+  shareSource(source: SourceId, copy: SourceId): void {
+    const bytes = this.retained.get(source);
+    if (bytes === undefined) return;
+    this.userSources.add(copy);
+    this.retained.set(copy, bytes);
+    this.cropBoxes.set(copy, this.cropBoxes.get(source) ?? []);
+    this.shapes.set(copy, this.shapes.get(source) ?? []);
+    const password = this.passwords.get(source);
+    if (password !== undefined) this.passwords.set(copy, password);
+    const name = this.asleep.get(source);
+    if (name !== undefined) this.asleep.set(copy, name);
+    this.parked.add(copy);
+  }
+
   /** The password a source was opened with, if one was needed (kept in memory only). */
   sourcePassword(sourceId: SourceId): string | undefined {
     return this.passwords.get(sourceId);
@@ -843,7 +900,8 @@ export class EngineService {
   }
 
   /**
-   * Text runs of a page, memoized per source page (dropped by `invalidatePageText` after a
+   * Text runs of a page as it is drawn (nothing of a layer that is off, DSN-162), memoized per
+   * source page (dropped by `invalidatePageText` after a
    * text edit, and by `reopenSource`).
    * `signal` only abandons this caller's wait: the extraction still completes and is kept
    * for the next request. Failures are not cached.
@@ -892,7 +950,7 @@ export class EngineService {
     try {
       const reopened = await this.ensureOpen(sourceId);
       if (!reopened.ok) return reopened;
-      return ok(await (await this.engine()).getPageText(sourceId, index));
+      return ok(await (await this.engine()).getPageText(sourceId, index, { drawn: true }));
     } catch (error) {
       return { ok: false, error: toFailure(error) };
     }
@@ -1279,6 +1337,7 @@ export class EngineService {
         rendered.bitmap.close();
         result = fail('aborted', job.stale ? 'Page changed' : 'Source closed');
       } else {
+        if (rendered.lettersMissing === true) noteMissingLetters(sourceId);
         // Cache even when nobody waits any more: scrolling back is common.
         this.cache.set(job.page, entry);
         this.track(job, entry);
@@ -1347,6 +1406,7 @@ export class EngineService {
     this.texts.clear();
     this.cropBoxes.clear();
     this.parked.clear();
+    this.asleep.clear();
     this.openSources.clear();
     if (this.idleTimer !== undefined) clearTimeout(this.idleTimer);
     this.idleTimer = undefined;

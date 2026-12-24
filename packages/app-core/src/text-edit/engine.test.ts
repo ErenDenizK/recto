@@ -11,6 +11,8 @@ import PdfiumWorker from '@pdf-editor/engine/pdfium.worker?worker';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import formUrl from '../../../../test/fixtures/redact-form-xobject.pdf?url';
+import sampleEnUrl from '../../../../apps/recto/public/sample/recto-sample-en.pdf?url';
+import sampleTrUrl from '../../../../apps/recto/public/sample/recto-sample-tr.pdf?url';
 import cidTurkishUrl from '../../../../test/fixtures/text-edit-corpus/cid-turkish.pdf?url';
 import spacingUrl from '../../../../test/fixtures/text-edit-corpus/spacing-ops.pdf?url';
 import type3Url from '../../../../test/fixtures/text-edit-corpus/type3-line.pdf?url';
@@ -18,6 +20,7 @@ import fontsUrl from '../../../../test/fixtures/text-edit-fonts.pdf?url';
 import { resetEditRunner, whenIdle } from '../annotations/edit-runner';
 import { configureEngine } from '../engine/engine-config';
 import { type EngineService, getEngineService } from '../engine/engine-service';
+import { handPdf } from '../search/hand-pdf';
 import { applyParagraphEdit, applyRunEdit, moveParagraph } from './apply';
 import { outcomeOf, verdictOf } from './model';
 import { type TextEditEngine, TextEditPages } from './pages';
@@ -134,6 +137,31 @@ describe('the text-edit core on the real engine', () => {
     await service.close(source);
   });
 
+  it.each([
+    ['en', sampleEnUrl, 'D or d'],
+    ['tr', sampleTrUrl, 'D ya da d'],
+  ])('keeps a dictionary entry in its column at every key (%s)', async (_, url, typed) => {
+    const source = await open(url, 'sample.pdf');
+    const blocks = await pages.pageParagraphs(source, 3);
+    const block = blocks.find((b) => b.text.startsWith('dord ('));
+    if (!block) throw new Error(`no entry; page has ${blocks.map((b) => b.text).join(' | ')}`);
+    // The next column's left edge: the rule stands half-way to it.
+    const next = Math.min(
+      ...blocks.map((b) => b.measure.left).filter((x) => x > block.measure.right),
+    );
+    const opened = await openParagraphSession(pages, block, pages.revision(source, 3), {
+      caret: 0,
+    });
+    if (!opened.ok) throw new Error(`refused: ${opened.refusal}`);
+    let session = updateParagraph(opened.session, (s) => ({ ...s, anchor: 0, focus: 4 }));
+    for (const key of typed) {
+      session = updateParagraph(session, (s) => insertText(s, key));
+      const right = Math.max(...session.lines.map((line) => Math.max(...line.xs)));
+      expect(right, session.state.text).toBeLessThan(next - 6);
+    }
+    await service.close(source);
+  });
+
   it('sets a character the subset lacks in the bundled face and says so (tier 1)', async () => {
     // Moved from the old app's text-edit.test.ts: the Identity-H Inter subset on y = 650 has
     // no capital F.
@@ -215,10 +243,14 @@ describe('replace-all on the real engine', () => {
   /** Opens a fixture as a document of the workspace: replace-all commits to its history. */
   async function openDocument(url: string, name: string): Promise<SourceId> {
     const bytes = await (await fetch(url)).arrayBuffer();
-    const report = await model().openFiles([new File([bytes], name, { type: 'application/pdf' })]);
+    return openFile(new File([bytes], name, { type: 'application/pdf' }));
+  }
+
+  async function openFile(file: File): Promise<SourceId> {
+    const report = await model().openFiles([file]);
     const id = report.opened.at(-1)?.documentId as DocumentId;
     const first = model().workspace.documents[id]?.pages[0];
-    if (first?.ref.kind !== 'source') throw new Error(`open failed: ${name}`);
+    if (first?.ref.kind !== 'source') throw new Error(`open failed: ${file.name}`);
     return first.ref.source;
   }
 
@@ -256,6 +288,21 @@ describe('replace-all on the real engine', () => {
     model().redo();
     await whenIdle();
     expect(await exactText(source)).toBe(edited);
+  });
+
+  it('replaces a word stored decomposed whole, its mark with it, and leaves its neighbours', async () => {
+    // W is a g with a combining breve: the line reads "Bu dag\u0306 yolu", dağ decomposed.
+    const source = await openFile(handPdf(['(Bu daW yolu) Tj'], { W: 'g\u0306' }));
+    expect(await exactText(source)).toBe('Bu dag\u0306 yolu');
+    const target = [{ source, pageIndex: 0 }];
+    const options = { matchCase: false, wholeWord: true };
+    // Too wide for its line: refused as before, the match spanning the letter and its mark.
+    const long = await replaceAll(pages, target, 'DAĞ', 'tepe '.repeat(30), options);
+    expect(long).toMatchObject({ replaced: 0, skippedMatches: { 'does-not-fit': 1 } });
+    expect(long.skipped[0]?.matches).toEqual([{ start: 3, end: 7 }]);
+    const report = await replaceAll(pages, target, 'DAĞ', 'tepe', options);
+    expect(report).toMatchObject({ replaced: 1, skipped: [], skippedMatches: {} });
+    expect(await exactText(source)).toBe('Bu tepe yolu');
   });
 
   it('skips text that needs a bundled face unless the caller allows it', async () => {
@@ -331,6 +378,7 @@ describe('replace-all on the real engine', () => {
     const controller = new AbortController();
     // The engine as the core sees it, aborting once the first edit has landed.
     const engine: TextEditEngine = {
+      ensureOpen: (source) => service.ensureOpen(source),
       textEditor: () => service.textEditor(),
       editor: () => service.editor(),
       paragraphLayout: () => service.paragraphLayout(),

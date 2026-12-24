@@ -27,6 +27,7 @@
   -webkit-user-select: none;
   contain: strict;
 }
+.ground,
 .backdrop,
 .glass,
 .chrome {
@@ -40,6 +41,50 @@
 }
 .stage[data-glass='solid'] .glass {
   display: none;
+}
+/* The sky (ground.ts) fills the stage under the pages. A new picture lies over the one before
+   and fades in, slower than a popup: clouds come, they do not pop (DSN-130). */
+/* Under all else, also under what a screen lays below the glass (the opening screen's sheets,
+   shell.module.css). */
+.ground {
+  z-index: -1;
+  pointer-events: none;
+}
+/* What lies in it takes the pointer, not the room it leaves. */
+.backdrop {
+  pointer-events: none;
+}
+/* While a document is open the sky steps back towards the plain ground, so the page is what the
+   eye rests on; the glass reads the same share (`--sky-veil`, DSN-138). */
+.ground::after {
+  position: absolute;
+  inset: 0;
+  background: var(--ground);
+  opacity: 0;
+  transition: opacity 480ms var(--ease);
+  content: '';
+}
+.stage[data-calm] .ground::after {
+  opacity: var(--sky-veil);
+}
+.ground > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.ground > [data-sky] {
+  animation: sky-in 480ms var(--ease) backwards;
+}
+@keyframes sky-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ground > [data-sky] {
+    animation-duration: var(--pop-in);
+  }
 }
 .chrome {
   pointer-events: none;
@@ -70,6 +115,17 @@
     inset 0 0 0 1px var(--hair),
     var(--shadow-piece);
 }
+/* A piece whose body comes and goes (`present`): solid, it fades as the glass does. */
+.piece[data-present] {
+  transition:
+    background-color var(--dur) linear,
+    box-shadow var(--dur) linear,
+    border-color var(--dur) linear;
+}
+.stage[data-glass='solid'] .piece[data-present='false'] {
+  background-color: transparent;
+  box-shadow: none;
+}
 
 /* The selection fill: a circle of C under the selected control, sliding along the axis. */
 .puck {
@@ -83,6 +139,28 @@
   pointer-events: none;
 }
 
+/* Pressed, held or on its way (DSN-143): the drop over the controls shows it, on a canvas. */
+.puck[data-slid] {
+  background: none;
+}
+.drop {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  max-width: none;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+/* The fill it left to open under a press elsewhere. */
+.left {
+  animation: left var(--dur-quick) var(--ease) forwards;
+}
+@keyframes left {
+  to {
+    opacity: 0;
+  }
+}
 /* A control: a C circle, its icon 20 centred. */
 .control {
   position: relative;
@@ -100,18 +178,30 @@
   font: inherit;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  /* A control giving up the selection lets its ink go as the fill slides away... */
+  transition:
+    color var(--dur-quick) var(--ease),
+    background-color var(--dur-quick) var(--ease);
 }
 .control[aria-pressed='true'],
 .control[aria-expanded='true'] {
   color: var(--puck-ink);
+  --lit-ring: 0 0 0 2px var(--puck-ink);
+  /* ...and the one taking it lights as the fill arrives, so the selection never shows a lit
+     control without its fill nor a fill under an unlit one (DSN-123). */
+  transition:
+    color var(--dur-quick) var(--ease) var(--dur-quick),
+    background-color var(--dur-quick) var(--ease);
 }
+/* Disabled: its own ink, 3:1 against the glass's floor and the solid surface (GLS-31). */
 .control[data-disabled] {
-  opacity: 0.36;
+  color: var(--ink-off);
   cursor: default;
 }
+/* Hover is a wash, pressed a deeper one (a menu's rows are lit by Base UI's highlight, which
+   follows the pointer and the keys alike, so one row is lit at a time). */
 @media (hover: hover) and (pointer: fine) {
   .control:hover:not([aria-pressed='true'], [aria-expanded='true'], [data-disabled]),
-  .row:hover,
   .cap:is(button):hover {
     background: var(--hover);
   }
@@ -119,10 +209,27 @@
 .control[data-preview='hover'] {
   background: var(--hover);
 }
+.control:active:not([data-disabled]),
+.control[data-preview='pressed'],
+.cap:is(button):active {
+  background: var(--press);
+  transition-duration: 0ms;
+}
+/* While the drop is there no control of its row is lit but by the drop over it. */
+.piece > .control[data-passed]:not([data-disabled]) {
+  transition: none;
+}
+.piece > .control[data-passed='fade']:not([data-disabled]) {
+  transition: color var(--dur-quick) var(--ease);
+}
+.piece > .control:is([data-passed=''], [data-passed='fade']):not([data-disabled]) {
+  --lit-ring: initial;
+  background: none;
+  color: var(--ink);
+}
 .control:focus-visible,
 .control[data-preview='focus'],
 .cap:focus-visible,
-.row:focus-visible,
 .button:focus-visible,
 .button[data-preview='focus'] {
   outline: 2px solid var(--accent-mid);
@@ -137,7 +244,12 @@
   background: var(--hair);
   pointer-events: none;
 }
-.piece[data-vertical] > .divider {
+.lens > .divider {
+  background: var(--puck-ink);
+  opacity: 0.3;
+}
+.piece[data-vertical] > .divider,
+.lens[data-vertical] > .divider {
   width: var(--D);
   height: 1px;
 }
@@ -166,6 +278,41 @@
 .of {
   color: var(--ink-2);
 }
+/* The page readout that takes a number (DSN-163): a button filling its capsule, or a field in the
+   number's own place, ringed as find's field is. */
+.pageCap > .cap {
+  width: 100%;
+}
+.pageCap[data-typing] {
+  box-shadow: inset 0 0 0 2px var(--accent-mid);
+}
+.pageInput {
+  box-sizing: content-box;
+  height: var(--C);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: inherit;
+  text-align: center;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.pageInput::selection {
+  background: var(--puck);
+  color: var(--puck-ink);
+}
+.said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 
 /* The solid primary button. */
 .button {
@@ -181,16 +328,40 @@
   white-space: nowrap;
   box-shadow: var(--shadow-piece);
   cursor: pointer;
-  transition: transform var(--dur-quick) var(--ease);
+  transition:
+    transform var(--dur-quick) var(--ease),
+    filter var(--dur-quick) var(--ease);
   -webkit-tap-highlight-color: transparent;
+}
+/* Hover brightens the fill, a press darkens it and gives a little. */
+@media (hover: hover) and (pointer: fine) {
+  .button:hover:not(:disabled, [data-quiet]) {
+    filter: brightness(1.1);
+  }
 }
 .button:active:not(:disabled),
 .button[data-preview='pressed'] {
   transform: scale(0.97);
+  filter: brightness(0.88);
 }
+/* Disabled gives up the fill and keeps its words legible (--ink-2 holds 4.5:1 on the surface by
+   day and night), so it reads as not yet ready rather than as faded (DSN-123). */
 .button:disabled {
-  opacity: 0.36;
+  background: var(--hover);
+  color: var(--ink-2);
+  box-shadow: inset 0 0 0 1px var(--hair);
   cursor: default;
+}
+/* Quiet while a card in front holds the screen's primary: the same place and size, no fill. */
+.button[data-quiet] {
+  background: none;
+  color: var(--ink);
+  box-shadow: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .button[data-quiet]:hover {
+    background: var(--hover);
+  }
 }
 
 /* A menu: MENU_W wide, padding 4, rows C tall and 4 apart, radius T/2. */
@@ -206,6 +377,12 @@
   border-radius: calc(var(--T) / 2);
   color: var(--ink);
   outline: none;
+  /* The glass grows the body: the content only fades (DSN-123). */
+  --pop-from: 1;
+  animation: var(--pop-enter);
+}
+.menu[data-ending-style] {
+  animation: var(--pop-exit);
 }
 .menu > .divider {
   width: auto;
@@ -229,10 +406,27 @@
 .row[data-highlighted] {
   background: var(--hover);
 }
+.row:active {
+  background: var(--press);
+}
+/* The keys' ring stays inside the row, so it never reaches the menu's edge. */
+.row:focus-visible {
+  outline: 2px solid var(--accent-mid);
+  outline-offset: -2px;
+}
 .name {
   overflow: hidden;
   text-overflow: ellipsis;
   padding-right: 16px;
+}
+/* A menu's note (the build, DSN-121): smaller and dimmer than a row, on the rows' text line. */
+.note {
+  display: flex;
+  align-items: center;
+  padding-left: var(--C);
+  font: var(--type-small);
+  color: var(--ink-2);
+  white-space: nowrap;
 }
 
 /* A tooltip: solid, 28 tall, its label 12 in from each end. */
@@ -247,18 +441,36 @@
   border-radius: calc(var(--tip-h) / 2);
   background: var(--tip-bg);
   color: var(--tip-ink);
-  font: 500 15px / var(--tip-h) var(--font-ui);
+  font: 500 16px / var(--tip-h) var(--font-ui);
   white-space: nowrap;
-  transition: opacity var(--dur-quick) var(--ease);
+  transform-origin: var(--transform-origin);
+  animation: var(--pop-enter);
 }
-.tip[data-starting-style],
 .tip[data-ending-style] {
-  opacity: 0;
+  animation: var(--pop-exit);
 }
 
 @media (forced-colors: active) {
+  .ground {
+    display: none;
+  }
   .stage[data-glass='solid'] .piece,
   .stage[data-glass='solid'] .menu {
     border: 1px solid CanvasText;
   }
+  .stage[data-glass='solid'] .piece[data-present='false'] {
+    border-color: transparent;
+  }
+}
+
+/* The selection's pill beside its thing (DSN-128): no box of its own; the pill comes and goes as
+   every popup does (DSN-123), its glass fading with it (`present`). */
+.beside {
+  display: contents;
+}
+.beside > [data-piece] {
+  animation: var(--pop-enter);
+}
+.beside[data-going] > [data-piece] {
+  animation: var(--pop-exit);
 }

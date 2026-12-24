@@ -6,18 +6,15 @@
  * - `reader.ts`: `DocumentReader`, the one way in to the open document (set once by the app).
  * - `view-store.ts`: `viewStore`, the page view's zoom, fit, page and scroll requests.
  * - `geometry.ts`, `page-frame.ts`: PDF user space ⇄ the CSS px of a shown page.
- * - `text-model.ts`, `text-spans.ts`, `copy-pulse.ts`: the text layer's lines and copy.
+ * - `upright.ts`: how what a person puts on a turned page stands on it.
+ * - `text-model.ts`, `text-spans.ts`: a page's text, its lines and how the text layer sets them.
+ * - `text-column.ts`: the column of text under a point, for a double tap.
  * - `zoom-controller.ts`: pinch, notch and double-tap zoom on one transformed layer.
  * - `navigation.ts`: page moves, Go to page, the remembered page.
  * - `jump.ts`, `jump-landed.ts`, `jump-prefetch.ts`: the page view's eased jumps.
  * - `read-controller.ts`: the Read view's handle, paint notifications and render deferral.
  * - `hit-order.ts`: what a press on the page means, and the pointer rules.
  */
-export {
-  type CopyPulseOptions,
-  COPY_PULSE,
-  pulseSelection,
-} from './copy-pulse';
 export {
   type Box,
   displayedSize,
@@ -29,6 +26,7 @@ export {
   userPointToCss,
   userRectToCss,
 } from './geometry';
+export { frameAt, readPoint, readRect, readSize, turnedBy } from './upright';
 export {
   createPointerLog,
   doubleClickOpensEditor,
@@ -132,25 +130,22 @@ export {
   whenPenUp,
 } from './read-controller';
 export { type DocumentReader, documentReader, setDocumentReader } from './reader';
+export { textColumn } from './text-column';
 export {
-  assembleCopyText,
   assignRows,
-  type CopyPiece,
-  layoutTextLines,
-  selectedPieces,
-  selectionCopyText,
-  separatorAfter,
+  layoutPageText,
+  NO_TEXT,
+  type PageText,
+  rangeBoxes,
+  rowAt,
   TEXT_LAYER_ATTR,
-  TEXT_ROW_ATTR,
   type TextLine,
+  textNear,
+  type TextRange,
   type TextRun,
+  wordAt,
 } from './text-model';
-export {
-  installCopyHandler,
-  type LineStyle,
-  lineStyle,
-  TEXT_LAYER_FONT_FAMILY,
-} from './text-spans';
+export { lineSpans, type LineSpan } from './text-spans';
 export {
   distanceFromView,
   type FitMode,

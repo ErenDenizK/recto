@@ -15,13 +15,21 @@ import { EngineError, type EngineErrorCode } from '../types';
  * - `verification-failed`: the page, located again after the edit, does not show it.
  * - `replay-required`: the inverse of a removal or replacement was applied; undo is
  *   reopen + replay.
+ * - `text-clip`: the edit would rewrite a stream that draws text as a clip, which PDFium's
+ *   writer drops (PF-29, `text-edit/text-clip.ts`); nothing was
+ *   changed. Also a page a rewrite would lose a colour of (PF-38, `text-edit/colour-loss.ts`).
+ * - `shared-form`: the image is in a form the document draws more than once; an edit takes it
+ *   out of the form, so the other places would lose it (DSN-120, `absence.ts`); nothing was
+ *   changed.
  */
 export type ImageEditFailure =
   | 'stale-image'
   | 'invalid-target'
   | 'invalid-replacement'
   | 'verification-failed'
-  | 'replay-required';
+  | 'replay-required'
+  | 'text-clip'
+  | 'shared-form';
 
 const CODES: Readonly<Record<ImageEditFailure, EngineErrorCode>> = {
   'stale-image': 'internal',
@@ -29,6 +37,8 @@ const CODES: Readonly<Record<ImageEditFailure, EngineErrorCode>> = {
   'invalid-replacement': 'unsupported',
   'verification-failed': 'internal',
   'replay-required': 'unsupported',
+  'text-clip': 'unsupported',
+  'shared-form': 'unsupported',
 };
 
 /** An `EngineError` carrying an `ImageEditFailure` reason. */

@@ -38,18 +38,20 @@ export const OPTICS = {
   /** The lens: magnification at its middle, and the ramp in from its edge (CSS px). */
   lensMagnify: 1.12,
   lensRamp: 7,
-  /** Label areas: feather of the legibility mask, CSS px. */
-  inkFeather: 4,
 } as const;
 
-/** Frost: Gaussian σ in CSS px for clear glass, under labels, and for the grown menu. */
+/** Frost: Gaussian σ in CSS px for clear glass, for a body with labels, and the grown menu. */
 export const FROST = { sigma: 4, sigmaInk: 6, sigmaMenu: 10 } as const;
 
 /** Frost taps per pixel; each tap reads a mip as wide as the gap between taps. */
 export const FROST_TAPS = 6;
 
-/** Text needs 4.5:1 against the glass under it; icons are held to the same bar. */
+/**
+ * The legibility floor (GLS-31): text needs 4.5:1 against the glass under it, and icons, in the
+ * same ink, get the same; a disabled icon (`--ink-off`) needs 3:1.
+ */
 export const CONTRAST = 4.5;
+export const CONTRAST_OFF = 3;
 
 /**
  * Springs. press, slide, budOut and budIn are the reference's SPRINGS (Liquid Glass UI,
@@ -80,6 +82,25 @@ export const LIGHT = {
 } as const;
 
 /**
+ * The pointer's light (GLS-32): glass answers a mouse that comes near it, whether it can be
+ * pressed or not. Its rim light leans towards the pointer by `lean` (Liquid Glass UI's cursor
+ * light, engine.ts `lean = uLightMix * 0.4`, MIT) from `reach` px away (research 16, G-26: 120),
+ * and the rim nearest it catches a `glint` (× the rim light) that falls off like the sheen;
+ * over the body a soft sheen sits under the pointer, `sheen` × the press light's whiteness, as
+ * wide as the press light (LIGHT's size), fading out over `edge` px as the pointer leaves the
+ * body. It comes and goes with the pointer in `fade` s (the reference's dt × 6). Mouse only,
+ * never under reduced motion.
+ */
+export const HOVER = {
+  lean: 0.4,
+  glint: 0.8,
+  reach: 120,
+  sheen: 0.8,
+  edge: 12,
+  fade: 0.17,
+} as const;
+
+/**
  * Cohesion: two pieces of one group melt by a smooth minimum whose softness eases in as their
  * gap closes (none at `reach` px, all of `softness` at half of it), after the reference's
  * COHESION (engine.ts, MIT; the fusion of Liquid Glass Studio, MIT). The softness gathers about a
@@ -106,20 +127,14 @@ export const BUD = {
 
 /**
  * The growing menu: Liquid Glass UI's MENU (engine.ts, MIT; Glass HQ's liquid-glass 0.0.2,
- * MIT): the open and close springs (period s, bounce), the round corners on the way, when the
- * content shows, and when the frost takes over. The per-edge leads are ours: the menu leaves its
- * row before it widens.
+ * MIT): the round corners on the way and when the frost takes over. Its springs are the
+ * flyout's and its content fades as every popup's (DSN-123). The per-edge leads are ours: the
+ * menu leaves its row before it widens.
  */
 export const MENU = {
-  open: 0.94,
-  openBounce: 0.18,
-  close: 0.56,
-  closeBounce: 0.1,
   round: 0.34,
   roundFrom: 0.35,
   roundUntil: 0.8,
-  contentFrom: 0.4,
-  contentTo: 0.9,
   frostFrom: 0,
   frostTo: 0.3,
   /** Ours: the near edge leads (exponent), the far edge lifts between liftFrom and liftTo, the side follows from sideFrom. */
@@ -127,6 +142,19 @@ export const MENU = {
   liftFrom: 0.25,
   liftTo: 0.6,
   sideFrom: 0.55,
+  /** Ours: opening, the menu's scale leads its spring by this exponent (DSN-129). */
+  openLead: 4,
+} as const;
+
+/**
+ * A popup's way in and out (DSN-123), as tokens.css has it: `--pop-in` and `--pop-out` in
+ * seconds, `--pop-in` under reduced motion, and the `--ease` curve's control points.
+ */
+export const POP = {
+  in: 0.16,
+  out: 0.12,
+  reducedIn: 0.12,
+  ease: [0.2, 0.7, 0.2, 1],
 } as const;
 
 /** Glass canvas resolution cap. */

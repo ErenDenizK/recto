@@ -19,11 +19,14 @@
  * - /Contents keeps the text (a UTF-16 text string, written by PDFium), so the text a reader
  *   lists and edits is the same text the appearance shows.
  *
- * Text WinAnsi encodes keeps PDFium's appearance, unchanged.
+ * Text WinAnsi encodes keeps PDFium's appearance, unchanged, unless the box asks for the bundled
+ * face (`FreeTextAnnotation.bundledFace`, opt-in: the new app's text box, DSN-116) or reads
+ * upright on a turned page (`FreeTextAnnotation.upright`, DSN-159), which PDFium's never does.
  */
 import type { Font } from '@cantoo/fontkit';
 import {
   beginText,
+  concatTransformationMatrix,
   drawObject,
   endText,
   type PDFFont,
@@ -38,8 +41,30 @@ import {
   moveText,
 } from '@cantoo/pdf-lib';
 
+import type { Rotation } from '@pdf-editor/document-model';
+
 import { bundledFace, type BundledFace } from '../fonts/font-catalog';
+import { turnedBack } from '../images/upright-page';
 import { isWinAnsi } from '../pdfium/annotation-mapping';
+
+/**
+ * The private key that says a text box asked for the bundled face (`bundledFace`, opt-in):
+ * `bundled`, or empty once an update no longer asks.
+ */
+export const FREE_TEXT_FACE_KEY = 'PdfEditorFace';
+
+/**
+ * The private key of a text box that reads upright on a turned page (`upright`, DSN-159): `90`,
+ * `180` or `270`, empty once an update no longer says so.
+ */
+export const FREE_TEXT_UPRIGHT_KEY = 'PdfEditorUpright';
+
+/** The turn a stored `/PdfEditorUpright` says; undefined for none. */
+export function storedUpright(value: string | undefined): Rotation | undefined {
+  return value === '90' || value === '180' || value === '270'
+    ? (Number(value) as Rotation)
+    : undefined;
+}
 
 /** Whether PDFium's WinAnsi appearance can show `text` (else this module writes one). */
 export function freeTextFitsWinAnsi(text: string): boolean {
@@ -76,6 +101,8 @@ export interface FreeTextAppearanceInput {
   /** The annotation's /Rect size, in points. */
   readonly width: number;
   readonly height: number;
+  /** The turn the page is shown at when the text reads upright; 0 when absent. */
+  readonly upright?: Rotation;
   /** The font name in /DA (`Helv`, `TiRo`, `Cour`, …). */
   readonly daFont: string;
 }
@@ -167,11 +194,17 @@ export async function freeTextAppearancePdf(
     resources.set(PDFName.of('ExtGState'), context.obj({ GS: gs }));
     ops.push(setGraphicsState('GS'));
   }
+  const upright = input.upright ?? 0;
+  if (upright !== 0) {
+    ops.push(concatTransformationMatrix(...turnedBack(upright, width, height)));
+  }
   const [r, g, b] = rgbOf(input.color);
   ops.push(beginText(), setFillingRgbColor(r, g, b), setFontAndSize(input.daFont, size));
-  const lines = wrapFreeText(input.text, width, measure);
+  // The box as read: a quarter turn lays its lines along the box's height.
+  const odd = upright === 90 || upright === 270;
+  const lines = wrapFreeText(input.text, odd ? height : width, measure);
   lines.forEach((line, index) => {
-    ops.push(index === 0 ? moveText(0, height - ascent) : moveText(0, -leading));
+    ops.push(index === 0 ? moveText(0, (odd ? width : height) - ascent) : moveText(0, -leading));
     if (line !== '') ops.push(showText(font.encodeText(line)));
   });
   ops.push(endText(), popGraphicsState());

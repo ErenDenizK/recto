@@ -11,6 +11,12 @@
   outline: none;
 }
 
+/* A long copy is still being read (DSN-162). */
+.viewport[data-copying],
+.viewport[data-copying] * {
+  cursor: progress !important;
+}
+
 .viewport:focus-visible {
   outline: 2px solid Highlight;
   outline-offset: -2px;
@@ -35,6 +41,12 @@
   box-shadow:
     0 0 0 1px rgb(0 0 0 / 0.08),
     0 1px 3px rgb(0 0 0 / 0.16);
+}
+/* Under a page that is drawn there is no paper: the canvas is a layer of its own, and where a CSS
+   px is three device px WebKit can put it one off the box it lies in, whose white then was a line
+   along a dark page (DSN-161). `PageSheet.tsx` keeps it while the page fades in over it. */
+.sheet:has(> canvas[data-layer='page']:is([data-state='preview'], [data-state='rendered'])) {
+  background-color: transparent;
 }
 
 .canvas {

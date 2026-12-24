@@ -21,6 +21,7 @@ import {
   runLength,
   sys,
   tipSide,
+  ONE_ROW,
 } from './system';
 
 const RAIL = [...ctls(6), DIV, CTL, CTL];
@@ -76,6 +77,30 @@ describe('frame', () => {
       for (const r of [f.mode, f.cluster, f.button, f.pagePill]) expect(r.h).toBe(s.T);
     });
   }
+});
+
+describe('a narrow window', () => {
+  const at = (w: number, size: 'pointer' | 'touch') => {
+    const s = sys(size, { w, h: 800 });
+    // 124: "Kaydedildi", the widest Save of the two languages.
+    return frame(s, { mode: ctls(3), cluster: ctls(2), pagePill: ctls(2), buttonW: 124 });
+  };
+
+  test('no piece of the top bar lies on another, at any width (DSN-135)', () => {
+    for (const size of ['pointer', 'touch'] as const) {
+      for (let w = 360; w <= 1200; w += 1) {
+        const f = at(w, size);
+        const besides = f.mode.x + f.mode.w + GAP_OUT <= f.cluster.x;
+        const below = f.mode.y >= f.cluster.y + f.cluster.h + GAP_OUT;
+        expect({ w, size, clear: besides || below }).toEqual({ w, size, clear: true });
+      }
+    }
+  });
+
+  test('the mode pill leaves the first row only there', () => {
+    expect(at(ONE_ROW, 'touch').mode.y).toBe(EDGE);
+    expect(at(ONE_ROW - 1, 'touch').mode.y).toBe(EDGE + sys('touch').T + GAP_OUT);
+  });
 });
 
 describe('rail', () => {
@@ -145,4 +170,12 @@ test('a menu is 8 under its piece, flush with its right end, MENU_W wide', () =>
     w: MENU_W,
     h: runLength(s, [...ctls(3), DIV, CTL]),
   });
+});
+
+test('a menu of a piece in the lower half stands 8 over it (DSN-166)', () => {
+  const s = sys('pointer');
+  const piece = { x: 1200, y: s.H - 64, w: 92, h: 48 };
+  const m = menu(s, piece, ctls(2));
+  expect(m.y + m.h).toBe(piece.y - 8);
+  expect(m.x + m.w).toBe(1292);
 });

@@ -33,31 +33,34 @@ import {
   appendOutline,
   closeDocument,
   countNodes,
+  DEFAULT_PAGE_SIZE,
   type DocumentId,
   duplicatePages,
   findPageLocation,
   type IdGenerator,
-  insertBlankPage as insertBlankPageOp,
   movePages,
   newEmptyDocument,
+  type OutlineNode,
+  pageDisplaySize,
   type PageId,
   type PageTarget,
   restrictOutline,
   setActiveDocument,
-  type Size,
   type VirtualDocument,
   type Workspace,
   wrapOutline,
 } from '@pdf-editor/document-model';
 
-import type { EngineFailure } from '../engine';
+import type { EngineFailure, OpenedSource } from '../engine';
 import {
   addLoadedSource,
   type HistoryLabel,
   type LoadedSources,
   type OperationRefusalCode,
+  ownSources,
   workspaceStore,
 } from '../workspace';
+import { blankFile } from './blank-file';
 import { inDocumentOrder, pageSelectionStore } from './selection';
 
 export type PageRefusalCode =
@@ -150,7 +153,9 @@ export function planPageMove(
 /**
  * Where pages inserted without a page named land (04-context §10 "Insert blank page after",
  * §13 "Insert pages from file…"): right after the focused target page, else the last target
- * page; with no target pages, after `fallback.after` (the page being read) in
+ * page, and past the target pages that follow it without a break: an insert never parts pages
+ * chosen together, so files inserted one after another, each selected as it lands, keep their
+ * order. With no target pages, after `fallback.after` (the page being read) in
  * `fallback.document`, else at that document's end.
  */
 export function insertionTarget(
@@ -161,7 +166,11 @@ export function insertionTarget(
 ): PageTarget | undefined {
   const anchor = focused !== null && pages.includes(focused) ? focused : pages[pages.length - 1];
   const location = anchor === undefined ? undefined : findPageLocation(ws, anchor);
-  if (location !== undefined) return { document: location.document, index: location.index + 1 };
+  if (location !== undefined) {
+    const order = ws.documents[location.document]?.pages ?? [];
+    const past = order.findIndex((p, i) => i > location.index && !pages.includes(p.id));
+    return { document: location.document, index: past < 0 ? order.length : past };
+  }
   const doc = fallback.document === undefined ? undefined : ws.documents[fallback.document];
   if (doc === undefined) return undefined;
   const index =
@@ -256,7 +265,7 @@ function select(ids: readonly PageId[]): void {
 function commitPlan<T extends { readonly workspace: Workspace }>(
   plan: (ws: Workspace, ids: IdGenerator) => T | PageRefusal,
   label: (planned: T) => HistoryLabel,
-  coalesceKey?: string,
+  options: { readonly coalesceKey?: string; readonly doneIn?: DocumentId | undefined } = {},
 ): T | PageRefusal {
   const run: { planned?: T | PageRefusal } = {};
   const result = model().applyOperation(
@@ -266,7 +275,7 @@ function commitPlan<T extends { readonly workspace: Workspace }>(
       return 'workspace' in planned ? planned.workspace : ws;
     },
     () => (run.planned !== undefined && 'workspace' in run.planned ? label(run.planned) : ''),
-    coalesceKey === undefined ? {} : { coalesceKey },
+    options,
   );
   if (run.planned !== undefined && !('workspace' in run.planned)) return run.planned;
   if (!result.ok) return refuse(result.code);
@@ -311,7 +320,7 @@ export function movePagesTo(
       position: plan.position,
       ...(plan.crossDocument ? { to: plan.workspace.documents[target.document]?.title ?? '' } : {}),
     }),
-    options.coalesceKey,
+    options,
   );
   if (!('workspace' in result)) return result;
   if (options.select !== false) select(result.placed);
@@ -418,37 +427,13 @@ export function duplicatePagesInPlace(pageIds: readonly PageId[]): PageResult {
 }
 
 /**
- * Inserts one blank page at `target` (a gap), sized as the page before it, else the one after
- * it, else A4 (the model's `insertBlankPage`), or at `size`. The new page is selected.
- */
-export function insertBlankPage(target: PageTarget, size?: Size): PageResult {
-  const result = commitPlan(
-    (ws, ids) => {
-      const doc = ws.documents[target.document];
-      if (doc === undefined) return refuse('unknown-document');
-      const index = Math.min(Math.max(0, target.index), doc.pages.length);
-      const workspace = insertBlankPageOp(
-        ws,
-        { document: doc.id, index, ...(size === undefined ? {} : { size }) },
-        ids,
-      );
-      const inserted = workspace.documents[doc.id]?.pages[index]?.id;
-      return { workspace, inserted, index };
-    },
-    (plan) => ({ kind: 'insert-blank', position: plan.index + 1 }),
-  );
-  if (!('workspace' in result)) return result;
-  const pages = result.inserted === undefined ? [] : [result.inserted];
-  select(pages);
-  return { ok: true, pages };
-}
-
-/**
  * Extract (S16): the pages (from one or several documents, in document order) into a new
  * document named `title` (worded by the app, e.g. "report – extract"), placed after the first
  * page's document's tab and made active. Without `keep` the pages move; with it they are copied
- * and their documents stay as they were. One undo step; the new document's pages are selected.
- * Answers with the new document.
+ * and their documents stay as they were. The new document has sources of its own (`ownSources`),
+ * with the marks and text edits its pages had: from here on neither changes the other. One undo
+ * step, done in the first page's document; the new document's pages are selected. Answers with
+ * the new document.
  */
 export function extractPages(
   pageIds: readonly PageId[],
@@ -457,9 +442,9 @@ export function extractPages(
   const keep = options.keep === true;
   const pages = livePages(pageIds);
   if (!Array.isArray(pages)) return pages;
+  const from = findPageLocation(model().workspace, pages[0] as PageId)?.document;
   const result = commitPlan(
     (ws, ids) => {
-      const from = findPageLocation(ws, pages[0] as PageId)?.document;
       const made = newEmptyDocument(ws, ids, {
         title: options.title,
         index: from === undefined ? ws.documentOrder.length : ws.documentOrder.indexOf(from) + 1,
@@ -468,14 +453,70 @@ export function extractPages(
       const workspace = keep
         ? duplicatePages(made.workspace, pages, ids, { target })
         : movePages(made.workspace, { pageIds: pages, target });
-      return { workspace, documentId: made.documentId };
+      const { documentId } = made;
+      return { workspace: ownSources(workspace, documentId, ids), documentId };
     },
     () => ({ kind: 'extract', count: pages.length, keep, title: options.title }),
+    { doneIn: from },
   );
   if (!('workspace' in result)) return result;
   const placed = model().workspace.documents[result.documentId]?.pages.map((p) => p.id) ?? [];
   select(placed);
   return { ok: true, pages: placed, documentId: result.documentId };
+}
+
+/** The pages of a file just opened at the gap `target` (inside an operation), and its bookmarks. */
+function placeSource(
+  ws: Workspace,
+  source: OpenedSource,
+  target: PageTarget,
+  ids: IdGenerator,
+): {
+  readonly workspace: Workspace;
+  readonly pages: readonly PageId[];
+  readonly outline: readonly OutlineNode[];
+} {
+  const added = addLoadedSource(ws, source, ids);
+  const opened = added.workspace.documents[added.documentId];
+  const pages = opened?.pages.map((p) => p.id) ?? [];
+  const moved = movePages(added.workspace, { pageIds: pages, target });
+  return {
+    workspace: closeDocument(moved, added.documentId),
+    pages,
+    outline: opened?.outline ?? [],
+  };
+}
+
+/**
+ * Inserts one blank page at the gap `target`, as large as the page before it is shown (so as wide
+ * or as tall, whoever turned it), else the one after it, else A4. It is a page of a small file of
+ * its own (`blankFile`, DSN-166), opened first as an inserted file is, and one undo step. The new
+ * page is selected.
+ */
+export async function insertBlankPage(target: PageTarget): Promise<PageResult> {
+  const store = model();
+  const doc = store.workspace.documents[target.document];
+  if (doc === undefined) return refuse('unknown-document');
+  const index = Math.min(Math.max(0, target.index), doc.pages.length);
+  const beside = doc.pages[index - 1] ?? doc.pages[index];
+  const size = beside === undefined ? DEFAULT_PAGE_SIZE : pageDisplaySize(store.workspace, beside);
+  let placed: readonly PageId[] = [];
+  let position = 0;
+  const committed = await store.applyComposed(
+    async (lease) => (await store.loadSources([blankFile(size)], lease)).loaded[0]?.source,
+    (ws, ids, source) => {
+      // Pages may have gone while the file opened.
+      const at = Math.min(index, ws.documents[doc.id]?.pages.length ?? 0);
+      const put = placeSource(ws, source, { document: doc.id, index: at }, ids);
+      placed = put.pages;
+      position = at + 1;
+      return setActiveDocument(put.workspace, doc.id);
+    },
+    (): HistoryLabel => ({ kind: 'insert-blank', position }),
+  );
+  if (!committed.ok) return refuse(committed.code === 'cancelled' ? 'none-opened' : committed.code);
+  select(placed);
+  return { ok: true, pages: placed };
 }
 
 /** What `insertPdfPages` did, besides the pages it placed. */
@@ -539,16 +580,11 @@ export async function insertPdfPages(
       let next = ws;
       let at = index;
       for (const { source } of loaded.loaded) {
-        const added = addLoadedSource(next, source, ids);
-        const opened = added.workspace.documents[added.documentId];
-        const pageIds = opened?.pages.map((p) => p.id) ?? [];
-        next = movePages(added.workspace, {
-          pageIds,
-          target: { document: targetDoc.id, index: at },
-        });
-        next = closeDocument(next, added.documentId);
+        const put = placeSource(next, source, { document: targetDoc.id, index: at }, ids);
+        const { pages: pageIds } = put;
+        next = put.workspace;
         // The file's bookmarks target the pages just inserted: keep them.
-        const carried = restrictOutline(opened?.outline ?? [], new Set(pageIds), true);
+        const carried = restrictOutline(put.outline, new Set(pageIds), true);
         const first = pageIds[0];
         if (carried.length > 0 && first !== undefined) {
           next = appendOutline(next, targetDoc.id, [

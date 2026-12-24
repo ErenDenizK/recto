@@ -61,6 +61,8 @@ export function blockerLabel(
       return m.text_edit_reason_shared_form();
     case 'clipped':
       return m.text_edit_reason_clipped();
+    case 'text-clip':
+      return m.text_edit_reason_clipped();
     case 'unreadable-encoding':
       return m.text_edit_reason_unreadable_encoding();
     case 'unsupported-chars':

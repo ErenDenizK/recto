@@ -2,13 +2,18 @@
  * The tool rail (DSN-101): a piece docked at the left, the bottom or the right edge, centred on
  * it, 16 from it. The user drags it to another edge: after 8 px of movement it follows the
  * pointer, turns to the orientation of the nearest edge under the finger, and on release springs
- * into that dock, which is remembered (dock.ts). A press that does not travel 8 px is a click.
+ * into that dock, which is remembered (dock.ts). A press that does not travel 8 px is a click, and
+ * one that travels along the tools slides the selection instead (DSN-140): the rail is taken by
+ * pulling it off its edge, or by its undo, redo and ends in any direction.
+ * It slides in from beyond its dock's edge when it mounts and back out when it unmounts, as the
+ * approved frame's rail does (DSN-102, DSN-119).
  */
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { setDock, useDock } from '../dock';
-import { horizontal, type Item, nearestDock, rail, tipSide } from '../system';
+import { horizontal, type Item, nearestDock, offStage, rail, tipSide } from '../system';
 import { Piece, type PieceHandle } from './Piece';
+import { swallowClick } from './slide';
 import { useStage } from './stage';
 
 /** How far a press travels before it is a drag, px. */
@@ -74,6 +79,7 @@ export function Rail({ label, items, selected = null, onDragStart, children }: R
       if (d?.id !== m.pointerId) return;
       const p = toStage(m.clientX, m.clientY);
       if (!d.on) {
+        if (handle.current?.sliding()) return;
         if (Math.hypot(p[0] - d.start[0], p[1] - d.start[1]) <= THRESHOLD) return;
         d.on = true;
         onDragStartRef.current?.();
@@ -103,12 +109,7 @@ export function Rail({ label, items, selected = null, onDragStart, children }: R
       drag.current = null;
       if (!d.on) return;
       // The release is not a click on the control it started on.
-      const swallow = (c: MouseEvent) => {
-        c.stopPropagation();
-        c.preventDefault();
-      };
-      window.addEventListener('click', swallow, { capture: true, once: true });
-      setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0);
+      swallowClick();
       setDock(d.near);
       setOrient(d.near);
       handle.current?.release();
@@ -129,6 +130,7 @@ export function Rail({ label, items, selected = null, onDragStart, children }: R
       selected={[selected]}
       tipSide={tipSide(orient)}
       settle="dock"
+      arrival={{ passage: 'rail', away: offStage(sys, rect, orient) }}
       handle={handle}
       onPointerDown={down}
     >

@@ -1,0 +1,96 @@
+/*
+ * The document's outline (DSN-163): a menu's body with rows that scroll inside it. Sizes are the
+ * stage's custom properties (system.ts `cssVars`), colours the tokens (tokens.css).
+ */
+.popup {
+  padding: 0;
+  overflow: hidden;
+}
+/* The body's padding stays clear of the rows that scroll, and they fade where there are more
+   (`fade` in Outline.tsx): none is cut hard, and none runs over the glass's rim. */
+.list {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-in);
+  min-height: 0;
+  margin-block: var(--pad);
+  padding-inline: var(--pad);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* A row the keys come to stands clear of the fade. */
+  scroll-padding-block: 48px;
+  scrollbar-width: none;
+  mask-image: linear-gradient(
+    transparent,
+    #000 var(--above),
+    #000 calc(100% - var(--below)),
+    transparent
+  );
+  outline: none;
+}
+/* C tall, or a line more: the first line stands where a single one does. */
+.row {
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  margin: 0;
+  padding: calc((var(--C) - 1lh) / 2) 16px 0;
+  border: 0;
+  border-radius: calc(var(--C) / 2);
+  background: none;
+  color: var(--ink-2);
+  font: var(--type-ui);
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  /* A book's outline has thousands of rows; those out of sight cost nothing to lay out. */
+  content-visibility: auto;
+}
+.row[aria-level='1'] {
+  color: var(--ink);
+}
+.title {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.page {
+  flex: none;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.row[aria-disabled] {
+  color: var(--ink-2);
+  cursor: default;
+}
+@media (hover: hover) and (pointer: fine) {
+  .row:hover:not([aria-disabled], [aria-current]) {
+    background: var(--hover);
+  }
+}
+.row:active:not([aria-disabled], [aria-current]) {
+  background: var(--press);
+}
+.row[aria-current] {
+  background: var(--puck);
+  color: var(--puck-ink);
+}
+.row[aria-current] > .page {
+  color: inherit;
+}
+.row:focus-visible {
+  outline: 2px solid var(--accent-mid);
+  outline-offset: -2px;
+}
+.row[aria-current]:focus-visible {
+  outline-color: var(--puck-ink);
+  outline-offset: -4px;
+}

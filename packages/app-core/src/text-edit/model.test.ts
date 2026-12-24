@@ -298,6 +298,7 @@ describe('runs', () => {
     expect(blockerOfRun(run(LINE, { renderMode: 3 }))).toBe('invisible');
     expect(blockerOfRun(run(LINE, { vertical: true }))).toBe('vertical');
     expect(blockerOfRun(run(LINE, { objectPath: [3, 1, 0] }))).toBe('nested-form');
+    expect(blockerOfRun(run(LINE, { textClip: true }))).toBe('text-clip');
   });
 
   it('selects the clicked glyph', () => {

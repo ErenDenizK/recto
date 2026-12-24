@@ -249,6 +249,25 @@ export const OCR_PACK_STORAGE = {
 } as const;
 
 /**
+ * Removes the OCR packs from the device, downloaded and imported (Forget everything). Where
+ * the browser offers no Cache Storage or OPFS, nothing was kept there.
+ */
+export async function forgetOcrPacks(): Promise<void> {
+  if (typeof caches !== 'undefined') await caches.delete(OCR_PACK_STORAGE.cacheName);
+  let root: FileSystemDirectoryHandle;
+  try {
+    root = await navigator.storage.getDirectory();
+  } catch {
+    return;
+  }
+  try {
+    await root.removeEntry(OCR_PACK_STORAGE.importDirectory, { recursive: true });
+  } catch (error) {
+    if ((error as { name?: unknown } | null)?.name !== 'NotFoundError') throw error;
+  }
+}
+
+/**
  * The OCR recognizer's lifecycle. tesseract.js (a lazy chunk) posts pages to its own
  * classic workers, served from our origin; the pool of one or two recognizers is started by
  * the first run and kept `idleMs` after the last lease is released, so a second run right

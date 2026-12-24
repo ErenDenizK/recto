@@ -16,6 +16,7 @@ import type {
   ParagraphBlock,
   ParagraphLayoutAnalysis,
   ParagraphRef,
+  PdfTextEditor,
   TextRunAnalysis,
 } from '@pdf-editor/engine';
 
@@ -26,6 +27,7 @@ import { offsetNearPoint, paragraphOfRun } from './paragraph-model';
 /** The engine service as the text editor uses it. */
 export type TextEditEngine = Pick<
   EngineService,
+  | 'ensureOpen'
   | 'textEditor'
   | 'editor'
   | 'paragraphLayout'
@@ -108,12 +110,18 @@ export class TextEditPages {
     return this.engine.pageRevision(source, pageIndex);
   }
 
+  /** The text editor once `source` is open: one just extracted may still be opening (DSN-137). */
+  private async editorOf(source: SourceId): Promise<PdfTextEditor> {
+    await this.engine.ensureOpen(source);
+    return this.engine.textEditor();
+  }
+
   /** Runs of a source page at its current revision, in reading order. Rejects on failure. */
   pageRuns(source: SourceId, pageIndex: number): Promise<readonly LocatedRun[]> {
     const page = `${source}:${pageIndex}:`;
     const current = `${page}${this.revision(source, pageIndex)}:`;
     const value = cached(this.runs, current, async () =>
-      (await this.engine.textEditor()).locateRuns(source, pageIndex),
+      (await this.editorOf(source)).locateRuns(source, pageIndex),
     );
     prune(this.runs, page, current, MAX_RUN_PAGES);
     return value;
@@ -124,7 +132,7 @@ export class TextEditPages {
     const page = `${source}:${pageIndex}:`;
     const current = `${page}${this.revision(source, pageIndex)}:`;
     const value = cached(this.paragraphs, current, async () =>
-      (await this.engine.textEditor()).analyzeParagraphs(source, pageIndex),
+      (await this.editorOf(source)).analyzeParagraphs(source, pageIndex),
     );
     prune(this.paragraphs, page, current, MAX_PARAGRAPH_PAGES);
     return value;

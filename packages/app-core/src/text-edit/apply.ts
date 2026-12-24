@@ -1,6 +1,6 @@
 /**
  * Applying text edits (spec §2.5, craft §4.4, TXT-24): one `text.edit` (a run) or
- * `text.editParagraph` (a paragraph, or a paragraph moved) engine edit, executed on the open
+ * `text.editParagraph` (a paragraph, a paragraph moved or restyled) engine edit, executed on the open
  * source and verified by read-back in the engine, then the page invalidated so views and run
  * references read it again. Each applied edit comes back as the record history keeps:
  *
@@ -27,6 +27,8 @@ import {
   type ParagraphEditRefusal,
   type ParagraphEditResult,
   type ParagraphFrameRefusal,
+  type ParagraphRestyle,
+  type ParagraphStyleRefusal,
   paragraphEditPayloadOf,
   textEditError,
   type TextEditFailure,
@@ -44,7 +46,7 @@ export interface TextEditFailed {
   /** The engine's reason (`stale-run`: the page changed since it was read; locate again). */
   readonly reason?: TextEditFailure;
   /** A paragraph edit's refusal (`off-page`, `in-form`, `move-clipped`…), when it gave one. */
-  readonly refusal?: ParagraphEditRefusal | ParagraphFrameRefusal;
+  readonly refusal?: ParagraphEditRefusal | ParagraphFrameRefusal | ParagraphStyleRefusal;
   readonly error: unknown;
 }
 
@@ -139,7 +141,23 @@ export async function applyRunEdit(
   fit: FitChoice,
   tier: 'auto' | 2 = 'auto',
 ): Promise<TextEditApplied> {
-  const edit: EngineEdit = {
+  try {
+    const applied = await executeTextEdit(engine, runEdit(run, range, fit, tier));
+    if (!applied.textEdit) throw new Error('The engine returned no text edit result');
+    return { ok: true, edit: recorded(applied), result: applied.textEdit };
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+/** The engine edit `applyRunEdit` makes. */
+export function runEdit(
+  run: LocatedRun,
+  range: EditRange,
+  fit: FitChoice,
+  tier: 'auto' | 2 = 'auto',
+): EngineEdit {
+  return {
     id: newId(),
     source: run.source,
     pageIndex: run.pageIndex,
@@ -153,13 +171,6 @@ export async function applyRunEdit(
       fit,
     }),
   };
-  try {
-    const applied = await executeTextEdit(engine, edit);
-    if (!applied.textEdit) throw new Error('The engine returned no text edit result');
-    return { ok: true, edit: recorded(applied), result: applied.textEdit };
-  } catch (error) {
-    return failed(error);
-  }
 }
 
 /**
@@ -170,21 +181,44 @@ export async function applyParagraphEdit(
   engine: TextEditEngine,
   paragraph: ParagraphEdit,
 ): Promise<ParagraphEditApplied> {
-  const edit: EngineEdit = {
-    id: newId(),
-    source: paragraph.ref.source,
-    pageIndex: paragraph.ref.pageIndex,
-    kind: 'text.editParagraph',
-    payload: paragraphEditPayloadOf(paragraph),
-  };
   try {
-    const applied = await executeTextEdit(engine, edit);
+    const applied = await executeTextEdit(engine, paragraphEdit(paragraph));
     if (!applied.paragraphEdit) throw new Error('The engine returned no paragraph edit result');
     return { ok: true, edit: recorded(applied), result: applied.paragraphEdit };
   } catch (error) {
     return failed(error);
   }
 }
+
+/** The engine edit `applyParagraphEdit` makes. */
+export function paragraphEdit(paragraph: ParagraphEdit): EngineEdit {
+  return {
+    id: newId(),
+    source: paragraph.ref.source,
+    pageIndex: paragraph.ref.pageIndex,
+    kind: 'text.editParagraph',
+    payload: paragraphEditPayloadOf(paragraph),
+  };
+}
+
+/** The paragraph edit that moves `block` by `d`. */
+export const moveOf = (
+  block: ParagraphBlock,
+  d: { readonly dx: number; readonly dy: number },
+): ParagraphEdit => ({
+  ref: block.ref,
+  text: block.text,
+  caretSpan: { start: 0, end: 0 },
+  frame: { dx: d.dx, dy: d.dy },
+});
+
+/** The paragraph edit that gives `block` the style `change`. */
+export const restyleOf = (block: ParagraphBlock, change: ParagraphRestyle): ParagraphEdit => ({
+  ref: block.ref,
+  text: block.text,
+  caretSpan: { start: 0, end: 0 },
+  restyle: change,
+});
 
 /**
  * Moves a paragraph by `d` points of unrotated user space (TXT-24: the writer translates its
@@ -201,12 +235,20 @@ export async function moveParagraph(
   if (engine.pageRevision(block.ref.source, block.ref.pageIndex) !== revision) {
     return failed(textEditError('stale-run', 'The page changed since the paragraph was read'));
   }
-  return applyParagraphEdit(engine, {
-    ref: block.ref,
-    text: block.text,
-    caretSpan: { start: 0, end: 0 },
-    frame: { dx: d.dx, dy: d.dy },
-  });
+  return applyParagraphEdit(engine, moveOf(block, d));
+}
+
+/**
+ * Restyles a whole paragraph (PF-33): its colour, a synthetic bold, a synthetic slant, set on
+ * its own objects with no reflow. The paragraph is the one on the page now (a typed draft not
+ * yet written keeps its ref: a style change moves no object and changes no text).
+ */
+export function styleParagraph(
+  engine: TextEditEngine,
+  block: ParagraphBlock,
+  change: ParagraphRestyle,
+): Promise<ParagraphEditApplied> {
+  return applyParagraphEdit(engine, restyleOf(block, change));
 }
 
 /** The move cut so `box` stays inside `crop` (the page's CropBox, user space; TXT-24). */

@@ -682,16 +682,21 @@ function countDo(data: Uint8Array, names: ReadonlySet<string>): number {
 }
 
 /**
- * How many times the document draws the Form XObject `target`: `Do`s in every page's
- * content, plus any use from another content stream (a form, an appearance, a pattern),
- * counted once each (such a stream may itself be drawn any number of times, so one use
- * there already means "shared").
+ * How many times the document draws the Form XObject `target`: its `Do`s in every page's
+ * content and in every other content stream (a form, an appearance, a pattern). Such a stream
+ * may itself be drawn more than once; its own count says so, as the caller asks it of each
+ * form around the object. A form with no /Resources draws with those of what draws it (the
+ * page, as PDFium does): every name the document gives `target` counts there, which may
+ * count too many, never too few.
  */
 export function formUseCount(doc: PDFDocument, target: PDFRef): number {
   let uses = 0;
   const pageContents = new Set<PDFObject>();
+  const anyName = new Set<string>();
+  const bare: PDFRawStream[] = [];
   for (const page of doc.getPages()) {
     const names = aliases(doc, pageResources(doc, page.node), target);
+    for (const name of names) anyName.add(name);
     const contents = page.node.get(PDFName.of('Contents'));
     const resolved = lookup(doc, contents);
     if (resolved instanceof PDFArray) {
@@ -706,11 +711,18 @@ export function formUseCount(doc: PDFDocument, target: PDFRef): number {
     if (!(obj instanceof PDFRawStream) || pageContents.has(obj)) continue;
     if (ref.objectNumber === target.objectNumber) continue;
     const resources = dictOf(doc, obj.dict.get(PDFName.of('Resources')));
-    if (!resources) continue;
+    if (!resources) {
+      if (obj.dict.get(PDFName.of('Subtype')) === PDFName.of('Form')) bare.push(obj);
+      continue;
+    }
     const names = aliases(doc, resources, target);
-    if (names.size === 0) continue;
-    const data = streamData(obj);
-    if (data && countDo(data, names) > 0) uses += 1;
+    for (const name of names) anyName.add(name);
+    const data = names.size > 0 ? streamData(obj) : undefined;
+    if (data) uses += countDo(data, names);
+  }
+  for (const obj of bare) {
+    const data = anyName.size > 0 ? streamData(obj) : undefined;
+    if (data) uses += countDo(data, anyName);
   }
   return uses;
 }

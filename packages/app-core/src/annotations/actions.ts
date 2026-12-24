@@ -7,11 +7,11 @@
  *
  * Ported from the old app's `annotations/actions.ts`, with `replaceWithShape` from
  * `pen/shape-commit.ts`, `commitErase` from `pen/eraser.ts`, the selection's style edits from
- * `annotation-store.ts` and the text marks of `selection-markup.ts`. The lasso's edits and
- * stamps are Later; the interface announces what an action did (its label is returned to it
+ * `annotation-store.ts` and the text marks of `selection-markup.ts`. Stamps are Later; the
+ * interface announces what an action did (its label is returned to it
  * through the history).
  */
-import type { EngineEdit, Rect, SourceId } from '@pdf-editor/document-model';
+import type { EngineEdit, Rect, SourceId, Workspace } from '@pdf-editor/document-model';
 import type { Annotation, InkAnnotation, NewAnnotation } from '@pdf-editor/engine';
 
 import { getEngineService } from '../engine';
@@ -22,6 +22,8 @@ import type { PageFrame } from '../viewer/geometry';
 import {
   type AnnotationSelection,
   annotationStore,
+  listedEdits,
+  pageKey,
   type PageTarget,
   patchAfterEdit,
   type StyleGroup,
@@ -77,6 +79,93 @@ function stamped<T extends { author?: string; modified?: string }>(draft: T): T 
   };
 }
 
+/** An annotation as JSON, its picture left out (`serializeAnnotation` reads that first). */
+function plain(a: NewAnnotation | Annotation): object {
+  const { imageBlob: _pixels, ...rest } = a as NewAnnotation & { imageBlob?: Blob };
+  return JSON.parse(JSON.stringify(rest)) as object;
+}
+
+/**
+ * The marks of a page as `ws` has them, without asking the engine: the list shown, brought to the
+ * edits of `ws` as the runner brings the engine to them: what an undo has taken out is undone,
+ * newest first, and what the list does not hold yet is laid over it. Such an edit has the box it
+ * was given, not the engine's own, which may be half a point smaller.
+ */
+function marksIn(ws: Workspace, { source, pageIndex }: PageTarget): Annotation[] {
+  const ofPage = (edits: readonly EngineEdit[]) =>
+    edits.filter((e) => e.source === source && e.pageIndex === pageIndex);
+  const held = ofPage(listedEdits(source, pageIndex));
+  const wanted = ofPage(ws.engineEdits);
+  let common = 0;
+  while (common < held.length && held[common]?.id === wanted[common]?.id) common += 1;
+  const undone = held.slice(common).reverse();
+
+  const shown = annotationStore.getState().pages[pageKey(source, pageIndex)];
+  const marks = new Map((shown?.annotations ?? []).map((a) => [a.id, a]));
+  for (const e of [...undone.map((edit) => edit.inverse), ...wanted.slice(common)]) {
+    const id = e && editAnnotationId(e);
+    if (e === undefined || id === undefined) continue;
+    const { annotation } = e.payload as { annotation?: Annotation };
+    if (e.kind === 'annotation.delete') marks.delete(id);
+    else if (annotation) marks.set(id, { ...annotation, id });
+  }
+  return [...marks.values()];
+}
+
+/** The edit that writes `next` over the mark of its id, for a page left before the engine has. */
+const update = (target: PageTarget, next: Annotation): EngineEdit =>
+  edit('annotation.update', target.source, next.pageIndex, { annotation: plain(stamped(next)) });
+
+const removal = (target: PageTarget, annotationId: string): EngineEdit =>
+  edit('annotation.delete', target.source, target.pageIndex, { annotationId });
+
+/** The edits that make `drafts`; one with a picture is told once its pixels are read. */
+function creations(target: PageTarget, drafts: readonly NewAnnotation[]): () => EngineEdit[] {
+  const told = drafts.map((draft) => {
+    const made = stamped({ ...draft, id: draft.id ?? newId() });
+    const it: { json?: object; readonly made: NewAnnotation } = { made };
+    if ('imageBlob' in made) {
+      serializeAnnotation(made).then(
+        (json) => {
+          it.json = json;
+        },
+        () => undefined,
+      );
+    }
+    return it;
+  });
+  return () =>
+    told.flatMap(({ made, json }) => {
+      const annotation = json ?? ('imageBlob' in made ? undefined : plain(made));
+      return annotation === undefined
+        ? []
+        : [edit('annotation.create', target.source, made.pageIndex, { annotation })];
+    });
+}
+
+/** The edit that makes `draft` (no picture), for an editor still open (`beginTyping`, PF-39). */
+export const comingCreate = (target: PageTarget, draft: NewAnnotation): readonly EngineEdit[] =>
+  creations(target, [draft])();
+
+/** The edits `updateAnnotations` makes, for an action or an editor that is not done yet. */
+export const comingUpdate = (
+  ws: Workspace,
+  target: PageTarget,
+  ids: readonly string[],
+  change: (current: Annotation) => Annotation | undefined,
+): readonly EngineEdit[] =>
+  [...changesOf(marksIn(ws, target), ids, change)].map(({ next }) => update(target, next));
+
+/** The edits `deleteAnnotations` makes, likewise. */
+export const comingDelete = (
+  ws: Workspace,
+  target: PageTarget,
+  ids: readonly string[],
+): readonly EngineEdit[] =>
+  marksIn(ws, target)
+    .filter((a) => ids.includes(a.id) && !a.flags?.locked)
+    .map((a) => removal(target, a.id));
+
 async function create(
   ctx: EngineContext,
   source: SourceId,
@@ -118,34 +207,57 @@ export interface CreateOptions {
   readonly coalesceKey?: string;
   /** The window for `coalesceKey` (default 800 ms). */
   readonly coalesceWindowMs?: number;
+  /** Cancelled before all of them are made: none is, and nothing is committed. */
+  readonly signal?: AbortSignal;
 }
 
 /** Creates annotations on one page as one history entry. Resolves to what was created. */
-export function createAnnotations(
+export const createAnnotations = (
   target: PageTarget,
   drafts: readonly NewAnnotation[],
   options: CreateOptions = {},
+): Promise<readonly Annotation[] | undefined> => createAcross([{ target, drafts }], options);
+
+/** Drafts and the page they are named after; one page of their source, or several. */
+export interface SourceDrafts {
+  readonly target: PageTarget;
+  readonly drafts: readonly NewAnnotation[];
+}
+
+/** `createAnnotations` for pages of several files: one action, so all of them are made or none. */
+export function createAcross(
+  groups: readonly SourceDrafts[],
+  options: CreateOptions = {},
 ): Promise<readonly Annotation[] | undefined> {
-  return runAction(async (ctx): Promise<ActionResult<readonly Annotation[]> | undefined> => {
-    const created: Annotation[] = [];
-    const edits: EngineEdit[] = [];
-    for (const draft of drafts) {
-      const done = await create(ctx, target.source, stamped(draft));
-      edits.push(done.recorded);
-      if (done.annotation) created.push(done.annotation);
-    }
-    const first = created[0];
-    if (!first) return undefined;
-    const label = options.label ?? {
-      kind: 'create',
-      mark: options.labelKind ?? displayKind(first),
-      page: target.position,
-    };
-    if (options.select === true) {
-      annotationStore.getState().select({ ...target, ids: created.map((a) => a.id) });
-    }
-    return { edits, label: wordLabel(label), value: created, ...coalescing(options) };
-  });
+  const coming = groups.map(({ target, drafts }) => creations(target, drafts));
+  return runAction(
+    async (ctx): Promise<ActionResult<readonly Annotation[]> | undefined> => {
+      const created: Annotation[] = [];
+      const edits: EngineEdit[] = [];
+      const cancelled = () => options.signal?.aborted === true;
+      for (const { target, drafts } of groups) {
+        for (const draft of drafts) {
+          if (cancelled()) return undefined;
+          const done = await create(ctx, target.source, stamped(draft));
+          edits.push(done.recorded);
+          if (done.annotation) created.push(done.annotation);
+        }
+      }
+      const target = groups[0]?.target;
+      const first = created[0];
+      if (cancelled() || !target || !first) return undefined;
+      const label = options.label ?? {
+        kind: 'create',
+        mark: options.labelKind ?? displayKind(first),
+        page: target.position,
+      };
+      if (options.select === true) {
+        annotationStore.getState().select({ ...target, ids: created.map((a) => a.id) });
+      }
+      return { edits, label: wordLabel(label), value: created, ...coalescing(options) };
+    },
+    () => coming.flatMap((edits) => edits()),
+  );
 }
 
 /** A pen stroke as committed: user-space centre line and the full width at each point. */
@@ -195,7 +307,64 @@ export interface AppendInkOptions {
   readonly known?: () => KnownInk | undefined;
   /** Receives the ink as the edit left it, inside the queued action (the next `known`). */
   readonly onWritten?: (known: KnownInk) => void;
+  /** The ink's id, known before the queued action runs (`ComingEdits`). */
+  readonly inkId?: string;
 }
+
+/** `current` with the path of `input` after its own; `widths` are those of its own. */
+function withPath(
+  current: InkAnnotation,
+  widths: readonly (readonly number[])[],
+  input: InkPathInput,
+): InkAnnotation {
+  const paths = [...current.paths, input.path];
+  const all = [...widths, input.widths];
+  const widest = Math.max(current.strokeWidth, ...all.flat());
+  return {
+    ...current,
+    paths: paths.map((path) => path.map((p) => ({ x: p.x, y: p.y }))),
+    widths: all.map((w) => [...w]),
+    rect: roundRect(boundsOf(paths, widest / 2 + 1)),
+  };
+}
+
+/** `current` without its last path. */
+function withoutLastPath(current: InkAnnotation): InkAnnotation {
+  const paths = current.paths.slice(0, -1);
+  const widths =
+    current.widths?.length === current.paths.length ? current.widths.slice(0, -1) : undefined;
+  const widest = Math.max(current.strokeWidth, ...(widths?.flat() ?? []));
+  const { widths: _old, ...base } = current;
+  return {
+    ...base,
+    paths,
+    ...(widths ? { widths } : {}),
+    rect: roundRect(boundsOf(paths, widest / 2 + 1)),
+  };
+}
+
+/** The widths of each path of `ink`: its own, else those sent (`knownWidths`), else its one. */
+function widthsOf(
+  ink: InkAnnotation,
+  knownWidths: AppendInkOptions['knownWidths'],
+): readonly (readonly number[])[] {
+  const aligned = (w: readonly (readonly number[])[] | undefined) =>
+    w?.length === ink.paths.length &&
+    w.every((pathWidths, i) => pathWidths.length === ink.paths[i]?.length);
+  return aligned(ink.widths)
+    ? (ink.widths ?? [])
+    : aligned(knownWidths)
+      ? (knownWidths ?? [])
+      : ink.paths.map((path) => path.map(() => ink.strokeWidth));
+}
+
+/** The one edit that turns ink `id` into `change` of it. */
+const inkComing =
+  (target: PageTarget, id: string | undefined, change: (ink: InkAnnotation) => InkAnnotation) =>
+  (ws: Workspace): EngineEdit[] => {
+    const ink = marksIn(ws, target).find((a) => a.id === id);
+    return ink?.kind === 'ink' && !ink.flags?.locked ? [update(target, change(ink))] : [];
+  };
 
 /**
  * Appends a path to an Ink annotation (a pen burst, spec §6.4) through `annotation.update`,
@@ -216,61 +385,51 @@ export function appendInkPath(
   input: InkPathInput,
   options: AppendInkOptions,
 ): Promise<InkAnnotation | undefined> {
-  return runAction(async (ctx): Promise<ActionResult<InkAnnotation> | undefined> => {
-    const annotationId = await id();
-    if (annotationId === undefined) return undefined;
-    const known = options.known?.();
-    const current =
-      known?.ink.id === annotationId && knownIsCurrent(target.source, known)
-        ? known.ink
-        : (await readAnnotations(target.source, target.pageIndex, ctx)).find(
-            (a) => a.id === annotationId,
-          );
-    if (current?.kind !== 'ink' || current.flags?.locked || current.flags?.hidden) return undefined;
-    const aligned = (w: readonly (readonly number[])[] | undefined) =>
-      w?.length === current.paths.length &&
-      w.every((pathWidths, i) => pathWidths.length === current.paths[i]?.length);
-    const oldWidths = aligned(current.widths)
-      ? (current.widths ?? [])
-      : aligned(options.knownWidths)
-        ? (options.knownWidths ?? [])
-        : current.paths.map((path) => path.map(() => current.strokeWidth));
-    const paths = [...current.paths, input.path];
-    const widths = [...oldWidths, input.widths];
-    const widest = Math.max(current.strokeWidth, ...widths.flat());
-    const next: InkAnnotation = {
-      ...current,
-      paths: paths.map((path) => path.map((p) => ({ x: p.x, y: p.y }))),
-      widths: widths.map((w) => [...w]),
-      rect: roundRect(boundsOf(paths, widest / 2 + 1)),
-    };
-    const annotation = await serializeAnnotation(stamped(next));
-    const before = await serializeAnnotation(current);
-    const done = await executeEdit(
-      ctx,
-      edit('annotation.update', target.source, current.pageIndex, {
-        annotation,
-        inkAppend: { before },
-      }),
-    );
-    const updated = done.annotation?.kind === 'ink' ? done.annotation : next;
-    options.onWritten?.({ ink: updated, editId: done.recorded.id });
-    patchAfterEdit(target.source, current.pageIndex, updated, done.recorded.id);
-    // Only the new path changed on the page: its outline box (round caps, joins up to 8 % past
-    // the half width) plus a point of anti-aliasing.
-    const reach = Math.max(current.strokeWidth, ...input.widths) * 0.55 + 1;
-    getEngineService().noteClippedChange(
-      target.source,
-      current.pageIndex,
-      boundsOf([input.path], reach),
-    );
-    return {
-      edits: [done.recorded],
-      label: wordLabel(options.label(paths.length)),
-      value: updated,
-      ...coalescing(options),
-    };
-  });
+  return runAction(
+    async (ctx): Promise<ActionResult<InkAnnotation> | undefined> => {
+      const annotationId = await id();
+      if (annotationId === undefined) return undefined;
+      const known = options.known?.();
+      const current =
+        known?.ink.id === annotationId && knownIsCurrent(target.source, known)
+          ? known.ink
+          : (await readAnnotations(target.source, target.pageIndex, ctx)).find(
+              (a) => a.id === annotationId,
+            );
+      if (current?.kind !== 'ink' || current.flags?.locked || current.flags?.hidden)
+        return undefined;
+      const next = withPath(current, widthsOf(current, options.knownWidths), input);
+      const annotation = await serializeAnnotation(stamped(next));
+      const before = await serializeAnnotation(current);
+      const done = await executeEdit(
+        ctx,
+        edit('annotation.update', target.source, current.pageIndex, {
+          annotation,
+          inkAppend: { before },
+        }),
+      );
+      const updated = done.annotation?.kind === 'ink' ? done.annotation : next;
+      options.onWritten?.({ ink: updated, editId: done.recorded.id });
+      patchAfterEdit(target.source, current.pageIndex, updated, done.recorded.id);
+      // Only the new path changed on the page: its outline box (round caps, joins up to 8 % past
+      // the half width) plus a point of anti-aliasing.
+      const reach = Math.max(current.strokeWidth, ...input.widths) * 0.55 + 1;
+      getEngineService().noteClippedChange(
+        target.source,
+        current.pageIndex,
+        boundsOf([input.path], reach),
+      );
+      return {
+        edits: [done.recorded],
+        label: wordLabel(options.label(next.paths.length)),
+        value: updated,
+        ...coalescing(options),
+      };
+    },
+    inkComing(target, options.inkId, (ink) =>
+      withPath(ink, widthsOf(ink, options.knownWidths), input),
+    ),
+  );
 }
 
 /**
@@ -284,39 +443,32 @@ export function removeLastInkPath(
   id: () => Promise<string | undefined>,
   options: Omit<AppendInkOptions, 'knownWidths' | 'known'>,
 ): Promise<InkAnnotation | undefined> {
-  return runAction(async (ctx): Promise<ActionResult<InkAnnotation> | undefined> => {
-    const annotationId = await id();
-    if (annotationId === undefined) return undefined;
-    const list = await readAnnotations(target.source, target.pageIndex, ctx);
-    const current = list.find((a) => a.id === annotationId);
-    if (current?.kind !== 'ink' || current.flags?.locked || current.paths.length < 2) {
-      return undefined;
-    }
-    const paths = current.paths.slice(0, -1);
-    const widths =
-      current.widths?.length === current.paths.length ? current.widths.slice(0, -1) : undefined;
-    const widest = Math.max(current.strokeWidth, ...(widths?.flat() ?? []));
-    const { widths: _old, ...base } = current;
-    const next: InkAnnotation = {
-      ...base,
-      paths,
-      ...(widths ? { widths } : {}),
-      rect: roundRect(boundsOf(paths, widest / 2 + 1)),
-    };
-    const annotation = await serializeAnnotation(stamped(next));
-    const done = await executeEdit(
-      ctx,
-      edit('annotation.update', target.source, current.pageIndex, { annotation }),
-    );
-    const updated = done.annotation?.kind === 'ink' ? done.annotation : next;
-    options.onWritten?.({ ink: updated, editId: done.recorded.id });
-    return {
-      edits: [done.recorded],
-      label: wordLabel(options.label(paths.length)),
-      value: updated,
-      ...coalescing(options),
-    };
-  });
+  return runAction(
+    async (ctx): Promise<ActionResult<InkAnnotation> | undefined> => {
+      const annotationId = await id();
+      if (annotationId === undefined) return undefined;
+      const list = await readAnnotations(target.source, target.pageIndex, ctx);
+      const current = list.find((a) => a.id === annotationId);
+      if (current?.kind !== 'ink' || current.flags?.locked || current.paths.length < 2) {
+        return undefined;
+      }
+      const next = withoutLastPath(current);
+      const annotation = await serializeAnnotation(stamped(next));
+      const done = await executeEdit(
+        ctx,
+        edit('annotation.update', target.source, current.pageIndex, { annotation }),
+      );
+      const updated = done.annotation?.kind === 'ink' ? done.annotation : next;
+      options.onWritten?.({ ink: updated, editId: done.recorded.id });
+      return {
+        edits: [done.recorded],
+        label: wordLabel(options.label(next.paths.length)),
+        value: updated,
+        ...coalescing(options),
+      };
+    },
+    inkComing(target, options.inkId, withoutLastPath),
+  );
 }
 
 /** JSON of an annotation without the fields the engine fills itself. */
@@ -329,6 +481,23 @@ export interface UpdateOptions {
   readonly action: UpdateAction;
   /** Consecutive updates with the same key within 800 ms are one history entry. */
   readonly coalesceKey?: string;
+  /** Called as the queued action begins: `change` may be asked before, so it only answers. */
+  readonly onRun?: () => void;
+}
+
+/** Each of `ids` that is on the page and not locked, with what `change` makes of it. */
+function* changesOf(
+  list: readonly Annotation[],
+  ids: readonly string[],
+  change: (current: Annotation) => Annotation | undefined,
+) {
+  for (const id of ids) {
+    const current = list.find((a) => a.id === id);
+    if (!current || current.flags?.locked) continue;
+    const next = change(current);
+    if (!next || comparable(next) === comparable(current)) continue;
+    yield { current, next: { ...next, id: current.id } };
+  }
 }
 
 /**
@@ -342,33 +511,33 @@ export function updateAnnotations(
   change: (current: Annotation) => Annotation | undefined,
   options: UpdateOptions,
 ): Promise<readonly Annotation[] | undefined> {
-  return runAction(async (ctx): Promise<ActionResult<readonly Annotation[]> | undefined> => {
-    const list = await readAnnotations(target.source, target.pageIndex, ctx);
-    const edits: EngineEdit[] = [];
-    const updated: Annotation[] = [];
-    let kind: DisplayKind | undefined;
-    for (const id of ids) {
-      const current = list.find((a) => a.id === id);
-      if (!current || current.flags?.locked) continue;
-      const next = change(current);
-      if (!next || comparable(next) === comparable(current)) continue;
-      const annotation = await serializeAnnotation(stamped({ ...next, id: current.id }));
-      const done = await executeEdit(
-        ctx,
-        edit('annotation.update', target.source, current.pageIndex, { annotation }),
-      );
-      edits.push(done.recorded);
-      if (done.annotation) updated.push(done.annotation);
-      kind ??= displayKind(current);
-    }
-    if (edits.length === 0 || kind === undefined) return undefined;
-    return {
-      edits,
-      label: wordLabel({ kind: 'update', action: options.action, mark: kind }),
-      value: updated,
-      ...(options.coalesceKey === undefined ? {} : { coalesceKey: options.coalesceKey }),
-    };
-  });
+  return runAction(
+    async (ctx): Promise<ActionResult<readonly Annotation[]> | undefined> => {
+      const list = await readAnnotations(target.source, target.pageIndex, ctx);
+      const edits: EngineEdit[] = [];
+      const updated: Annotation[] = [];
+      let kind: DisplayKind | undefined;
+      options.onRun?.();
+      for (const { current, next } of changesOf(list, ids, change)) {
+        const annotation = await serializeAnnotation(stamped(next));
+        const done = await executeEdit(
+          ctx,
+          edit('annotation.update', target.source, current.pageIndex, { annotation }),
+        );
+        edits.push(done.recorded);
+        if (done.annotation) updated.push(done.annotation);
+        kind ??= displayKind(current);
+      }
+      if (edits.length === 0 || kind === undefined) return undefined;
+      return {
+        edits,
+        label: wordLabel({ kind: 'update', action: options.action, mark: kind }),
+        value: updated,
+        ...(options.coalesceKey === undefined ? {} : { coalesceKey: options.coalesceKey }),
+      };
+    },
+    (ws) => comingUpdate(ws, target, ids, change),
+  );
 }
 
 /**
@@ -446,22 +615,25 @@ export function deleteAnnotations(
   target: PageTarget,
   ids: readonly string[],
 ): Promise<number | undefined> {
-  return runAction(async (ctx): Promise<ActionResult<number> | undefined> => {
-    const list = await readAnnotations(target.source, target.pageIndex, ctx);
-    const edits: EngineEdit[] = [];
-    const removed: Annotation[] = [];
-    for (const id of ids) {
-      const current = list.find((a) => a.id === id);
-      if (!current || current.flags?.locked) continue;
-      const done = await executeEdit(ctx, await deletion(ctx, target, current));
-      edits.push(done.recorded);
-      removed.push(current);
-    }
-    if (edits.length === 0) return undefined;
-    const store = annotationStore.getState();
-    if (store.selection?.source === target.source) store.select(null);
-    return { edits, label: wordLabel(deleteLabel(removed)), value: removed.length };
-  });
+  return runAction(
+    async (ctx): Promise<ActionResult<number> | undefined> => {
+      const list = await readAnnotations(target.source, target.pageIndex, ctx);
+      const edits: EngineEdit[] = [];
+      const removed: Annotation[] = [];
+      for (const id of ids) {
+        const current = list.find((a) => a.id === id);
+        if (!current || current.flags?.locked) continue;
+        const done = await executeEdit(ctx, await deletion(ctx, target, current));
+        edits.push(done.recorded);
+        removed.push(current);
+      }
+      if (edits.length === 0) return undefined;
+      const store = annotationStore.getState();
+      if (store.selection?.source === target.source) store.select(null);
+      return { edits, label: wordLabel(deleteLabel(removed)), value: removed.length };
+    },
+    (ws) => comingDelete(ws, target, ids),
+  );
 }
 
 /**
@@ -476,23 +648,32 @@ export function replaceWithShape(
   mark: DisplayKind,
   coalesceKey: string,
 ): Promise<string | undefined> {
-  return runAction(async (ctx): Promise<ActionResult<string | undefined> | undefined> => {
-    const list = await readAnnotations(target.source, target.pageIndex, ctx);
-    const current = list.find((a) => a.id === id);
-    if (!current || current.flags?.locked) return undefined;
-    const removed = await executeEdit(
-      ctx,
-      edit('annotation.delete', target.source, target.pageIndex, { annotationId: id }),
-    );
-    const created = await create(ctx, target.source, stamped(draft));
-    return {
-      edits: [removed.recorded, created.recorded],
-      label: wordLabel({ kind: 'create', mark, page: target.position }),
-      value: created.annotation?.id,
-      coalesceKey,
-      coalesceWindowMs: Number.POSITIVE_INFINITY,
-    };
-  });
+  const made = creations(target, [draft]);
+  return runAction(
+    async (ctx): Promise<ActionResult<string | undefined> | undefined> => {
+      const list = await readAnnotations(target.source, target.pageIndex, ctx);
+      const current = list.find((a) => a.id === id);
+      if (!current || current.flags?.locked) return undefined;
+      const removed = await executeEdit(
+        ctx,
+        edit('annotation.delete', target.source, target.pageIndex, { annotationId: id }),
+      );
+      const created = await create(ctx, target.source, stamped(draft));
+      return {
+        edits: [removed.recorded, created.recorded],
+        label: wordLabel({ kind: 'create', mark, page: target.position }),
+        value: created.annotation?.id,
+        coalesceKey,
+        coalesceWindowMs: Number.POSITIVE_INFINITY,
+      };
+    },
+    (ws) => {
+      const next = made();
+      const there = marksIn(ws, target).some((a) => a.id === id && !a.flags?.locked);
+      // Never the old mark gone without the new one (a picture still being read).
+      return there && next.length > 0 ? [removal(target, id), ...next] : [];
+    },
+  );
 }
 
 /** What one erase drag did. */
@@ -501,6 +682,21 @@ export interface EraseResult {
   readonly count: number;
   /** The touched annotations as they were (the interface fades them out). */
   readonly erased: readonly Annotation[];
+}
+
+export interface EraseOptions {
+  /**
+   * Later erases with the same key join this entry: a drag that erases as it goes, one sweep
+   * a step, is still one undo step (DSN-115).
+   */
+  readonly coalesceKey?: string;
+  /** The window for `coalesceKey` (default 800 ms). */
+  readonly coalesceWindowMs?: number;
+  /**
+   * Only these are erased, every other mark left as it is: ink, and the text marks the app made
+   * (DSN-115, DSN-164).
+   */
+  readonly takes?: (a: Annotation) => boolean;
 }
 
 /**
@@ -513,45 +709,58 @@ export function commitErase(
   target: PageTarget,
   sweep: EraserSweep,
   mode: EraserMode,
+  options: EraseOptions = {},
 ): Promise<EraseResult | undefined> {
-  return runAction(async (ctx): Promise<ActionResult<EraseResult> | undefined> => {
-    const list = await readAnnotations(target.source, target.pageIndex, ctx);
-    const plan = erasePlan(list, sweep, mode);
-    const { updates, removals } = plan;
-    const erased = [...removals, ...updates.flatMap((u) => list.filter((a) => a.id === u.id))];
-    const edits: EngineEdit[] = [];
-    for (const a of removals) {
-      const done = await executeEdit(
-        ctx,
-        edit('annotation.delete', target.source, target.pageIndex, { annotationId: a.id }),
-      );
-      edits.push(done.recorded);
-    }
-    for (const ink of updates) {
-      const annotation = await serializeAnnotation(stamped(ink));
-      const done = await executeEdit(
-        ctx,
-        edit('annotation.update', target.source, target.pageIndex, { annotation }),
-      );
-      edits.push(done.recorded);
-    }
-    if (edits.length === 0) return undefined;
-    if (removals.length > 0) {
-      const store = annotationStore.getState();
-      const ids = new Set(removals.map((a) => a.id));
-      if (
-        store.selection?.source === target.source &&
-        store.selection.ids.some((id) => ids.has(id))
-      ) {
-        store.select(null);
+  const planOf = (list: readonly Annotation[]) =>
+    erasePlan(options.takes ? list.filter(options.takes) : list, sweep, mode);
+  return runAction(
+    async (ctx): Promise<ActionResult<EraseResult> | undefined> => {
+      const list = await readAnnotations(target.source, target.pageIndex, ctx);
+      const plan = planOf(list);
+      const { updates, removals } = plan;
+      const erased = [...removals, ...updates.flatMap((u) => list.filter((a) => a.id === u.id))];
+      const edits: EngineEdit[] = [];
+      for (const a of removals) {
+        const done = await executeEdit(
+          ctx,
+          edit('annotation.delete', target.source, target.pageIndex, { annotationId: a.id }),
+        );
+        edits.push(done.recorded);
       }
-    }
-    return {
-      edits,
-      label: wordLabel({ kind: 'erase', strokes: plan.strokes, cuts: plan.cuts }),
-      value: { count: updates.length + removals.length, erased },
-    };
-  });
+      for (const ink of updates) {
+        const annotation = await serializeAnnotation(stamped(ink));
+        const done = await executeEdit(
+          ctx,
+          edit('annotation.update', target.source, target.pageIndex, { annotation }),
+        );
+        edits.push(done.recorded);
+      }
+      if (edits.length === 0) return undefined;
+      if (removals.length > 0) {
+        const store = annotationStore.getState();
+        const ids = new Set(removals.map((a) => a.id));
+        if (
+          store.selection?.source === target.source &&
+          store.selection.ids.some((id) => ids.has(id))
+        ) {
+          store.select(null);
+        }
+      }
+      return {
+        edits,
+        label: wordLabel({ kind: 'erase', strokes: plan.strokes, cuts: plan.cuts }),
+        value: { count: updates.length + removals.length, erased },
+        ...coalescing(options),
+      };
+    },
+    (ws) => {
+      const { removals, updates } = planOf(marksIn(ws, target));
+      return [
+        ...removals.map((a) => removal(target, a.id)),
+        ...updates.map((ink) => update(target, ink)),
+      ];
+    },
+  );
 }
 
 /**
@@ -596,15 +805,11 @@ export function styleSelection(selection: AnnotationSelection, patch: Partial<To
     }
     const fresh = { value };
     pendingStyle.set(key, fresh);
-    void updateAnnotations(
-      selection,
-      selection.ids,
-      (a) => {
-        pendingStyle.delete(key);
-        return change(a, fresh.value);
-      },
-      { action: control, coalesceKey: key },
-    )
+    void updateAnnotations(selection, selection.ids, (a) => change(a, fresh.value), {
+      action: control,
+      coalesceKey: key,
+      onRun: () => pendingStyle.delete(key),
+    })
       .catch((error: unknown) => {
         console.warn('Restyling failed', error);
       })

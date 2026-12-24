@@ -13,6 +13,7 @@ import {
   type OutlineNode,
   type PageId,
   pageContentSize,
+  pageDisplaySize,
   pageTotalRotation,
 } from '@pdf-editor/document-model';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -62,6 +63,7 @@ async function readBack(doc: DocumentId): Promise<string[]> {
       const text = await getEngineService().getPageText(page.ref.source, page.ref.index);
       if (!text.ok) throw new Error(text.error.message);
       const joined = text.value.map((run) => run.text).join(' ');
+      if (joined.trim() === '') return `blank@${String(turn)}`;
       const match = /PAGE\s+(\d+)(?:\s+OF\s+([\w-]+))?/.exec(joined);
       if (match === null) throw new Error(`No marker on a page: ${joined}`);
       const prefix = match[2] === undefined ? 'm' : match[2].charAt(0);
@@ -178,8 +180,8 @@ describe('each page operation is one undoable step', () => {
   it('inserts a blank page sized as the page before it', async () => {
     const doc = await openFixture('mixed-sizes.pdf');
     let selected: PageId[] = [];
-    const insert = () => {
-      const result = insertBlankPage({ document: doc, index: 2 });
+    const insert = async () => {
+      const result = await insertBlankPage({ document: doc, index: 2 });
       selected = [...pageSelectionStore.getState().selected];
       return result;
     };
@@ -190,6 +192,43 @@ describe('each page operation is one undoable step', () => {
     // The new page was selected (the undo then took it, and the selection with it).
     expect(selected).toEqual([blank?.id]);
     expect(model().history.present.label).toBe('insert-blank:3');
+    // No bookmark comes with it, and no other document.
+    expect(ws().documents[doc]?.outline).toEqual([]);
+    expect(ws().documentOrder).toEqual([doc]);
+  });
+
+  it('a blank page lies as the page before it is shown, whoever turned that', async () => {
+    const doc = await openFixture('mixed-sizes.pdf');
+    const [m1, , m3] = pagesOf(doc);
+    done(rotatePages([m1!], 90));
+    const shown = (at: number) => pageDisplaySize(ws(), ws().documents[doc]!.pages[at]!);
+    // Page 3 by its own /Rotate, page 1 by the person; before the first page, as that one.
+    for (const [page, at] of [
+      [m3, 3],
+      [m1, 1],
+      [m1, 0],
+    ] as const) {
+      const { pages } = done(await insertBlankPage({ document: doc, index: at }));
+      const of = pagesOf(doc).indexOf(page!);
+      const { width, height } = shown(of);
+      expect(pagesOf(doc)[at]).toBe(pages[0]);
+      expect(width).toBeGreaterThan(height);
+      expect(shown(at).width).toBeCloseTo(width, 2);
+      expect(shown(at).height).toBeCloseTo(height, 2);
+      model().undo();
+    }
+  });
+
+  it('each blank page is of a file of its own, so marks on one are not on the other', async () => {
+    const doc = await openFixture('mixed-sizes.pdf');
+    done(await insertBlankPage({ document: doc, index: 5 }));
+    done(await insertBlankPage({ document: doc, index: 6 }));
+    const refs = ws()
+      .documents[doc]!.pages.slice(5)
+      .map((page) => page.ref);
+    const sources = refs.map((ref) => (ref.kind === 'source' ? ref.source : undefined));
+    expect(sources.every((source) => source !== undefined)).toBe(true);
+    expect(new Set(sources).size).toBe(2);
   });
 
   it('words every page step through the workspace’s one wording', async () => {
@@ -202,7 +241,7 @@ describe('each page operation is one undoable step', () => {
     );
     const doc = await openFixture('mixed-sizes.pdf');
     const [m1] = pagesOf(doc);
-    done(insertBlankPage({ document: doc, index: 2 }));
+    done(await insertBlankPage({ document: doc, index: 2 }));
     expect(model().history.present.label).toBe('Blank page 3');
     done(movePagesTo([m1!], { document: doc, index: 4 }));
     expect(model().history.present.label).toBe('Moved 1 to 4');
@@ -378,7 +417,7 @@ describe('refusals', () => {
       ok: false,
       code: 'unknown-document',
     });
-    expect(insertBlankPage({ document: 'gone' as DocumentId, index: 0 })).toEqual({
+    expect(await insertBlankPage({ document: 'gone' as DocumentId, index: 0 })).toEqual({
       ok: false,
       code: 'unknown-document',
     });

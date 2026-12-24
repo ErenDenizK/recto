@@ -49,6 +49,8 @@ import {
   useDock,
 } from '../design';
 import { getLocale, m } from '../i18n';
+import marks from '../mark/mark.module.css';
+import { paint } from '../mark/paint';
 import { FILE, PAGES, PH, PW } from './sample';
 import { SamplePage } from './SamplePage';
 import styles from './system-page.module.css';
@@ -81,6 +83,8 @@ export function FrameStage({ size, night }: { size: Size; night: boolean }) {
   const [colour, setColour] = useState(2);
   const [width, setWidth] = useState(1);
   const [zoom, setZoom] = useState(0);
+  // The open menu's opener carries a fill, as in the app's frame.
+  const [menuOpen, setMenuOpen] = useState(false);
   const flyoutId = useId();
 
   const pillItems = pagePillItems(`${PAGES} / ${PAGES}`, percent(1.5));
@@ -159,7 +163,13 @@ export function FrameStage({ size, night }: { size: Size; night: boolean }) {
         ]}
       />
 
-      <Piece name="cluster" label={m.document_label()} rect={f.cluster} items={CLUSTER_ITEMS}>
+      <Piece
+        name="cluster"
+        label={m.document_label()}
+        rect={f.cluster}
+        items={CLUSTER_ITEMS}
+        selected={[menuOpen ? 1 : null]}
+      >
         <IconButton label={m.find()}>
           <IconSearch />
         </IconButton>
@@ -176,6 +186,7 @@ export function FrameStage({ size, night }: { size: Size; night: boolean }) {
             'divider',
             { label: m.menu_close(), icon: <IconClose /> },
           ]}
+          onOpenChange={setMenuOpen}
         />
       </Piece>
 
@@ -245,7 +256,7 @@ export function FrameStage({ size, night }: { size: Size; night: boolean }) {
             selected={i === colour}
             onClick={() => setColour(i)}
           >
-            <span className={styles.swatch} data-swatch="" style={{ background: ink }} />
+            <span className={marks.swatch} data-swatch="" style={paint(ink)} />
           </IconButton>
         ))}
         <Divider />

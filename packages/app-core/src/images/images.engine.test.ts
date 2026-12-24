@@ -3,7 +3,14 @@
  * and hitting, move, resize, replace, delete and add, each undone and redone, kept through
  * closing and reopening the document, saved into the file, and refused with a code.
  */
-import { createHistory, type DocumentId, type SourceId } from '@pdf-editor/document-model';
+import {
+  createHistory,
+  type DocumentId,
+  getActiveDocument,
+  type Rotation,
+  rotatePages,
+  type SourceId,
+} from '@pdf-editor/document-model';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createAnnotations } from '../annotations/actions';
@@ -20,8 +27,11 @@ import { commitRunEdit } from '../text-edit/commit';
 import { outcomeOf } from '../text-edit/model';
 import { TextEditPages } from '../text-edit/pages';
 import { checkRun, openRunSession, runCommitPlan, setRunText } from '../text-edit/session';
+import { userRectToCss } from '../viewer/geometry';
+import { readSize } from '../viewer/upright';
+import { bootTestEngine } from '../workspace/test-engine';
 import { addImage, deleteImage, replaceImage, setImageWording, transformImage } from './actions';
-import { hitImage, listPageImages, type PageImage } from './page-images';
+import { hitImage, listPageImages, objectImage, type PageImage } from './page-images';
 
 function reset(): void {
   resetCore();
@@ -43,12 +53,24 @@ async function picture(
   return new Uint8Array(await (await canvas.convertToBlob({ type, quality: 1 })).arrayBuffer());
 }
 
+/** A picture of 80 × 40 pixels, its upper half in `top`, its lower in `foot`. */
+async function halves(top: string, foot: string): Promise<Uint8Array> {
+  const canvas = new OffscreenCanvas(80, 40);
+  const g = canvas.getContext('2d');
+  if (!g) throw new Error('no 2d');
+  g.fillStyle = top;
+  g.fillRect(0, 0, 80, 20);
+  g.fillStyle = foot;
+  g.fillRect(0, 20, 80, 20);
+  return new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
+}
+
 /** The page rendered at one pixel per point (the fixtures are 612 × 792 pt, unrotated). */
-async function render(source: SourceId, index: number): Promise<ImageData> {
+async function render(source: SourceId, index: number, rotation: Rotation = 0): Promise<ImageData> {
   const bitmap = await getEngineService().renderPage({
     sourceId: source,
     index,
-    rotation: 0,
+    rotation,
     bucket: 1,
     priority: 3,
   });
@@ -100,6 +122,39 @@ const near = (a: PageImage['bounds'], b: PageImage['bounds']) => {
   expect(a.width).toBeCloseTo(b.width, 1);
   expect(a.height).toBeCloseTo(b.height, 1);
 };
+
+/** A Letter page with a bar and, after it, a form that holds an image (100..300 × 480..630 pt). */
+function nestedPdf(): File {
+  const stream = (dict: string, content: string) =>
+    `<< ${dict} /Length ${String(content.length)} >>\nstream\n${content}\nendstream`;
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R ' +
+      '/Resources << /XObject << /Fm1 5 0 R >> >> >>',
+    stream('', '1 0 0 rg 80 400 300 40 re f q 1 0 0 1 100 480 cm /Fm1 Do Q'),
+    stream(
+      '/Type /XObject /Subtype /Form /BBox [0 0 200 150] ' +
+        '/Resources << /XObject << /Im1 6 0 R >> >>',
+      'q 200 0 0 150 0 0 cm /Im1 Do Q',
+    ),
+    stream(
+      '/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB ' +
+        '/BitsPerComponent 8 /Filter /ASCIIHexDecode',
+      '0000FF>',
+    ),
+  ];
+  let pdf = '%PDF-1.7\n';
+  const offsets = objects.map((body, i) => {
+    const at = pdf.length;
+    pdf += `${String(i + 1)} 0 obj\n${body}\nendobj\n`;
+    return `${String(at).padStart(10, '0')} 00000 n \n`;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 7\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size 7 /Root 1 0 R >>\n`;
+  pdf += `startxref\n${String(xref)}\n%%EOF\n`;
+  return new File([pdf], 'nested.pdf', { type: 'application/pdf' });
+}
 
 async function only(source: SourceId, pageIndex: number, kind: PageImage['kind'] = 'object') {
   const images = (await listPageImages(source, pageIndex)).filter((i) => i.kind === kind);
@@ -216,6 +271,117 @@ describe('the image core on the engine', () => {
     expect(difference(after, redone, image.bounds)).toEqual({ inside: 0, outside: 0 });
   });
 
+  it('fits new pixels of other proportions in the box, on its middle, as one step (DSN-160)', async () => {
+    const { source, target } = await openFixture('images.pdf');
+    const steps = labels().length;
+    const box = (await only(source, 1)).bounds;
+    const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const tall = await replaceImage(
+      target(1),
+      await only(source, 1),
+      await picture('image/png', 30, 60, '#ff0000'),
+    );
+    if (!tall.ok || !tall.image) throw new Error('not replaced');
+    const width = box.height / 2;
+    const fitted = { x: middle.x - width / 2, y: box.y, width, height: box.height };
+    near(tall.image.bounds, fitted);
+    near((await only(source, 1)).bounds, fitted);
+    expect(labels()).toHaveLength(steps + 1);
+    expect(labels().at(-1)).toBe('image:replace:2');
+    const after = await render(source, 1);
+    expect(colorAt(after, middle.x, middle.y)).toEqual([255, 0, 0]);
+    expect(colorAt(after, middle.x + width / 2 + 3, middle.y)).not.toEqual([255, 0, 0]);
+
+    model().undo();
+    await whenIdle();
+    const back = await only(source, 1);
+    near(back.bounds, box);
+    expect(back.kind === 'object' && back.image.pixelWidth).toBe(128);
+    model().redo();
+    await whenIdle();
+    near((await only(source, 1)).bounds, fitted);
+    expect(difference(after, await render(source, 1), box)).toEqual({ inside: 0, outside: 0 });
+  });
+
+  it('fits new pixels along the axes of a turned image, its turn and middle kept (DSN-160)', async () => {
+    const { source, target } = await openFixture('images.pdf');
+    const start = await only(source, 1);
+    if (start.kind !== 'object') throw new Error('not an object');
+    // 200 × 100 pt, turned by 30 degrees about (300, 400).
+    const [cos, sin] = [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)];
+    const matrix = [200 * cos, 200 * sin, -100 * sin, 100 * cos] as const;
+    const editor = await getEngineService().imageEditor();
+    const { image: turned } = await editor.transformImage(
+      { ...start.image, source, pageIndex: 1 },
+      {
+        matrix: [...matrix, 300 - (matrix[0] + matrix[2]) / 2, 400 - (matrix[1] + matrix[3]) / 2],
+      },
+    );
+    if (!turned) throw new Error('not turned');
+    const done = await replaceImage(
+      target(1),
+      objectImage(turned),
+      await picture('image/png', 20, 40, '#ff0000'),
+    );
+    if (!done.ok || done.image?.kind !== 'object') throw new Error('not replaced');
+    const [a, b, c, d, e, f] = done.image.image.matrix;
+    // 50 × 100 along the same axes, on the same middle.
+    expect([a, b, c, d].map((v) => Math.round(v * 100) / 100)).toEqual(
+      [50 * cos, 50 * sin, -100 * sin, 100 * cos].map((v) => Math.round(v * 100) / 100),
+    );
+    expect(e + (a + c) / 2).toBeCloseTo(300, 1);
+    expect(f + (b + d) / 2).toBeCloseTo(400, 1);
+  });
+
+  it('fits a picture as the reader sees it on a page turned by a quarter (DSN-160)', async () => {
+    // Its second page has /Rotate 90; the first is turned in the app.
+    const { source, target } = await openFixture('rotated-pages.pdf');
+    model().rotatePages([target(0).pageId], 90);
+    for (const index of [0, 1]) {
+      // 100 wide and 200 high in user space: 200 wide and 100 high to the reader.
+      const added = await addImage(target(index), await picture('image/png', 80, 40, '#ff0000'), {
+        at: { x: 300, y: 400 },
+      });
+      if (!added.ok || !added.image) throw new Error('not added');
+      const rect = { x: 250, y: 300, width: 100, height: 200 };
+      const placed = await transformImage(target(index), added.image, rect);
+      if (!placed.ok || !placed.image) throw new Error('not placed');
+      const same = await replaceImage(
+        target(index),
+        placed.image,
+        await picture('image/png', 60, 30, '#00ff00'),
+      );
+      if (!same.ok || !same.image) throw new Error('not replaced');
+      near(same.image.bounds, rect);
+      const tall = await replaceImage(
+        target(index),
+        same.image,
+        await picture('image/png', 30, 60, '#0000ff'),
+      );
+      if (!tall.ok || !tall.image) throw new Error('not replaced');
+      // 50 wide and 100 high to the reader.
+      near(tall.image.bounds, { x: 250, y: 375, width: 100, height: 50 });
+      near((await only(source, index, 'stamp')).bounds, tall.image.bounds);
+    }
+  });
+
+  it('fits new pixels of an image inside a form, which leaves the form (DSN-160)', async () => {
+    bootTestEngine();
+    await model().openFiles([nestedPdf()]);
+    const page = getActiveDocument(model().workspace)?.pages[0];
+    if (page?.ref.kind !== 'source') throw new Error('not opened');
+    const { source } = page.ref;
+    const target = { source, pageIndex: 0, pageId: page.id, position: 1 };
+    const nested = await only(source, 0);
+    if (nested.kind !== 'object') throw new Error('not an object');
+    expect(nested.image.objectPath).toEqual([1, 0]);
+    const done = await replaceImage(target, nested, await picture('image/png', 20, 90, '#f00'));
+    if (!done.ok || done.image?.kind !== 'object') throw new Error('not replaced');
+    // Where `replacedRef` says it will be: a page left before the engine answered replays that.
+    expect(done.image.image.objectPath).toEqual([2]);
+    near(done.image.bounds, { x: 200 - 100 / 6, y: 480, width: 100 / 3, height: 150 });
+  });
+
   it('deletes an image object; undo brings it back, redo removes it again', async () => {
     const { source, target } = await openFixture('images.pdf');
     const image = await only(source, 2);
@@ -243,7 +409,8 @@ describe('the image core on the engine', () => {
     if (!first || !second) throw new Error('not listed');
     expect(listed.map((i) => i.kind)).toEqual(['stamp', 'stamp']);
     expect([first.key, second.key]).toEqual([png.image?.key, jpeg.image?.key]);
-    near(first.bounds, { x: 260, y: 380, width: 80, height: 40 });
+    // At 150 dpi (DSN-120): 80 × 40 px is 38.4 × 19.2 pt, centred on the tap.
+    near(first.bounds, { x: 280.8, y: 390.4, width: 38.4, height: 19.2 });
     near(second.bounds, { x: 100, y: 240, width: 120, height: 60 });
     const page = await render(source, 0);
     const [r, g, b] = colorAt(page, 300, 400);
@@ -262,6 +429,54 @@ describe('the image core on the engine', () => {
     expect((await listPageImages(source, 0)).map((i) => i.key)).toEqual(listed.map((i) => i.key));
   });
 
+  it.each([
+    ['simple-text.pdf', 0, 90],
+    ['simple-text.pdf', 0, 180],
+    ['simple-text.pdf', 0, 270],
+    ['rotated-pages.pdf', 1, 0],
+    ['rotated-pages.pdf', 1, 90],
+    ['rotated-pages.pdf', 1, 270],
+  ] as const)(
+    'adds and replaces a picture upright on %s page %i turned %i by the app (DSN-159)',
+    async (name, index, turn) => {
+      const { source, target, pages } = await openFixture(name);
+      const page = pages[index];
+      if (!page) throw new Error('no page');
+      if (turn !== 0) model().applyOperation((ws) => rotatePages(ws, [page], turn), 'Turn');
+      const added = await addImage(target(index), await halves('#ff0000', '#0000ff'), {
+        at: { x: 300, y: 400 },
+      });
+      if (!added.ok || !added.image) throw new Error('not added');
+      /** The colours of the top and the foot of the picture, as the page is shown. */
+      const seen = async () => {
+        const shown = await render(source, index, turn);
+        const rotation = (((name === 'simple-text.pdf' ? 0 : 90) + turn) % 360) as Rotation;
+        const { width, height } = readSize(shown, rotation);
+        const box = userRectToCss(
+          { size: { width, height }, originX: 0, originY: 0, rotation, scale: 1 },
+          (await only(source, index, 'stamp')).bounds,
+        );
+        const at = (part: number) => {
+          const x = Math.round(box.left + box.width / 2);
+          const y = Math.round(box.top + box.height * part);
+          const i = (y * shown.width + x) * 4;
+          return [shown.data[i] ?? 0, shown.data[i + 1] ?? 0, shown.data[i + 2] ?? 0].map((v) =>
+            v > 128 ? 1 : 0,
+          );
+        };
+        return { wide: box.width > box.height, top: at(0.25), foot: at(0.75) };
+      };
+      expect(await seen()).toEqual({ wide: true, top: [1, 0, 0], foot: [0, 0, 1] });
+      const replaced = await replaceImage(
+        target(index),
+        added.image,
+        await halves('#00ff00', '#0000ff'),
+      );
+      expect(replaced.ok).toBe(true);
+      expect(await seen()).toEqual({ wide: true, top: [0, 1, 0], foot: [0, 0, 1] });
+    },
+  );
+
   it('moves, resizes, replaces and deletes a picture, each one undo step', async () => {
     const { source, target } = await openFixture('simple-text.pdf');
     const added = await addImage(target(), await picture('image/png', 80, 40, '#ff0000'), {
@@ -279,7 +494,9 @@ describe('the image core on the engine', () => {
     );
     if (!replaced.ok || !replaced.image) throw new Error('not replaced');
     expect(replaced.image.key).toBe(added.image.key);
-    near(replaced.image.bounds, rect);
+    // A square in a box twice as wide as high: as high as the box, on its middle (DSN-160).
+    const fitted = { x: 90, y: 60, width: 80, height: 80 };
+    near(replaced.image.bounds, fitted);
     const [r, g] = colorAt(await render(source, 0), 130, 100);
     expect(g).toBeGreaterThan(200);
     expect(r).toBeLessThan(60);
@@ -288,7 +505,7 @@ describe('the image core on the engine', () => {
 
     model().undo();
     await whenIdle();
-    near((await only(source, 0, 'stamp')).bounds, rect);
+    near((await only(source, 0, 'stamp')).bounds, fitted);
     const [r2, g2] = colorAt(await render(source, 0), 130, 100);
     expect(g2).toBeGreaterThan(200);
     expect(r2).toBeLessThan(60);
@@ -334,7 +551,8 @@ describe('the image core on the engine', () => {
     });
     await whenIdle();
     near((await only(source, 0)).bounds, moved);
-    expect((await only(source, 0, 'stamp')).bounds.width).toBeCloseTo(40, 1);
+    // 40 px at 150 dpi is 19.2 pt; a first picture's longer side is at least 24 (DSN-120).
+    expect((await only(source, 0, 'stamp')).bounds.width).toBeCloseTo(24, 1);
     const replaced = await only(source, 1);
     expect(replaced.kind === 'object' && replaced.image.pixelWidth).toBe(16);
     expect(await listPageImages(source, 2)).toEqual([]);
@@ -363,7 +581,10 @@ describe('the image core on the engine', () => {
     model().redo();
 
     const service = getEngineService();
-    const saved = await runExclusive(() => service.saveSource(source));
+    const saved = await runExclusive(
+      () => service.saveSource(source),
+      () => [source],
+    );
     if (!saved.ok) throw new Error(saved.error.message);
     const opened = await service.open(new File([saved.value], 'saved.pdf'));
     if (!opened.ok) throw new Error(opened.error.message);
@@ -379,7 +600,8 @@ describe('the image core on the engine', () => {
       (a) => a.kind === 'stamp',
     );
     expect(stamps).toHaveLength(1);
-    expect(stamps[0]?.rect.width).toBeCloseTo(50, 1);
+    // 50 px at 150 dpi is 24 pt (DSN-120).
+    expect(stamps[0]?.rect.width).toBeCloseTo(24, 1);
     await service.close(copy);
   });
 

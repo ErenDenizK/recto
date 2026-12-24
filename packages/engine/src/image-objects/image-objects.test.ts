@@ -476,7 +476,7 @@ describe('images inside Form XObjects (built with pdf-lib)', () => {
     for (const s of [id, replaced, other, removed]) await h.adapter.close(s);
   });
 
-  test('a form drawn on two pages: the other page loses the image (the documented limit)', async () => {
+  test('a form drawn on two pages: every edit of its image is refused, nothing changes', async () => {
     const id = await h.open(
       await imagePdf({
         imageMatrix: [40, 0, 0, 30, 10, 10],
@@ -484,13 +484,18 @@ describe('images inside Form XObjects (built with pdf-lib)', () => {
         formOnSecondPage: true,
       }),
     );
+    const before = await h.adapter.save(id);
+    const image = await only(id, 0);
+    const edits = [
+      () => h.editor.transformImage(image, { rect: { x: 200, y: 200, width: 40, height: 30 } }),
+      () => h.editor.removeImage(image),
+      () => h.editor.replaceImage(image, { rgba: new Uint8Array(4), width: 1, height: 1 }),
+    ];
+    for (const edit of edits) {
+      expect(imageEditFailureReason(await rejection(edit()))).toBe('shared-form');
+    }
+    expect(sameBytes(await h.adapter.save(id), before)).toBe(true);
     expect((await only(id, 1)).inForm).toBe(true);
-    const rect = { x: 200, y: 200, width: 40, height: 30 };
-    await h.editor.transformImage(await only(id, 0), { rect });
-    const reopened = await h.open(await h.adapter.save(id));
-    expect(rectDistance((await only(reopened, 0)).bounds, rect)).toBeLessThan(0.01);
-    expect(await h.editor.locateImages(reopened, 1)).toEqual([]);
-    await h.adapter.close(reopened);
     await h.adapter.close(id);
   });
 });

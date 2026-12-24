@@ -1,0 +1,131 @@
+/* The document on the phone (DSN-141): pages from edge to edge on a quiet sky. */
+.read {
+  position: absolute;
+  inset: 0;
+}
+.read :global([data-reader-viewport]) {
+  background: none;
+  cursor: default;
+  overscroll-behavior: contain;
+}
+.read :global([data-reader-viewport]:focus-visible) {
+  outline: none;
+}
+/* Edge to edge there is nothing beside a page for a shadow to fall on. */
+.read :global([data-page-index]) {
+  box-shadow: none;
+}
+.read :global([data-page-index]:has(> canvas[data-layer='page'][data-state='placeholder'])) {
+  opacity: 0.6;
+}
+:global([data-theme='night'])
+  .read
+  :global([data-page-index]:has(> canvas[data-layer='page'][data-state='placeholder'])) {
+  opacity: 0.14;
+}
+
+/* The document's name, over its first page; it scrolls away with it. The box that holds it has no
+   width: Safari takes a sticky one as wide as the window for a bar of the page's own, and stops
+   showing the page behind the status bar while it passes there (DSN-161). */
+.head {
+  position: sticky;
+  left: 0;
+  width: 0;
+  height: 0;
+  transition: opacity 160ms;
+}
+.headIn {
+  position: absolute;
+  bottom: 14px;
+  left: 20px;
+  width: calc(100vw - 40px);
+}
+/* A page being pinched grows; the name over it does not, so it steps aside. */
+:global([data-reader-layer][style*='transform']) > .head {
+  opacity: 0;
+}
+.name {
+  display: block;
+  overflow: hidden;
+  margin: 0;
+  font: 600 21px / 26px var(--font-brand);
+  letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pages {
+  display: block;
+  color: var(--on-sky);
+  font: 450 14px / 20px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The page over the thumb. */
+.over {
+  position: fixed;
+  z-index: 2;
+  width: 0;
+  pointer-events: none;
+}
+.overBody {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 10px;
+  translate: -50% 0;
+  transform-origin: 50% 100%;
+}
+.small {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--paper);
+  box-shadow:
+    var(--paper-shadow),
+    0 0 0 1px var(--hair);
+}
+.smallPicture {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.overNumber {
+  padding: 6px 14px;
+  border-radius: 17px;
+  background: var(--ink);
+  color: var(--ground);
+  font: 600 16px / 22px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* What was found: a marker's amber on the paper, the one shown now deeper (DSN-141). */
+.marks {
+  position: absolute;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
+.mark {
+  position: absolute;
+  border-radius: 3px;
+  background: var(--hit);
+}
+.mark[data-current] {
+  background: var(--hit-now);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .head {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .mark {
+    outline: 2px solid Highlight;
+  }
+}

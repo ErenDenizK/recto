@@ -17,11 +17,12 @@
  *   tags, scripts and styles are blanked first, keeping the reader-facing attributes `alt`,
  *   `title`, `aria-label`, `content` and `placeholder`. The structures of brand plan §7 apply
  *   here: chains of em dashes, "It's not X, it's Y", three-word slogans, question headlines.
- * - **The message catalogs** (`apps/web/messages/en.json` and `tr.json`, "Copy-check clean in
- *   EN and TR"): every string a message can render, in its language's lists, with
- *   `{placeholders}` and code samples blanked. The palette's `*_keywords` messages are search
- *   synonyms nobody reads, so they are skipped; the few literal uses of a banned word are listed
- *   in CATALOG_EXEMPTIONS with the reason.
+ * - **The message catalogs** of both apps (`apps/web/messages/` and `apps/recto/messages/`,
+ *   `en.json` and `tr.json`, "Copy-check clean in EN and TR"): every string a message can
+ *   render, in its language's lists, with `{placeholders}` and code samples blanked. The
+ *   palette's `*_keywords` messages are search synonyms nobody reads, so they are skipped; the
+ *   few literal uses of a banned word are listed in CATALOG_EXEMPTIONS, by catalog path, with
+ *   the reason.
  * - **Source bans** under `apps/web/src/`: no `data:image/png` and no `url(…png)` in CSS
  *   (quality-bar.md Q-12: drawing is code), and no native `type="color"` or `type="range"`
  *   input outside `apps/web/src/ui/` (components/10-ink.md §7: one slider and one colour panel).
@@ -43,6 +44,8 @@ const DEFAULT_INPUTS = [
   '.github/release-notes.md',
   'apps/web/messages/en.json',
   'apps/web/messages/tr.json',
+  'apps/recto/messages/en.json',
+  'apps/recto/messages/tr.json',
 ];
 
 /** The web app's source, for the source bans. */
@@ -163,8 +166,9 @@ const LISTS: Readonly<
 const SECURE_NOUNS = new Set(['context', 'contexts', 'origin', 'origins', 'hash', 'hashes']);
 
 /**
- * Catalog messages that use a banned word literally, not as a claim. Keyed by catalog file
- * name and message key; each names the word it may use and why.
+ * Catalog messages that use a banned word literally, not as a claim. Keyed by the catalog's
+ * path from the repository root (both apps have an `en.json` and a `tr.json`) and the message
+ * key; each names the word it may use and why.
  */
 const CATALOG_EXEMPTIONS: readonly {
   readonly file: string;
@@ -173,67 +177,67 @@ const CATALOG_EXEMPTIONS: readonly {
   readonly why: string;
 }[] = [
   {
-    file: 'tr.json',
+    file: 'apps/web/messages/tr.json',
     key: 'strength_strong',
     word: 'güçlü',
     why: 'the top step of the password strength meter ("strong"), the standard term',
   },
   {
-    file: 'tr.json',
+    file: 'apps/web/messages/tr.json',
     key: 'batch_builtin_web_ready_desc',
     word: 'güçlü',
     why: 'how hard the recipe compresses ("compress strongly"), a setting, not a claim',
   },
   {
-    file: 'tr.json',
+    file: 'apps/web/messages/tr.json',
     key: 'compare_align_best',
     word: 'en iyi',
     why: 'the name of the page-matching method ("Best match"), as in English',
   },
   {
-    file: 'en.json',
+    file: 'apps/web/messages/en.json',
     key: 'sheet_unlock',
     word: 'unlock',
     why: "the lock banner's action on a locked document (07-sheets §2.4), a verb on a lock, not a claim",
   },
   {
-    file: 'en.json',
+    file: 'apps/web/messages/en.json',
     key: 'guard_locked',
     word: 'unlock',
     why: 'the reason a dimmed item shows on a locked document, "Locked · unlock first" as 04-context §12 writes it (ADR-0030 §2.3), a verb on a lock, not a claim',
   },
   {
-    file: 'en.json',
+    file: 'apps/web/messages/en.json',
     key: 'frame_unlock',
     word: 'unlock',
     why: "the title menu's Lock switch action (01-frame F4), a verb on a lock, not a claim",
   },
   {
-    file: 'en.json',
+    file: 'apps/web/messages/en.json',
     key: 'frame_unlock_anyway',
     word: 'unlock',
     why: "the one-time warning's confirm before unlocking a signed or restricted file (01-frame F4), a verb on a lock, not a claim",
   },
   {
-    file: 'en.json',
+    file: 'apps/web/messages/en.json',
     key: 'frame_unlock_user_body',
     word: 'unlock',
     why: 'the Unlock popover on a document the user locked says how to undo the lock (D1-4a), a verb on a lock, not a claim',
   },
   {
-    file: 'en.json',
+    file: 'apps/web/messages/en.json',
     key: 'frame_unlock_default_body',
     word: 'unlock',
     why: 'the Unlock popover on a document opened locked by the setting says how to change it (D1-4a), a verb on a lock, not a claim',
   },
   {
-    file: 'en.json',
+    file: 'apps/web/messages/en.json',
     key: 'dock_locked_name',
     word: 'unlock',
     why: "the dock's Locked item names its action, Unlock… (01-frame F10), a verb on a lock, not a claim",
   },
   {
-    file: 'en.json',
+    file: 'apps/web/messages/en.json',
     key: 'pages_bar_unlock',
     word: 'unlock',
     why: "the locked document's reduced Pages bar offers Unlock (X21), a verb on a lock, not a claim",
@@ -457,7 +461,7 @@ function messageStrings(value: unknown): string[] {
 
 function checkCatalog(file: string, original: string): Problem[] {
   const language = languageOf(file);
-  const name = basename(file);
+  const name = file.split(sep).join('/');
   const catalog = JSON.parse(original) as Record<string, unknown>;
   const problems: Problem[] = [];
   for (const [key, value] of Object.entries(catalog)) {

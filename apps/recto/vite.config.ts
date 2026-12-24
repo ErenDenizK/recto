@@ -1,16 +1,26 @@
 // Vite config of the new app: what the open-and-read slice needs, taken from apps/web's.
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { crc32, deflateSync } from 'node:zlib';
 
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import babel from '@rolldown/plugin-babel';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, type HtmlTagDescriptor, type Plugin, runnerImport } from 'vite';
+
+import { licenses } from '../../tooling/licenses.ts';
 
 // GitHub Pages serves project sites under `/<repo>/`; CI sets VITE_BASE_PATH accordingly
 // (ADR-0004). Every path-dependent setting must derive from `base`.
 const base = process.env.VITE_BASE_PATH ?? '/';
+
+/**
+ * What the names of the app's storage start with (`STORAGE_PREFIX` of app-core). The deploy gives
+ * `next/` and `preview/` one of their own once there is a released app beside them (PRC-50).
+ */
+const storagePrefix = process.env.RECTO_STORAGE_PREFIX ?? 'recto2:';
 
 /**
  * `@embedpdf/engines` declares no `sideEffects`, so importing `PdfiumNative` and `PdfEngine`
@@ -55,16 +65,186 @@ function buildDate(): string {
 
 const commit = appCommit();
 const date = buildDate();
+const { gather, write } = licenses(`Recto ${appVersion}`);
 
 /**
  * Writes the build stamp into `<html data-build="<sha> <time>">` (the same value as
  * `BUILD_STAMP` in src/build.ts), so the deployed preview at `<base>` says which build it is
- * before any script runs.
+ * before any script runs. A build for the preview slot, served under `preview/` beside `next/`
+ * (PRC-43, .github/workflows/deploy.yml), also carries `data-slot="preview"`.
  */
 function buildStamp(): Plugin {
+  const slot = base.endsWith('/preview/') ? ' data-slot="preview"' : '';
   return {
     name: 'recto-build-stamp',
-    transformIndexHtml: (html) => html.replace(/<html\b/, `<html data-build="${commit} ${date}"`),
+    transformIndexHtml: (html) =>
+      html.replace(/<html\b/, `<html data-build="${commit} ${date}"${slot}`),
+  };
+}
+
+/**
+ * Builds the service worker (`src/offline/worker.ts`, PF-40) as one script of its own, with a name
+ * that stays, at the base it serves, and writes the list of the build's files into it. Left out is
+ * EmbedPDF's own worker engine: the app always passes its own (ADR-0011), so nothing asks for it.
+ * The preview slot gets no worker (`src/offline/register.ts`).
+ */
+function offlineWorker(): Plugin {
+  return {
+    name: 'recto-offline-worker',
+    apply: (_config, { command }) => command === 'build' && !base.endsWith('/preview/'),
+    buildStart() {
+      this.emitFile({
+        type: 'chunk',
+        id: fileURLToPath(new URL('./src/offline/worker.ts', import.meta.url)),
+        fileName: 'sw.js',
+      });
+    },
+    generateBundle: {
+      // Once the workers and the styles are among the files.
+      order: 'post',
+      handler(_options, bundle) {
+        const worker = bundle['sw.js'];
+        if (worker?.type !== 'chunk' || worker.imports.length > 0) {
+          throw new Error('recto-offline-worker: sw.js must be one script without imports');
+        }
+        const files = Object.keys(bundle).filter(
+          (file) => file.startsWith('assets/') && !file.startsWith('assets/worker-engine-'),
+        );
+        worker.code = worker.code.replace('__BUILD_FILES__', JSON.stringify(files));
+      },
+    },
+  };
+}
+
+/** Every iPhone's screen, CSS px at px for each, from the ones that run iOS 16 on. */
+const IPHONES = [
+  '375x667@2',
+  '375x812@3',
+  '390x844@3',
+  '393x852@3',
+  '402x874@3',
+  '414x736@3',
+  '414x896@2',
+  '414x896@3',
+  '420x912@3',
+  '428x926@3',
+  '430x932@3',
+  '440x956@3',
+];
+/** The windows that get the phone's shell (`onPhone`, src/engine/boot.ts), as media queries. */
+const PHONES = ['width', 'height'].map((side) => `(pointer: coarse) and (max-${side}: 599.98px)`);
+
+/** What is read here of the sky's settings (src/design/sky/looks.ts), which are the app's code. */
+interface Looks {
+  readonly SKY: Record<'day' | 'night', 'a' | 'b'>;
+  readonly LOOKS: Record<'day' | 'night', Record<'a' | 'b', { readonly rest: readonly string[] }>>;
+}
+
+/** A PNG of `w` × `h` px whose rows go through `colours` from top to bottom. */
+function plainSky(w: number, h: number, colours: readonly string[]): Buffer {
+  const stops = colours.map((hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)));
+  const line = 1 + w * 3;
+  // Each row says its first px and then no difference (filter 1), so it packs to almost nothing.
+  const rows = Buffer.alloc(line * h);
+  for (let y = 0; y < h; y++) {
+    const at = (y / (h - 1)) * (stops.length - 1);
+    const from = Math.min(Math.floor(at), stops.length - 2);
+    const mixed = [0, 1, 2].map((c) => {
+      const [a = 0, b = 0] = [stops[from]?.[c], stops[from + 1]?.[c]];
+      return Math.round(a + (b - a) * (at - from));
+    });
+    rows.set([1, ...mixed], y * line);
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), body.length + 4);
+    return out;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(w);
+  head.writeUInt32BE(h, 4);
+  head.set([8, 2], 8);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', head),
+    chunk('IDAT', deflateSync(rows, { level: 9 })),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+/**
+ * What lets the app stand on a home screen (PF-42): its manifest and icons, each address its own
+ * app (`id`, `scope`), so `next/`, `preview/` and the old app lie side by side. They are hashed
+ * files like the others, so the service worker keeps them (`offlineWorker`). A phone also gets the
+ * sky's colours before the first script runs, and an iPhone the picture it launches with, which is
+ * the app's own first frame (`Sky.plain`); without one of its screen's exact size it shows white.
+ */
+function installable(): Plugin {
+  const tags: HtmlTagDescriptor[] = [];
+  return {
+    name: 'recto-installable',
+    apply: 'build',
+    async buildStart() {
+      const looks = fileURLToPath(new URL('./src/design/sky/looks.ts', import.meta.url));
+      const { LOOKS, SKY } = (await runnerImport<Looks>(looks)).module;
+      const keep = (name: string, source: Buffer | string) => {
+        const hash = createHash('sha256').update(source).digest('hex').slice(0, 8);
+        const fileName = `assets/${name.replace('.', `-${hash}.`)}`;
+        this.emitFile({ type: 'asset', fileName, source });
+        return base + fileName;
+      };
+      const icon = (name: string, size: number, purpose = 'any') => ({
+        src: keep(name, readFileSync(new URL(`./icons/${name}`, import.meta.url))),
+        sizes: `${size}x${size}`,
+        type: 'image/png',
+        purpose,
+      });
+      const skies = { light: LOOKS.day[SKY.day].rest, dark: LOOKS.night[SKY.night].rest };
+      const [day = '', night = ''] = [skies.light[0], skies.dark[0]];
+      const manifest = {
+        id: base,
+        name: 'Recto',
+        short_name: 'Recto',
+        description:
+          'A PDF editor that runs entirely in your browser. Files never leave your device.',
+        start_url: base,
+        scope: base,
+        display: 'standalone',
+        // One colour, not one for each theme; the page takes over with its own.
+        theme_color: day,
+        background_color: day,
+        icons: [
+          icon('icon-192.png', 192),
+          icon('icon-512.png', 512),
+          icon('icon-maskable-512.png', 512, 'maskable'),
+        ],
+      };
+      const href = keep('manifest.webmanifest', JSON.stringify(manifest));
+      const dark = '(prefers-color-scheme: dark) and ';
+      const paint = (scheme: string, colour: string) =>
+        `@media ${PHONES.map((phone) => scheme + phone).join(',')}{html{background:${colour}}}`;
+      tags.push(
+        { tag: 'link', attrs: { rel: 'manifest', href } },
+        { tag: 'style', children: paint('', day) + paint(dark, night) },
+      );
+      for (const screen of IPHONES) {
+        const [w = 0, h = 0, ratio = 0] = screen.split(/[x@]/).map(Number);
+        for (const scheme of ['light', 'dark'] as const) {
+          // Outside `assets/`: only the iPhone reads it, once, as the app is added.
+          const fileName = `launch/${screen}-${scheme}.png`;
+          const source = plainSky(w * ratio, h * ratio, skies[scheme]);
+          this.emitFile({ type: 'asset', fileName, source });
+          const media = `(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${ratio}) and (orientation: portrait) and (prefers-color-scheme: ${scheme})`;
+          const attrs = { rel: 'apple-touch-startup-image', media, href: base + fileName };
+          tags.push({ tag: 'link', attrs });
+        }
+      }
+    },
+    // Last in the head: the page's `charset` has to come in its first KB.
+    transformIndexHtml: () => tags.map((tag) => ({ ...tag, injectTo: 'head' })),
   };
 }
 
@@ -75,9 +255,14 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(appVersion),
     __APP_COMMIT__: JSON.stringify(commit),
     __BUILD_DATE__: JSON.stringify(date),
+    __STORAGE_PREFIX__: JSON.stringify(storagePrefix),
   },
   plugins: [
     buildStamp(),
+    offlineWorker(),
+    installable(),
+    gather(),
+    write(),
     react(),
     // React Compiler (ADR-0003), applied through Babel. Rolldown's filter in the preset
     // limits Babel to files that can contain components or hooks.
@@ -101,6 +286,7 @@ export default defineConfig({
   },
   worker: {
     format: 'es',
+    plugins: () => [gather()],
     rolldownOptions: { treeshake: { moduleSideEffects: EMBEDPDF_ENGINES_PURE } },
   },
   build: {

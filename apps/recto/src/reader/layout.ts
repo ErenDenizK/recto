@@ -16,8 +16,15 @@ export const CSS_PX_PER_PT = 96 / 72;
 export const PAD_X = 24;
 /** Room above the first page and below the last, CSS px. */
 export const PAD_Y = 24;
-/** Space between pages, CSS px. */
-export const GAP = 16;
+/** Space between pages, CSS px: the approved frame's (DSN-102, DSN-105). */
+export const GAP = 40;
+/** The room a column keeps round its pages and between them. */
+export interface Room {
+  readonly padX: number;
+  readonly gap: number;
+}
+/** The desktop's and the tablet's; a phone's pages run from edge to edge (DSN-141). */
+const ROOM: Room = { padX: PAD_X, gap: GAP };
 /**
  * Pages mounted beyond the viewport, in viewport heights above and below: the neighbours
  * render before they scroll in, and everything further away gives its canvas back.
@@ -59,19 +66,20 @@ export function layoutColumn(
   zoom: number,
   dpr: number,
   viewportWidth: number,
+  room: Room = ROOM,
 ): ColumnLayout {
   const cssScale = zoom * CSS_PX_PER_PT;
   const sheets = sizes.map((size) => sheetSize(size.width, size.height, cssScale, dpr));
   let widest = 0;
   for (const sheet of sheets) widest = Math.max(widest, sheet.width);
-  const width = Math.max(viewportWidth, widest + 2 * PAD_X);
+  const width = Math.max(viewportWidth, widest + 2 * room.padX);
   const boxes: Box[] = [];
   let top = PAD_Y;
   for (const sheet of sheets) {
     boxes.push({ left: snap((width - sheet.width) / 2, dpr), top, ...sheet });
-    top += sheet.height + GAP;
+    top += sheet.height + room.gap;
   }
-  const height = sheets.length === 0 ? 2 * PAD_Y : top - GAP + PAD_Y;
+  const height = sheets.length === 0 ? 2 * PAD_Y : top - room.gap + PAD_Y;
   return { boxes, width, height };
 }
 
@@ -80,6 +88,7 @@ export function fitZooms(
   sizes: readonly PageSize[],
   viewportWidth: number,
   viewportHeight: number,
+  room: Room = ROOM,
 ): { readonly width: number; readonly page: number } {
   let widest = 1;
   let tallest = 1;
@@ -88,9 +97,33 @@ export function fitZooms(
     tallest = Math.max(tallest, size.height);
   }
   const clamp = (zoom: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
-  const byWidth = (viewportWidth - 2 * PAD_X) / (widest * CSS_PX_PER_PT);
+  const byWidth = (viewportWidth - 2 * room.padX) / (widest * CSS_PX_PER_PT);
   const byHeight = (viewportHeight - 2 * PAD_Y) / (tallest * CSS_PX_PER_PT);
   return { width: clamp(byWidth), page: clamp(Math.min(byWidth, byHeight)) };
+}
+
+/**
+ * The pages all of one width, each as high as its shape makes it: on a phone every page fills the
+ * screen from edge to edge, whatever size it would print at, and a plan on A0 is as far from the
+ * zoom's limits as a letter (DSN-141). An A4 page keeps its own size.
+ */
+export function evenSizes(sizes: readonly PageSize[]): readonly PageSize[] {
+  return sizes.map(({ width, height }) => ({
+    width: EVEN_WIDTH,
+    height: (height * EVEN_WIDTH) / width,
+  }));
+}
+const EVEN_WIDTH = 595;
+
+/**
+ * How a document opened for the first time is shown (DSN-105): at 100 %, its pages at their
+ * printed size, unless the widest page at 100 % does not fit the viewport's width; then fit
+ * width. A remembered zoom wins over this (`Reader.tsx`).
+ */
+export function startFit(sizes: readonly PageSize[], viewportWidth: number): 'width' | null {
+  let widest = 1;
+  for (const size of sizes) widest = Math.max(widest, size.width);
+  return widest * CSS_PX_PER_PT + 2 * PAD_X > viewportWidth ? 'width' : null;
 }
 
 /** The first page whose bottom edge is below `y` (binary search; `boxes.length` when none). */
@@ -133,8 +166,9 @@ export function mountedPages(
   scrollTop: number,
   viewportHeight: number,
   minScale = 1,
+  overscan = OVERSCAN_SCREENS,
 ): PageRange {
-  const reach = viewportHeight * (OVERSCAN_SCREENS + Math.max(0, 1 / minScale - 1));
+  const reach = viewportHeight * (overscan + Math.max(0, 1 / minScale - 1));
   const band = pagesInBand(boxes, scrollTop - reach, scrollTop + viewportHeight + reach);
   const shown = pagesInBand(boxes, scrollTop, scrollTop + viewportHeight);
   if (band.last < band.first) return band;
@@ -207,4 +241,18 @@ export function scrollToShow(
     left: Math.min(maxLeft, Math.max(0, point.x - at.x)),
     top: Math.min(maxTop, Math.max(0, point.y - at.y)),
   };
+}
+
+/** A link's point in this share of its page from the top is the page's top (DSN-148). */
+const NEAR_TOP = 0.1;
+/** The room a link's point keeps above it, besides the page's gap to the top bar, CSS px. */
+const BREATH = 8;
+
+/**
+ * How far below its page's top edge a landing on a link's point `y` (CSS px on a page of `box`'s
+ * height) puts the view (DSN-148): at the edge for a point at or near it, so that the page is
+ * whole as when one goes to a page; else at the point, a little room kept above its line.
+ */
+export function pointTop(y: number, box: { readonly height: number }): number {
+  return y <= box.height * NEAR_TOP ? 0 : Math.min(y, box.height) - BREATH;
 }

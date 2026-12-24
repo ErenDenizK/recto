@@ -3,8 +3,9 @@
  *
  * Stored in IndexedDB, database `recto2:recents:v1` (`STORAGE_PREFIX`: the old app's
  * `pdf-editor:recents:v1` lives on the same origin), one record per entry
- * `{ id, name, size, pages?, openedAt, handleStored? }`, at most `RECENTS_LIMIT` (the oldest go
- * first). No file bytes and no thumbnails are stored here. The browser's `FileSystemFileHandle`
+ * `{ id, name, size, pages?, locked?, openedAt, handleStored? }`, at most `RECENTS_LIMIT` (the
+ * oldest go first). No file bytes are stored; an entry's cover is `covers.ts`'s and goes with the entry
+ * (DSN-133). The browser's `FileSystemFileHandle`
  * is kept only when the browser handed one out (Chromium's `showOpenFilePicker` and a drop's
  * `getAsFileSystemHandle()`); elsewhere an entry is a name and the file is chosen again in the
  * file dialog.
@@ -30,13 +31,17 @@
 import { createStore } from 'zustand/vanilla';
 
 import { STORAGE_PREFIX } from '../index';
+import { removeKey } from '../viewer/safe-storage';
+import { clearCovers, dropCovers, pruneCovers } from './covers';
 
 export const RECENTS_DB_NAME = `${STORAGE_PREFIX}recents:v1`;
 const RECENTS_DB_VERSION = 1;
 const RECENTS_STORE = 'entries';
 const HANDLES_STORE = 'handles';
-/** At most this many entries are kept. */
-export const RECENTS_LIMIT = 12;
+/** At most this many entries are kept: as many as the opening screen is made to hold (DSN-137). */
+export const RECENTS_LIMIT = 60;
+/** What is being taken off the opening screen (`removals.ts`): it goes with the list. */
+export const REMOVALS_KEY = `${STORAGE_PREFIX}removals:v1`;
 const MAX_NAME_LENGTH = 1024;
 
 /**
@@ -57,6 +62,8 @@ export interface RecentEntry {
   /** Bytes, as opened. */
   readonly size: number;
   readonly pages?: number;
+  /** It asked for a password: its sheet shows a lock, never its first page (DSN-133). */
+  readonly locked?: true;
   /** When it was last opened (ms since the epoch). */
   readonly openedAt: number;
   /** The handle, when this session holds it (recorded or read back on a click). */
@@ -131,7 +138,7 @@ const isCount = (value: unknown): value is number =>
  */
 export function parseRecentEntry(value: unknown): RecentEntry | null {
   if (!isRecord(value)) return null;
-  const { id, name, size, pages, openedAt, handle, handleStored } = value;
+  const { id, name, size, pages, locked, openedAt, handle, handleStored } = value;
   if (typeof id !== 'string' || id.length === 0 || id.length > 128) return null;
   if (typeof name !== 'string' || name.length === 0 || name.length > MAX_NAME_LENGTH) return null;
   if (!isCount(size)) return null;
@@ -141,6 +148,7 @@ export function parseRecentEntry(value: unknown): RecentEntry | null {
     name,
     size,
     ...(isCount(pages) && pages > 0 ? { pages } : {}),
+    ...(locked === true ? { locked } : {}),
     openedAt,
     ...(isFileHandle(handle) ? { handle } : {}),
     ...(handleStored === true ? { handleStored } : {}),
@@ -167,6 +175,13 @@ export function sameRecentFile(
 ): boolean {
   return a.name === b.name && a.size === b.size;
 }
+
+/**
+ * Names one opening of an entry: each `recordRecent` makes another, so a document that keeps the
+ * name of its own knows whether the entry still holds the handle it was opened from.
+ */
+export const openingOf = (entry: Pick<RecentEntry, 'id' | 'openedAt'>): string =>
+  `${entry.id}.${entry.openedAt}`;
 
 /**
  * Adds `entry` at the top: an earlier entry for the same file (or the entry `replaces`
@@ -470,6 +485,7 @@ export function loadRecents(): Promise<void> {
         for (const id of stale) await target.remove(id);
       });
     }
+    void pruneCovers(() => recentsStore.getState().entries.map((entry) => entry.id));
     await probeAccess(merged);
   })();
   return loading;
@@ -486,30 +502,40 @@ export interface RecordRecentInput {
   readonly name: string;
   readonly size: number;
   readonly pages?: number;
+  readonly locked?: boolean;
   readonly handle?: RecentFileHandle;
   /** The entry this open came from (a reopen), replaced even if the size changed. */
   readonly replaces?: string;
   readonly now?: number;
 }
 
-/** Records that a file was opened: it moves to the top of Recents. */
+/**
+ * Records that a file was opened: it moves to the top of Recents. A file already there keeps its
+ * id, so its cover and its sheet stay its own.
+ */
 export async function recordRecent(input: RecordRecentInput): Promise<RecentEntry | null> {
   if (input.name.length === 0 || !isCount(input.size)) return null;
-  const entry: RecentEntry = {
-    id: ids(),
-    name: input.name.slice(0, MAX_NAME_LENGTH),
-    size: input.size,
-    ...(input.pages !== undefined && isCount(input.pages) && input.pages > 0
-      ? { pages: input.pages }
-      : {}),
-    openedAt: input.now ?? Date.now(),
-    ...(input.handle === undefined ? {} : { handle: input.handle }),
-  };
   const generation = clears;
   await loadRecents();
   // Recents were cleared since this open: it is forgotten with the rest.
   if (clears !== generation) return null;
   const state = recentsStore.getState();
+  const name = input.name.slice(0, MAX_NAME_LENGTH);
+  const known =
+    state.entries.find((existing) => existing.id === input.replaces) ??
+    state.entries.find((existing) => sameRecentFile(existing, { name, size: input.size }));
+  const entry: RecentEntry = {
+    id: known?.id ?? ids(),
+    name,
+    size: input.size,
+    ...(input.pages !== undefined && isCount(input.pages) && input.pages > 0
+      ? { pages: input.pages }
+      : {}),
+    ...(input.locked === true ? { locked: true } : {}),
+    // Later than the entry's last one, so that no two openings of it have one name (`openingOf`).
+    openedAt: Math.max(input.now ?? Date.now(), (known?.openedAt ?? -1) + 1),
+    ...(input.handle === undefined ? {} : { handle: input.handle }),
+  };
   const { entries, removed } = addRecentEntry(state.entries, entry, {
     ...(input.replaces === undefined ? {} : { replaces: input.replaces }),
   });
@@ -527,6 +553,7 @@ export async function recordRecent(input: RecordRecentInput): Promise<RecentEntr
     }
     for (const id of removed) await target.remove(id);
   });
+  await dropCovers(removed);
   return entry;
 }
 
@@ -538,6 +565,7 @@ export async function removeRecent(id: string): Promise<void> {
     entries: state.entries.filter((entry) => entry.id !== id),
     access: withoutKeys(state.access, [id]),
   });
+  void dropCovers([id]);
   await enqueue(async (target) => {
     await target.remove(id);
     // After a switch to memory the stored copy still holds it: try there too.
@@ -555,7 +583,12 @@ export async function removeRecent(id: string): Promise<void> {
  */
 export async function clearRecents(): Promise<boolean> {
   clears += 1;
+  removeKey(REMOVALS_KEY);
   recentsStore.setState({ entries: [], access: {}, clearFailed: false });
+  const covers = clearCovers().then(
+    () => true,
+    () => false,
+  );
   let cleared = false;
   await enqueue(async (target) => {
     await target.clear();
@@ -575,6 +608,8 @@ export async function clearRecents(): Promise<boolean> {
     abandoned = undefined;
     fallbackToMemory = true;
   });
+  // Without IndexedDB nothing of either was stored; a clear that failed is said for both.
+  if (!(await covers) && typeof indexedDB !== 'undefined') cleared = false;
   if (!cleared) recentsStore.setState({ clearFailed: true });
   return cleared;
 }
@@ -598,9 +633,19 @@ async function handleOf(entry: RecentEntry): Promise<RecentFileHandle | undefine
 /**
  * The entry's handle without reading its file (Save in place, ADR-0032 §2.1): the one this
  * session holds, else the stored one, read now. Only from a press; never on Chromium 153.
+ * Another tab may have opened a file of the same name and size since this tab read its list, and
+ * put its handle in the entry: so the stored entry is read after the handle, and must still be at
+ * this opening. Otherwise there is no telling whose handle it is, and none is given.
  */
-export function recentHandle(entry: RecentEntry): Promise<RecentFileHandle | undefined> {
-  return handleOf(entry);
+export async function recentHandle(entry: RecentEntry): Promise<RecentFileHandle | undefined> {
+  const handle = await handleOf(entry);
+  if (handle === undefined || handle === entry.handle) return handle;
+  try {
+    const stored = (await store().list()).map(parseRecentEntry);
+    return stored.some((e) => e !== null && openingOf(e) === openingOf(entry)) ? handle : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
