@@ -7,7 +7,8 @@
  *   the next one takes over, which the browser lets it do once no tab of the old one is left.
  * - **The page** is asked of the network first, so a start is never stuck on an old build. It is
  *   kept last, once every file it needs is: the kept page always works by itself.
- * - **The samples** have names that stay the same: the network first, and the kept one without it.
+ * - **The samples and the licences** (DSN-167) have names that stay the same: the network first, and
+ *   the kept one without it. The licences are opened as a page of their own.
  *
  * Only the app's own files are kept, never anything of the person's: "Forget everything" leaves
  * them, or the page it loads again would not be there without a connection.
@@ -34,6 +35,7 @@ export const cacheName = (scope: string): string => `recto2:app:${new URL(scope)
 
 const isHashed = (url: string, scope: string) => url.startsWith(`${scope}assets/`);
 const isPage = (url: string, scope: string) => url === scope || url === `${scope}index.html`;
+const isLicences = (url: string, scope: string) => url.split(/[?#]/)[0] === `${scope}licenses.txt`;
 
 /** Whether `response` is the file asked for: some servers answer a missing one with a page. */
 const isFile = (response: Response) =>
@@ -120,7 +122,7 @@ export async function dropOthers(
   }
 }
 
-/** Keeps the files the page names that no build lists: the samples in the person's language. */
+/** Keeps the files the page names that no build lists (`register.ts`). */
 export async function keepToo(cache: Cache, scope: string, urls: readonly string[]): Promise<void> {
   for (const url of urls) {
     if (url.startsWith(scope) && (await cache.match(url)) === undefined) await bring(cache, url);
@@ -130,10 +132,11 @@ export async function keepToo(cache: Cache, scope: string, urls: readonly string
 /** What is asked for, as far as the answer turns on it. */
 type Asked = Pick<Request, 'url' | 'method' | 'mode'>;
 
-/** Whether the worker answers `asked`: the app's own files, and its page. */
+/** Whether the worker answers `asked`: the app's own files, its page and its licences. */
 export function isOurs({ url, method, mode }: Asked, scope: string): boolean {
   if (method !== 'GET' || !url.startsWith(scope)) return false;
   const [path = ''] = url.split(/[?#]/);
+  if (isLicences(url, scope)) return true;
   return mode === 'navigate'
     ? isPage(path, scope)
     : /^(assets|sample)\//.test(path.slice(scope.length));
@@ -147,7 +150,7 @@ export async function answer(
   after: (work: Promise<unknown>) => void,
   patience = PATIENCE_MS,
 ): Promise<Response> {
-  const page = request.mode === 'navigate';
+  const page = request.mode === 'navigate' && !isLicences(request.url, scope);
   const key = page ? scope : request.url;
   // A cache that cannot be read is as one without the file.
   const kept = await cache.match(key, { ignoreVary: true }).catch(() => undefined);

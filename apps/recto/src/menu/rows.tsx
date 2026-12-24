@@ -1,17 +1,27 @@
 /**
  * The more menu's rows (DSN-110), in three groups: the document's copy and its print (DSN-113);
- * the language and the appearance; forgetting and closing. Each row is an action that says what
+ * the language, the appearance and installing the app, where it can be (DSN-167); forgetting and
+ * closing. Each row is an action that says what
  * it does: the other language, named in its own words, and the appearances `appearanceChoices`
  * offers (the look that does not show; the device's own while a look is chosen), so no row
  * carries a state and the menu needs no checkmarks. The opening screen has the same menu without
- * a document: no copy, no print and no close. Its last line, under a divider, is the build the
- * reader is looking at, as quiet text (DSN-121). Nothing else lives here (DSN-100): no settings
+ * a document: no copy, no print and no close. Under the last divider are the build's licences and,
+ * last, the build the reader is looking at, as quiet text (DSN-121). Nothing else lives here (DSN-100): no settings
  * page, no knobs.
  */
-import { buildLine } from '../build';
+import { buildLine, openLicences } from '../build';
 import { IconClose, IconPrint, type MenuRow } from '../design';
 import { getLocale, m } from '../i18n';
-import { IconCopy, IconDevice, IconForget, IconLanguage, IconLight, IconNight } from './icons';
+import {
+  IconCopy,
+  IconDevice,
+  IconForget,
+  IconInstall,
+  IconLanguage,
+  IconLicences,
+  IconLight,
+  IconNight,
+} from './icons';
 import {
   type Appearance,
   appearanceChoices,
@@ -28,6 +38,8 @@ interface MoreRowsOptions {
   readonly onSaveCopy?: (() => void) | undefined;
   /** Print the open document (Mod+P does the same); none without one. */
   readonly onPrint?: (() => void) | undefined;
+  /** Installs the app or says how; none where it cannot be, or is (`useInstall`). */
+  readonly onInstall?: (() => void) | undefined;
   /** Asks before anything goes (the forget card). */
   readonly onForget: () => void;
   /** Close the open document; none without one. */
@@ -47,6 +59,7 @@ export function moreRows({
   shown,
   onSaveCopy,
   onPrint,
+  onInstall,
   onForget,
   onClose,
   beforeReload,
@@ -66,10 +79,12 @@ export function moreRows({
       ...APPEARANCE_ROWS[value](),
       onSelect: () => setAppearance(value),
     })),
+    ...(onInstall ? [{ label: m.menu_install(), icon: <IconInstall />, onSelect: onInstall }] : []),
     'divider',
     { label: m.menu_forget(), icon: <IconForget />, onSelect: onForget },
     ...(onClose ? [{ label: m.menu_close(), icon: <IconClose />, onSelect: onClose }] : []),
     'divider',
+    { label: m.menu_licences(), icon: <IconLicences />, onSelect: openLicences },
     { note: buildLine(getLocale()) },
   ];
 }

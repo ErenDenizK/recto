@@ -168,7 +168,7 @@ const cached = (page: Page) =>
 async function visited(page: Page): Promise<void> {
   await page.goto(own.url);
   await expect
-    .poll(async () => (await cached(page)).some((url) => url.endsWith('recto-sample-en.pdf')), {
+    .poll(async () => (await cached(page)).some((url) => url.endsWith('licenses.txt')), {
       timeout: 40_000,
     })
     .toBe(true);
@@ -262,6 +262,12 @@ test('after one visit it works without a connection: start, open, edit, save', a
   await expect(saveButton(page)).toHaveText('Saved');
   expect(saved.subarray(0, 5).toString()).toBe('%PDF-');
   expect(saved.length).toBeGreaterThan(readFileSync(FIXTURE).length);
+
+  // The licences open (DSN-167).
+  await page.getByRole('button', { name: 'More' }).click();
+  const opened = context.waitForEvent('page');
+  await page.getByRole('menuitem', { name: 'Licences' }).click();
+  await expect((await opened).locator('body')).toContainText('Apache License');
 
   // The sample is here too, and a second tab starts.
   const other = await context.newPage();

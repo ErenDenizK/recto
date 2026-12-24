@@ -68,6 +68,7 @@ import { IconMore, IconSearch, IconUndo } from '../design/icons';
 import { cutName } from '../app/words';
 import { fetchEngineWhenIdle } from '../engine/boot';
 import { m } from '../i18n';
+import { useInstall } from '../menu/install';
 import { onMissing, reload, sayMissing, useCanReload } from '../offline/missing';
 import { openFiles, openTheSample } from '../reader/open';
 import { useStore } from '../reader/use-store';
@@ -665,6 +666,7 @@ export function Pocket() {
     );
   };
 
+  const install = useInstall(() => setNotice({ kind: 'install' }));
   const numberWords = { number: page + 1, count };
   const form = ((): Form | undefined => {
     if (asking !== undefined) {
@@ -733,6 +735,7 @@ export function Pocket() {
         content: (
           <Menu
             onSample={files.length === 0 ? undefined : sample}
+            onInstall={install}
             onForget={() => setPanel('forget')}
             beforeReload={() => appSession().then((session) => session.flush())}
           />

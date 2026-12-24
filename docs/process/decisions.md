@@ -290,6 +290,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-160](decisions/design.md) | Replace keeps the new picture's proportions: as large as fits in the old box, on its middle, one undo step | In force | 2026-12-23 |
 | [DSN-161](decisions/design.md) | On the phone the sky and the page run to the glass's edges; what is pressed stays clear of the bars | In force | 2026-12-23 |
 | [DSN-166](decisions/design.md) | Insert is a menu: a blank page, as large as the page before it, or pages from a PDF | In force; the look is for the owner to confirm | 2026-12-24 |
+| [DSN-167](decisions/design.md) | More menu: Install only where it can be done (one sentence on iPhone and iPad); Licences, also offline | In force; the sentence is for the owner to confirm | 2026-12-24 |
 
 ## Motion
 

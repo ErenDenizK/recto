@@ -63,6 +63,8 @@ export type Notice =
   | { readonly kind: 'missing'; readonly name: string }
   | { readonly kind: 'save'; readonly name: string }
   | { readonly kind: 'print'; readonly name: string }
+  /** Not a failure: how an iPad installs the app, asked for from the menu (DSN-167). */
+  | { readonly kind: 'install' }
   /** A part of the app did not load (PF-41). */
   | { readonly kind: 'part' }
   | { readonly kind: 'session-full' }
@@ -89,6 +91,8 @@ export function noticeText(notice: Notice): string {
       return m.print_failed({ name: notice.name });
     case 'letters':
       return m.letters_missing({ name: notice.name });
+    case 'install':
+      return m.menu_install_how();
     case 'part':
       return m.part_failed();
     case 'session-replay':
