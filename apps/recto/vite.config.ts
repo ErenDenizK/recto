@@ -25,6 +25,9 @@ const storagePrefix = process.env.RECTO_STORAGE_PREFIX ?? 'recto2:';
 /** The build of `develop` or of a branch under trial, by its folder; none is the released app's. */
 const slot = /\/(next|preview)\/$/.exec(base)?.[1];
 
+/** The app's name on a home screen: a build beside the released app says which one it is. */
+const appName = slot === undefined || storagePrefix === 'recto2:' ? 'Recto' : `Recto ${slot}`;
+
 /**
  * `@embedpdf/engines` declares no `sideEffects`, so importing `PdfiumNative` and `PdfEngine`
  * from its root (the PDFium host, ADR-0011) would keep everything the root re-exports:
@@ -255,8 +258,8 @@ function installable(): Plugin {
       const small = icon('icon-192.png', 192);
       const manifest = {
         id: base,
-        name: 'Recto',
-        short_name: 'Recto',
+        name: appName,
+        short_name: appName,
         description:
           'A PDF editor that runs entirely in your browser. Files never leave your device.',
         start_url: base,
@@ -290,7 +293,11 @@ function installable(): Plugin {
       }
     },
     // Last in the head: the page's `charset` has to come in its first KB.
-    transformIndexHtml: () => tags.map((tag) => ({ ...tag, injectTo: 'head' })),
+    transformIndexHtml: (html) => ({
+      // An iPhone calls the app what the page is called.
+      html: html.replace('<title>Recto<', `<title>${appName}<`),
+      tags: tags.map((tag) => ({ ...tag, injectTo: 'head' })),
+    }),
   };
 }
 
