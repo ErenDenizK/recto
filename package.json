@@ -46,6 +46,9 @@
     "vitest": "^5.0.2"
   },
   "pnpm": {
+    "overrides": {
+      "source-map-js@<1.2.2": "1.2.2"
+    },
     "patchedDependencies": {
       "tesseract.js@7.0.0": "patches/tesseract.js@7.0.0.patch"
     }
