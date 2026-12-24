@@ -149,8 +149,10 @@ test('every way out takes the words, says where they run, and gives them back as
 test('a press on the paragraph the words have grown over opens that one', async ({ page }) => {
   await open(page, 'simple-text.pdf');
   await button(page, 'Edit').click();
+  // Every page has this sentence, and the second page's text can come before the first's.
+  await expect(target(page, FIRST)).toBeVisible({ timeout: 30_000 });
   const fox = await target(page, 'The quick brown fox')
-    .boundingBox({ timeout: 30_000 })
+    .boundingBox()
     .then((box) => box ?? Promise.reject(new Error('no box')));
   await typeAfter(page, FIRST, OVER);
   await expect
