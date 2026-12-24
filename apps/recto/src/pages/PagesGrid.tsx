@@ -12,10 +12,10 @@
  * - **Selecting.** A click selects a page, Shift a range, Ctrl or Cmd one more; a press on the
  *   ground and a sweep draws a marquee; a click on the ground clears. A finger held on a page
  *   lifts it into the selection, then taps add or remove pages (app-core `gridClick`); a tap
- *   with nothing selected opens the page. Keys: arrows (Shift grows the selection), Space,
- *   Ctrl+A, Enter opens, Delete, R turns, Ctrl+D duplicates, Alt+arrows move the pages, Ctrl+Z
- *   and Ctrl+Shift+Z or Ctrl+Y undo and redo, Escape lets go of a drag, then of the selection,
- *   then goes back to reading.
+ *   with nothing selected opens the page. Keys: arrows, Home and End take the selection along
+ *   (Shift grows it, Ctrl or Cmd leaves it), Space, Ctrl+A, Enter opens, Delete, R turns, Ctrl+D
+ *   duplicates, Alt+arrows move the pages, Ctrl+Z and Ctrl+Shift+Z or Ctrl+Y undo and redo,
+ *   Escape lets go of a drag, then of the selection, then goes back to reading.
  * - **Dragging.** A press that travels (a held finger that moves) picks up the page, or the
  *   selection that holds it; the 2 px bar shows where it will land, the pages beside the bar
  *   step aside, the grid scrolls under a pointer held near the pieces, and the drop is one move
@@ -545,7 +545,7 @@ function DocumentGrid({
             : gridNavigate([pages.length], g.metrics.columns, 0, at, action.key);
         const id = next === null ? undefined : pages[next.index];
         if (next === null || id === undefined) return true;
-        store.apply(focusSelection(state, pages, id, action.extend));
+        store.apply(focusSelection(state, pages, id, action.how));
         focusPage(id, next.index);
         return true;
       }

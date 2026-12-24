@@ -195,19 +195,26 @@ export function gridNavigate(
   }
 }
 
+/** What a key that moves the focus does with the selection (`focusSelection`). */
+export type FocusMove = 'move' | 'extend' | 'keep';
+
 /**
- * An arrow key in the grid moved focus to `id` of `order` (its section's pages): Shift extends
- * the range within the section; otherwise focus moves, and the anchor with it while nothing is
- * selected.
+ * A key in the grid moved focus to `id` of `order` (its section's pages). Plain (`move`), a
+ * selection goes with it, as a click on `id` would leave it: what the keys act on is the page
+ * just reached, never pages left behind out of sight. Shift (`extend`) selects the range within
+ * the section. Ctrl or Cmd (`keep`) moves the focus alone, so that Space can add pages that do
+ * not follow each other. With nothing selected only the focus and the anchor move.
  */
 export function focusSelection(
   state: SelectionSnapshot,
   order: readonly PageId[],
   id: PageId,
-  extend: boolean,
+  how: FocusMove,
 ): SelectionSnapshot {
-  if (extend && order.includes(id)) return extendSelection(state, order, id);
-  return { ...state, focused: id, anchor: state.selected.size === 0 ? id : state.anchor };
+  if (how === 'extend' && order.includes(id)) return extendSelection(state, order, id);
+  if (state.selected.size === 0) return { ...state, focused: id, anchor: id };
+  if (how === 'keep') return { ...state, focused: id };
+  return { selected: new Set([id]), anchor: id, focused: id };
 }
 
 /**

@@ -220,15 +220,23 @@ describe('a click, a menu and the arrow keys in the grid', () => {
     expect(gridNavigate(counts, 4, 0, 0, 'End')).toEqual({ section: 0, index: 5 });
   });
 
-  it('an arrow moves focus (and the anchor while nothing is selected); Shift extends', () => {
-    expect(focusSelection(EMPTY_SELECTION, order, c, false)).toEqual({
-      selected: new Set(),
-      anchor: c,
-      focused: c,
+  it('an arrow takes the selection along, Shift extends it, Ctrl leaves it', () => {
+    // With nothing selected only the focus and the anchor move.
+    for (const how of ['move', 'keep'] as const) {
+      expect(focusSelection(EMPTY_SELECTION, order, c, how)).toEqual({
+        selected: new Set(),
+        anchor: c,
+        focused: c,
+      });
+    }
+    const state = { selected: new Set([a, b]), anchor: b, focused: b };
+    expect(focusSelection(state, order, d, 'move')).toEqual({
+      selected: new Set([d]),
+      anchor: d,
+      focused: d,
     });
-    const state = { selected: new Set([b]), anchor: b, focused: b };
-    expect(focusSelection(state, order, d, false)).toEqual({ ...state, focused: d });
-    expect(ids(focusSelection(state, order, d, true))).toEqual([b, c, d]);
+    expect(ids(focusSelection(state, order, d, 'extend'))).toEqual([b, c, d]);
+    expect(focusSelection(state, order, d, 'keep')).toEqual({ ...state, focused: d });
   });
 });
 

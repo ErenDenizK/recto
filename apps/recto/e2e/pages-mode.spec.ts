@@ -489,6 +489,34 @@ test('keys move, select, turn and open pages', async ({ page }) => {
   await expect.poll(() => order(page)).toEqual(ids);
 });
 
+test('Delete after a key takes the page the key went to, never one left out of sight', async ({
+  page,
+}) => {
+  // Three rows of the eight pages do not fit: the first is out of sight at the end.
+  await page.setViewportSize({ width: 760, height: 480 });
+  await start(page);
+  await toPages(page);
+  const ids = await order(page);
+  await cell(page, 1).click();
+  await page.keyboard.press('End');
+  await expect(cell(page, 8)).toBeFocused();
+  await expect(cell(page, 8)).toBeInViewport();
+  await expect(cell(page, 1)).not.toBeInViewport();
+  expect(await selected(page).evaluateAll((els) => els.map((e) => e.ariaPosInSet))).toEqual(['8']);
+  await page.keyboard.press('Delete');
+  await expect.poll(() => order(page)).toEqual(ids.slice(0, 7));
+
+  // Ctrl moves the focus alone: pages that do not follow each other are chosen by keys.
+  await expect(cell(page, 7)).toBeFocused();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ControlOrMeta+ArrowLeft');
+  await page.keyboard.press('ControlOrMeta+ArrowLeft');
+  await page.keyboard.press('Space');
+  await expect(selected(page)).toHaveCount(2);
+  await page.keyboard.press('Delete');
+  await expect.poll(() => order(page)).toEqual([...ids.slice(0, 4), ids[5]]);
+});
+
 test.describe('with a finger', () => {
   test.use({ viewport: VIEWPORT.touch, hasTouch: true });
 
