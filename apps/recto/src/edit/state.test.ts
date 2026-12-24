@@ -2,7 +2,7 @@
 // (DSN-124).
 import { configureEngine } from '@pdf-editor/app-core/engine';
 import type { SourceId } from '@pdf-editor/app-core/workspace';
-import type { LocatedRun } from '@pdf-editor/engine';
+import type { LocatedRun, ParagraphBlock } from '@pdf-editor/engine';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { onMissing } from '../offline/missing';
@@ -12,6 +12,7 @@ import {
   leaveRefused,
   noteNow,
   openAt,
+  openParagraph,
   refuse,
   resetEditing,
   takeTyped,
@@ -90,4 +91,24 @@ test('a press whose paragraph needs a file that did not load says so (PF-41)', a
   expect(heard).toHaveBeenCalledTimes(1);
   stop();
   read.mockRestore();
+});
+
+test('Enter on a paragraph its font cannot write again opens its first line (TXT-30)', async () => {
+  const pages = textPages();
+  const run = { text: 'Ann and Bob', objectPath: [3], charStart: 7 } as unknown as LocatedRun;
+  const block = {
+    ref: { source: 'a', pageIndex: 0, index: 0, runs: [run], text: run.text },
+    text: run.text,
+  } as unknown as ParagraphBlock;
+  const spies = [
+    vi.spyOn(pages, 'pageParagraphs').mockResolvedValue([block]),
+    vi.spyOn(pages, 'pageRuns').mockResolvedValue([run]),
+    vi
+      .spyOn(pages, 'paragraphLayout')
+      .mockResolvedValue({ refusal: 'unreadable-encoding' } as never),
+    vi.spyOn(pages.engine, 'paragraphLayout').mockResolvedValue({} as never),
+  ];
+  await openParagraph(place, block);
+  expect(editStore.getState().editor).toMatchObject({ kind: 'line', session: { run } });
+  for (const spy of spies) spy.mockRestore();
 });

@@ -588,6 +588,32 @@ test('the keyboard opens a paragraph, and text no font has is refused in one lin
   await expect(page.locator('[data-edit-note]')).toHaveCount(0);
 });
 
+test('the blocks of a page are one Tab stop, and the arrows go between them (TXT-30)', async ({
+  page,
+}) => {
+  await openFixture(page);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(heading(page)).toBeVisible({ timeout: 30_000 });
+  const blocks = page.locator('[data-edit-layer="0"] [data-edit-target]');
+  expect(await blocks.count()).toBeGreaterThan(3);
+  await expect(page.locator('[data-edit-layer="0"] [data-edit-target][tabindex="0"]')).toHaveCount(
+    1,
+  );
+  await blocks.first().focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(blocks.nth(1)).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(blocks.last()).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(blocks.last()).not.toBeFocused();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('[data-edit-layer="0"] :focus')).toHaveCount(0);
+  await page.keyboard.press('Shift+Tab');
+  await expect(blocks.nth(1)).toBeFocused();
+});
+
 /**
  * A Letter page whose one paragraph is drawn with so wide a line that its ink reaches far past
  * its letters: the engine draws any change of it, and refuses to write one, since what the change

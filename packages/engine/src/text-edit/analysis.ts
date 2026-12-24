@@ -51,6 +51,8 @@ export interface ObjectFacts {
   readonly identity: boolean;
   /** Type0: the font's /ToUnicode map (tier-2 code candidates). */
   readonly toUnicode?: ReadonlyMap<number, string>;
+  /** The codes the page (or the form) draws text with in this font: each has its glyph (TXT-30). */
+  readonly used?: ReadonlySet<number>;
   /** Text in a form: the form's /BBox (form space) and the form object's matrix. */
   readonly form?: {
     readonly bbox?: readonly [number, number, number, number];
@@ -130,8 +132,9 @@ export async function analyzeObject(
 
   let op: TextOp | undefined;
   let form: ObjectAnalysis['form'];
+  let { texts } = top;
   if (!inForm) {
-    op = top.texts[countBefore(raw, pageObjects, topIndex, PAGEOBJ_TEXT)];
+    op = texts[countBefore(raw, pageObjects, topIndex, PAGEOBJ_TEXT)];
   } else {
     const use = top.forms[countBefore(raw, pageObjects, topIndex, PAGEOBJ_FORM)];
     const formObj = info.place.forms[0] ?? 0;
@@ -146,7 +149,8 @@ export async function analyzeObject(
     if (!data) return blocked('unreadable-encoding', { form });
     const inner = interpret(doc, data, formResources(doc, use.stream, resources), use.state);
     const children = raw.formObjects(formObj);
-    op = inner.texts[countBefore(raw, children, info.place.path[1] ?? 0, PAGEOBJ_TEXT)];
+    texts = inner.texts;
+    op = texts[countBefore(raw, children, info.place.path[1] ?? 0, PAGEOBJ_TEXT)];
   }
   if (!op) return blocked('unreadable-encoding', form ? { form } : {});
 
@@ -154,8 +158,12 @@ export async function analyzeObject(
   const type0 = isType0(font);
   const toUnicode = type0 ? toUnicodeOf(doc, font) : undefined;
   const decodings = codesOf(doc, font, op.strings);
+  const used = new Set(
+    texts.flatMap((t) => (t.font === font ? (codesOf(doc, font, t.strings)[0] ?? []) : [])),
+  );
   return {
     decodings,
+    used,
     ...(decodings.length === 0 ? { blocker: 'unreadable-encoding' as const } : {}),
     fill: op.fill,
     stroke: op.stroke,

@@ -316,7 +316,7 @@ export function charsByObject(raw: RawText, textPage: number): Map<number, numbe
   return out;
 }
 
-/** Every run of the page, in text-page order. */
+/** Every run of the page but those of the objects at `hidden` (`hiddenText`), in text-page order. */
 export function locatePage(
   raw: RawText,
   pagePtr: number,
@@ -324,13 +324,14 @@ export function locatePage(
   source: SourceId,
   pageIndex: number,
   losesColour = false,
+  hidden?: ReadonlySet<string>,
 ): LocatedRun[] {
   const tree = objectTree(raw, pagePtr, losesColour);
   const ids = fontIds(raw, tree);
   const runs: LocatedRun[] = [];
   for (const [obj, indices] of charsByObject(raw, textPage)) {
     const place = tree.get(obj);
-    if (!place) continue;
+    if (!place || hidden?.has(place.path.join('/'))) continue;
     const info = objectInfo(raw, textPage, obj, place, indices, ids);
     for (const [from, to] of lineRanges(info)) {
       runs.push(toLocatedRun(source, pageIndex, info, from, to));

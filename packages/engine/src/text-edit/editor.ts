@@ -94,6 +94,7 @@ import {
 } from './fonts';
 import { ParagraphWriter, type Turns } from './paragraph-edit';
 import { rewriteLosesColour } from './colour-loss';
+import { hiddenText } from './hidden-text';
 import { fontIds, locatePage, objectTree, type ResolvedRun, resolveRun } from './locate';
 import { RawText } from './raw';
 import { probeCodes } from './probe';
@@ -235,6 +236,7 @@ export class HostedTextEditor implements PdfTextEditor {
               source,
               pageIndex,
               rewriteLosesColour(access, pageIndex),
+              hiddenText(access, raw, page.pagePtr, pageIndex),
             ),
           );
         } finally {
@@ -263,6 +265,7 @@ export class HostedTextEditor implements PdfTextEditor {
             pageIndex,
             this.paragraphs,
             rewriteLosesColour(access, pageIndex),
+            () => hiddenText(access, raw, page.pagePtr, pageIndex),
           );
         } finally {
           page.release();

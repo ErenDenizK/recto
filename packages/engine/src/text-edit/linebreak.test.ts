@@ -192,7 +192,7 @@ describe('rewrap (greedy first-fit from the edited line)', () => {
     const base = para(['1. aa bb', 'cc'], { width: 12, align: 'justify' });
     const input = {
       ...base,
-      measure: { ...base.measure, bodyIndent: 5, tab: { offset: 2, x: 5 } },
+      measure: { ...base.measure, bodyIndent: 5, tabs: [{ offset: 2, x: 5 }] },
     };
     const words = (edit: LayoutEdit) =>
       layoutParagraph(input, edit).lines[0]!.words.map((w) => w.x);

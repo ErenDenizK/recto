@@ -304,6 +304,13 @@ export class RawText {
     );
   }
 
+  /** The marks of `obj` with this tag: objects of one marked sequence share the handle. */
+  markHandles(obj: number, tag: string): number[] {
+    return Array.from({ length: Math.max(0, this.m.FPDFPageObj_CountMarks(obj)) }, (_, k) =>
+      this.m.FPDFPageObj_GetMark(obj, k),
+    ).filter((mark) => mark !== 0 && this.markName(mark) === tag);
+  }
+
   marks(obj: number): MarkSnapshot[] {
     const out: MarkSnapshot[] = [];
     const count = this.m.FPDFPageObj_CountMarks(obj);

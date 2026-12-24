@@ -35,7 +35,8 @@
  *    order (a table therefore reads column by column).
  * 5. **Lines.** In each XY-cut leaf, pieces whose baselines are within 0.2 × size form a
  *    line, split again at gaps over 3 × space (8 × space with a space glyph in the gap; a
- *    lone list marker keeps text up to 4 × size away), the space being at least the line's
+ *    lone list marker keeps text up to 4 × size away, and a gap before a leader's dots counts
+ *    as one with a space glyph), the space being at least the line's
  *    own median drawn word space (two stretched spaces of a justified line between two
  *    objects are no tab stop). A gap is kept, whatever its width,
  *    when a same-size line within 2 × size above or below has ink at its middle: a
@@ -49,6 +50,9 @@
  * 7. **Paragraphs.** Each line joins the paragraph of the nearest line above it in its
  *    column that overlaps it along the line, when that line ends its paragraph and:
  *    - no list marker starts it (`listMarker`: `•`, `–`, `1.`, `a)`…);
+ *    - it is no line of a form of its own (TXT-30): the line above ends in a dot leader (a
+ *      contents entry too); both are lone item numbers (`7`, `8a`); or such a number stands left
+ *      of it and a new sentence starts with it, unless the numbers count lines;
  *    - the dominant family, weight and size match (size within 0.5 pt);
  *    - the baseline pitch is over 0.5 × size, at most 1.6 × size, and within ±15 % of the
  *      paragraph's running leading (the first pair sets it);
@@ -58,7 +62,8 @@
  *    - the left edges align within one space, or it is a first-line indent (the first line
  *      starts right of the second, by at most 4 × size), a hanging indent (the first line
  *      starts with a list marker), or the line returns under a drop cap; or the centres, or
- *      the right edges, align within one space (centred, right-aligned text);
+ *      the right edges, align within one space (centred, right-aligned text; a line further in
+ *      than lines that stand under each other is the next paragraph's first, not right-aligned);
  *    - the line above reaches at least 85 % of the paragraph's measure, or the new line's
  *      first word would not have fitted after it (a ragged line broken early for a long
  *      word), unless the paragraph can still be centred or right-aligned.
@@ -77,7 +82,8 @@
  *    into it (it keeps one glyph of a double space: a step to the next glyph of n times the
  *    line's smallest space step, within 0.2, is n spaces; `spaceCounts`), and adds a space
  *    where two runs are more than 0.8 × space apart, or, on a page with no space glyph at all
- *    (pdfTeX), where the ink gap inside a run exceeds 0.15 × size. A line-end hyphen (flagged by
+ *    (pdfTeX), where the ink gap inside a run exceeds 0.15 × size, as between two runs of
+ *    fonts the page draws no space with. A line-end hyphen (flagged by
  *    `FPDFText_IsHyphen`, or a hyphen after a letter) before a lower-case start is dropped
  *    and the word joined; before anything else it stays, with no space (`Jean-Paul`); a
  *    soft hyphen always joins. This is the Markdown converter's rule (`convert/markdown.ts`).
@@ -202,9 +208,29 @@ const SPACED_BREAK_SPACES = 8;
  * page that writes no space glyphs (pdfTeX), or wider than this many spaces between runs.
  */
 const WORD_GAP = 0.15;
+/** The same between two runs that are not both words: a formula's signs stand up to 0.19 apart. */
+const FORMULA_GAP = 0.2;
+const WORD_ENDS = /[\p{L}\p{N}.,;:!?'’"”-]$/u;
+const WORD_STARTS = /^[\p{L}\p{N}'‘"“•]/u;
+/** White a full stop or comma brings with it (Helvetica's is 0.09, and its `n` adds 0.07). */
+const STOP_BEARING = 0.1;
 const RUN_WORD_GAP = 0.8;
 /** A lone list marker (`•`, `1.`, `a)`, `iv.`) that keeps the text after it on its line. */
 const MARKER_ONLY = /^([•◦▪▫‣⁃●○■□·–\-*]|\d{1,3}[.)]|[a-z][.)]|\(?[ivxlcdm]{1,6}[.)])$/iu;
+/** A dot leader ends the line, maybe with the number it leads to. */
+const LEADER = /(?:\.\s*){5,}(\d{1,3} ?[a-z]?|[ivxlc]+)?$/u;
+/** A leader without its number ends within this many sizes of the column's right edge. */
+const LEADER_REACH = 2;
+/** Dots set apart are a leader from this many on, at steps equal within this × size. */
+const LEADER_DOTS = 3;
+const LEADER_STEP = 0.1;
+/** A line that is an item's number alone: `7`, `8a`, `b`. */
+const ITEM_ONLY = /^(?:\d{1,3} ?[a-z]?|[a-z])$/u;
+/** Numbers beside lines count the lines when this share of them starts in lower case. */
+const LINE_COUNT = 0.2;
+/** A line that ends what it says, and one that starts something. */
+const ENDS = /(?:[^\p{L},;-]|(?<!\p{L})\p{Lu})$/u;
+const STARTS = /^[^\p{Ll}]/u;
 /** A space glyph stands for n spaces when its step is within this of n units; n at most 8. */
 const SPACE_MULTIPLE = 0.2;
 const MAX_SPACES = 8;
@@ -241,6 +267,8 @@ interface Prepared {
   readonly family: string;
   readonly bold: boolean;
   readonly refusal?: ParagraphRefusal;
+  /** No text of the page in this font draws a space: its words stand apart by gaps alone. */
+  gaps?: boolean;
 }
 
 /** A glyph projected into text space. */
@@ -288,6 +316,8 @@ interface Piece {
   column: string;
   leaf: number;
   rank: number;
+  /** The next dot of a leader, drawn on its own: where the text it follows ends (TXT-30). */
+  leadFrom?: number;
   /** Drop caps: the baseline of the top line they belong to. */
   dropFor?: number;
 }
@@ -736,7 +766,7 @@ function readingOrder(items: readonly Piece[]): void {
     if (region.length === 0) return;
     if (region.length > 1) {
       const space = median(region.map((p) => p.space)) ?? 3;
-      const v = widestGap(region, (p) => [p.x0, p.x1]);
+      const v = widestGap(region, (p) => [p.leadFrom ?? p.x0, p.x1]);
       if (v && lineCount(region) >= CHANNEL_LINES && isChannel(region, v, space)) {
         const left = region.filter((p) => (p.x0 + p.x1) / 2 < v.at);
         const right = region.filter((p) => (p.x0 + p.x1) / 2 >= v.at);
@@ -881,7 +911,11 @@ function rowsOf(
     for (const p of cluster) {
       const before = current[current.length - 1];
       const space = Math.max(p.space, before?.space ?? 0, drawn ?? 0);
-      const spaced = before?.trailBlank === true || p.leadBlank || blankIn(p, end, p.x0, blanks);
+      const spaced =
+        p.leadFrom !== undefined ||
+        before?.trailBlank === true ||
+        p.leadBlank ||
+        blankIn(p, end, p.x0, blanks);
       const limit =
         current.length === 1 && MARKER_ONLY.test(pieceText(before as Piece))
           ? MAX_INDENT * p.size
@@ -927,6 +961,28 @@ function glyphText(text: string): string {
   return text === PDFIUM_HYPHEN || SOFT_HYPHENS.has(text) ? '-' : text;
 }
 
+/**
+ * Whether the ink gap before a glyph is a word space. Inside a run it counts when the run draws
+ * no space of its own; between two runs that never draw one (LaTeX) by such a measure too, since
+ * the page's median space is a stretched one there and a last line's own would be missed
+ * (TXT-30). A full stop or comma stands off its word by its own side bearing.
+ */
+function isWordGap(
+  gap: number,
+  [before, after]: readonly [string, string],
+  piece: Piece,
+  prev: Piece | undefined,
+  size: number,
+) {
+  if (prev !== piece && !(piece.prep.gaps && prev?.prep.gaps)) {
+    return gap > RUN_WORD_GAP * Math.max(piece.space, prev?.space ?? 0);
+  }
+  if (prev === piece && piece.spaces) return false;
+  const words = WORD_ENDS.test(before) && WORD_STARTS.test(after);
+  const least = prev === piece || words ? WORD_GAP : FORMULA_GAP;
+  return gap > (least + (/^[.,]$/u.test(after) ? STOP_BEARING : 0)) * size;
+}
+
 /** Width of the line's first word: up to the first space glyph or word gap. */
 function firstWordWidth(row: Row): number {
   let end = row.x0;
@@ -959,9 +1015,11 @@ function wordSpace(row: Row): number | undefined {
   let blankAt: number | undefined;
   let prev: GlyphGeo | undefined;
   let prevPiece: Piece | undefined;
+  let before = '';
   for (const piece of items) {
     for (let i = piece.g0; i < piece.g1; i++) {
       const g = piece.geo[i] as GlyphGeo;
+      const text = piece.prep.run.glyphs[i]?.text ?? '';
       if (g.blank) {
         if (prev) blankAt ??= g.origin;
         continue;
@@ -969,15 +1027,12 @@ function wordSpace(row: Row): number | undefined {
       if (blankAt !== undefined) steps.push(g.origin - blankAt);
       else if (prev) {
         const gap = g.x0 - prev.x1;
-        const word =
-          prevPiece === piece
-            ? !piece.spaces && gap > WORD_GAP * row.size
-            : gap > RUN_WORD_GAP * Math.max(piece.space, prevPiece?.space ?? 0);
-        if (word) gaps.push(gap);
+        if (isWordGap(gap, [before, text], piece, prevPiece, row.size)) gaps.push(gap);
       }
       blankAt = undefined;
       prev = g;
       prevPiece = piece;
+      before = text;
     }
   }
   return median(steps.length > 0 ? steps : gaps);
@@ -1065,11 +1120,7 @@ function rowText(row: Row): { text: string; soft: boolean; flagged: boolean } {
       }
       if (prev && !spaced) {
         const gap = g.x0 - prev.x1;
-        const word =
-          prevPiece === piece
-            ? !piece.spaces && gap > WORD_GAP * row.size
-            : gap > RUN_WORD_GAP * Math.max(piece.space, prevPiece?.space ?? 0);
-        if (word) out += ' ';
+        if (isWordGap(gap, [out, text], piece, prevPiece, row.size)) out += ' ';
       }
       soft = SOFT_HYPHENS.has(text);
       flagged = i === glyphs.length - 1 && piece.prep.run.endsWithHyphen === true;
@@ -1112,15 +1163,69 @@ function nearestAbove(row: Row, above: readonly Row[]): Row | undefined {
   return best;
 }
 
-/** The alignments a join of `line` to `group` (after `prev`) keeps, or undefined. */
+/** What joining a column's lines needs to know of them. */
+interface ColumnReading {
+  readonly markerOf: (row: Row) => ListMarker | undefined;
+  readonly textOf: (row: Row) => string;
+  /** The lines with an item number at their left (`numberedLines`). */
+  readonly numbered: ReadonlySet<Row>;
+  /** The column's right edge, and the median white space between its lines. */
+  readonly right: number;
+  readonly columnGap: number | undefined;
+}
+
+/**
+ * The column's lines with an item number at their left. Where the numbers count lines, not items
+ * (a manuscript, a pleading), there are none: some of the numbered lines then start in lower
+ * case, or most of them run on from the line above (scripts without case).
+ */
+function numberedLines(
+  rows: readonly Row[],
+  items: readonly Row[],
+  textOf: (row: Row) => string,
+): ReadonlySet<Row> {
+  const numbered = rows.filter((row) =>
+    items.some(
+      (item) =>
+        Math.abs(item.baseline - row.baseline) <= BASELINE_TOLERANCE * row.size &&
+        item.x1 <= row.x0 &&
+        row.x0 - item.x1 <= MAX_INDENT * row.size,
+    ),
+  );
+  let starts = 0;
+  let runsOn = 0;
+  const lower = numbered.filter((row) => !STARTS.test(textOf(row))).length;
+  for (const row of numbered) {
+    const above = nearestAbove(row, rows);
+    if (!above) continue;
+    if (ENDS.test(textOf(above)) && STARTS.test(textOf(row))) starts++;
+    else runsOn++;
+  }
+  return new Set(starts < runsOn || lower >= LINE_COUNT * numbered.length ? [] : numbered);
+}
+
+/**
+ * The alignments a join of `line` to `group` (after `prev`, before `next`) keeps, or undefined.
+ */
 function joinable(
   group: Group,
   prev: Row,
   line: Row,
-  markerOf: (row: Row) => ListMarker | undefined,
-  columnGap: number | undefined,
+  next: Row | undefined,
+  column: ColumnReading,
 ): Set<ParagraphAlign> | undefined {
+  const { markerOf, textOf, columnGap } = column;
   if (markerOf(line)) return undefined;
+  const above = textOf(prev);
+  const text = textOf(line);
+  if (ITEM_ONLY.test(above) && ITEM_ONLY.test(text)) return undefined;
+  if (STARTS.test(text)) {
+    const leader = LEADER.exec(above);
+    if (leader && (leader[1] || prev.x1 >= column.right - LEADER_REACH * prev.size)) {
+      return undefined;
+    }
+    if (column.numbered.has(line) && ENDS.test(above)) return undefined;
+  }
   if (!sameStyleRows(prev, line)) return undefined;
   const size = Math.max(prev.size, line.size, 1);
   const pitch = prev.baseline - line.baseline;
@@ -1152,6 +1257,19 @@ function joinable(
   }
   if (Math.abs((line.x0 + line.x1) / 2 - (prev.x0 + prev.x1) / 2) <= space) ok.add('center');
   if (Math.abs(line.x1 - prev.x1) <= space) ok.add('right');
+  // Flush right and further in than lines that stand under each other: the next paragraph's
+  // indented first line after a full last one, no ragged left edge (TXT-30).
+  if (line.x0 > prev.x0 + space && line.x0 - prev.x0 <= MAX_INDENT * size) {
+    const level = (r: Row | undefined, x: number) => r && Math.abs(r.x0 - x) < JUSTIFY_TOLERANCE;
+    // The next item of a list says nothing of this line.
+    const body = next && markerOf(next) ? undefined : next;
+    if (
+      (level(group.rows[group.rows.length - 2], prev.x0) || level(body, prev.x0)) &&
+      (level(head, prev.x0) || level(head, line.x0))
+    ) {
+      ok.delete('right');
+    }
+  }
   const candidates = new Set([...group.candidates].filter((a) => ok.has(a)));
   if (candidates.has('left')) {
     const rows = [...group.rows, line];
@@ -1195,21 +1313,17 @@ function addRow(group: Group, row: Row, candidates: Set<ParagraphAlign>): void {
 }
 
 /** Groups the flow lines of one column into paragraphs. */
-function paragraphsOf(
-  rows: readonly Row[],
-  markerOf: (row: Row) => ListMarker | undefined,
-  columnGap: number | undefined,
-): Group[] {
+function paragraphsOf(rows: readonly Row[], column: ColumnReading): Group[] {
   const sorted = [...rows].sort((a, b) => b.baseline - a.baseline || a.x0 - b.x0);
   const groups: Group[] = [];
   const groupOf = new Map<Row, Group>();
   const placed: Row[] = [];
-  for (const row of sorted) {
+  for (const [i, row] of sorted.entries()) {
     const prev = nearestAbove(row, placed);
     const group = prev ? groupOf.get(prev) : undefined;
     const candidates =
       group && prev && group.rows[group.rows.length - 1] === prev
-        ? joinable(group, prev, row, markerOf, columnGap)
+        ? joinable(group, prev, row, sorted[i + 1], column)
         : undefined;
     if (group && candidates) {
       addRow(group, row, candidates);
@@ -1594,6 +1708,35 @@ function findDropCaps(pieces: readonly Piece[]): void {
   }
 }
 
+/**
+ * Finds the dots of leaders that are drawn on their own: the gap before one is no column's
+ * (TXT-30). Only dots alone at a regular step count, so a column of `.27`s is none.
+ */
+function markLeaders(pieces: readonly Piece[]): void {
+  const dots = pieces.filter((p) => /^[.\s]*$/u.test(pieceText(p)));
+  for (const p of dots) {
+    const level = (q: Piece) => Math.abs(q.baseline - p.baseline) <= BASELINE_TOLERANCE * p.size;
+    const line = dots
+      .filter(level)
+      .flatMap((q) => q.geo.slice(q.g0, q.g1).filter((g) => !g.blank))
+      .map((g) => g.origin)
+      .sort((a, b) => a - b);
+    const own = line.indexOf((p.geo[p.g0] as GlyphGeo).origin);
+    const step = (i: number) => (line[i + 1] ?? Number.NaN) - (line[i] ?? Number.NaN);
+    const regular = Array.from({ length: LEADER_DOTS }, (_, k) => own - k).some((from) =>
+      Array.from({ length: LEADER_DOTS - 1 }, (_, k) => from + k).every(
+        (i) => Math.abs(step(i) - step(from)) <= LEADER_STEP * p.size,
+      ),
+    );
+    if (!regular) continue;
+    const near = pieces
+      .filter(level)
+      .map((q) => q.x1)
+      .filter((end) => end <= p.x0 && p.x0 - end <= SPACED_BREAK_SPACES * p.space);
+    if (near.length > 0) p.leadFrom = Math.max(...near);
+  }
+}
+
 function detectFrame(
   preps: readonly Prepared[],
   frame: Frame,
@@ -1605,6 +1748,13 @@ function detectFrame(
   const geos = new Map<Prepared, GlyphGeo[]>();
   for (const p of preps) geos.set(p, glyphGeometry(p.run, u));
   const { ratio, spaces } = spaceRatio(preps, geos);
+  const fontOf = (p: Prepared) => p.run.fontId ?? p.run.font.baseName;
+  const spacing = new Set(
+    preps
+      .filter((p) => p.run.glyphs.some((g) => g.text === ' ' && !g.generated))
+      .map((p) => fontOf(p)),
+  );
+  for (const p of preps) p.gaps = !spacing.has(fontOf(p));
   const advances = measuredAdvances(preps, geos);
   const pieces = preps.flatMap((p) => piecesOf(p, geos.get(p) ?? [], ratio, spaces, u, advances));
   const solid = () => pieces.filter((p) => p.role !== 'blank');
@@ -1631,6 +1781,8 @@ function detectFrame(
     }
     valid.set(group, list);
   }
+
+  markLeaders(solid());
 
   // Reading order and columns (tagged pieces included).
   readingOrder(solid().filter((p) => p.role !== 'dropcap'));
@@ -1703,16 +1855,31 @@ function detectFrame(
   }
 
   const stats = columnStats([...flowRows, ...tagRowList]);
+  const texts = new Map<Row, string>();
+  const textOf = (row: Row): string => {
+    const text = texts.get(row) ?? rowText(row).text;
+    texts.set(row, text);
+    return text;
+  };
   const markers = new Map<Row, ListMarker | undefined>();
   const markerOf = (row: Row): ListMarker | undefined => {
-    if (!markers.has(row)) markers.set(row, listMarker(rowText(row).text));
+    if (!markers.has(row)) markers.set(row, listMarker(textOf(row)));
     return markers.get(row);
   };
+  const items = allRows.filter((r) => ITEM_ONLY.test(textOf(r)));
   const groups: Group[] = [];
   const byColumn = new Map<string, Row[]>();
   for (const r of flowRows) byColumn.set(r.column, [...(byColumn.get(r.column) ?? []), r]);
   for (const [column, rows] of byColumn) {
-    groups.push(...paragraphsOf(rows, markerOf, stats.gap.get(column)));
+    groups.push(
+      ...paragraphsOf(rows, {
+        markerOf,
+        textOf,
+        numbered: numberedLines(rows, items, textOf),
+        right: stats.bounds.get(column)?.right ?? Number.POSITIVE_INFINITY,
+        columnGap: stats.gap.get(column),
+      }),
+    );
   }
   for (const r of cellRows) groups.push(newGroup(r, 'geometry', { kind: 'cell' }));
   for (const [group, rows] of tagRows) {
@@ -2123,7 +2290,7 @@ export class ParagraphCache {
 }
 
 /**
- * The paragraphs of a page inside a raw task: runs (`locatePage`), tags
+ * The paragraphs of a page inside a raw task: runs (`locatePage`, without the `hidden`), tags
  * (`readParagraphTags`), then `detectParagraphs`, reusing `cache` while the page's
  * fingerprint is unchanged.
  */
@@ -2134,12 +2301,13 @@ export function analyzePageParagraphs(
   pageIndex: number,
   cache?: ParagraphCache,
   losesColour = false,
+  hidden?: () => ReadonlySet<string>,
 ): ParagraphBlock[] {
   return raw.withTextPage(pagePtr, (textPage) => {
     const digest = pageFingerprint(raw, pagePtr, textPage);
     const cached = cache?.get(source, pageIndex, digest);
     if (cached) return cached;
-    const runs = locatePage(raw, pagePtr, textPage, source, pageIndex, losesColour);
+    const runs = locatePage(raw, pagePtr, textPage, source, pageIndex, losesColour, hidden?.());
     const tags = readParagraphTags(raw, pagePtr);
     const box = raw.pageBox(pagePtr);
     const blocks = detectParagraphs(
