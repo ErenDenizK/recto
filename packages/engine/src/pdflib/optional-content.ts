@@ -15,6 +15,7 @@ import {
   PDFName,
   type PDFObject,
   type PDFObjectCopier,
+  PDFRef,
 } from '@cantoo/pdf-lib';
 
 const N = {
@@ -46,6 +47,7 @@ export interface LayerSource {
  * as its own file has it: a file whose groups are off unless listed (/BaseState /OFF) cannot
  * share that default with the others. Alternate configurations (/Configs) are left out then,
  * because one of them, chosen in a reader, would show the hidden groups of the other files.
+ * PDFium does choose one, of /Intent /View, over the default for the groups it lists.
  */
 export function carryLayers(out: PDFDocument, sources: readonly LayerSource[]): void {
   const only = sources.length === 1 ? sources[0] : undefined;
@@ -74,6 +76,8 @@ export function carryLayers(out: PDFDocument, sources: readonly LayerSource[]): 
     const off = new Set(items(config, N.OFF));
     // A group missing from /OCGs is shown by PDFium, MuPDF and Poppler, here as in its own file.
     for (const group of items(properties, N.OCGs)) {
+      // Poppler stops reading the list at an entry that is not a group and shows all after it.
+      if (!(group instanceof PDFRef && context.lookup(group) instanceof PDFDict)) continue;
       const copy = copier.copy(group);
       all.push(copy);
       lists.get(off.has(group) || (offByDefault && !on.has(group)) ? N.OFF : N.ON)?.push(copy);

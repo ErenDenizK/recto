@@ -10,6 +10,7 @@ import {
   PDFDocument,
   PDFHexString,
   PDFName,
+  PDFNull,
   PDFNumber,
   type PDFObject,
   type PDFRef,
@@ -184,6 +185,34 @@ describe('layers', () => {
     // Said group by group: a reader's rule for groups that are not listed cannot show one.
     expect(await groupsIn(bytes, 'OFF')).toEqual(['Internal prices', 'Internal prices']);
     expect(await groupsIn(bytes, 'ON')).toEqual(['Public', 'Public']);
+  });
+
+  test('entries that are not groups are left out of a joined list', async () => {
+    // Poppler stops at one and would show the hidden layers of the files after it.
+    const source = await PDFDocument.load(await layered(1, 'off-listed'));
+    const list = source.catalog
+      .lookup(name('OCProperties'), PDFDict)
+      .lookup(name('OCGs'), PDFArray);
+    for (const junk of [PDFNull, PDFNumber.of(7), source.context.nextRef()]) list.insert(0, junk);
+    const { bytes } = await assemble(
+      { a: toBuffer(await source.save()), b: await layered(1, 'off-listed') },
+      [
+        ['a', 0],
+        ['b', 0],
+      ],
+    );
+    const out = await PDFDocument.load(bytes, { updateMetadata: false });
+    const groups = out.catalog
+      .lookup(name('OCProperties'), PDFDict)
+      .lookup(name('OCGs'), PDFArray)
+      .asArray();
+    expect(groups.map((group) => out.context.lookup(group) instanceof PDFDict)).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+    expect(await bandsShown(bytes)).toEqual(['+on', '+on']);
   });
 
   test('a file without layers gets none', async () => {
