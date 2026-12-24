@@ -334,8 +334,9 @@ describe('letters a file cannot show (PF-45)', () => {
     const service = new EngineService({ createRenderer: () => renderer, timings: false });
     const first = service.renderPage(request(0, 1));
     await flush();
-    const closing = service.close(SRC);
+    // The renderer had finished before it saw the abort.
     pending[0]?.resolve();
+    const closing = service.close(SRC);
     await Promise.all([first, closing]);
     expect(known()).toEqual([]);
   });

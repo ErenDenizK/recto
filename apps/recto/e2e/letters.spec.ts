@@ -33,12 +33,19 @@ const TURKISH = pdf(
   '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /BaseEncoding /WinAnsiEncoding /Differences [240 /gbreve 254 /scedilla] >> >>',
   'f0fef0fe',
 );
-const KANA = pdf(
-  '<< /Type /Font /Subtype /Type0 /BaseFont /MS-Gothic /Encoding /90ms-RKSJ-H /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /MS-Gothic ' +
-    '/CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 2 >> /DW 1000 /FontDescriptor << /Type /FontDescriptor /FontName /MS-Gothic ' +
-    '/Flags 4 /FontBBox [0 -136 1000 859] /ItalicAngle 0 /Ascent 859 /Descent -140 /CapHeight 679 /StemV 80 >> >>] >>',
-  '82a082a2',
+const GREEK = pdf(
+  '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /BaseEncoding /WinAnsiEncoding /Differences [225 /alpha /Omega] >> >>',
+  'e1e2',
 );
+const kana = (shown: string) =>
+  pdf(
+    '<< /Type /Font /Subtype /Type0 /BaseFont /MS-Gothic /Encoding /90ms-RKSJ-H /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /MS-Gothic ' +
+      '/CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 2 >> /DW 1000 /FontDescriptor << /Type /FontDescriptor /FontName /MS-Gothic ' +
+      '/Flags 4 /FontBBox [0 -136 1000 859] /ItalicAngle 0 /Ascent 859 /Descent -140 /CapHeight 679 /StemV 80 >> >>] >>',
+    shown,
+  );
+const KANA = kana('82a082a2');
+const KANA_TWO = kana('82a482a6');
 
 async function open(page: Page, name: string, buffer: Buffer): Promise<void> {
   const chooser = page.waitForEvent('filechooser');
@@ -130,6 +137,55 @@ test('letters that cannot be shown are said once for the file', async ({ page })
   await expect(notice(page)).toHaveCount(0);
 });
 
+/** Lets files fall on the window, as a person drops them on what is open. */
+async function drop(page: Page, files: Readonly<Record<string, Buffer>>): Promise<void> {
+  await page.evaluate(
+    (dropped) => {
+      const transfer = new DataTransfer();
+      for (const [name, base64] of dropped) {
+        const bytes = Uint8Array.from(atob(base64), (sign) => sign.charCodeAt(0));
+        transfer.items.add(new File([bytes], name, { type: 'application/pdf' }));
+      }
+      document.body.dispatchEvent(
+        new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }),
+      );
+    },
+    Object.entries(files).map(([name, bytes]) => [name, bytes.toString('base64')] as const),
+  );
+}
+
+test('they are said for a file opened after others, whatever those were', async ({ page }) => {
+  await page.goto('./');
+  await open(page, 'dilekce.pdf', TURKISH);
+  const files = { 'kana.pdf': KANA, 'yunan.pdf': GREEK, 'kana two.pdf': KANA_TWO };
+  for (const [name, bytes] of Object.entries(files)) {
+    await drop(page, { [name]: bytes });
+    const title = name.replace('.pdf', '');
+    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    const line = `Some letters in ${title} cannot be shown`;
+    if (bytes !== GREEK) await expect(notice(page)).toContainText(line);
+    // The end of the opening does not take it away: by the pages mode that has long come.
+    await page.getByRole('button', { name: 'Pages', exact: true }).click();
+    await expect(page.locator('canvas[data-state="rendered"]').nth(2)).toBeVisible();
+    await page.getByRole('button', { name: 'Read', exact: true }).click();
+    await expect(page.locator('[data-page-index="0"] canvas[data-layer="page"]')).toBeVisible();
+    if (bytes === GREEK) await expect(notice(page)).toHaveCount(0);
+    else await expect(notice(page)).toContainText(line);
+  }
+});
+
+test('they are said after the line about a file that did not open with it', async ({ page }) => {
+  await page.goto('./');
+  await open(page, 'dilekce.pdf', TURKISH);
+  await drop(page, { 'kana.pdf': KANA, 'damaged.pdf': Buffer.from('%PDF-1.7 nothing') });
+  await expect(page.locator('[data-notice="broken"]')).toBeVisible();
+  const close = page.getByRole('button', { name: 'Close', exact: true });
+  await close.click();
+  await expect(notice(page)).toContainText('Some letters in kana cannot be shown');
+  await close.click();
+  await expect(page.locator('[data-notice]')).toHaveCount(0);
+});
+
 test.describe('on a phone', () => {
   test.use(ON_PHONE);
 
@@ -148,5 +204,24 @@ test.describe('on a phone', () => {
     expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height + 0.5);
     await said.getByRole('button').tap();
     await form(page, 'reading').waitFor();
+  });
+
+  test('it says it for a file opened after another', async ({ page }) => {
+    await page.goto('./');
+    for (const [name, buffer] of [
+      ['dilekce.pdf', TURKISH],
+      ['kana.pdf', KANA],
+    ] as const) {
+      const chooser = page.waitForEvent('filechooser');
+      await button(page, 'Open a PDF').tap();
+      await (await chooser).setFiles({ name, mimeType: 'application/pdf', buffer });
+      if (buffer === KANA) continue;
+      await form(page, 'reading').waitFor();
+      await page.goBack();
+      await form(page, 'home').waitFor();
+    }
+    await expect(form(page, 'notice-letters')).toContainText(
+      'Some letters in kana cannot be shown',
+    );
   });
 });

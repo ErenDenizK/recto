@@ -1321,7 +1321,6 @@ export class EngineService {
         ...(clip === undefined ? {} : { clip }),
         ...(bare === true ? { withAnnotations: false, withForms: false } : {}),
       });
-      if (rendered.lettersMissing === true) noteMissingLetters(sourceId);
       const entry: CachedBitmap = {
         key: job.key,
         bitmap: rendered.bitmap,

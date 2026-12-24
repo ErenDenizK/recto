@@ -403,6 +403,25 @@ describe('letters that cannot be shown', () => {
     });
   });
 
+  test.each([true, false])('are known whatever was open before (still open: %s)', async (kept) => {
+    const turkish = lettersPdf(type1('Helvetica'), [TURKISH]);
+    const greek = lettersPdf(type1('Helvetica', GREEK_AND_CYRILLIC_NAMES), [GREEK_AND_CYRILLIC]);
+    const kana = lettersPdf(JAPANESE, [KANA]);
+    const said: unknown[] = [];
+    const opened: ReturnType<typeof sid>[] = [];
+    for (const [i, file] of [turkish, kana, greek, kana, kana, turkish].entries()) {
+      const id = sid(`in-turn-${String(kept)}-${i}`);
+      await engine.open(id, file.slice(0));
+      opened.push(id);
+      const { bitmap, lettersMissing: missing } = await engine.renderPage(id, 0, { scale: 1 });
+      bitmap.close();
+      said.push(missing);
+      if (!kept) await engine.close(id);
+    }
+    expect(said).toEqual([undefined, true, undefined, true, true, undefined]);
+    if (kept) await Promise.all(opened.map((id) => engine.close(id)));
+  });
+
   test('are said with the page by the engine worker, which draws the others', async () => {
     await engine.open(sid('kana'), lettersPdf(JAPANESE, [KANA]));
     await engine.open(sid('turkish'), lettersPdf(type1('Helvetica'), [TURKISH]));
