@@ -2,7 +2,16 @@
 import { STORAGE_PREFIX } from '@pdf-editor/app-core';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
-import { answer, type Build, cacheName, dropOthers, isOurs, keepBuild, keepToo } from './kept';
+import {
+  answer,
+  type Build,
+  cacheName,
+  dropMoved,
+  dropOthers,
+  isOurs,
+  keepBuild,
+  keepToo,
+} from './kept';
 
 const scope = `${window.location.origin}/recto/next/`;
 const at = (path: string) => scope + path;
@@ -201,4 +210,17 @@ test('the page is the newest one, and the kept one where the network has none', 
 test('with nothing kept, a page that does not come is the browser’s to say', async () => {
   site[''] = 0;
   await expect(answer(cache, scope, page, after)).rejects.toThrow('Failed to fetch');
+});
+
+test('what next/ kept before the release goes with its page, once no tab is open there', async () => {
+  const home = `${window.location.origin}/recto/`;
+  await cache.put(scope, new Response('page'));
+  await cache.put(at('assets/edit-1.js'), new Response('later'));
+  await dropMoved(home, [home]);
+  expect(await keptUrls()).toHaveLength(2);
+  await cache.delete(scope);
+  await dropMoved(home, [home, at('?lang=tr')]);
+  expect(await keptUrls()).toHaveLength(1);
+  await dropMoved(home, [home]);
+  expect(await caches.has(cacheName(scope))).toBe(false);
 });

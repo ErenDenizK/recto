@@ -121,6 +121,17 @@ export async function dropOthers(
   }
 }
 
+/**
+ * Lets go of what `next/` kept while it had the storage the released app has now (PRC-50): once its
+ * page has gone (`moved.ts`), and no tab (`open`) is there that may still ask for the files.
+ */
+export async function dropMoved(scope: string, open: readonly string[]): Promise<void> {
+  const next = `${scope}next/`;
+  const name = `recto2:app:${new URL(next).pathname}`;
+  if (open.some((url) => url.startsWith(next)) || !(await caches.has(name))) return;
+  if ((await caches.match(next, { cacheName: name })) === undefined) await caches.delete(name);
+}
+
 /** Keeps the files the page names that no build lists: the samples in the person's language. */
 export async function keepToo(cache: Cache, scope: string, urls: readonly string[]): Promise<void> {
   for (const url of urls) {
