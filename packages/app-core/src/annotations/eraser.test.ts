@@ -4,7 +4,7 @@
  * author. Ported from the old app; the cut geometry and the plan are the ink core's
  * (`ink/eraser.test.ts`).
  */
-import type { InkAnnotation, NewAnnotation } from '@pdf-editor/engine';
+import type { Annotation, InkAnnotation, NewAnnotation } from '@pdf-editor/engine';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { EraserSweep } from '../ink/eraser';
@@ -135,7 +135,11 @@ describe('erasing with the engine', () => {
     ]);
     await whenIdle();
     const entries = labels().length;
-    const drag = { coalesceKey: 'erase:drag', coalesceWindowMs: Infinity, inkOnly: true };
+    const drag = {
+      coalesceKey: 'erase:drag',
+      coalesceWindowMs: Infinity,
+      takes: (a: Annotation) => a.kind === 'ink',
+    };
     // The first sweep crosses the highlight and the first ink, the second the other ink.
     await commitErase(t, pass(150, 610, 580, 3), 'stroke', drag);
     await commitErase(t, pass(150, 580, 550, 3), 'stroke', drag);

@@ -31,3 +31,4 @@ export * from './labels';
 export { lassoed } from './lasso';
 export * from './text-box';
 export * from './text-contrast';
+export * from './text-marks';

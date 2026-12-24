@@ -6,7 +6,8 @@
  *   unfolds on the way up, at the document's ends and at a tap.
  * - **A double tap** fills the screen with the column of text under it; another goes back. A page
  *   without text is doubled under the finger.
- * - A tap that stops a page still running, or presses a link, is only that.
+ * - A tap that stops a page still running, presses a link or lets selected text go (DSN-162) is
+ *   only that.
  */
 import { attachTaps } from '@pdf-editor/app-core/motion';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
@@ -173,14 +174,15 @@ function watchTaps(
 ): () => void {
   const el = handle.viewport;
   let moved = 0;
-  /** The press pressed something else: a link, or a page still running. */
+  /** The press was for something else: a link, a page still running, selected text. */
   let other = false;
   const scrolled = () => {
     moved = performance.now();
   };
   const down = (event: PointerEvent) => {
     const link = event.target instanceof Element && event.target.closest('a, button') !== null;
-    other = link || held() || performance.now() - moved < RUNNING_MS;
+    const selected = document.getSelection()?.type === 'Range';
+    other = link || selected || held() || performance.now() - moved < RUNNING_MS;
   };
   el.addEventListener('scroll', scrolled, { passive: true });
   el.addEventListener('pointerdown', down, { capture: true, passive: true });

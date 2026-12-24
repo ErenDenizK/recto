@@ -42,12 +42,14 @@ import {
   RENDER_PRIORITY,
 } from '@pdf-editor/app-core/engine';
 import { displayRectToUser, type PageFrame } from '@pdf-editor/app-core/viewer';
-import type { Rotation, SourceId } from '@pdf-editor/app-core/workspace';
+import type { Rotation, SourceId, VirtualPage } from '@pdf-editor/app-core/workspace';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { notePainted, registerCanvas } from './canvases';
 import type { Box } from './layout';
 import styles from './Reader.module.css';
+import { usePageText } from './text/pages';
+import { TextLayer } from './text/TextLayer';
 import { needsTiles, type Tile, TILE_PX, tilesFor } from './tiles';
 
 /** Wait after a committed zoom before the sharp render is asked for. */
@@ -114,10 +116,10 @@ function draw(canvas: HTMLCanvasElement, entry: CachedBitmap, state: DrawState):
  * The page's content revision: an edit of the page bumps it (`invalidatePage`), and the canvas
  * and its tiles ask for the page again.
  */
-function usePageRevision(sourceId: SourceId, index: number): number {
+function usePageRevision(sourceId: SourceId | undefined, index: number): number {
   const service = getEngineService();
   return useSyncExternalStore(service.subscribeRevisions, () =>
-    service.pageRevision(sourceId, index),
+    sourceId === undefined ? 0 : service.pageRevision(sourceId, index),
   );
 }
 
@@ -155,21 +157,35 @@ export interface PageSheetProps {
   readonly priority: number;
   readonly pageNumber: number;
   readonly label: string;
+  /** The page whose text is laid over it, to select, copy and hear (DSN-162): only in reading. */
+  readonly read: VirtualPage | undefined;
 }
 
 export function PageSheet(props: PageSheetProps) {
   const { box, widthPt, heightPt, dpr, sourceId } = props;
+  const revision = usePageRevision(sourceId, props.index);
+  const text = usePageText(props.read, revision, props.priority >= RENDER_PRIORITY.page);
   const tiled = sourceId !== undefined && needsTiles(box.width, widthPt, heightPt, dpr);
   return (
     <div
       className={styles.sheet}
-      role="img"
+      // A page with its text is read by a screen reader; one without is a picture with a name.
+      role={text !== undefined && text.lines.length > 0 ? 'group' : 'img'}
       aria-label={props.label}
       data-page-index={props.pageNumber - 1}
       style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
     >
       {sourceId === undefined ? null : <PageCanvas {...props} sourceId={sourceId} />}
       {tiled ? <TileLayer {...props} sourceId={sourceId} /> : null}
+      {text === undefined ? null : (
+        <TextLayer
+          text={text}
+          pageIndex={props.pageNumber - 1}
+          widthPt={widthPt}
+          heightPt={heightPt}
+          scale={box.width / widthPt}
+        />
+      )}
     </div>
   );
 }

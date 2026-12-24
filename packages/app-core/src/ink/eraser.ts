@@ -17,8 +17,8 @@
  *   erased spans are the taken paths, the pieces are the rest, so the Ink keeps its id, its
  *   comment and the paths that remain (in order, widths parallel) and goes when nothing
  *   remains.
- * - **Whole objects.** A Highlight annotation whose quads the circle touches is deleted in both
- *   modes. The highlighter's free ink is cut as the pen's is (DSN-131; the old app took it whole).
+ * - **Whole objects.** A text mark (a Highlight, an underline, a strikethrough) whose quads the
+ *   circle touches is deleted in both modes. The highlighter's free ink is cut as the pen's is (DSN-131; the old app took it whole).
  * - **One drag, one plan.** Everything one drag erases on a page is one plan (`erasePlan`),
  *   planned from the engine's annotations when the edit runs, and one history entry, named by
  *   what it did (review finding 26): "Erased 3 strokes" when only whole strokes went
@@ -27,7 +27,7 @@
  *   (`createEraserStore`).
  */
 import type { Rect } from '@pdf-editor/document-model';
-import type { Annotation, InkAnnotation } from '@pdf-editor/engine';
+import type { Annotation, InkAnnotation, MarkupAnnotation } from '@pdf-editor/engine';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 
 import type { PageFrame } from '../viewer/geometry';
@@ -352,6 +352,9 @@ function erasable(a: Annotation): boolean {
   return !a.flags?.locked && !a.flags?.hidden;
 }
 
+const isTextMark = (a: Annotation): a is MarkupAnnotation =>
+  a.kind === 'highlight' || a.kind === 'underline' || a.kind === 'strikeout';
+
 function inside(p: Point, r: Rect): boolean {
   return p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height;
 }
@@ -374,7 +377,7 @@ function capsuleTouchesRect(c: Point, d: Point, radius: number, r: Rect): boolea
   return false;
 }
 
-/** Whether the sweep touches a Highlight's quads. */
+/** Whether the sweep touches a text mark's quads. */
 export function sweepTouchesQuads(quads: readonly Rect[], sweep: EraserSweep): boolean {
   const segments = sweepSegments(sweep);
   return quads.some((q) => segments.some(([c, d]) => capsuleTouchesRect(c, d, sweep.radius, q)));
@@ -462,9 +465,9 @@ export function eraseInk(
 export interface ErasePlan {
   /** Inks that keep their id with fewer or shorter paths. */
   readonly updates: readonly InkAnnotation[];
-  /** Annotations that go whole: inks with nothing left, Highlights. */
+  /** Annotations that go whole: inks with nothing left, text marks. */
   readonly removals: readonly Annotation[];
-  /** Strokes erased whole: ink paths and Highlights. */
+  /** Strokes erased whole: ink paths and text marks. */
   readonly strokes: number;
   /** Strokes cut, with pieces left (Partial). */
   readonly cuts: number;
@@ -490,7 +493,7 @@ export function erasePlan(
       cuts += outcome.cut;
       if (outcome.remove) removals.push(a);
       else updates.push(outcome.update);
-    } else if (a.kind === 'highlight' && sweepTouchesQuads(a.quads, sweep)) {
+    } else if (isTextMark(a) && sweepTouchesQuads(a.quads, sweep)) {
       removals.push(a);
       strokes++;
     }

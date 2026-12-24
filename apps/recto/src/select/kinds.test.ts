@@ -1,9 +1,10 @@
 // What the select tool can take, and how each kind is sized (DSN-116, DSN-117).
+import { TEXT_MARK_ID_PREFIX } from '@pdf-editor/app-core/annotations';
 import { SIGNATURE_ID_PREFIX } from '@pdf-editor/app-core/signatures';
 import type { Annotation } from '@pdf-editor/engine';
 import { describe, expect, test } from 'vitest';
 
-import { markKind, selectable, sizingOf } from './kinds';
+import { markKind, selectable, sizingOf, staysPut } from './kinds';
 
 const rect = { x: 0, y: 0, width: 10, height: 10 };
 const ink = (patch: Partial<Annotation> = {}) =>
@@ -32,6 +33,16 @@ describe('markKind', () => {
     for (const kind of ['square', 'circle', 'line'] as const) {
       expect(markKind({ id: kind, kind, pageIndex: 0, rect, strokeWidth: 2 })).toBe('shape');
     }
+  });
+
+  test('takes a text mark made here to delete it, never one the file came with', () => {
+    for (const kind of ['highlight', 'underline', 'strikeout'] as const) {
+      const mark = { id: `${TEXT_MARK_ID_PREFIX}1`, kind, pageIndex: 0, rect, quads: [rect] };
+      expect(markKind(mark)).toBe('textmark');
+      expect(staysPut(mark)).toBe(true);
+      expect(markKind({ ...mark, id: 'theirs' })).toBeNull();
+    }
+    expect(staysPut(ink())).toBe(false);
   });
 
   test('leaves out what nothing may change and what the tool does not take', () => {

@@ -5,14 +5,14 @@
  * stroke passes within `reach` of it, its own width counted, and a line (or an arrow) likewise
  * along its two ends, so the empty paper its /Rect spans beside a slanted line does not take a
  * tap; a box-shaped mark (a picture, a text box, a stamp, a rectangle or an ellipse) where its
- * /Rect, grown by `reach`, holds it. `reach` is the finger's or
+ * /Rect, grown by `reach`, holds it, and a text mark where one of its rows does. `reach` is the finger's or
  * the mouse's slop in points (the interface turns CSS px into points).
  */
 import type { Rect } from '@pdf-editor/document-model';
 import type { Annotation, InkAnnotation, ShapeAnnotation } from '@pdf-editor/engine';
 
 import type { Point } from '../ink/ink';
-import { resizeAnnotation, translateAnnotation } from './geometry';
+import { isTextMarkup, resizeAnnotation, translateAnnotation } from './geometry';
 
 /** The distance from `p` to the segment `a`–`b`. */
 function toSegment(p: Point, a: Point, b: Point): number {
@@ -40,8 +40,7 @@ function onLine(line: ShapeAnnotation, p: Point, reach: number): boolean {
   return toSegment(p, a, b) <= reach + line.strokeWidth / 2;
 }
 
-function onRect(a: Annotation, p: Point, reach: number): boolean {
-  const r = a.rect;
+function onRect({ rect: r }: Pick<Annotation, 'rect'>, p: Point, reach: number): boolean {
   return (
     p.x >= r.x - reach &&
     p.x <= r.x + r.width + reach &&
@@ -63,7 +62,9 @@ export function markAt<T extends Annotation>(
         ? onInk(mark, p, reach)
         : mark.kind === 'line'
           ? onLine(mark, p, reach)
-          : onRect(mark, p, reach);
+          : isTextMarkup(mark)
+            ? mark.quads.some((rect) => onRect({ rect }, p, reach))
+            : onRect(mark, p, reach);
     if (on) return mark;
   }
   return undefined;
