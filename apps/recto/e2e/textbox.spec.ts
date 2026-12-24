@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs';
 import { expect, type Page, test } from '@playwright/test';
 
 import { CHROMIUM } from './chromium';
+import { NEAR, strays } from './near';
 
 const fixture = (name: string) =>
   readFileSync(new URL(`../../../test/fixtures/${name}`, import.meta.url));
@@ -308,11 +309,13 @@ async function typedAsCommitted(page: Page): Promise<void> {
   });
   console.log(`text box evidence: ${evidence}`);
   // The same glyphs at the same place: the ink's edges within a pixel, its amount within 15 %,
-  // and the grey levels close everywhere.
+  // and the grey levels close everywhere (elsewhere than in Chromium, within a pixel: near.ts).
   for (const edge of ['left', 'top', 'right', 'bottom'] as const) {
     expect(Math.abs(a[edge] - b[edge]), `${edge} ${evidence}`).toBeLessThanOrEqual(1);
   }
   expect(Math.abs(a.count - b.count) / a.count).toBeLessThan(0.15);
+  expect(strays(before, after)).toBeLessThan(NEAR);
+  if (page.context().browser()?.browserType().name() !== 'chromium') return;
   let sum = 0;
   for (const [i, v] of before.grey.entries()) sum += Math.abs(v - (after.grey[i] ?? 0));
   expect(sum / before.grey.length).toBeLessThan(6);
@@ -520,7 +523,7 @@ test('a box over an image moves alone: its old place shows the image without its
   await chooseTextBox(page);
   await tapPage(page, 0.3, 0.25);
   await page.keyboard.type('Merhaba');
-  await tapPage(page, 0.5, 0.8);
+  await tapPage(page, 0.5, 0.6);
   await committed(page);
   await expect(canvasOf(page)).toHaveAttribute('data-state', 'rendered');
 

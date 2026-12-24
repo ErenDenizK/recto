@@ -12,6 +12,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { NEAR, strays } from './near';
+
 test.use({
   deviceScaleFactor: 1,
   locale: 'en-US',
@@ -173,6 +175,13 @@ async function pixels(page: Page, clip: Area) {
   return { ...read, data: Buffer.from(read.data, 'base64') };
 }
 type Pixels = Awaited<ReturnType<typeof pixels>>;
+
+/** The grey levels of `image`. */
+function greyOf({ width, height, data }: Pixels) {
+  const level = (at: number) =>
+    ((data[at] ?? 255) + (data[at + 1] ?? 255) + (data[at + 2] ?? 255)) / 3;
+  return { width, height, grey: Array.from({ length: width * height }, (_, i) => level(i * 4)) };
+}
 
 /** The share of dark pixels in the part of `image` from (x, y), `w` by `h`, all in shares of it. */
 function dark(image: Pixels, x: number, y: number, w: number, h: number): number {
@@ -409,6 +418,7 @@ for (const { by, name, index, turns, shown } of CASES) {
 
 test('a box turns with its page, and is typed in and made narrower along its own lines', async ({
   page,
+  browserName,
 }) => {
   test.setTimeout(120_000);
   await page.goto('./');
@@ -444,6 +454,7 @@ test('a box turns with its page, and is typed in and made narrower along its own
   const typed = await boxOf(editor(page));
   expect(typed.height).toBeGreaterThan(field.height + 10);
   const before = await shot(page, typed);
+  const letters = greyOf(await pixels(page, typed));
   await page.keyboard.press('Escape');
   await expect(editor(page)).toHaveCount(0, { timeout: 20_000 });
   await expect(selection(page)).toHaveAttribute('data-mark-text', 'one two three four five');
@@ -467,6 +478,8 @@ test('a box turns with its page, and is typed in and made narrower along its own
   await letGo(page, 0);
   await rail(page).getByRole('button', { name: 'Undo', exact: true }).click();
   await expect
-    .poll(async () => apart(page, before, await shot(page, typed)), { timeout: 20_000 })
-    .toBeLessThan(SAME);
+    .poll(async () => strays(letters, greyOf(await pixels(page, typed))), { timeout: 20_000 })
+    .toBeLessThan(NEAR);
+  if (browserName !== 'chromium') return;
+  expect(await apart(page, before, await shot(page, typed))).toBeLessThan(SAME);
 });

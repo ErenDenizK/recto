@@ -463,6 +463,8 @@ test('a line and an arrow are sized by their ends, a rectangle freely from its c
 test('a shape is kept on its page while it is moved or sized, so its frame and its line agree', async ({
   page,
 }) => {
+  // The whole page and room around it: the pointer never leaves the window (Firefox drops what does).
+  await page.setViewportSize({ width: 1440, height: 1300 });
   await open(page);
   await useTool(page, 'shapes');
   await kind(page, 'rectangle');
@@ -473,6 +475,7 @@ test('a shape is kept on its page while it is moved or sized, so its frame and i
   await useTool(page, 'select');
   const sheet = await pageBox(page).boundingBox();
   if (!sheet) throw new Error('No page');
+  expect(sheet.y + sheet.height).toBeLessThan(1290);
   /** The selection box against the page: how far past each edge it reaches (px, 0 within). */
   const past = async () => {
     const box = await selection(page).boundingBox();
@@ -491,7 +494,7 @@ test('a shape is kept on its page while it is moved or sized, so its frame and i
   const se = await centreOf(page, 'se');
   await page.mouse.move(se.x, se.y);
   await page.mouse.down();
-  await page.mouse.move(se.x + 400, se.y + 600, { steps: 6 });
+  await page.mouse.move(1430, 1290, { steps: 6 });
   expect(await past()).toEqual([0, 0, 0, 0]);
   await page.mouse.up();
   await expect(page.locator('[data-lift-under]')).toHaveCount(0, { timeout: 20_000 });
@@ -501,7 +504,7 @@ test('a shape is kept on its page while it is moved or sized, so its frame and i
   if (!box) throw new Error('No box');
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
-  await page.mouse.move(box.x + 900, box.y + box.height / 2, { steps: 6 });
+  await page.mouse.move(1430, box.y + box.height / 2, { steps: 6 });
   expect(await past()).toEqual([0, 0, 0, 0]);
   await page.mouse.up();
   await expect(page.locator('[data-lift-under]')).toHaveCount(0, { timeout: 20_000 });
@@ -522,7 +525,7 @@ test('a shape is kept on its page while it is moved or sized, so its frame and i
   await expect(selection(page)).toHaveAttribute('data-sizing', 'ends');
   await page.mouse.move(mid.x, mid.y);
   await page.mouse.down();
-  await page.mouse.move(mid.x - 900, mid.y, { steps: 6 });
+  await page.mouse.move(10, mid.y, { steps: 6 });
   const start = await centreOf(page, 'start');
   expect(Math.round(start.x)).toBeGreaterThanOrEqual(Math.round(sheet.x));
   await page.mouse.up();

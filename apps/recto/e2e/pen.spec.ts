@@ -213,8 +213,12 @@ function strays(drawn: readonly Point[], kept: readonly Point[]) {
   };
 }
 
-/** Draws `points` with the mouse and checks the committed line against them, within a pixel. */
-async function drawAndCompare(page: Page, points: readonly Point[]): Promise<void> {
+/**
+ * Draws `points` with the mouse and checks the committed line against them, within a pixel. On
+ * whole pixels, as a mouse moves: Playwright cuts the rest off in Firefox and WebKit.
+ */
+async function drawAndCompare(page: Page, path: readonly Point[]): Promise<void> {
+  const points = path.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) }));
   const before = await layer(page).getAttribute('data-last-stroke');
   await mouseStroke(page, points);
   await expect.poll(() => layer(page).getAttribute('data-last-stroke')).not.toBe(before);
