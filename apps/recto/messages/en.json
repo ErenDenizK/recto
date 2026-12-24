@@ -74,6 +74,7 @@
   "home_blank_hint": "From this device",
   "home_sample": "Sample",
   "home_sample_hint": "Try everything on it",
+  "home_sample_label": "Open the sample: try everything on it",
   "home": "Home",
   "home_state_open": "Open",
   "home_state_changed": "Not saved",

@@ -63,7 +63,7 @@ for (const size of [
     test('the page dims and stays; the focus goes back to what asked', async ({ page }) => {
       await record(page);
       await page.goto('./');
-      const sample = button(page, 'Open the sample');
+      const sample = button(page, 'Open the sample: try everything on it');
       const stands = await sample.boundingBox();
       const card = await forget(page);
       const [cancel, yes] = [
@@ -105,7 +105,7 @@ for (const size of [
     }) => {
       await record(page);
       await page.goto('./');
-      await button(page, 'Open the sample').waitFor();
+      await button(page, 'Open the sample: try everything on it').waitFor();
       await page.evaluate((data) => {
         const transfer = new DataTransfer();
         const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
