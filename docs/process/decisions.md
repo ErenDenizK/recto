@@ -545,13 +545,14 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PRC-40](decisions/process.md) | The restart's working system: `docs/restart/working.md`, the `maker` agent, old operating docs kept as record | In force | 2026-12-10 |
 | [PRC-41](decisions/process.md) | Every push to `develop` deploys; old app at the root, new app under `next/` with a build stamp; media by hand | Superseded by PRC-49 | 2026-12-10 |
 | [PRC-42](decisions/process.md) | Until Saturday 2026-12-12 07:00 the budget is the lead's within reason; lanes of a wave are proven together before the next | Ended early by PRC-44 | 2026-12-10 |
-| [PRC-43](decisions/process.md) | One unmerged visible lane at a time at `preview/`, pushed there by the lead; shares `recto2:` storage with `next/` | In force | 2026-12-10 |
+| [PRC-43](decisions/process.md) | One unmerged visible lane at a time at `preview/`, pushed there by the lead; shares `recto2:` storage with `next/` | In force; its own storage once there is a release (PRC-50) | 2026-12-10 |
 | [PRC-44](decisions/process.md) | The budget window is closed: one or two agents at a time, reviews only for risky changes | In force; amended by PRC-45 | 2026-12-10 |
 | [PRC-45](decisions/process.md) | The owner looks in batches: visible work merges after the lead's look and one design critique; at most three agents; the lead sets each big step | In force; amended by PRC-46 | 2026-12-11 |
 | [PRC-46](decisions/process.md) | The limit is shared: one or two lanes; the lead's own look before a merge, a review only for storage, save and the engine seam; visible work is decided in writing before it is built | In force | 2026-12-11 |
 | [PRC-47](decisions/process.md) | A typed signature is drawn in one OFL face, Hurricane (39 KB woff2), loaded when the sign card opens | In force | 2026-12-12 |
 | [PRC-48](decisions/process.md) | Connected work by the lead in a line; at most one agent, for independent work; smoke in five shards | In force | 2026-12-22 |
-| [PRC-49](decisions/process.md) | `develop` is the one branch and is live; a release is a tag made by hand; every build carries its licences | In force | 2026-12-24 |
+| [PRC-49](decisions/process.md) | `develop` is the one branch and is live; a release is a tag made by hand; every build carries its licences | In force; branches and deploy superseded by PRC-50 | 2026-12-24 |
+| [PRC-50](decisions/process.md) | `main` is the released app at the root; `develop` at `next/` with its own storage; the old app at `old/` | In force | 2026-12-24 |
 
 ## Foundations (ADR titles)
 
