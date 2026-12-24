@@ -16,7 +16,8 @@
  * The page pill's zoom steps as the prototype's does (`nextPillZoom`), the pages gliding there
  * about the point in view, and its readout follows the zoom the pages show in every frame of a
  * pinch, a wheel or a step (DSN-126); it and the pages mode's
- * tools, in the same corner, turn into each other as the mode changes (DSN-119).
+ * tools, in the same corner, turn into each other as the mode changes (DSN-119). Its page number
+ * pressed takes the one to go to, and a document's outline opens from its start (DSN-163).
  *
  * Save (DSN-110) is the one solid button: "Save" while the document holds changes its file does
  * not, which is the one place the unsaved state shows. When everything is in the file it gives
@@ -29,8 +30,10 @@
  * everything and Close document (`menu/rows.tsx`).
  */
 import { Toolbar } from '@base-ui/react/toolbar';
+import { type OutlineRow, outlineRows } from '@pdf-editor/app-core/outline';
 import { MAX_ZOOM, viewStore } from '@pdf-editor/app-core/viewer';
-import { lazy, Suspense, useState } from 'react';
+import { activeDocument, workspaceStore } from '@pdf-editor/app-core/workspace';
+import { lazy, Suspense, useMemo, useState } from 'react';
 
 import {
   type Arrival,
@@ -69,6 +72,7 @@ import { Crossing, FindControls, findPlace, useFind } from '../find';
 import { getLocale, m } from '../i18n';
 import { sayMissing } from '../offline/missing';
 import { Part } from '../offline/Part';
+import { Outline } from '../outline';
 import { PagesFrame } from '../pages';
 import { useStore } from '../reader/use-store';
 import { stepZoom, useShownZoom } from '../reader/zoom';
@@ -97,12 +101,17 @@ function ZoomedPagePill({
   items,
   page,
   count,
+  outline,
 }: {
   readonly rect: Rect;
   readonly items: readonly Item[];
   readonly page: number;
   readonly count: number;
+  /** The document's outline, whose control stands before the page; empty without one. */
+  readonly outline: readonly OutlineRow[];
 }) {
+  const { sys: s } = useStage();
+  const [open, setOpen] = useState(false);
   const shown = useShownZoom();
   const zoom = useStore(viewStore, (v) => v.zoom);
   return (
@@ -112,12 +121,34 @@ function ZoomedPagePill({
       items={items}
       page={page}
       count={count}
+      jump={{
+        label: m.pocket_ruler(),
+        said: m.pocket_page_button({ number: page, count }),
+        onPage: goToPage,
+      }}
       zoom={percent(shown)}
       zoomLabel={m.zoom()}
       onZoom={() => stepZoom(nextPillZoom(zoom))}
       arrival={CORNER}
-    />
+      childOpen={open}
+    >
+      {outline.length > 0 ? (
+        <Outline
+          rows={outline}
+          piece={rect}
+          opener={itemRect(s, rect, items, 0, false)}
+          open={open}
+          onOpenChange={setOpen}
+        />
+      ) : null}
+    </PagePill>
   );
+}
+
+/** Goes to a page of the open document by its number, from 1 (DSN-163). */
+function goToPage(number: number): void {
+  const page = activeDocument(workspaceStore.getState().workspace)?.pages[number - 1];
+  if (page) viewStore.getState().scrollToPage(page.id);
 }
 
 /** The mode pill's modes. */
@@ -179,7 +210,13 @@ export function ReadingFrame({
   });
 
   // The capsules are as long as their longest text, so the pill keeps its size as pages turn.
-  const pillItems = pagePillItems(`${pageCount} / ${pageCount}`, percent(MAX_ZOOM));
+  const doc = useStore(workspaceStore, (w) => activeDocument(w.workspace));
+  const outline = useMemo(() => (doc ? outlineRows(doc) : []), [doc]);
+  const pillItems = pagePillItems(
+    `${pageCount} / ${pageCount}`,
+    percent(MAX_ZOOM),
+    outline.length > 0,
+  );
   const f = frame(s, {
     mode: ctls(3),
     cluster: CLUSTER_ITEMS,
@@ -304,7 +341,13 @@ export function ReadingFrame({
       {mode === 'pages' ? (
         <PagesFrame />
       ) : (
-        <ZoomedPagePill rect={f.pagePill} items={pillItems} page={page + 1} count={pageCount} />
+        <ZoomedPagePill
+          rect={f.pagePill}
+          items={pillItems}
+          page={page + 1}
+          count={pageCount}
+          outline={outline}
+        />
       )}
 
       {mode === 'mark' ? (

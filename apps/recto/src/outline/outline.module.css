@@ -1,0 +1,83 @@
+/*
+ * The document's outline (DSN-163): a menu's body with rows that scroll inside it. Sizes are the
+ * stage's custom properties (system.ts `cssVars`), colours the tokens (tokens.css).
+ */
+.popup {
+  padding: 0;
+  overflow: hidden;
+}
+/* The body's padding stays clear of the rows that scroll: none runs over the glass's rim. */
+.list {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-in);
+  min-height: 0;
+  margin-block: var(--pad);
+  padding-inline: var(--pad);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  outline: none;
+}
+.row {
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: var(--C);
+  margin: 0;
+  padding: 0 16px 0 calc(16px + 16px * var(--level));
+  border: 0;
+  border-radius: calc(var(--C) / 2);
+  background: none;
+  color: var(--ink);
+  font: var(--type-ui);
+  text-align: start;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  /* A book's outline has thousands of rows; those out of sight cost nothing to lay out. */
+  content-visibility: auto;
+  contain-intrinsic-block-size: var(--C);
+}
+.title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.page {
+  flex: none;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.row[aria-disabled] {
+  color: var(--ink-2);
+  cursor: default;
+}
+@media (hover: hover) and (pointer: fine) {
+  .row:hover:not([aria-disabled], [aria-current]) {
+    background: var(--hover);
+  }
+}
+.row:active:not([aria-disabled], [aria-current]) {
+  background: var(--press);
+}
+.row[aria-current] {
+  background: var(--puck);
+  color: var(--puck-ink);
+}
+.row[aria-current] > .page {
+  color: inherit;
+}
+.row:focus-visible {
+  outline: 2px solid var(--accent-mid);
+  outline-offset: -2px;
+}
+.row[aria-current]:focus-visible {
+  outline-color: var(--puck-ink);
+  outline-offset: -4px;
+}

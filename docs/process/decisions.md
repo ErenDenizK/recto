@@ -286,6 +286,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-160](decisions/design.md) | Replace keeps the new picture's proportions: as large as fits in the old box, on its middle, one undo step | In force | 2026-12-23 |
 | [DSN-161](decisions/design.md) | On the phone the sky and the page run to the glass's edges; what is pressed stays clear of the bars | In force | 2026-12-23 |
 | [DSN-162](decisions/design.md) | Reading has the document's text over its pages: selected, copied in the file's order, and heard | In force; the look is for the owner to confirm | 2026-12-24 |
+| [DSN-163](decisions/design.md) | The page pill takes a page number to go to, and opens the document's outline when it has one | In force; the look is for the owner to confirm | 2026-12-24 |
 
 ## Motion
 
