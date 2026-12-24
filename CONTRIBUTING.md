@@ -1,142 +1,51 @@
 # Contributing
 
-Thank you for considering a contribution. Recto is a browser-only PDF editor. The project is
-directed by one maintainer and built with a team of AI agents, in the open; people are just as
-welcome to contribute. The rules below keep quality high whoever writes the change.
-
-## Language
-
-All code, comments, commit messages, issues, pull requests, and documentation are written
-in **English**. User-facing strings live in locale files and are translated separately.
+Recto is a PDF editor that runs in the browser. One person directs it and AI agents write most of
+the code, in the open. People are welcome too. Answers can take a week.
 
 ## Before you start
 
-1. Read `docs/VISION.md`, `docs/ARCHITECTURE.md` and the architecture decision records
-   (ADRs) in `docs/adr/` as background. `CLAUDE.md` is a short map of the code and its rules,
-   and `docs/process/decisions.md` lists the product decisions already made; check it before
-   you change behaviour. The full way of working is in [`docs/process/`](docs/process/).
-2. Open an issue (or pick one) before starting anything larger than a small fix. Design
-   discussions happen in the issue; architectural changes need an ADR in the PR.
-3. Set up the workspace. You need Node.js 22 (see `.nvmrc`) and pnpm, which Corepack
-   provides at the version pinned in `package.json`:
+- A fault: open an issue with the steps and, if you can, a PDF that shows it. Never attach a file
+  that holds personal data. For a security fault, see [SECURITY.md](SECURITY.md).
+- A small fix: send it. Anything larger, or anything a person would see: open an issue first. The
+  [feature list](docs/restart/features.md) says what is in, what comes later and what stays out.
+- Code, comments, commits and issues are in English. The words of the app are in English and
+  Turkish, in `apps/recto/messages/`.
 
-   ```sh
-   corepack enable       # once per machine; provides the pinned pnpm
-   pnpm install          # installs dependencies; `pnpm exec lefthook install` adds the hooks
-   pnpm dev              # starts the web app at http://localhost:5173
-   pnpm run ci           # format check, lint, typecheck, tests, build: what CI runs
-   ```
+## Set up
 
-   Other useful commands: `pnpm test` (unit and browser-mode tests), `pnpm test:e2e`
-   (Playwright; run `pnpm exec playwright install` once), `pnpm format` (apply Biome
-   formatting), `pnpm changeset` (describe a user-visible change). Use `pnpm run ci`, not
-   `pnpm ci`: the latter is a reserved pnpm command.
-
-## Repository layout
-
-| Path | Contents |
-|---|---|
-| `apps/web` | The web application: React UI, workers wiring, Vite and Playwright config, `e2e/` tests. |
-| `packages/engine` | Engine interfaces and their adapters (PDFium, pdf-lib). Tests run in Vitest browser mode. |
-| `packages/document-model` | Virtual document model, commands and history. Platform-agnostic: no DOM (ADR-0007). |
-| `test/fixtures` | The PDF test corpus, with provenance in its `README.md`. |
-| `tools` | Workspace tools: the deterministic fixture generator (`tools/fixtures`), the README media recorder (`tools/media`), the copy check (`tools/copy-check`), the redirect folder for the old address (`tools/portfolio-redirect`). |
-| `tooling` | Shared helpers for tool configuration (for example browser resolution for tests). |
-| `docs` | Vision, architecture, roadmap, design, ADRs and research. |
-| `.github` | CI, deployment and release workflows, the release-notes template, issue and pull request templates. |
-| `.changeset` | Pending changelog entries (Changesets). |
-
-## Branches and commits
-
-> All work lands on `develop`, the development branch that the live site is deployed from, through
-> pull requests. Each pull request is merged with a merge commit, never squashed. `main` only
-> receives releases that the maintainer asks for.
-
-- Branch from `develop`: `feat/<topic>`, `fix/<topic>`, `docs/<topic>`, `chore/<topic>`.
-- Use [Conventional Commits](https://www.conventionalcommits.org/):
-  `feat(light-table): move pages across documents with keyboard`. Commitlint enforces it.
-- Keep commits focused: each one a reviewable step, with a body that says why.
-- Every PR runs lint, typecheck, unit tests, build, end-to-end tests on Chromium, Firefox
-  and WebKit, and the copy and link checks. All must pass. Add tests for behavior you
-  change.
-
-## Pull requests
-
-- Small and reviewable: one concern per PR, one branch per PR.
-- Fill in the PR template: what, why, how tested, screenshots for UI changes, and an ADR link
-  for architecture changes. Use a plain title that says what changed, without internal ticket codes.
-- Add a Changeset (`pnpm changeset`) for any user-visible change (see
-  [`.changeset/README.md`](.changeset/README.md)).
-- Merge into `develop` with a merge commit once the checks pass; never squash, so every
-  commit stays in history. Only release pull requests go from `develop` to `main`
-  (see [Releases](#releases)).
-
-## Public copy
-
-The README and the release notes follow the copy rules of
-`docs/specs/presentation.md` §1.2: mechanism words, a limit next to each capability, and
-evidence one click away (a test, a CI step, a source file or an ADR). The `docs` CI job runs
-the copy check, which rejects the banned words of §1.3, exclamation marks and emoji, and a
-link check:
+Node.js 22 (`.nvmrc`) and pnpm, which Corepack brings.
 
 ```sh
-node --experimental-strip-types tools/copy-check/check.ts   # or: pnpm --filter @pdf-editor/copy-check check
+corepack enable
+pnpm install
+pnpm dev                                    # the app at http://localhost:5173
+pnpm exec playwright install chromium       # once, for the tests
 ```
+
+## Where things are
+
+- `apps/recto`: the app. `packages/app-core`: its logic, without React.
+- `packages/engine`: PDFium in a worker. `packages/document-model`: pages, commands, history.
+- `apps/web`: the old app. It is kept working and takes no changes.
+- [CLAUDE.md](CLAUDE.md) holds the code rules, and `docs/process/decisions.md` what was decided.
+
+## Send a change
+
+- Branch from `develop`, the one branch everything lands on, and open the pull request into it. It
+  is merged with a merge commit when `checks / ok` is green. Every merge goes live.
+- One subject for each pull request. A changed behaviour comes with a test, and a changed screen
+  with pictures before and after.
+- Commits follow [Conventional Commits](https://www.conventionalcommits.org/), for example
+  `fix(recto): keep the zoom when the window turns`.
+- Run `pnpm format:check`, `pnpm lint`, `pnpm typecheck` and
+  `pnpm --filter @pdf-editor/recto --filter @pdf-editor/app-core test`.
+- A new package that ships with the app has to be named in [NOTICE](NOTICE), or the build fails.
 
 ## Releases
 
-Versions follow ADR-0017: the first public release is `1.0.0-beta.0`, one GitHub Release per
-version, tagged `v<version>` from the web package's version. `main` always holds the latest
-release, and the public site is built from it.
+A release is a tag on `develop`, made by hand when the maintainer decides: the version in
+`apps/recto/package.json`, the notes in `docs/releases/<version>.md`, then the Release workflow.
 
-**The beta freeze.** While `.changeset/pre.json` exists (Changesets pre mode), only fixes,
-performance, accessibility, documentation and translations are merged into `develop`, each
-with a `patch` changeset. Features wait for 1.1 on a branch that is not merged until pre mode
-ends. What counts as breaking, and the commands for each step, are in
-[`.changeset/README.md`](.changeset/README.md).
-
-**Cutting a release** (the maintainer, or someone the maintainer names):
-
-1. On a branch from `develop`, enter pre mode once (`pnpm changeset pre enter beta`, with
-   `.changeset/public-beta.md` at `major` for the first beta), then run
-   `pnpm changeset version`. Check the new version in `apps/web/package.json` and the
-   CHANGELOGs.
-2. Update `.github/release-notes.md`: its first line names the new version
-   (`<!-- version: 1.0.0-beta.0 -->`), and Highlights (three to five sentences) and Known
-   limitations (from the ROADMAP's known behaviours) are written by hand. The release
-   workflow refuses a template written for another version.
-3. Merge that into `develop`, then open the release pull request from `develop` to `main`.
-   CI must be green; the maintainer merges it with linear history (ADR-0006).
-4. Nobody tags by hand. On the merge, `release.yml` reads the version, builds the dist zip
-   (for the root of a static host) and the media zip, creates the tag `v<version>` on the
-   merged commit, writes `SHA256SUMS` and the notes (Added, Changed and Fixed from the
-   CHANGELOGs), and publishes the GitHub Release, marked pre-release while the version
-   contains `-`. `deploy.yml` deploys the same commit to GitHub Pages.
-5. If a run fails, fix the cause on `develop` and release again, or re-run the workflow on
-   `main` from the Actions tab; it skips a version whose release already exists.
-
-## Code standards
-
-- TypeScript strict; no `any` without a comment explaining why.
-- UI code never imports a PDF engine package directly; it goes through the interfaces in
-  `packages/engine`.
-- Anything that produces PDF bytes has a golden-file test that re-parses the output.
-- Accessibility is not optional: keyboard path, focus management, and ARIA for every new
-  control.
-- Design tokens only; no hard-coded colors or spacing in components.
-
-## Test corpus
-
-PDF fixtures in `test/fixtures/` must be redistributable (public domain, CC0, or created by
-us) and documented in `test/fixtures/README.md` with provenance and what each file exercises.
-
-## Security
-
-Report vulnerabilities privately as described in `SECURITY.md`. The application has no
-server; most security issues will be about malformed PDFs crashing a worker or leaking data
-between documents.
-
-## Conduct
-
-Be kind, be direct, assume good faith. Participation is governed by `CODE_OF_CONDUCT.md`
-(Contributor Covenant 2.1).
+Be kind; the [code of conduct](CODE_OF_CONDUCT.md) applies. Contributions are under
+[Apache-2.0](LICENSE).
