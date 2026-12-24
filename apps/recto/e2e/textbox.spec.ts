@@ -327,6 +327,27 @@ test('a tapped box takes Turkish text, wraps at the margin, and commits where it
   await typedAsCommitted(page);
 });
 
+// "AVATAR" kerned is 6.5 pt narrower: a box measured so is too narrow for its text, and the engine
+// wraps the last word out of it.
+test('a box is as wide as its text is set, letters a font would pull together too', async ({
+  page,
+}) => {
+  await textBoxTool(page);
+  await tapPage(page, 0.15, 0.3);
+  await page.keyboard.type('Tavla Yolu AVATAR');
+  await page.keyboard.press('Escape');
+  await committed(page);
+  // The face's own advances at 14 pt, 130.14 pt, and the box's hair more (`WIDTH_SLACK_PT`).
+  expect(Math.abs(((await rectOf(page))[2] ?? 0) - 130.64)).toBeLessThan(0.2);
+  const box = await selection(page).boundingBox();
+  if (!box) throw new Error('No box');
+  await page.keyboard.press('Escape');
+  await expect(selection(page)).toHaveCount(0);
+  // The page shows the last word.
+  const last = { ...box, x: box.x + box.width * 0.7, width: box.width * 0.3 };
+  expect(inkOf(await pixels(page, last)).count).toBeGreaterThan(50);
+});
+
 // Where the browser rounds glyph advances to whole pixels (hinted text, as on a stock Linux
 // desktop and in CI's container), the field still sets the face at its true advances. Its own
 // browser: a launch switch cannot be set per test.
