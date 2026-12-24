@@ -672,8 +672,11 @@ export interface EraseOptions {
   readonly coalesceKey?: string;
   /** The window for `coalesceKey` (default 800 ms). */
   readonly coalesceWindowMs?: number;
-  /** Ink only: Highlights and every other mark are left as they are (DSN-115). */
-  readonly inkOnly?: boolean;
+  /**
+   * Only these are erased, every other mark left as it is: ink, and the text marks the app made
+   * (DSN-115, DSN-164).
+   */
+  readonly takes?: (a: Annotation) => boolean;
 }
 
 /**
@@ -689,7 +692,7 @@ export function commitErase(
   options: EraseOptions = {},
 ): Promise<EraseResult | undefined> {
   const planOf = (list: readonly Annotation[]) =>
-    erasePlan(options.inkOnly === true ? list.filter((a) => a.kind === 'ink') : list, sweep, mode);
+    erasePlan(options.takes ? list.filter(options.takes) : list, sweep, mode);
   return runAction(
     async (ctx): Promise<ActionResult<EraseResult> | undefined> => {
       const list = await readAnnotations(target.source, target.pageIndex, ctx);

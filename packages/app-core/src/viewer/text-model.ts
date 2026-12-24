@@ -402,6 +402,48 @@ export function textNear(page: PageText, point: Point): Near | undefined {
 /** Two offsets of the page's text, the first the smaller. */
 export type TextRange = readonly [from: number, to: number];
 
+/**
+ * The boxes a range of the page's text covers, points: one for each printed row, where its pieces
+ * stand together, in reading order. A row it covers only spaces of has none.
+ */
+export function rangeBoxes(page: PageText, [from, to]: TextRange): Box[] {
+  const rows: { box: Box; readonly line: TextLine }[] = [];
+  for (const line of page.lines) {
+    const [a, b] = [Math.max(from - line.start, 0), Math.min(to - line.start, line.text.length)];
+    if (a >= b || line.text.slice(a, b).trim() === '') continue;
+    const ends = line.chars.slice(a, b).flat();
+    const [first, last] = [Math.min(...ends), Math.max(...ends)];
+    if (!(last > first)) continue;
+    const { angle, box: whole, row } = line;
+    const [lo, hi] = along(whole, angle);
+    const [start, end] =
+      angle === 0 || angle === 90 ? [lo + first, lo + last] : [hi - last, hi - first];
+    const box = vertical(angle)
+      ? { ...whole, top: start, height: end - start }
+      : { ...whole, left: start, width: end - start };
+    const before = rows.at(-1);
+    if (before?.line.row === row && before.line.angle === angle) {
+      const [p, q] = along(before.box, angle);
+      if (Math.max(start - q, p - end) <= line.thickness) {
+        before.box = around(before.box, box);
+        continue;
+      }
+    }
+    rows.push({ box, line });
+  }
+  return rows.map((row) => row.box);
+}
+
+function around(a: Box, b: Box): Box {
+  const [left, top] = [Math.min(a.left, b.left), Math.min(a.top, b.top)];
+  return {
+    left,
+    top,
+    width: Math.max(a.left + a.width, b.left + b.width) - left,
+    height: Math.max(a.top + a.height, b.top + b.height) - top,
+  };
+}
+
 /** The word at an offset of the page's text; a run of spaces or a mark is one of its own. */
 export function wordAt(page: PageText, offset: number): TextRange {
   const at = Math.min(offset, Math.max(0, page.text.length - 1));

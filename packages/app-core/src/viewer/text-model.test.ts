@@ -2,7 +2,15 @@
 import { describe, expect, it } from 'vitest';
 
 import type { PageFrame } from './geometry';
-import { assignRows, layoutPageText, rowAt, textNear, type TextRun, wordAt } from './text-model';
+import {
+  assignRows,
+  layoutPageText,
+  rangeBoxes,
+  rowAt,
+  textNear,
+  type TextRun,
+  wordAt,
+} from './text-model';
 import { lineSpans } from './text-spans';
 
 const LETTER: PageFrame = {
@@ -183,5 +191,32 @@ describe('a line as set', () => {
       0,
     );
     expect(width).toBeCloseTo(line?.length ?? 0);
+  });
+});
+
+describe('the boxes of a range', () => {
+  it('are one for each printed row, from its first letter to its last', () => {
+    const page = laid(run('Ada Lovelace', 72, 700), run(', 1843', 144, 700), run('Next', 72, 680));
+    // "Lovelace, 1843" over two pieces that touch, then "Ne"; 5 is a letter's width here.
+    const boxes = rangeBoxes(page, [4, page.text.indexOf('Next') + 2]);
+    expect(boxes).toHaveLength(2);
+    expect(boxes[0]).toMatchObject({ left: 96, width: 144 + 6 * 5 + 5 - 96 });
+    expect(boxes[1]).toMatchObject({ left: 72, width: 11 });
+  });
+
+  it('keep two columns of one row apart, and leave out what is only a space', () => {
+    const page = laid(run('left', 72, 700), run('right', 400, 700), run(' ', 72, 680));
+    expect(rangeBoxes(page, [0, Infinity]).map((box) => box.left)).toEqual([72, 400]);
+    expect(rangeBoxes(page, [4, 5])).toEqual([]);
+    expect(rangeBoxes(page, [2, 2])).toEqual([]);
+  });
+
+  it('follow a page that is turned, down its lines', () => {
+    const page = layoutPageText([run('turned', 72, 700)], { ...LETTER, rotation: 90 });
+    const [box] = rangeBoxes(page, [2, 4]);
+    // Letters 2 and 3 of a line that runs down the screen.
+    expect(box?.width).toBeCloseTo(10);
+    expect(box?.height).toBeCloseTo(11);
+    expect(box?.top).toBeCloseTo(72 + 12);
   });
 });

@@ -136,6 +136,7 @@ export {
   layoutPageText,
   NO_TEXT,
   type PageText,
+  rangeBoxes,
   rowAt,
   TEXT_LAYER_ATTR,
   type TextLine,
