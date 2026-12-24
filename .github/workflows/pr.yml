@@ -170,11 +170,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # One runner drives the software-drawn glass one test at a time, so the suite is split over
-    # five; each builds for itself, which is quicker than waiting for a build job (PRC-48).
+    # seven; each builds for itself, which is quicker than waiting for a build job (PRC-48).
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6, 7]
     container:
       image: mcr.microsoft.com/playwright:v1.63.0-noble
       options: --user 1001 --ipc=host --init
@@ -195,7 +195,7 @@ jobs:
         run: pnpm --filter @pdf-editor/recto build
 
       - name: Smoke
-        run: pnpm --filter @pdf-editor/recto test:e2e --trace off --shard=${{ matrix.shard }}/5
+        run: pnpm --filter @pdf-editor/recto test:e2e --trace off --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           E2E_SKIP_BUILD: '1'
 

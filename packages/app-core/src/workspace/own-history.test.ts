@@ -238,7 +238,7 @@ describe('what a document’s steps hold on to', () => {
     async (what) => {
       const [a] = (await open('a.pdf')) as [DocumentId];
       model().focusDocument(a);
-      if (what === 'a blank page') insertBlankPage({ document: a, index: 0 });
+      if (what === 'a blank page') await insertBlankPage({ document: a, index: 0 });
       const page = doc(a).pages[0]?.id as PageId;
       expect(extractPages([page], { title: 'part', keep: true }).ok).toBe(true);
       model().undo();
