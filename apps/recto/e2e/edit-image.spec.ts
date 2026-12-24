@@ -350,6 +350,20 @@ test('a picture is added centred and selected, replaced, and a refused file chan
   await expect(targets(page)).toHaveCount(1, { timeout: 20_000 });
 });
 
+test('the click that ends the press on an image keeps it selected, wherever the browser sends it', async ({
+  page,
+}) => {
+  await imageTool(page);
+  const at = await centreOf(targets(page));
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await expect(selection(page)).toBeFocused();
+  // The press took its own target away: Firefox sends the click to the layer around both.
+  await page.locator('[data-image-layer]').first().dispatchEvent('click');
+  await page.mouse.up();
+  await expect(selection(page)).toBeFocused();
+});
+
 test('a moved image comes back after a reload, and the saved file holds it', async ({ page }) => {
   await imageTool(page);
   await targets(page).click();

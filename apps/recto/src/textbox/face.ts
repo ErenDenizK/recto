@@ -19,7 +19,7 @@ import { bundledFace, bundledFontUrl } from '@pdf-editor/engine/fonts';
 export const TEXT_BOX_FAMILY = 'Recto Text Box';
 
 /** The size the canvas measures at, px (a large one, so rounding stays below a thousandth). */
-const PROBE_PX = 100;
+const PROBE_PX = 1000;
 
 let loading: Promise<Measure> | undefined;
 
@@ -27,7 +27,12 @@ let loading: Promise<Measure> | undefined;
 export function loadTextBoxFace(): Promise<Measure> {
   loading ??= (async () => {
     const url = bundledFontUrl(bundledFace(TEXT_BOX_FACE.family, TEXT_BOX_FACE.weight));
-    const face = new FontFace(TEXT_BOX_FAMILY, `url(${url})`, { display: 'block' });
+    // Safari's canvas has no `fontKerning`: it measured the text kerned, so narrower than it is
+    // set, and the box's last word wrapped out of it and was gone from the page and the file.
+    const face = new FontFace(TEXT_BOX_FAMILY, `url(${url})`, {
+      display: 'block',
+      featureSettings: '"kern" 0',
+    });
     document.fonts.add(await face.load());
     const g = document.createElement('canvas').getContext('2d');
     if (!g) throw new Error('No 2D context to measure the text box');

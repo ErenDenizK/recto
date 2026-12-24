@@ -7,6 +7,7 @@
 import { useSyncExternalStore } from 'react';
 
 import { appSession } from '../app/session';
+import { loadAgain } from './load-again';
 
 const listeners = new Set<() => void>();
 
@@ -37,7 +38,7 @@ export const didNotLoad = (error: unknown): boolean =>
 export function reload(): void {
   void appSession()
     .then((session) => session.flush())
-    .finally(() => window.location.reload());
+    .finally(loadAgain);
 }
 
 function watchLine(changed: () => void): () => void {
