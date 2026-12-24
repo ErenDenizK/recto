@@ -1,5 +1,6 @@
-/* The bar (DSN-141): one body of glass the browser blurs over a nearly solid colour, and the
-   forms inside it. Its colours are the shell's (`pocket.module.css`). */
+/* The bar (DSN-141): one body of glass, and the forms inside it. Its colours are the shell's
+   (`pocket.module.css`). What lies behind comes through blurred, richer in colour, and by night
+   dimmed, so the words on it keep 4.5:1 over any page (`e2e/pocket-glass.spec.ts`). */
 .host {
   position: absolute;
   z-index: 3;
@@ -16,16 +17,19 @@
   overflow: hidden;
   contain: strict;
   background: var(--bar);
-  -webkit-backdrop-filter: blur(16px) saturate(1.5);
-  backdrop-filter: blur(16px) saturate(1.5);
-  box-shadow:
-    var(--bar-shadow),
-    inset 0 0 0 1px var(--bar-rim-2),
-    inset 0 1px 0 var(--bar-rim);
+  -webkit-backdrop-filter: blur(7px) saturate(1.6) brightness(1.08);
+  backdrop-filter: blur(7px) saturate(1.6) brightness(1.08);
+  /* The rim is lit from the upper left, and again where the light leaves. */
+  box-shadow: var(--bar-shadow), var(--bar-rim);
   transition: background 200ms;
   /* A finger on the bar never scrolls what lies behind it. */
   touch-action: none;
   will-change: transform;
+}
+/* Not a token: older Safaris take no variable in the prefixed property. */
+:global(:where([data-theme='night'])) .glass {
+  -webkit-backdrop-filter: blur(7px) saturate(1.5) brightness(0.5);
+  backdrop-filter: blur(7px) saturate(1.5) brightness(0.5);
 }
 .glass[data-tray] {
   background: var(--bar-tray);
@@ -234,6 +238,11 @@
   border-radius: 22px;
   background: var(--field);
   cursor: text;
+}
+/* On the glass itself, no tray under it: by night a darker place, or its quiet words are lost over
+   white paper. */
+.form:not([data-tray]) > .field {
+  background: var(--bar-field);
 }
 .field svg {
   flex: none;
