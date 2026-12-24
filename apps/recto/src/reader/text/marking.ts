@@ -19,6 +19,7 @@ import { workspaceStore } from '@pdf-editor/app-core/workspace';
 import { highlightStyle, penStyle } from '../../mark/choice';
 import { whenPainted } from '../../mark/draw';
 import { createProgress } from '../../print/progress';
+import { textFailed } from './failed';
 import { knownText, pointsOf } from './pages';
 import type { Resting } from './resting';
 import type { TextSelection } from './selection';
@@ -31,13 +32,8 @@ export const markingProgress = createProgress();
 
 /** The marking under way: the newest. */
 let running: AbortController | undefined;
-
-const failed = new Set<() => void>();
-/** Calls `heard` whenever a text could not be marked; the shell says it. */
-export function onMarkFailed(heard: () => void): () => void {
-  failed.add(heard);
-  return () => failed.delete(heard);
-}
+/** The marking the line tells of: one cancelled may still be at its page when the next one shows. */
+let shown: AbortController | undefined;
 
 /** Once the pages of `marked` that are in view have painted their marks. */
 function painted(marked: readonly PageTarget[]): Promise<unknown> {
@@ -94,26 +90,27 @@ export async function markSelection(
   const { activeDocument } = workspaceStore.getState().workspace;
   let ready = 0;
   let total = 0;
-  let shown = false;
   const timer = setTimeout(() => {
     if (own.signal.aborted || markingProgress.getState().phase !== 'idle') return;
-    shown = true;
+    shown = own;
     markingProgress.begin(own);
     markingProgress.ready(ready, total);
   }, SLOW_MS);
   const over = () => {
     clearTimeout(timer);
-    if (shown) void markingProgress.end();
+    if (shown === own) {
+      shown = undefined;
+      void markingProgress.end();
+    }
     if (running === own) running = undefined;
   };
   try {
-    const parts = partsOf(range, pages);
-    total = parts.length;
-    const marked = await markText(kind, parts, color, {
+    const marked = await markText(kind, partsOf(range, pages), color, {
       signal: own.signal,
-      onPage: (done) => {
+      onPage: (done, of) => {
         ready = done;
-        if (shown) markingProgress.ready(done, total);
+        total = of;
+        if (shown === own) markingProgress.ready(ready, total);
         const { documents } = workspaceStore.getState().workspace;
         if (activeDocument !== undefined && !documents[activeDocument]) own.abort();
       },
@@ -123,8 +120,7 @@ export async function markSelection(
     if (marked.length === 0) throw new Error('No mark was made');
     await painted(marked);
   } catch (error) {
-    console.warn('Marking the text failed', error);
-    for (const heard of failed) heard();
+    textFailed('mark', error);
   } finally {
     over();
     letGo();

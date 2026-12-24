@@ -13,7 +13,8 @@
  * - **Mod+A** is the whole document, as good readers have it.
  * - **Copying** gives the page's text between the marks. Pages of a long selection that were not
  *   read yet are read then, and the clipboard is filled once they are; a copy made meanwhile is
- *   the one that stays.
+ *   the one that stays. One whose text cannot be read, or that the clipboard refuses, leaves the
+ *   clipboard as it was and is said.
  * - **What can be done to it** stands beside it once it rests (`resting.ts`, DSN-164), told of
  *   every change of the selection and of the pages laid (`watch`).
  */
@@ -21,6 +22,7 @@ import { rangeBoxes, rowAt, type TextRange, textNear, wordAt } from '@pdf-editor
 import type { VirtualPage } from '@pdf-editor/app-core/workspace';
 import { createContext, use } from 'react';
 
+import { textFailed } from './failed';
 import { compareMarks, type Laid, laidText, type Mark, markOf, placeOf } from './marks';
 import { hurryText, knownText, readText } from './pages';
 
@@ -454,17 +456,23 @@ export class TextSelection {
       const texts: string[] = [];
       for (const page of pages) {
         if (own !== this.copies) throw new DOMException('Copied again', 'AbortError');
-        texts.push((await readText(page, false))?.text ?? '');
+        const text = await readText(page, false);
+        if (text === undefined) throw new Error('A page could not be read');
+        texts.push(text.text);
       }
       return new Blob([joined(texts, range)], { type: 'text/plain' });
     };
     if (viewport) viewport.dataset.copying = '';
-    void navigator.clipboard
-      .write([new ClipboardItem({ 'text/plain': read() })])
-      .catch(() => undefined)
-      .finally(() => {
-        if (own === this.copies) delete viewport?.dataset.copying;
-      });
+    const write = async () => {
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ 'text/plain': read() })]);
+      } catch (error) {
+        // Another copy took its place.
+        if (own === this.copies) textFailed('copy', error);
+      }
+      if (own === this.copies) delete viewport?.dataset.copying;
+    };
+    void write();
   }
 }
 

@@ -270,6 +270,7 @@
   "textmarks_copy": "Kopyala",
   "textmarks_marking": "İşaretleniyor…",
   "textmarks_failed": "Metin işaretlenemedi. Tekrar deneyin.",
+  "textmarks_copy_failed": "Metin kopyalanamadı. Tekrar deneyin.",
   "textbox_style_label": "Renk ve boyut",
   "textbox_field": "Metin kutusu",
   "size_small": "Küçük",

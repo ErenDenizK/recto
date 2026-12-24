@@ -431,6 +431,22 @@ test('the keyboard reaches it, copies and is back with the pages', async ({
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('second');
 });
 
+test('a clipboard that refuses is said in a line', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(Clipboard.prototype, 'write', {
+      value: () => Promise.reject(new DOMException('refused', 'NotAllowedError')),
+    });
+  });
+  await open(page);
+  const word = await letter(page, 0, 1, 10);
+  await page.mouse.dblclick(word.x, word.y);
+  await standing(page);
+  await action(page, 'Copy').click();
+  await expect(page.locator('[data-notice="copy"]')).toHaveText(
+    'The text could not be copied. Try again.',
+  );
+});
+
 test('at the window’s foot it stands over the words, and the eraser takes its mark whole', async ({
   page,
 }) => {

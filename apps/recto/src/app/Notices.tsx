@@ -47,6 +47,7 @@ import { fromOmega } from '../glass';
 import { m } from '../i18n';
 import { usePagesUi } from '../pages/ui';
 import type { OpenFailure } from '../reader/open';
+import type { TextFailure } from '../reader/text/failed';
 import { useStore } from '../reader/use-store';
 import { leaveCopy } from './leave';
 import { type Offer, offers } from './offer';
@@ -61,8 +62,8 @@ export type Notice =
   | { readonly kind: 'missing'; readonly name: string }
   | { readonly kind: 'save'; readonly name: string }
   | { readonly kind: 'print'; readonly name: string }
-  /** The selected text could not be marked (DSN-164). */
-  | { readonly kind: 'mark' }
+  /** The selected text could not be marked, or copied (DSN-164). */
+  | { readonly kind: TextFailure }
   /** A part of the app did not load (PF-41). */
   | { readonly kind: 'part' }
   | { readonly kind: 'session-full' }
@@ -89,6 +90,8 @@ export function noticeText(notice: Notice): string {
       return m.print_failed({ name: notice.name });
     case 'mark':
       return m.textmarks_failed();
+    case 'copy':
+      return m.textmarks_copy_failed();
     case 'part':
       return m.part_failed();
     case 'session-replay':
