@@ -130,8 +130,8 @@ On return, in this order:
   branch `preview` exists (PRC-43, #222). At the root stands the old app until there is a branch
   `main`; from the first release on it is the app of `main`, with the old one under
   `/recto/old/`, and a push to `develop` changes neither (PRC-50). The Pages environment
-  admits deploys from `develop` only: a push to `preview` builds and is then refused, so the
-  slot is filled by the next push to `develop`. A dispatch on a commit that is already deployed
+  admits deploys from `develop` only: a push to `preview` starts none, and the slot is filled
+  by a dispatch on `develop` or the next push to it. A dispatch on a commit that is already deployed
   reported success and left the live site unchanged (seen once, 2026-12-10).
 - The cores are proven together by `packages/app-core/src/together.engine.test.ts`: one whole
   session against the real engine and real IndexedDB (open, scroll and zoom, marks, a text edit,
