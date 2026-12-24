@@ -36,6 +36,7 @@ import {
   paragraphVerdict,
   type RunSession,
   runCommitPlan,
+  runKey,
   TextEditPages,
   type TextRefusal,
   typedParagraph,
@@ -451,7 +452,7 @@ export function openAt(
         caret: found.caret,
       });
       if (opened.ok) openedParagraph(place, opened.session);
-      return opened.ok;
+      return opened.ok || openFirstLine(place, found.block, found.revision);
     }
     if (target.kind === 'refused') {
       set({ refused: { ...place, run: target.run, reason: target.reason } });
@@ -472,6 +473,23 @@ export function openAt(
     if (target.kind === 'line') openLine(place, target.run, target.revision, target.caret);
     return target.kind === 'line';
   });
+}
+
+/**
+ * A paragraph that cannot be edited as one (its font has no code for a letter of it, TXT-30), met
+ * away from its words or from the keyboard: its first line opens, as the line pressed would.
+ */
+async function openFirstLine(
+  place: Place,
+  { ref }: ParagraphBlock,
+  revision: number,
+): Promise<boolean> {
+  const runs = await textPages().pageRuns(place.source, place.index);
+  const run = runs.find((r) => ref.runs[0] !== undefined && runKey(r) === runKey(ref.runs[0]));
+  if (run === undefined || textPages().revision(place.source, place.index) !== revision)
+    return false;
+  openLine(place, run, revision, run.text.length);
+  return true;
 }
 
 function openLine(place: Place, run: LocatedRun, revision: number, caret: number): void {
@@ -499,7 +517,7 @@ export function openParagraph(place: Place, block: ParagraphBlock): Promise<void
       caret: now.text.length,
     });
     if (opened.ok) openedParagraph(place, opened.session);
-    return opened.ok;
+    return opened.ok || openFirstLine(place, now, revision);
   });
 }
 

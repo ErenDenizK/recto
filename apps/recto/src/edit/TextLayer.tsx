@@ -6,7 +6,8 @@
  *   each a quiet outline on hover and keyboard focus; a click or a tap opens the editor with
  *   the caret where it landed, Enter or Space from the keyboard at the end (a line: all of it
  *   selected). A press outlines the block at once, as the open editor does, while the engine
- *   opens it; what is typed meanwhile goes in at the caret (DSN-124).
+ *   opens it; what is typed meanwhile goes in at the caret (DSN-124). They are one Tab stop of the
+ *   page: the arrows, Home and End go from block to block, Tab goes on past them all (TXT-30).
  * - **Refused text** is not outlined; the pointer over it says no. A press, a tap or Enter says
  *   why in the piece's one line (a page whose design a change would lose, PF-29, included); it
  *   goes when the mouse leaves, the focus moves on or something else is pressed (DSN-124).
@@ -103,7 +104,7 @@ import {
   textPages,
   typeWhileOpening,
 } from './state';
-import { boxOf, lineKey, paragraphKey, type Target, targetText } from './targets';
+import { besides, boxOf, lineKey, paragraphKey, type Target, targetText } from './targets';
 
 type Rect = ParagraphBlock['box'];
 
@@ -260,9 +261,22 @@ function SourceTextLayer({
       () => setPressed((now) => (now === target.key ? null : now)),
     );
   };
+  // The block Tab stops at: the last one the focus was on, else the page's first.
+  const [last, setLast] = useState<string | null>(null);
+  const stop = targets.some((target) => target.key === last) ? last : targets[0]?.key;
+
   const key = (target: Target, event: KeyboardEvent) => {
     if (typedEarly(event)) {
       event.preventDefault();
+      return;
+    }
+    const to =
+      event.ctrlKey || event.metaKey || event.altKey ? null : besides(targets, target, event.key);
+    if (to !== null) {
+      // The reader's own arrows scroll the page.
+      event.preventDefault();
+      event.stopPropagation();
+      layer.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(to.key)}"]`)?.focus();
       return;
     }
     if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -288,7 +302,7 @@ function SourceTextLayer({
           <div
             key={target.key}
             role="button"
-            tabIndex={0}
+            tabIndex={target.key === stop ? 0 : -1}
             aria-label={m.edit_block({ text: targetText(target) })}
             className={styles.target}
             // It lies on the paper, which is white by night too: its washes are the day's.
@@ -311,6 +325,7 @@ function SourceTextLayer({
               if (event.buttons !== 0 && pressed === target.key) setPressed(null);
             }}
             onPointerCancel={() => setPressed(null)}
+            onFocus={() => setLast(target.key)}
             onBlur={() => {
               if (target.kind === 'line' && refusal !== undefined) leaveRefused(target.run);
             }}

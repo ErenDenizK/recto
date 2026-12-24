@@ -106,6 +106,8 @@ const PIXEL_MARGIN = 1;
 const PAGE_TOLERANCE = 0.5;
 /** A displacement smaller than this needs no split of a segment (points). */
 const SPLIT_EPSILON = 0.001;
+/** Letter spacing may add up to this over an object before its glyphs need another (points). */
+const SPACING_DRIFT = 0.8 * PARAGRAPH_ORIGIN_TOLERANCE;
 /** `FPDF_ANNOT` and `FPDF_REVERSE_BYTE_ORDER` render flags. */
 const RENDER_ANNOT = 0x01;
 const RENDER_RGBA = 0x10;
@@ -528,6 +530,7 @@ function planLine(
     if (current && current.glyphs.length > 0) segments.push({ line: lineIndex, ...current });
     current = undefined;
   };
+  const riseOf = (style: string) => model.styles.find((s) => s.id === style)?.rise ?? 0;
   const glyphFor = (style: string, ch: string, face: string | undefined) => {
     const m = metrics.get(style);
     if (!m) throw textEditError('verification-failed', `No metrics for style ${style}`);
@@ -548,12 +551,13 @@ function planLine(
       glyphs: [],
     };
     let x = run.x;
+    const y = baseline + riseOf(run.style);
     let offset = run.start;
     const chars = Array.from(run.text);
     chars.forEach((ch, k) => {
       const kern = run.kerning[k] ?? 0;
       const g = glyphFor(run.style, ch, run.font);
-      const origin = userPoint(model.u, x, baseline);
+      const origin = userPoint(model.u, x, y);
       const step = g.spaced + kern;
       const glyph: PlannedGlyph = { text: ch, offset, origin, step, ...g };
       current?.glyphs.push(glyph);
@@ -581,7 +585,7 @@ function planLine(
     const glyph: PlannedGlyph = {
       text: '-',
       offset: -1,
-      origin: userPoint(model.u, line.hyphen.x, baseline),
+      origin: userPoint(model.u, line.hyphen.x, baseline + riseOf(style)),
       step: g.spaced,
       ...g,
     };
@@ -1637,44 +1641,23 @@ export class ParagraphWriter {
         subsetCodes.set(face, { font, codes, scale });
       }
 
-      // Rewritten lines: containers in place, new objects inserted in page order: before the
-      // line's next container, else after the last object written.
-      const containersOf = new Map<number, number[]>();
-      for (const p of plan.placements) {
-        if (p.container === undefined) continue;
-        const list = containersOf.get(p.ordinal) ?? [];
-        list.push(ptr(p.container));
-        containersOf.set(p.ordinal, list);
-      }
-      const done = new Set<number>();
-      let lastPlaced: number | undefined;
-      const firstObject = ptr(Math.min(...model.lineObjects.flat()));
-      for (const placement of plan.placements) {
-        const { segment } = placement;
-        const codes = segment.glyphs.map((g) =>
-          segment.face === undefined
-            ? g.code
-            : (subsetCodes.get(segment.face)?.codes.get(g.text) ?? 0),
+      const codesOf = ({ glyphs, face }: Segment): number[] =>
+        glyphs.map((g) =>
+          face === undefined ? g.code : (subsetCodes.get(face)?.codes.get(g.text) ?? 0),
         );
-        const first = segment.glyphs[0] as PlannedGlyph;
-        if (placement.container !== undefined) {
-          const obj = ptr(placement.container);
-          if (!raw.setCharcodes(obj, codes)) throw new Error('FPDFText_SetCharcodes failed');
-          const mx = raw.matrix(obj);
-          raw.setMatrix(obj, [mx[0], mx[1], mx[2], mx[3], first.origin.x, first.origin.y]);
-          written.push({ obj, placement, created: false });
-          done.add(obj);
-          lastPlaced = obj;
-          continue;
-        }
+      /** Draws a segment in new objects from page object `at` on, in the look of `template`. */
+      const draw = (placement: Placement, template: number, at: number): Written[] => {
+        const { segment } = placement;
+        const codes = codesOf(segment);
         // New objects: split again where the plan does not follow the plain advances.
-        const template = ptr(placement.template);
         const style = metrics.get(segment.style);
         if (!style) throw new Error(`No metrics for ${segment.style}`);
         const pieces: { glyphs: PlannedGlyph[]; codes: number[] }[] = [];
+        let drift = 0;
         segment.glyphs.forEach((g, k) => {
           const prev = segment.glyphs[k - 1];
-          const natural = prev !== undefined && Math.abs(prev.step - prev.plain) <= SPLIT_EPSILON;
+          if (prev) drift += prev.step - prev.plain;
+          const natural = prev !== undefined && Math.abs(drift) <= SPACING_DRIFT;
           // A space glyph stays at the end of the piece before it rather than becoming an
           // object of its own (a lone space reads as a gap of its own); the next glyph starts
           // a new piece, so the space's own advance moves nothing.
@@ -1685,8 +1668,10 @@ export class ParagraphWriter {
             piece.codes.push(codes[k] ?? 0);
           } else {
             pieces.push({ glyphs: [g], codes: [codes[k] ?? 0] });
+            drift = 0;
           }
         });
+        const drawn: Written[] = [];
         for (const piece of pieces) {
           const head = piece.glyphs[0] as PlannedGlyph;
           const linear = raw.matrix(template);
@@ -1718,24 +1703,56 @@ export class ParagraphWriter {
           raw.copyStyle(template, obj);
           raw.setMatrix(obj, matrix);
           raw.applyMarks(access.docPtr, obj, raw.marks(template));
-          const next = (containersOf.get(placement.ordinal) ?? []).find((o) => !done.has(o));
-          const at =
-            next !== undefined
-              ? order.indexOf(next)
-              : lastPlaced !== undefined
-                ? order.indexOf(lastPlaced) + 1
-                : order.indexOf(firstObject);
-          if (!m.FPDFPage_InsertObjectAtIndex(pagePtr, obj, at)) {
+          const index = at + drawn.length;
+          if (!m.FPDFPage_InsertObjectAtIndex(pagePtr, obj, index)) {
             throw new Error('FPDFPage_InsertObjectAtIndex failed');
           }
-          order.splice(at, 0, obj);
-          written.push({
+          order.splice(index, 0, obj);
+          drawn.push({
             obj,
             placement: { ...placement, segment: { ...segment, glyphs: piece.glyphs } },
             created: true,
           });
-          lastPlaced = obj;
         }
+        return drawn;
+      };
+
+      // Rewritten lines: containers in place, new objects inserted in page order: before the
+      // line's next container, else after the last object written.
+      const containersOf = new Map<number, number[]>();
+      for (const p of plan.placements) {
+        if (p.container === undefined) continue;
+        const list = containersOf.get(p.ordinal) ?? [];
+        list.push(ptr(p.container));
+        containersOf.set(p.ordinal, list);
+      }
+      const done = new Set<number>();
+      let lastPlaced: number | undefined;
+      const firstObject = ptr(Math.min(...model.lineObjects.flat()));
+      for (const placement of plan.placements) {
+        const { segment } = placement;
+        const first = segment.glyphs[0] as PlannedGlyph;
+        if (placement.container !== undefined) {
+          const obj = ptr(placement.container);
+          if (!raw.setCharcodes(obj, codesOf(segment)))
+            throw new Error('FPDFText_SetCharcodes failed');
+          const mx = raw.matrix(obj);
+          raw.setMatrix(obj, [mx[0], mx[1], mx[2], mx[3], first.origin.x, first.origin.y]);
+          written.push({ obj, placement, created: false });
+          done.add(obj);
+          lastPlaced = obj;
+          continue;
+        }
+        const next = (containersOf.get(placement.ordinal) ?? []).find((o) => !done.has(o));
+        const at =
+          next !== undefined
+            ? order.indexOf(next)
+            : lastPlaced !== undefined
+              ? order.indexOf(lastPlaced) + 1
+              : order.indexOf(firstObject);
+        const drawn = draw(placement, ptr(placement.template), at);
+        written.push(...drawn);
+        lastPlaced = drawn.at(-1)?.obj ?? lastPlaced;
       }
 
       // Objects of replaced lines left without text.
@@ -1752,6 +1769,18 @@ export class ParagraphWriter {
         for (const { obj, shift } of verification.settle) {
           const mx = raw.matrix(obj);
           raw.setMatrix(obj, [mx[0], mx[1], mx[2], mx[3], mx[4] - shift.x, mx[5] - shift.y]);
+        }
+        verification = this.verify(raw, pagePtr, check, ptr);
+      }
+      if (verification.redraw.length > 0) {
+        for (const w of verification.redraw) {
+          const drawn = draw(w.placement, w.obj, order.indexOf(w.obj));
+          written.splice(written.indexOf(w), 1, ...drawn);
+          if (!m.FPDFPage_RemoveObject(pagePtr, w.obj)) {
+            throw new Error('FPDFPage_RemoveObject failed');
+          }
+          removed.push(w.obj);
+          order.splice(order.indexOf(w.obj), 1);
         }
         verification = this.verify(raw, pagePtr, check, ptr);
       }
@@ -1982,6 +2011,11 @@ export class ParagraphWriter {
     >;
     failure?: string;
     settle: { obj: number; shift: Point }[];
+    /**
+     * Objects that space their letters otherwise than their style does: by a hair from line to
+     * line (InDesign's justification) or by much (a spread ". . ."). Drawn again as new ones.
+     */
+    redraw: Written[];
     boxes: Rect[];
     /** The read-back glyph box of each character of the new text that has one. */
     readAt: Map<number, Rect>;
@@ -2008,6 +2042,7 @@ export class ParagraphWriter {
     let maxBoxError = 0;
     let failure: string | undefined;
     const settle: { obj: number; shift: Point }[] = [];
+    const redraw: Written[] = [];
     const boxes: Rect[] = [];
     const readAt = new Map<number, Rect>();
     const readOfLine = new Map<number, string[]>();
@@ -2075,6 +2110,8 @@ export class ParagraphWriter {
         const v = offsets[0] as Point;
         if (offsets.every((o) => distance(o, v) <= PARAGRAPH_ORIGIN_TOLERANCE)) {
           settle.push({ obj: w.obj, shift: v });
+        } else {
+          redraw.push(w);
         }
       }
       maxDrift = Math.max(maxDrift, drift);
@@ -2128,6 +2165,7 @@ export class ParagraphWriter {
       report: { readback, expected, maxDrift, maxBoxError },
       ...(failure ? { failure } : {}),
       settle,
+      redraw,
       boxes,
       readAt,
     };

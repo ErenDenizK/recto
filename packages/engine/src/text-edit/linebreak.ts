@@ -109,10 +109,11 @@ export interface LayoutInput {
     readonly firstIndent?: number;
     readonly bodyIndent?: number;
     /**
-     * The wide space after a list marker: the space at `offset` of `text` reaches to `x`
-     * (from `left`), so the words keep their place when the marker or they change.
+     * The first line's wide spaces, in order: the one after a list marker, those of a dot leader
+     * or before a form's next column. The space at `offset` of `text` reaches to `x` (from
+     * `left`), so the words after it keep their place while there is room (DSN-152, TXT-30).
      */
-    readonly tab?: { readonly offset: number; readonly x: number };
+    readonly tabs?: readonly { readonly offset: number; readonly x: number }[];
   };
   readonly align: LayoutAlign;
   /** Baseline-to-baseline distance for lines the paragraph did not have (points). */
@@ -207,8 +208,8 @@ interface Tables {
   /** Kerning after a character, with the next one (same style, both in the original font). */
   readonly kern: Float64Array;
   readonly font: Uint8Array;
-  /** The unit that is the tab after the list marker (`LayoutInput.measure.tab`), or -1. */
-  readonly tab: number;
+  /** The units that are wide spaces (`LayoutInput.measure.tabs`) and where each reaches to. */
+  readonly tabs: ReadonlyMap<number, number>;
 }
 
 /** The left edge of line `index`, from `measure.left`. */
@@ -248,7 +249,7 @@ function buildTables(
   spans: readonly LayoutSpan[],
   { styles, measure }: LayoutInput,
   fallbackStyle: string,
-  tab: number,
+  tabs: ReadonlyMap<number, number>,
 ): Tables {
   const n = text.length;
   const styleIds = new Array<string>(n).fill(fallbackStyle);
@@ -293,12 +294,16 @@ function buildTables(
       styleIds[i] = id;
     }
   }
-  if (measure.tab && tab >= 0) {
+  if (tabs.size > 0) {
     let x = indentOf(measure, 0);
-    for (let i = 0; i < tab; i++) x += (width[i] ?? 0) + (kern[i] ?? 0);
-    width[tab] = Math.max(width[tab] ?? 0, measure.tab.x - x);
+    // A line break typed before one takes it to another line, where it is a space.
+    for (let i = 0; i < n && kind[i] !== KIND_NEWLINE; i++) {
+      const to = tabs.get(i);
+      if (to !== undefined) width[i] = Math.max(width[i] ?? 0, to - x);
+      x += (width[i] ?? 0) + (kern[i] ?? 0);
+    }
   }
-  return { text, styleIds, kind, width, kern, font, tab };
+  return { text, styleIds, kind, width, kern, font, tabs };
 }
 
 /** Running width of a stretch of text: `nonGap + factor × gap`. */
@@ -312,7 +317,7 @@ class Measure {
   constructor(private readonly t: Tables) {}
 
   add(from: number, to: number): void {
-    const { kind, width, kern, tab } = this.t;
+    const { kind, width, kern, tabs } = this.t;
     for (let i = from; i < to; i++) {
       const k = kind[i];
       if (k === KIND_CHAR) {
@@ -322,7 +327,7 @@ class Measure {
         this.pendingTab = 0;
         this.pendingKern = kern[i] ?? 0;
       } else if (k === KIND_GAP) {
-        if (i === tab) this.pendingTab = width[i] ?? 0;
+        if (tabs.has(i)) this.pendingTab += width[i] ?? 0;
         else this.pendingGap += width[i] ?? 0;
         this.pendingKern = 0;
       } else if (k === KIND_NEWLINE) {
@@ -408,18 +413,29 @@ export function layoutParagraph(
   return layoutWithThresholds(input, edit, options).layout;
 }
 
-/** Where the tab after the list marker is after `edit`, when its space is still there; else -1. */
-function tabAfter(input: LayoutInput, edit: LayoutEdit, start: number, end: number): number {
-  const offset = input.measure.tab?.offset;
-  if (offset === undefined) return -1;
-  if (offset < start) return offset;
-  if (offset >= end) return offset + edit.text.length - (end - start);
-  for (const { start: from, end: to, source } of edit.spans ?? []) {
-    if (source !== undefined && source <= offset && offset < source + to - from) {
-      return start + from + offset - source;
+/** The wide spaces `edit` leaves, at their place in the edited text. */
+function tabsAfter(
+  input: LayoutInput,
+  edit: LayoutEdit,
+  start: number,
+  end: number,
+): ReadonlyMap<number, number> {
+  const at = (offset: number): number | undefined => {
+    if (offset < start) return offset;
+    if (offset >= end) return offset + edit.text.length - (end - start);
+    for (const { start: from, end: to, source } of edit.spans ?? []) {
+      if (source !== undefined && source <= offset && offset < source + to - from) {
+        return start + from + offset - source;
+      }
     }
+    return undefined;
+  };
+  const out = new Map<number, number>();
+  for (const { offset, x } of input.measure.tabs ?? []) {
+    const now = at(offset);
+    if (now !== undefined) out.set(now, x);
   }
-  return -1;
+  return out;
 }
 
 export function layoutWithThresholds(
@@ -481,7 +497,7 @@ export function layoutWithThresholds(
     }
     if (at < insEnd) spans.push({ start: at, end: insEnd, style: insertStyle });
   }
-  const t = buildTables(text, spans, input, insertStyle, tabAfter(input, edit, start, end));
+  const t = buildTables(text, spans, input, insertStyle, tabsAfter(input, edit, start, end));
 
   const whole = options.whole === true;
   const noChange = edit.text.length === 0 && start === end && !whole;
@@ -738,7 +754,8 @@ function stretchCap(input: LayoutInput): number {
   cap = MAX_GAP_STRETCH;
   if (input.align === 'justify' && input.lines.length > 1) {
     const first = input.spans[0]?.style ?? Object.keys(input.styles)[0] ?? '';
-    const t = buildTables(input.text, input.spans, input, first, input.measure.tab?.offset ?? -1);
+    const tabs = new Map(input.measure.tabs?.map(({ offset, x }) => [offset, x]));
+    const t = buildTables(input.text, input.spans, input, first, tabs);
     const hyphenChar = input.hyphenChar ?? '-';
     let observed = 0;
     for (let j = 0; j + 1 < input.lines.length; j++) {
@@ -899,7 +916,7 @@ function placeLine(
     const style = input.styles[id];
     if (kind === KIND_GAP) {
       closeWord(i);
-      const gapWidth = (t.width[i] ?? 0) * (i === t.tab ? 1 : gapFactor);
+      const gapWidth = (t.width[i] ?? 0) * (t.tabs.has(i) ? 1 : gapFactor);
       const ch = t.text[i] ?? ' ';
       const space = style?.advances[ch];
       if (space) {
