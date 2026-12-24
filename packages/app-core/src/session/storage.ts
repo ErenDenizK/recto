@@ -20,7 +20,8 @@
  * (`QuotaExceededError`), or a tab killed while it writes, leaves the previous state as it was:
  * nothing is ever half written. The old app kept sessions in OPFS and needed a
  * worker and `.tmp` copies for the same guarantee on WebKit; IndexedDB gives it on every
- * engine, and stores a source's `Blob` without copying it into script memory.
+ * engine, and stores a source's `Blob` without copying it into script memory. WebKit stores no
+ * `Blob` in a private window: there the same bytes are written as an `ArrayBuffer` (`commit`).
  *
  * Every name starts with `STORAGE_PREFIX`: the old app's session (`pdf-editor-session-v1` in
  * OPFS) is on the same origin and is never opened here.
@@ -85,6 +86,15 @@ export interface LeaveChange {
   readonly remove?: readonly string[];
   /** A view record to write; its tab's manifest is stored (the writer knows it). */
   readonly view?: { readonly tabId: string; readonly text: string };
+}
+
+/** A source as stored: its `Blob`, or its bytes where the browser stores none. */
+interface Source {
+  readonly id: SourceId;
+  readonly value: { readonly size: number } & (
+    | { readonly blob: Blob }
+    | { readonly bytes: ArrayBuffer }
+  );
 }
 
 /** What is stored, in bytes: source bytes plus manifest and view text. */
@@ -163,6 +173,10 @@ function sessionStorageOver(connect: () => Promise<IDBDatabase>): SessionStorage
   /** The `commit` or `putView` running: at most one, as the writer's queue has it. */
   let answering: IDBTransaction | undefined;
   let superseded: IDBTransaction | undefined;
+  /** How many `commitNow` have begun. */
+  let leaves = 0;
+  /** This window stores no `Blob`: one was refused and its bytes were taken. */
+  let onlyBytes = false;
   const supersede = () => {
     const tx = answering;
     if (tx === undefined) return;
@@ -214,70 +228,94 @@ function sessionStorageOver(connect: () => Promise<IDBDatabase>): SessionStorage
   const read = async <T>(store: string, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> =>
     request(run((await db()).transaction(store, 'readonly').objectStore(store)));
 
+  /** One transaction with all of `change`, its sources as `files` has them. */
+  const write = async (change: SessionChange, files: readonly Source[]): Promise<void> => {
+    const tx = (await db()).transaction([MANIFESTS_STORE, SOURCES_STORE, VIEWS_STORE], 'readwrite');
+    const done = answered(tx);
+    let missing: string | undefined;
+    try {
+      const manifests = tx.objectStore(MANIFESTS_STORE);
+      const sources = tx.objectStore(SOURCES_STORE);
+      const views = tx.objectStore(VIEWS_STORE);
+      for (const { id, value } of files) sources.put(value, id);
+      for (const tabId of change.remove ?? []) {
+        manifests.delete(tabId);
+        views.delete(tabId);
+      }
+      const puts = change.put ?? [];
+      for (const put of puts) {
+        const record: StoredManifest = { tabId: put.tabId, text: put.text, sources: put.sources };
+        manifests.put(record, put.tabId);
+        views.delete(put.tabId);
+      }
+      // Inside the same transaction: every source the new manifest names is there (another
+      // tab's Forget everything may have run since they were counted), and the sources no
+      // manifest names go. A record whose sources are unknown keeps every source.
+      const all = manifests.getAll() as IDBRequest<StoredManifest[]>;
+      all.onsuccess = () => {
+        const named = new Set<string>();
+        let unknown = false;
+        for (const record of all.result) {
+          if (Array.isArray(record.sources)) for (const s of record.sources) named.add(String(s));
+          else unknown = true;
+        }
+        const keys = sources.getAllKeys();
+        keys.onsuccess = () => {
+          const stored = new Set(keys.result.map(String));
+          missing = puts.flatMap((p) => p.sources).find((s) => !stored.has(s));
+          if (missing !== undefined) {
+            tx.abort();
+            return;
+          }
+          if (unknown) return;
+          for (const key of stored) if (!named.has(key)) sources.delete(key);
+        };
+      };
+    } catch (error) {
+      done.catch(() => undefined);
+      tx.abort();
+      throw failureOf(error);
+    }
+    try {
+      await done;
+    } catch (error) {
+      if (missing !== undefined) {
+        throw new SessionStorageError('failed', `Source ${missing} is not stored`);
+      }
+      throw failureOf(error);
+    }
+  };
+
   return {
     storedSources: async () =>
       new Set((await read(SOURCES_STORE, (s) => s.getAllKeys())).map(String)),
 
     commit: async (change) => {
-      const tx = (await db()).transaction(
-        [MANIFESTS_STORE, SOURCES_STORE, VIEWS_STORE],
-        'readwrite',
-      );
-      const done = answered(tx);
-      let missing: string | undefined;
-      try {
-        const manifests = tx.objectStore(MANIFESTS_STORE);
-        const sources = tx.objectStore(SOURCES_STORE);
-        const views = tx.objectStore(VIEWS_STORE);
-        for (const source of change.sources ?? []) {
-          sources.put({ blob: source.blob, size: source.blob.size }, source.id);
+      const blobs = change.sources ?? [];
+      const before = leaves;
+      if (!onlyBytes || blobs.length === 0) {
+        try {
+          await write(
+            change,
+            blobs.map(({ id, blob }) => ({ id, value: { blob, size: blob.size } })),
+          );
+          return;
+        } catch (error) {
+          const { code } = failureOf(error);
+          // Full, or a leave's: the bytes would fare no better.
+          if (blobs.length === 0 || code !== 'failed') throw error;
         }
-        for (const tabId of change.remove ?? []) {
-          manifests.delete(tabId);
-          views.delete(tabId);
-        }
-        const puts = change.put ?? [];
-        for (const put of puts) {
-          const record: StoredManifest = { tabId: put.tabId, text: put.text, sources: put.sources };
-          manifests.put(record, put.tabId);
-          views.delete(put.tabId);
-        }
-        // Inside the same transaction: every source the new manifest names is there (another
-        // tab's Forget everything may have run since they were counted), and the sources no
-        // manifest names go. A record whose sources are unknown keeps every source.
-        const all = manifests.getAll() as IDBRequest<StoredManifest[]>;
-        all.onsuccess = () => {
-          const named = new Set<string>();
-          let unknown = false;
-          for (const record of all.result) {
-            if (Array.isArray(record.sources)) for (const s of record.sources) named.add(String(s));
-            else unknown = true;
-          }
-          const keys = sources.getAllKeys();
-          keys.onsuccess = () => {
-            const stored = new Set(keys.result.map(String));
-            missing = puts.flatMap((p) => p.sources).find((s) => !stored.has(s));
-            if (missing !== undefined) {
-              tx.abort();
-              return;
-            }
-            if (unknown) return;
-            for (const key of stored) if (!named.has(key)) sources.delete(key);
-          };
-        };
-      } catch (error) {
-        done.catch(() => undefined);
-        tx.abort();
-        throw failureOf(error);
       }
-      try {
-        await done;
-      } catch (error) {
-        if (missing !== undefined) {
-          throw new SessionStorageError('failed', `Source ${missing} is not stored`);
-        }
-        throw failureOf(error);
+      const values: Source[] = [];
+      for (const { id, blob } of blobs) {
+        values.push({ id, value: { bytes: await blob.arrayBuffer(), size: blob.size } });
       }
+      // A leave that came while the bytes were read holds what this did, or more (PF-39).
+      if (leaves !== before) {
+        throw new SessionStorageError('superseded', 'A leave took the place of this write');
+      }
+      await write(change, values);
+      onlyBytes = true;
     },
 
     putView: async (tabId, text) => {
@@ -312,6 +350,7 @@ function sessionStorageOver(connect: () => Promise<IDBDatabase>): SessionStorage
         return undefined;
       }
       supersede();
+      leaves += 1;
       const done = transactionDone(tx).catch((error: unknown) => {
         throw failureOf(error);
       });
@@ -347,8 +386,11 @@ function sessionStorageOver(connect: () => Promise<IDBDatabase>): SessionStorage
     },
 
     readSource: async (id) => {
-      const value = (await read(SOURCES_STORE, (s) => s.get(id))) as { blob?: unknown } | undefined;
-      return value?.blob instanceof Blob ? value.blob : undefined;
+      const value = (await read(SOURCES_STORE, (s) => s.get(id))) as
+        | { blob?: unknown; bytes?: unknown }
+        | undefined;
+      if (value?.blob instanceof Blob) return value.blob;
+      return value?.bytes instanceof ArrayBuffer ? new Blob([value.bytes]) : undefined;
     },
 
     usage: async () => {
