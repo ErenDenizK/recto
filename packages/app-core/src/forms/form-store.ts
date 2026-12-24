@@ -9,7 +9,7 @@ import type { PageId, SourceId, VirtualDocument } from '@pdf-editor/document-mod
 import type { FormField, FormFieldWidget } from '@pdf-editor/engine';
 import { createStore } from 'zustand/vanilla';
 
-import { engineContext, onPagesChanged } from '../annotations/edit-runner';
+import { engineContext, isAnnotationEdit, onPagesChanged } from '../annotations/edit-runner';
 import { getEngineService } from '../engine';
 import { workspaceStore } from '../workspace';
 
@@ -145,8 +145,10 @@ export function resetForms(): void {
   formStore.setState({ sources: {} });
 }
 
-onPagesChanged((pages) => {
+onPagesChanged((pages, edits) => {
   const { sources } = formStore.getState();
+  // A mark on a page changes no field.
+  if (edits.every(isAnnotationEdit)) return;
   for (const source of new Set(pages.map((p) => p.source))) {
     if (sources[source] === undefined && !readings.has(source)) continue;
     void readForm(
