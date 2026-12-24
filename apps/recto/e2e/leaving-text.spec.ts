@@ -289,8 +289,8 @@ test('the keyboard stays with the paragraph it edited', async ({ page }) => {
     await expect(heading).toHaveAccessibleName(`Edit text: PAGE 1 OF simple-text${end}`);
     await expect(heading).toBeFocused();
   }
-  // Over what is below, and unchanged.
-  await page.keyboard.press('Tab');
+  // The next block, over what is below, and unchanged (a page's blocks are one Tab stop, TXT-30).
+  await page.keyboard.press('ArrowDown');
   await expect(target(page, FIRST)).toBeFocused();
   for (const words of [OVER, '']) {
     await page.keyboard.press('Enter');
