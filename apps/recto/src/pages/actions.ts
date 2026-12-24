@@ -91,7 +91,10 @@ export function extract(): void {
   extractPages(targets(), { title: m.pages_extract_title({ title: doc.title }), keep: true });
 }
 
-/** Where an insert lands: after the focused or last selected page, else at the document's end. */
+/**
+ * Where an insert lands: after the focused or last selected page and those selected right after
+ * it, else at the document's end.
+ */
 export function insertPlace(): Place | undefined {
   const ws = model().workspace;
   return insertionTarget(ws, targets(), selectionSnapshot().focused, {
@@ -118,6 +121,13 @@ export function undo(): void {
   if (canUndo()) model().undo();
 }
 
+/** Pages a step brings back are selected, as they were when it was made: the next insert follows. */
 export function redo(): void {
+  const before = activeDocument(model().workspace);
   model().redo();
+  const now = activeDocument(model().workspace);
+  if (now === undefined || now.id !== before?.id) return;
+  const had = new Set(before.pages.map((p) => p.id));
+  const came = now.pages.flatMap((p) => (had.has(p.id) ? [] : [p.id]));
+  if (came.length > 0) select(came);
 }
