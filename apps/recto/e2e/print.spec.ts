@@ -80,7 +80,9 @@ test('Print in the more menu and Mod+P each print every page once', async ({ pag
 
 test('on paper each page has its own size and orientation, with the edit, and no app', async ({
   page,
+  browserName,
 }, testInfo) => {
+  test.skip(browserName !== 'chromium', 'Only Chromium prints to a file (page.pdf).');
   await openFixture(page);
   // One edit: the first page's line gains a word.
   await page.getByRole('button', { name: 'Edit', exact: true }).click();

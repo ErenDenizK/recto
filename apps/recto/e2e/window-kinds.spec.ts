@@ -70,7 +70,7 @@ test('work is kept in an ordinary window, and after the browser was closed', asy
   const start = (): Promise<BrowserContext> =>
     playwright[browserName].launchPersistentContext(profile, {
       ...launchOptions,
-      baseURL,
+      ...(baseURL ? { baseURL } : {}),
       locale: 'en-US',
       viewport: { width: 1180, height: 820 },
     });

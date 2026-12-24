@@ -334,7 +334,9 @@ for (const reduced of [false, true]) {
 
 test('a press looks different from a hover, on a rail tool, a capsule and a menu row', async ({
   page,
+  hasTouch,
 }) => {
+  test.skip(hasTouch, 'A touch screen has no hover to tell a press from.');
   await openSample(page);
   await button(page, 'Edit').click();
   await still(page);

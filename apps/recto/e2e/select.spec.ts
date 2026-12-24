@@ -444,7 +444,10 @@ async function pillAgainstBox(page: Page) {
   );
 }
 
-test('the Delete pill stands beside the selected mark and goes with it', async ({ page }) => {
+test('the Delete pill stands beside the selected mark and goes with it', async ({
+  page,
+  hasTouch,
+}) => {
   await page.goto('./');
   await page.getByRole('button', { name: 'Open the sample' }).waitFor();
   await drop(page, 'simple-text.pdf', fixture('simple-text.pdf'));
@@ -470,8 +473,9 @@ test('the Delete pill stands beside the selected mark and goes with it', async (
   await expect(choices(page)).toHaveText(['Delete']);
   await expect.poll(pops).toContain('pop-in 0.16s');
   await settled(page);
-  // 8 below the box's handles (a pointer's reach 8), centred on it.
-  expect(await pillAgainstBox(page)).toMatchObject({ below: 16, across: 0 });
+  // 8 below the box's handles (a pointer's reach 8, a finger's 22), centred on it.
+  const beside = { below: hasTouch ? 30 : 16, across: 0 };
+  expect(await pillAgainstBox(page)).toMatchObject(beside);
 
   // A drag moves it with the mark, in the frame the mark moves.
   const from = await centreOf(page);
@@ -483,11 +487,11 @@ test('the Delete pill stands beside the selected mark and goes with it', async (
     [70, 50],
   ] as const) {
     await page.mouse.move(from.x + dx, from.y + dy);
-    expect(await pillAgainstBox(page)).toMatchObject({ below: 16, across: 0 });
+    expect(await pillAgainstBox(page)).toMatchObject(beside);
   }
   await page.mouse.up();
   await expect(page.locator('[data-lift-under]')).toHaveCount(0, { timeout: 20_000 });
-  expect(await pillAgainstBox(page)).toMatchObject({ below: 16, across: 0 });
+  expect(await pillAgainstBox(page)).toMatchObject(beside);
 
   // So does a nudge, and the page scrolling under it.
   await selection(page).focus();
@@ -497,7 +501,7 @@ test('the Delete pill stands beside the selected mark and goes with it', async (
   await page.mouse.move(700, 450);
   await page.mouse.wheel(0, 120);
   await expect.poll(async () => (await pillAgainstBox(page)).top).toBeLessThan(before.top - 100);
-  expect(await pillAgainstBox(page)).toMatchObject({ below: 16, across: 0 });
+  expect(await pillAgainstBox(page)).toMatchObject(beside);
 
   // Near the window's foot it stands above the mark, clear of the page pill's line.
   const low = await centreOf(page);
@@ -530,8 +534,8 @@ test('the Delete pill stands beside the selected mark and goes with it', async (
   });
   await drag(page, low, 0, 820 - low.y);
   // It springs across the mark to get there, a motion the stage's settling does not count.
-  await expect.poll(async () => (await pillAgainstBox(page)).above).toBe(16);
-  expect(await pillAgainstBox(page)).toMatchObject({ above: 16, across: 0 });
+  await expect.poll(async () => (await pillAgainstBox(page)).above).toBe(beside.below);
+  expect(await pillAgainstBox(page)).toMatchObject({ above: beside.below, across: 0 });
   const tops = await page.evaluate(() => {
     const w = window as unknown as { tops: number[]; recording: boolean };
     w.recording = false;

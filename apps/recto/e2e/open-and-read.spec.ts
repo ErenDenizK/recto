@@ -431,12 +431,14 @@ function measureOpening(): Row[] {
     `${f(more.w)} × ${f(more.h)}, ${f(more.y)}, ${f(button.x - more.r)}`,
     near(more.w, T) && near(more.h, T) && near(more.y, 16) && near(button.x - more.r, 8),
   );
-  add(
-    'drop hint: 16 under the card, centred on it',
-    `16, ${f(card.x + card.w / 2)}`,
-    `${f(hint.y - (card.y + card.h))}, ${f(hint.x + hint.w / 2)}`,
-    near(hint.y - (card.y + card.h), 16) && near(hint.x + hint.w / 2, card.x + card.w / 2, 0.5),
-  );
+  // Nothing is dropped with a finger: it is not shown there.
+  if (hint.w > 0)
+    add(
+      'drop hint: 16 under the card, centred on it',
+      `16, ${f(card.x + card.w / 2)}`,
+      `${f(hint.y - (card.y + card.h))}, ${f(hint.x + hint.w / 2)}`,
+      near(hint.y - (card.y + card.h), 16) && near(hint.x + hint.w / 2, card.x + card.w / 2, 0.5),
+    );
   add(
     'stays on this device: right 16, bottom 16, height T',
     `16, 16, ${T}`,
@@ -485,13 +487,17 @@ function report(name: string, rows: Row[]): void {
 
 test('the opening screen shows the wordmark, one action and the sample, no recents', async ({
   page,
+  hasTouch,
 }) => {
   await start(page);
   await expect(page.getByRole('heading', { level: 1, name: 'recto' })).toBeVisible();
   // Nothing takes focus at start: no ring shows before a key is pressed.
   await expect(page.getByRole('button', { name: 'Open a PDF' })).not.toBeFocused();
   await expect(page.getByRole('heading', { name: 'Recent files' })).toHaveCount(0);
-  await expect(page.getByText('You can also drop a PDF onto this window')).toBeVisible();
+  // Nothing is dropped with a finger.
+  await expect(page.getByText('You can also drop a PDF onto this window')).toBeVisible({
+    visible: !hasTouch,
+  });
   await expect(page.getByText('Stays on this device')).toBeVisible();
   await settled(page);
   const rows = await page.evaluate(measureOpening);
@@ -678,6 +684,7 @@ test('a long name ends in an ellipsis before the mode pill and shows whole in a 
 
 test('damaged, foreign and locked files show dressed states, reachable from the keyboard', async ({
   page,
+  hasTouch,
 }) => {
   await start(page);
   await drop(page, 'broken.pdf', Buffer.from('%PDF-1.7\n1 0 obj << /Type /Catalog'));
@@ -692,7 +699,7 @@ test('damaged, foreign and locked files show dressed states, reachable from the 
   });
   expect(look.bg).not.toBe('rgba(0, 0, 0, 0)');
   expect(look.shadow).toContain('0px 4px 16px -6px');
-  expect(look.h).toBe(48);
+  expect(look.h).toBe(hasTouch ? 52 : 48);
   await page.keyboard.press('Escape');
   await expect(line).toHaveCount(0);
 
@@ -925,6 +932,8 @@ test('without WebGL the frame is solid from the same tokens, at the same rects',
     const page = await browser.newPage({
       viewport: VIEWPORT.pointer,
       deviceScaleFactor: 1,
+      hasTouch: false,
+      isMobile: false,
       locale: 'en-US',
       ...(baseURL ? { baseURL } : {}),
     });
@@ -1554,7 +1563,10 @@ test.describe('home, with documents open (DSN-137)', () => {
     expect(new URL(page.url()).pathname).toBe('/');
   });
 
-  test('several documents stay open; closing one with changes asks first', async ({ page }) => {
+  test('several documents stay open; closing one with changes asks first', async ({
+    page,
+    hasTouch,
+  }) => {
     await start(page);
     await dropAll(page, [
       { name: 'First.pdf', bytes: fixture('markdown-source.pdf') },
@@ -1581,10 +1593,16 @@ test.describe('home, with documents open (DSN-137)', () => {
     await expect(sheets(page).nth(0)).toHaveAccessibleName('First, Not saved · 2 pages');
     await still(page);
 
-    // Closing First from its corner asks; Escape keeps it.
+    // Closing First from its corner (a finger holds the sheet for it: the key here) asks; Escape
+    // keeps it.
     const card = page.getByRole('form', { name: 'Close First without saving?' });
-    await sheets(page).nth(0).hover();
-    await page.getByRole('button', { name: 'Close First' }).click();
+    if (hasTouch) {
+      await sheets(page).nth(0).focus();
+      await page.keyboard.press('Delete');
+    } else {
+      await sheets(page).nth(0).hover();
+      await page.getByRole('button', { name: 'Close First' }).click();
+    }
     await expect(card.getByRole('button', { name: 'Cancel' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(card).toHaveCount(0);

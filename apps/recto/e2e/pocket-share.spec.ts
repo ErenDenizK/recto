@@ -253,15 +253,17 @@ test('a sheet that never answers leaves Share alive, and the file can be saved',
   await putSheet(page);
   await openChangedSample(page);
   await page.evaluate(() => {
-    let open = false;
+    const { dataset } = document.documentElement;
     Navigator.prototype.share = () => {
-      if (open) return Promise.reject(new DOMException('', 'InvalidStateError'));
-      open = true;
+      if (dataset.open) return Promise.reject(new DOMException('', 'InvalidStateError'));
+      dataset.open = 'true';
       return new Promise(() => undefined);
     };
   });
   await still(page);
   await button(page, NEW).tap();
+  // The file is made first: until the sheet has it, another press is the same one.
+  await expect(page.locator('html')).toHaveAttribute('data-open', 'true');
   await still(page);
   await button(page, NEW).tap();
   await form(page, 'share-refused').waitFor();

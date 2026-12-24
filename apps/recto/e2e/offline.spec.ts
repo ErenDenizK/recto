@@ -443,7 +443,15 @@ for (const [where, lacking] of [
   ['where data is saved', 'data'],
   ['on a nearly full device', 'room'],
 ] as const) {
-  test(`it takes the old app's place at its address, ${where}`, async ({ page, context }) => {
+  test(`it takes the old app's place at its address, ${where}`, async ({
+    page,
+    context,
+    browserName,
+  }) => {
+    test.skip(
+      lacking === 'room' && browserName !== 'chromium',
+      'A device is made small through the CDP (Storage.overrideQuotaForOrigin).',
+    );
     const next = own.site;
     own.site = OLD_APP;
     await page.goto(own.url);

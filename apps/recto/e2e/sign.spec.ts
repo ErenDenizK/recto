@@ -220,12 +220,14 @@ test('the first signature is drawn in the card, kept, and placed with one tap', 
     const left = (q: string) => el.querySelector(q)?.getBoundingClientRect().left ?? -1;
     const right = (q: string) => el.querySelector(q)?.getBoundingClientRect().right ?? -1;
     const card = el.getBoundingClientRect();
+    // An engine's layout is not exact past a hundredth of a pixel.
+    const shift = (px: number) => Math.round(px * 100) / 100;
     return {
-      way: left('[data-sign-way]') - card.left,
-      sentence: left('[data-sign-note]') - card.left,
-      clear: card.right - right('[data-sign-clear]'),
-      save: card.right - right('[data-button]'),
-      pad: left('[data-sign-area]') - card.left,
+      way: shift(left('[data-sign-way]') - card.left),
+      sentence: shift(left('[data-sign-note]') - card.left),
+      clear: shift(card.right - right('[data-sign-clear]')),
+      save: shift(card.right - right('[data-button]')),
+      pad: shift(left('[data-sign-area]') - card.left),
       width: card.width,
     };
   });

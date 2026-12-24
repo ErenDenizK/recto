@@ -57,7 +57,14 @@ function contrast(a: Rgb, b: Rgb): number {
 }
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`by ${theme} the bar takes the page's colour and its words stay clear`, async ({ page }) => {
+  test(`by ${theme} the bar takes the page's colour and its words stay clear`, async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(
+      theme === 'dark' && browserName !== 'chromium',
+      'Playwright’s pictures of a part (page.screenshot, clip) leave backdrop-filter out here.',
+    );
     await page.emulateMedia({ colorScheme: theme });
     await openSample(page);
     const ink = (selector: string, pseudo?: string) =>
