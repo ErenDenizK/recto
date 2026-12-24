@@ -86,6 +86,7 @@ export {
   contextMenuSelection,
   EMPTY_SELECTION,
   extendSelection,
+  type FocusMove,
   focusSelection,
   type GridClick,
   type GridKey,

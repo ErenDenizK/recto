@@ -28,7 +28,7 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 async function start(page: Page): Promise<void> {
   await page.clock.install();
   await page.goto('./');
-  await button(page, 'Open the sample').waitFor();
+  await button(page, 'Open the sample: try everything on it').waitFor();
 }
 
 async function drop(page: Page, names: readonly string[]): Promise<void> {
@@ -177,7 +177,7 @@ test('an open document closed from home comes back with its change and its undo'
 
 test('deleted pages come back; anything done since takes the offer away', async ({ page }) => {
   await start(page);
-  await button(page, 'Open the sample').click();
+  await button(page, 'Open the sample: try everything on it').click();
   await button(page, 'Pages').click();
   await expect(cells(page).first()).toBeVisible();
   const all = await cells(page).count();

@@ -151,7 +151,9 @@ export function planPageMove(
 /**
  * Where pages inserted without a page named land (04-context §10 "Insert blank page after",
  * §13 "Insert pages from file…"): right after the focused target page, else the last target
- * page; with no target pages, after `fallback.after` (the page being read) in
+ * page, and past the target pages that follow it without a break: an insert never parts pages
+ * chosen together, so files inserted one after another, each selected as it lands, keep their
+ * order. With no target pages, after `fallback.after` (the page being read) in
  * `fallback.document`, else at that document's end.
  */
 export function insertionTarget(
@@ -162,7 +164,11 @@ export function insertionTarget(
 ): PageTarget | undefined {
   const anchor = focused !== null && pages.includes(focused) ? focused : pages[pages.length - 1];
   const location = anchor === undefined ? undefined : findPageLocation(ws, anchor);
-  if (location !== undefined) return { document: location.document, index: location.index + 1 };
+  if (location !== undefined) {
+    const order = ws.documents[location.document]?.pages ?? [];
+    const past = order.findIndex((p, i) => i > location.index && !pages.includes(p.id));
+    return { document: location.document, index: past < 0 ? order.length : past };
+  }
   const doc = fallback.document === undefined ? undefined : ws.documents[fallback.document];
   if (doc === undefined) return undefined;
   const index =

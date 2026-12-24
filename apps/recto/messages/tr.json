@@ -74,6 +74,7 @@
   "home_blank_hint": "Bu cihazdan açın",
   "home_sample": "Örnek belge",
   "home_sample_hint": "Her şeyi üzerinde deneyin",
+  "home_sample_label": "Örnek belge: her şeyi üzerinde deneyin",
   "home": "Ana sayfa",
   "home_state_open": "Açık",
   "home_state_changed": "Kaydedilmedi",
