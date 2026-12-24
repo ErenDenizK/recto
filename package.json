@@ -21,14 +21,12 @@
     "format:check": "biome format .",
     "test": "pnpm -r test",
     "test:e2e": "pnpm --filter @pdf-editor/web test:e2e",
-    "changeset": "changeset",
     "icons": "pnpm --filter @pdf-editor/icons-tool generate",
     "icons:check": "pnpm --filter @pdf-editor/icons-tool check",
     "ci": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.14",
-    "@changesets/cli": "^3.0.3",
     "@commitlint/cli": "^21.2.3",
     "@commitlint/config-conventional": "^21.2.3",
     "@eslint/js": "^10.0.1",
