@@ -318,15 +318,15 @@ export function createPdfiumProxy(worker: Worker, options: PdfiumProxyOptions): 
       );
       if ('bitmap' in reply) return reply;
       // WebKit (PF-22): the bitmap is made here, from the transferred pixels.
-      const { pixels, width, height } = reply;
+      const { pixels, ...rendered } = reply;
       const bitmap = await createImageBitmap(
-        new ImageData(new Uint8ClampedArray(pixels), width, height),
+        new ImageData(new Uint8ClampedArray(pixels), rendered.width, rendered.height),
       );
       if (signal?.aborted) {
         bitmap.close();
         throw abortedError('renderPage', signal.reason);
       }
-      return { bitmap, width, height } satisfies RenderResult;
+      return { bitmap, ...rendered } satisfies RenderResult;
     },
     getPageText(id, pageIndex, callOptions) {
       const { signal, wire } = split(callOptions);
