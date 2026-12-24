@@ -125,6 +125,7 @@ import { offers } from './offer';
 import { takeCover } from './cover';
 import { type HomeFile, homeFiles, isSample } from './home-files';
 import { noticeTop, Opening, type Pending } from './Opening';
+import { useMissingLetters } from './missing-letters';
 import { usePlace } from './place';
 import { type FrameMode, ReadingFrame } from './ReadingFrame';
 import { useSize, useTheme, useWindowSize } from './screen';
@@ -708,6 +709,8 @@ export function Shell() {
       service.setPasswordPrompt(undefined);
     };
   }, []);
+
+  useMissingLetters(reading, notice === undefined, setNotice);
 
   // A part of the app that did not load, wherever it was asked for (PF-41).
   useEffect(() => onMissing(() => setNotice({ kind: 'part' })), []);

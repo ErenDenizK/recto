@@ -1,6 +1,11 @@
 // The engine service: cache, scales, queue, open, close, invalidation and the worker's life.
 import { type Rotation, type SourceId, sourceId } from '@pdf-editor/document-model';
-import { EngineError, type OpenedDocument, type RenderOptions } from '@pdf-editor/engine';
+import {
+  EngineError,
+  type OpenedDocument,
+  type RenderOptions,
+  type RenderResult,
+} from '@pdf-editor/engine';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BitmapCache, bitmapBytes, bitmapKey, pageKey } from './bitmap-cache';
@@ -19,6 +24,7 @@ import {
   scaleBucketBelow,
   sheetSize,
 } from './engine-service';
+import { missingLettersStore } from './missing-letters';
 
 /** A stand-in ImageBitmap: only width/height/close are used by the cache. */
 function fakeBitmap(width: number, height: number) {
@@ -248,7 +254,10 @@ interface PendingRender {
   reject: (error: unknown) => void;
 }
 
-function mockRenderer(openImpl?: RendererLike['open']) {
+function mockRenderer(
+  openImpl?: RendererLike['open'],
+  extra?: Pick<RenderResult, 'lettersMissing'>,
+) {
   const pending: PendingRender[] = [];
   const closed: SourceId[] = [];
   const renderer: RendererLike = {
@@ -267,7 +276,7 @@ function mockRenderer(openImpl?: RendererLike['open']) {
           options,
           resolve: () => {
             const bitmap = fakeBitmap(10, 10) as unknown as ImageBitmap;
-            resolve({ bitmap, width: 10, height: 10 });
+            resolve({ bitmap, width: 10, height: 10, ...extra });
           },
           reject,
         };
@@ -299,6 +308,38 @@ const request = (
 async function flush(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
+
+describe('letters a file cannot show (PF-45)', () => {
+  const known = () => [...missingLettersStore.getState().sources];
+
+  it('are known from the render that says so until the file closes', async () => {
+    const { renderer, pending } = mockRenderer(undefined, { lettersMissing: true });
+    const service = new EngineService({ createRenderer: () => renderer, timings: false });
+    const first = service.renderPage(request(0, 1));
+    await flush();
+    expect(known()).toEqual([]);
+    pending[0]?.resolve();
+    await first;
+    expect(known()).toEqual([SRC]);
+    // From the cache: nothing is rendered, and it is still known.
+    await service.renderPage(request(0, 1));
+    expect(pending).toHaveLength(1);
+    expect(known()).toEqual([SRC]);
+    await service.close(SRC);
+    expect(known()).toEqual([]);
+  });
+
+  it('are not kept for a file that closed while its page was drawn', async () => {
+    const { renderer, pending } = mockRenderer(undefined, { lettersMissing: true });
+    const service = new EngineService({ createRenderer: () => renderer, timings: false });
+    const first = service.renderPage(request(0, 1));
+    await flush();
+    const closing = service.close(SRC);
+    pending[0]?.resolve();
+    await Promise.all([first, closing]);
+    expect(known()).toEqual([]);
+  });
+});
 
 describe('EngineService queue', () => {
   it('runs at most `concurrency` renders and picks the highest priority next', async () => {

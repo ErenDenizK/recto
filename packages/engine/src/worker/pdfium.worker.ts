@@ -24,6 +24,7 @@ import type { SourceId } from '@pdf-editor/document-model';
 
 import { createHostedEngine, type HostedEngine } from '../pdfium/host/hosted-engine';
 import { SourceLocks } from '../pdfium/host/source-lock';
+import { lettersMissing } from '../pdfium/system-fonts';
 import { compilePdfiumWasm } from '../pdfium/wasm-module';
 import { PdfiumAdapter } from '../pdfium/pdfium-adapter';
 import { applyRedactions, RedactionFailedError } from '../redaction/apply';
@@ -202,6 +203,14 @@ function onSource<T>(
   return locks.run(id, 'shared', () => fn(getAdapter()), signal);
 }
 
+/** A render's result, saying so when its document has letters no face here can draw (PF-45). */
+async function sayMissing<T extends object>(id: SourceId, result: T) {
+  const hosted = await host();
+  return lettersMissing(hosted.module, hosted.docContext(id).docPtr)
+    ? { ...result, lettersMissing: true as const }
+    : result;
+}
+
 const withSignal = <O extends object>(options: O, signal: AbortSignal | undefined) =>
   signal ? { ...options, signal } : options;
 
@@ -271,7 +280,9 @@ const api: PdfiumWorkerApi = {
       return call(
         abortPort,
         (signal) =>
-          onSource(id, signal, (a) => a.renderPage(id, pageIndex, withSignal(options, signal))),
+          onSource(id, signal, async (a) =>
+            sayMissing(id, await a.renderPage(id, pageIndex, withSignal(options, signal))),
+          ),
         (result) => [result.bitmap],
       );
     }
@@ -285,7 +296,7 @@ const api: PdfiumWorkerApi = {
             pageIndex,
             withSignal(options, signal),
           );
-          return { pixels: data.buffer, width, height };
+          return sayMissing(id, { pixels: data.buffer, width, height });
         }),
       (result) => [result.pixels],
     );

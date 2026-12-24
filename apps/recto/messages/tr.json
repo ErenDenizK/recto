@@ -294,6 +294,7 @@
   "pocket_opening_file": "Bu dosyanın açılması biraz zaman alıyor.",
   "start_failed": "Recto yüklenemedi. Bağlantınızı denetleyip yeniden deneyin.",
   "start_reload": "Yeniden yükle",
+  "letters_missing": "{name} içindeki bazı harfler gösterilemiyor: yazı tipi dosyada yok.",
   "part_failed": "Recto’nun bu bölümü yüklenemedi. Bağlantınızı denetleyip yeniden yükleyin.",
   "pocket_remove": "Kaldır",
   "pocket_remove_title": "{name} kaydedilmeden kaldırılsın mı?",

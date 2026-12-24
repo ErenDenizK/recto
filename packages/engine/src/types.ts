@@ -151,6 +151,8 @@ export interface RenderResult {
   readonly bitmap: ImageBitmap;
   readonly width: number;
   readonly height: number;
+  /** A page of the document has letters that are not drawn: no face here has them (PF-45). */
+  readonly lettersMissing?: true;
 }
 
 export interface Glyph {

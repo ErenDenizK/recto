@@ -50,6 +50,7 @@ import { flushSync } from 'react-dom';
 
 import { takeCover } from '../app/cover';
 import { type HomeFile, homeFiles, isSample } from '../app/home-files';
+import { useMissingLetters } from '../app/missing-letters';
 import { offers } from '../app/offer';
 import { useTheme } from '../app/screen';
 import {
@@ -265,6 +266,7 @@ export function Pocket() {
   }, [aim]);
 
   useLaunch(setLaunching, setNotice, setKept, setFull);
+  useMissingLetters(here ? doc.id : undefined, notice === undefined, setNotice);
   // A part of the app that did not load, wherever it was asked for (PF-41).
   useEffect(() => onMissing(() => setNotice({ kind: 'part' })), []);
   const canReload = useCanReload();

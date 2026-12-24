@@ -128,6 +128,9 @@ Fonts, all under the SIL Open Font License 1.1, all as subsets
     (https://github.com/JetBrains/JetBrainsMono).
   - Noto Sans and Noto Serif. Copyright 2022 The Noto Project Authors
     (https://github.com/notofonts/latin-greek-cyrillic).
+- Drawn on a page whose file does not carry its fonts:
+  - Arimo. Copyright 2020 The Arimo Project Authors (https://github.com/googlefonts/arimo).
+  - Tinos. Copyright 2026 The Tinos Project Authors (https://github.com/googlefonts/tinos).
 
 In the shared engine code, for features the new app does not have
 -----------------------------------------------------------------
