@@ -7,6 +7,7 @@ import { answerPassword, type PasswordRequest } from '@pdf-editor/app-core/works
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import type { HomeFile } from '../../app/home-files';
+import type { LettersNotice } from '../../app/missing-letters';
 import { type Offer, offers } from '../../app/offer';
 import { discardText, type LaunchNotice, type WaitingFile, waitingText } from '../../app/session';
 import { cutName } from '../../app/words';
@@ -32,6 +33,7 @@ import type { Form } from './Bar';
 export type Notice =
   | OpenFailure
   | LaunchNotice
+  | LettersNotice
   | { readonly kind: 'missing'; readonly name: string }
   /** The device is full: whether a changed document is at stake, or only what is kept for later. */
   | { readonly kind: 'session-full'; readonly changed: boolean }
@@ -56,6 +58,8 @@ function noticeText(notice: Notice): string {
       return m.reader_failed_engine();
     case 'sign':
       return m.pocket_sign_failed();
+    case 'letters':
+      return m.letters_missing({ name: notice.name });
     case 'part':
       return m.part_failed();
     case 'missing':

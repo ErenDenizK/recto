@@ -77,6 +77,7 @@ import { CallGate } from './engine-gate';
 import type * as Parking from './engine-parking';
 import { type EngineResult, fail, ok, toFailure } from './engine-result';
 import { setPdfiumModule, startupMark } from './engine-startup';
+import { forgetMissingLetters, noteMissingLetters } from './missing-letters';
 import {
   type Job,
   RenderQueue,
@@ -755,6 +756,7 @@ export class EngineService {
     this.asleep.delete(sourceId);
     const wasParked = this.parked.delete(sourceId);
     this.openSources.delete(sourceId);
+    forgetMissingLetters(sourceId);
     for (const listener of this.closeListeners) listener(sourceId);
     await this.parking.get(sourceId);
     await this.reopening.get(sourceId);
@@ -1319,6 +1321,7 @@ export class EngineService {
         ...(clip === undefined ? {} : { clip }),
         ...(bare === true ? { withAnnotations: false, withForms: false } : {}),
       });
+      if (rendered.lettersMissing === true) noteMissingLetters(sourceId);
       const entry: CachedBitmap = {
         key: job.key,
         bitmap: rendered.bitmap,
@@ -1334,6 +1337,7 @@ export class EngineService {
         rendered.bitmap.close();
         result = fail('aborted', job.stale ? 'Page changed' : 'Source closed');
       } else {
+        if (rendered.lettersMissing === true) noteMissingLetters(sourceId);
         // Cache even when nobody waits any more: scrolling back is common.
         this.cache.set(job.page, entry);
         this.track(job, entry);
