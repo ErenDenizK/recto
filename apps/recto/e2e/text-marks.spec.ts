@@ -431,6 +431,31 @@ test('the keyboard reaches it, copies and is back with the pages', async ({
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('second');
 });
 
+test('marked by the keyboard alone, the words stay selected while it is in the pill', async ({
+  page,
+}) => {
+  // Safari lets the selection go whenever the focus moves to a button: so does every engine here.
+  await page.addInitScript(() => {
+    const letGo = (event: FocusEvent) => {
+      if (event.target instanceof HTMLButtonElement) window.getSelection()?.removeAllRanges();
+    };
+    window.addEventListener('focusin', letGo, { capture: true });
+  });
+  await open(page);
+  await drag(page, await letter(page, 0, 1, 8), await letter(page, 0, 1, 14));
+  await standing(page);
+  expect(await selected(page)).toBe('second');
+  await page.keyboard.press('Tab');
+  await expect(action(page, 'Highlight')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(action(page, 'Underline')).toBeFocused();
+  expect(await selected(page)).toBe('second');
+  await page.keyboard.press('Enter');
+  await expect(pill(page)).toHaveCount(0);
+  await expect(viewport(page)).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+});
+
 test('a clipboard that refuses is said in a line', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(Clipboard.prototype, 'write', {

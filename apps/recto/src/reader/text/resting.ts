@@ -141,6 +141,15 @@ export function watchRest(
     },
     { capture: true, signal },
   );
+  // Safari lets the page's selection go when the focus moves to a button: it is shown again before
+  // anyone is told, or the pill would leave as soon as the keyboard reached it.
+  window.addEventListener(
+    'focusin',
+    (event) => {
+      if (pill()?.contains(event.target as Element)) selection.show();
+    },
+    { signal },
+  );
   return () => {
     own.abort();
     clearTimeout(timer);
