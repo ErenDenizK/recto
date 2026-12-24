@@ -20,7 +20,7 @@ import { planExport } from '../src/export-plan';
 import { PdfiumAdapter } from '../src/pdfium/pdfium-adapter';
 import { encryptStrings, PdfLibAssembler } from '../src/pdflib/pdflib-assembler';
 import type { LinkAnnotation } from '../src/types';
-import { makePdf, sid, vdoc, vpage, wasmUrl } from './helpers';
+import { makePdf, sid, toBuffer, vdoc, vpage, wasmUrl } from './helpers';
 
 const S = sid('dup-src');
 const assembler = new PdfLibAssembler();
@@ -247,4 +247,20 @@ describe('form fields on duplicated pages', () => {
     ).toEqual(['/0', '/Off', '/0', '/Off']);
     await adapter.close(id);
   });
+});
+
+test('a copied page whose field is named by its box alone keeps the field on both', async () => {
+  const doc = await PDFDocument.create();
+  const box = doc.getForm().createCheckBox('box');
+  box.addToPage(doc.addPage([200, 300]), { x: 20, y: 20, width: 12, height: 12 });
+  // The box names its field, and the field does not name the box.
+  box.acroField.dict.delete(PDFName.of('Kids'));
+  const bytes = toBuffer(await doc.save({ updateFieldAppearances: false }));
+  const { bytes: out } = await assembler.assemble({
+    document: vdoc([occurrence(), occurrence()]),
+    sources: new Map([[S, bytes]]),
+    blobs: new Map(),
+  });
+  const widgets = (await PDFDocument.load(out)).getForm().getField('box').acroField.getWidgets();
+  expect(widgets).toHaveLength(2);
 });

@@ -23,6 +23,7 @@ import {
 import type { Rect, Rotation } from '@pdf-editor/document-model';
 
 import { pageFaceFor } from '../fonts/page-faces';
+import { apart } from './field-layout';
 import type { FormFacts, FormField, FormFieldKind, FormFieldLook, FormFieldWidget } from '../types';
 
 const name = (key: string) => PDFName.of(key);
@@ -43,6 +44,7 @@ const FF = {
   edit: 1 << 18,
   multiSelect: 1 << 21,
   comb: 1 << 24,
+  unison: 1 << 25,
 } as const;
 
 /** Every widget and field dictionary behind one full name. */
@@ -66,13 +68,31 @@ function number(value: PDFObject | undefined): number | undefined {
   return value instanceof PDFNumber ? value.asNumber() : undefined;
 }
 
+/** What a key should hold, and nothing where the file has something else: one broken box is no
+ * reason to lose the form. */
+function dictOf(context: PDFContext, value: PDFObject | undefined): PDFDict | undefined {
+  const found = context.lookup(value);
+  return found instanceof PDFDict ? found : undefined;
+}
+
+function arrayOf(context: PDFContext, value: PDFObject | undefined): PDFArray | undefined {
+  const found = context.lookup(value);
+  return found instanceof PDFArray ? found : undefined;
+}
+
+/** Whether `widget` has a picture of its own. */
+export function isPictured(context: PDFContext, widget: PDFDict): boolean {
+  const ap = dictOf(context, widget.get(name('AP')));
+  return context.lookup(ap?.get(name('N'))) !== undefined;
+}
+
 /** `dict` and its parents, itself first. */
 function lineage(context: PDFContext, dict: PDFDict): PDFDict[] {
   const out: PDFDict[] = [];
   for (
     let at: PDFDict | undefined = dict;
     at && !out.includes(at);
-    at = context.lookupMaybe(at.get(name('Parent')), PDFDict)
+    at = dictOf(context, at.get(name('Parent')))
   ) {
     out.push(at);
   }
@@ -107,7 +127,7 @@ function colorOf(parts: readonly number[]): string | undefined {
 }
 
 function numbers(context: PDFContext, value: PDFObject | undefined): number[] {
-  const array = context.lookupMaybe(value, PDFArray);
+  const array = arrayOf(context, value);
   return (array?.asArray() ?? []).flatMap((item) => number(context.lookup(item)) ?? []);
 }
 
@@ -123,13 +143,13 @@ const USUAL: Readonly<Record<string, string>> = {
 };
 
 function faceOf(context: PDFContext, form: PDFDict | undefined, key: string) {
-  const resources = context.lookupMaybe(form?.get(name('DR')), PDFDict);
-  const fonts = context.lookupMaybe(resources?.get(name('Font')), PDFDict);
-  let font = context.lookupMaybe(fonts?.get(name(key)), PDFDict);
+  const resources = dictOf(context, form?.get(name('DR')));
+  const fonts = dictOf(context, resources?.get(name('Font')));
+  let font = dictOf(context, fonts?.get(name(key)));
   const base = text(context.lookup(font?.get(name('BaseFont')))) ?? USUAL[key] ?? key;
-  const inner = context.lookupMaybe(font?.get(name('DescendantFonts')), PDFArray);
-  if (inner) font = context.lookupMaybe(inner.get(0), PDFDict);
-  const descriptor = context.lookupMaybe(font?.get(name('FontDescriptor')), PDFDict);
+  const inner = arrayOf(context, font?.get(name('DescendantFonts')));
+  if (inner) font = dictOf(context, inner.get(0));
+  const descriptor = dictOf(context, font?.get(name('FontDescriptor')));
   const flags = number(context.lookup(descriptor?.get(name('Flags')))) ?? 0;
   return pageFaceFor({
     name: base,
@@ -150,8 +170,8 @@ function lookOf(
   const font = [...da.matchAll(/\/(\S+)\s+(-?[\d.]+)\s+Tf/g)].at(-1);
   const paint = [...da.matchAll(/((?:-?[\d.]+\s+)+)(?:g|rg|k)\b/g)].at(-1);
   const q = number(inherited(context, all, 'Q'));
-  const mk = context.lookupMaybe(widget.get(name('MK')), PDFDict);
-  const bs = context.lookupMaybe(widget.get(name('BS')), PDFDict);
+  const mk = dictOf(context, widget.get(name('MK')));
+  const bs = dictOf(context, widget.get(name('BS')));
   const border = colorOf(numbers(context, mk?.get(name('BC'))));
   const background = colorOf(numbers(context, mk?.get(name('BG'))));
   const width =
@@ -190,7 +210,7 @@ function kindOf(type: string | undefined, flags: number): FormFieldKind {
 
 /** The name of a button's appearance when it is on. */
 function onState(context: PDFContext, widget: PDFDict): string | undefined {
-  const ap = context.lookupMaybe(widget.get(name('AP')), PDFDict);
+  const ap = dictOf(context, widget.get(name('AP')));
   for (const key of ['N', 'D']) {
     const states = context.lookup(ap?.get(name(key)));
     if (!(states instanceof PDFDict)) continue;
@@ -258,11 +278,11 @@ export function formOf(doc: PDFDocument): {
   readonly form: PDFDict | undefined;
 } {
   const { context, catalog } = doc;
-  const form = context.lookupMaybe(catalog.get(name('AcroForm')), PDFDict);
+  const form = dictOf(context, catalog.get(name('AcroForm')));
   const groups = new Map<string, Found[]>();
   const tabs = new Map<Found, number>();
   doc.getPages().forEach((page, pageIndex) => {
-    const annots = context.lookupMaybe(page.node.get(name('Annots')), PDFArray);
+    const annots = arrayOf(context, page.node.get(name('Annots')));
     const here: Found[] = [];
     for (const item of annots?.asArray() ?? []) {
       const dict = context.lookup(item);
@@ -313,10 +333,11 @@ function describe(
   const kind = kindOf(text(inherited(context, dicts, 'FT')), flags);
   const button = kind === 'checkbox' || kind === 'radio';
   const options = optionsOf(context, inherited(context, dicts, 'Opt'));
+  const labels = apart(options.map(([, label]) => label));
   const stored = inherited(context, dicts, 'V');
 
   const isOn: boolean[] = [];
-  const widgets = found.map((f): FormFieldWidget => {
+  let widgets = found.map((f): FormFieldWidget => {
     const state = button ? onState(context, f.dict) : undefined;
     // With /Opt the state names are places in it (ISO 32000-2 12.7.5.2.4).
     const exported =
@@ -324,7 +345,10 @@ function describe(
     const exportValue = exported === undefined || exported === '' ? state : exported;
     const shown = f.dict.get(name('AS')) ?? stored;
     isOn.push(state !== undefined && text(context.lookup(shown)) === state);
-    const hidden = ((number(context.lookup(f.dict.get(name('F')))) ?? 0) & NOT_SHOWN) !== 0;
+    const hidden =
+      ((number(context.lookup(f.dict.get(name('F')))) ?? 0) & NOT_SHOWN) !== 0 ||
+      f.rect.width === 0 ||
+      f.rect.height === 0;
     return {
       pageIndex: f.pageIndex,
       rect: f.rect,
@@ -337,8 +361,17 @@ function describe(
     };
   });
 
+  // Of radio buttons that stand for one thing one is on, unless the file says all of them. The
+  // same state is the same button, on a copied page too.
+  if (kind === 'radio' && !has(FF.unison)) {
+    const states = [...new Set(widgets.flatMap((w) => w.state ?? []))];
+    const exported = (state: string) => widgets.find((w) => w.state === state)?.exportValue ?? '';
+    const own = apart(states.map(exported));
+    widgets = widgets.map((w) =>
+      w.state === undefined ? w : { ...w, exportValue: own[states.indexOf(w.state)] as string },
+    );
+  }
   const exports = [...new Set(widgets.flatMap((w) => w.exportValue ?? []))];
-  const labels = options.map(([, label]) => label);
   let value: FormField['value'];
   if (button) {
     const on = widgets[isOn.indexOf(true)]?.exportValue;
@@ -349,7 +382,7 @@ function describe(
         ? stored.asArray().map((item) => text(context.lookup(item)))
         : [text(stored)];
     const chosen = wanted.flatMap((w) =>
-      w === undefined ? [] : [(options.find(([e]) => e === w) ?? [w, w])[1]],
+      w === undefined ? [] : [labels[options.findIndex(([e]) => e === w)] ?? w],
     );
     value = has(FF.multiSelect) && kind === 'listbox' ? chosen : chosen[0];
   } else if (kind === 'text') {
@@ -388,5 +421,34 @@ function describe(
 /** The form of `doc` as data: what `SourceInspection.form` carries. */
 export function readForm(doc: PDFDocument): FormFacts {
   const { fields, needAppearances } = formOf(doc);
-  return { fields: fields.map((f) => f.field), needAppearances };
+  const undrawn = fields.filter(
+    ({ field, widgets }) =>
+      isWorded(field) &&
+      field.widgets?.some((w, i) => !w.hidden && !isPictured(doc.context, widgets[i] as PDFDict)),
+  );
+  return {
+    fields: fields.map((f) => f.field),
+    needAppearances,
+    undrawn: undrawn.map((f) => f.field.name),
+  };
+}
+
+/** Whether there are words of `field` to draw. */
+const isWorded = ({ kind, value, options = [] }: FormField) =>
+  kind === 'listbox'
+    ? options.length > 0
+    : (kind === 'text' || kind === 'combobox') && typeof value === 'string' && value !== '';
+
+/**
+ * Whether PDFium, drawing for a file that leaves it to the reader, would leave something out: it
+ * writes Latin-1 only, and cuts at /MaxLen.
+ */
+export function isMisdrawn({ fields, needAppearances, undrawn }: FormFacts): boolean {
+  const bare = new Set(undrawn);
+  return fields.some((field) => {
+    if (!isWorded(field) || field.password || !(needAppearances || bare.has(field.name)))
+      return false;
+    const drawn = field.kind === 'listbox' ? (field.options ?? []).join('') : String(field.value);
+    return /[^\0-\xff]/.test(drawn) || Array.from(drawn).length > (field.maxLength ?? Infinity);
+  });
 }

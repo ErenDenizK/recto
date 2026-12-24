@@ -3,7 +3,16 @@
  * lacks, fields nobody touched, forms that leave drawing to the reader, and the facts a filler
  * needs from the field tree. The adapter runs on the hosted engine, as in the app's worker.
  */
-import { PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFString } from '@cantoo/pdf-lib';
+import {
+  decodePDFRawStream,
+  PDFDict,
+  PDFDocument,
+  PDFHexString,
+  PDFName,
+  PDFNumber,
+  PDFRawStream,
+  PDFString,
+} from '@cantoo/pdf-lib';
 import * as fontkit from '@cantoo/fontkit';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -11,8 +20,9 @@ import { layoutField } from '../src/forms/field-layout';
 import { loadPageFace } from '../src/fonts/page-faces';
 import { createHostedEngine } from '../src/pdfium/host';
 import { PdfiumAdapter } from '../src/pdfium/pdfium-adapter';
+import { PdfLibAssembler } from '../src/pdflib/pdflib-assembler';
 import type { FormField, FormFieldLook } from '../src/types';
-import { makePdf, sid, wasmUrl } from './helpers';
+import { sid, toBuffer, wasmUrl } from './helpers';
 
 const TURKISH = 'Işık Öğüş Şİğ';
 
@@ -23,6 +33,8 @@ beforeAll(async () => {
   const host = await createHostedEngine({ wasm: wasmUrl });
   adapter = new PdfiumAdapter({
     wasmUrl,
+    // Reads the form at open, as in the app.
+    inspector: new PdfLibAssembler(),
     engineFactory: () => host.engine,
     rawTask: (id, fn, options) => host.withRawTask(id, fn, options),
   });
@@ -69,7 +81,13 @@ function appearance(doc: PDFDocument, name: string): PDFRawStream {
   return doc.context.lookup(ap.get(PDFName.of('N'))) as PDFRawStream;
 }
 
-const form = (init: (doc: PDFDocument) => void) => makePdf([{ size: [400, 300] }], init);
+const form = async (init: (doc: PDFDocument) => void) => {
+  const doc = await PDFDocument.create();
+  doc.addPage([400, 300]);
+  init(doc);
+  // As it was made: no field drawn again on the way.
+  return toBuffer(await doc.save({ updateFieldAppearances: false }));
+};
 
 describe('filling', () => {
   test('letters the font of the file lacks are shown, saved and read back as text', async () => {
@@ -206,7 +224,222 @@ describe('filling', () => {
   });
 });
 
+/** A text field as the file has it: its value and picture set by hand, whatever the letters. */
+function prefilled(doc: PDFDocument, name: string, value: string, y = 200, drawn = true) {
+  const text = doc.getForm().createTextField(name);
+  text.addToPage(doc.getPage(0), { x: 20, y, width: 200, height: 24 });
+  text.acroField.dict.set(PDFName.of('V'), PDFHexString.fromText(value));
+  const widget = text.acroField.getWidgets()[0]?.dict;
+  // A black box of its own stands for letters no face here has.
+  const own = doc.context.stream('0 g 4 4 40 14 re f', {
+    Type: 'XObject',
+    Subtype: 'Form',
+    BBox: [0, 0, 200, 24],
+  });
+  if (drawn) widget?.set(PDFName.of('AP'), doc.context.obj({ N: doc.context.register(own) }));
+  else widget?.delete(PDFName.of('AP'));
+  return text.acroField.dict;
+}
+const need = (doc: PDFDocument) =>
+  doc.getForm().acroForm.dict.set(PDFName.of('NeedAppearances'), doc.context.obj(true));
+const dictOf = async (id: ReturnType<typeof sid>, name: string) => {
+  const doc = await PDFDocument.load((await adapter.save(id)).slice(0));
+  return { doc, dict: doc.getForm().getField(name).acroField.dict };
+};
+const stored = (dict: PDFDict) => (dict.get(PDFName.of('V')) as PDFHexString).decodeText();
+
+describe('what the file itself holds', () => {
+  test('comes back whole, letters no face here has and all', async () => {
+    const id = await open(await form((doc) => void prefilled(doc, 'name', '漢字')));
+    const before = await ink(id, 'name');
+    await adapter.setFormFieldValue(id, 'name', 'Ankara');
+    expect(await ink(id, 'name')).not.toBe(before);
+    await adapter.setFormFieldValue(id, 'name', '漢字');
+    expect((await field(id, 'name')).value).toBe('漢字');
+    expect(await ink(id, 'name')).toBe(before);
+    expect(stored((await dictOf(id, 'name')).dict)).toBe('漢字');
+  });
+
+  test('comes back to a field without a picture, a choice of its own, and past /MaxLen', async () => {
+    const id = await open(
+      await form((doc) => {
+        prefilled(doc, 'bare', '漢', 200, false);
+        prefilled(doc, 'long', 'ONIKIHARFLIK.', 160).set(PDFName.of('MaxLen'), PDFNumber.of(10));
+        const city = doc.getForm().createDropdown('city');
+        city.setOptions(['Ankara']);
+        city.addToPage(doc.getPage(0), { x: 20, y: 100, width: 200, height: 24 });
+        city.acroField.dict.set(PDFName.of('V'), PDFString.of('Sivas'));
+      }),
+    );
+    for (const [name, value] of [
+      ['bare', '漢'],
+      ['long', 'ONIKIHARFLIK.'],
+      ['city', 'Sivas'],
+    ] as const) {
+      expect((await field(id, name)).value).toBe(value);
+      await adapter.setFormFieldValue(id, name, 'Ankara');
+      await adapter.setFormFieldValue(id, name, value);
+      expect((await field(id, name)).value).toBe(value);
+    }
+    const { dict, doc } = await dictOf(id, 'long');
+    expect(stored(dict)).toBe('ONIKIHARFLIK.');
+    const bare = doc.getForm().getField('bare').acroField.getWidgets()[0]?.dict;
+    expect(bare?.get(PDFName.of('AP'))).toBeUndefined();
+  });
+
+  test('a value past /MaxLen can lose letters, and gains none', async () => {
+    const id = await open(
+      await form((doc) => {
+        prefilled(doc, 'long', '1234567890123').set(PDFName.of('MaxLen'), PDFNumber.of(10));
+      }),
+    );
+    await adapter.setFormFieldValue(id, 'long', '123456789012');
+    expect((await field(id, 'long')).value).toBe('123456789012');
+    await adapter.setFormFieldValue(id, 'long', '12345678901234567');
+    expect((await field(id, 'long')).value).toBe('1234567890123');
+  });
+
+  test('filling one field leaves the others their words where the reader was to draw', async () => {
+    const id = await open(
+      await form((doc) => {
+        prefilled(doc, 'name', '');
+        prefilled(doc, 'kanji', '漢字', 160);
+        const long = prefilled(doc, 'long', 'WWWWWWWWWWWWWWWWWWWW', 120, false);
+        long.set(PDFName.of('MaxLen'), PDFNumber.of(2));
+        need(doc);
+      }),
+    );
+    await adapter.setFormFieldValue(id, 'name', TURKISH);
+    expect(await ink(id, 'kanji')).toBeGreaterThan(1000);
+    expect(await ink(id, 'long')).toBeGreaterThan(400);
+    const { doc, dict } = await dictOf(id, 'kanji');
+    expect(stored(dict)).toBe('漢字');
+    const own = decodePDFRawStream(appearance(doc, 'kanji')).decode();
+    expect(new TextDecoder().decode(own)).toContain('40 14 re');
+    // Everything has a picture: no reader draws the form again.
+    expect(String(doc.getForm().acroForm.dict.get(PDFName.of('NeedAppearances')))).toBe('false');
+  });
+
+  test('a value the file has no picture of is shown and saved whole, filled or not', async () => {
+    const id = await open(
+      await form((doc) => {
+        prefilled(doc, 'name', '', 40);
+        prefilled(doc, 'city', 'ŞĞİşğıŞĞİşğı', 200, false);
+        prefilled(doc, 'long', 'WWWWWWWWWWWWWWWWWWWW', 120, false).set(
+          PDFName.of('MaxLen'),
+          PDFNumber.of(2),
+        );
+      }),
+    );
+    expect(await ink(id, 'city')).toBeGreaterThan(300);
+    expect(await ink(id, 'long')).toBeGreaterThan(400);
+    await adapter.setFormFieldValue(id, 'name', 'Ankara');
+    const { doc, dict } = await dictOf(id, 'city');
+    expect(stored(dict)).toBe('ŞĞİşğıŞĞİşğı');
+    // Our picture, not PDFium's.
+    const fonts = appearance(doc, 'city').dict.lookup(PDFName.of('Resources'), PDFDict).toString();
+    expect(fonts).toContain('RectoField');
+  });
+
+  test('a reader goes on drawing what cannot be drawn here', async () => {
+    const id = await open(
+      await form((doc) => {
+        prefilled(doc, 'name', '');
+        prefilled(doc, 'kanji', '漢字', 160, false);
+        const box = doc.getForm().createCheckBox('box');
+        box.addToPage(doc.getPage(0), { x: 20, y: 100, width: 14, height: 14 });
+        box.check();
+        box.acroField.getWidgets()[0]?.dict.delete(PDFName.of('AP'));
+        need(doc);
+      }),
+    );
+    await adapter.setFormFieldValue(id, 'name', TURKISH);
+    await adapter.setFormFieldValue(id, 'name', 'Ankara');
+    const { doc } = await dictOf(id, 'name');
+    expect(String(doc.getForm().acroForm.dict.get(PDFName.of('NeedAppearances')))).toBe('true');
+  });
+});
+
+describe('choices and buttons', () => {
+  test('"Off" is a choice like any other', async () => {
+    const id = await open(
+      await form((doc) => {
+        const light = doc.getForm().createDropdown('light');
+        light.setOptions(['On', 'Off']);
+        light.addToPage(doc.getPage(0), { x: 20, y: 200, width: 200, height: 24 });
+        const way = doc.getForm().createRadioGroup('way');
+        way.addOptionToPage('On', doc.getPage(0), { x: 20, y: 20, width: 12, height: 12 });
+        way.addOptionToPage('Off', doc.getPage(0), { x: 60, y: 20, width: 12, height: 12 });
+      }),
+    );
+    await adapter.setFormFieldValue(id, 'light', 'Off');
+    await adapter.setFormFieldValue(id, 'way', 'Off');
+    expect(await ink(id, 'way', 1)).toBeGreaterThan(2 * (await ink(id, 'way')));
+    const again = await open((await adapter.save(id)).slice(0));
+    expect((await field(again, 'light')).value).toBe('Off');
+    expect((await field(again, 'way')).value).toBe('Off');
+  });
+
+  test('two choices that read alike store what each stands for', async () => {
+    const id = await open(
+      await form((doc) => {
+        const other = doc.getForm().createDropdown('other');
+        other.setOptions(['x']);
+        other.addToPage(doc.getPage(0), { x: 20, y: 200, width: 200, height: 24 });
+        const pair = (a: string, b: string) => [PDFString.of(a), PDFString.of(b)];
+        other.acroField.dict.set(
+          PDFName.of('Opt'),
+          doc.context.obj([pair('a', 'Other'), pair('b', 'Other')]),
+        );
+      }),
+    );
+    const { options = [] } = await field(id, 'other');
+    expect(new Set(options).size).toBe(2);
+    await adapter.setFormFieldValue(id, 'other', options[1]);
+    const { dict } = await dictOf(id, 'other');
+    expect(stored(dict)).toBe('b');
+    const again = await open((await adapter.save(id)).slice(0));
+    expect((await field(again, 'other')).value).toBe(options[1]);
+  });
+
+  test('of radio buttons that stand for one thing, the one pressed is on', async () => {
+    const id = await open(
+      await form((doc) => {
+        const way = doc.getForm().createRadioGroup('way');
+        for (const [i, x] of [20, 60].entries())
+          way.addOptionToPage(`w${i}`, doc.getPage(0), { x, y: 20, width: 12, height: 12 });
+        way.acroField.dict.set(
+          PDFName.of('Opt'),
+          doc.context.obj([PDFString.of('same'), PDFString.of('same')]),
+        );
+      }),
+    );
+    const second = (await field(id, 'way')).widgets?.[1]?.exportValue;
+    await adapter.setFormFieldValue(id, 'way', second);
+    expect(await ink(id, 'way', 1)).toBeGreaterThan(2 * (await ink(id, 'way')));
+    const { doc } = await dictOf(id, 'way');
+    const states = doc.getForm().getField('way').acroField.getWidgets();
+    expect(states.map((w) => String(w.getAppearanceState()))).toEqual(['/Off', '/1']);
+  });
+});
+
 describe('facts', () => {
+  test('one broken box does not take the form along', async () => {
+    const id = await open(
+      await form((doc) => {
+        prefilled(doc, 'name', 'x');
+        for (const [i, key] of ['MK', 'BS', 'AP', 'Rect', 'Border'].entries()) {
+          prefilled(doc, key, 'x', 20 + i * 30);
+          const widget = doc.getForm().getField(key).acroField.getWidgets()[0]?.dict;
+          widget?.set(PDFName.of(key), PDFNumber.of(3));
+        }
+      }),
+    );
+    expect((await adapter.listFormFields(id)).map((f) => f.name)).toHaveLength(6);
+    await adapter.setFormFieldValue(id, 'name', 'Ankara');
+    expect(stored((await dictOf(id, 'name')).dict)).toBe('Ankara');
+  });
+
   test('tab order by rows, words, hidden widgets and what a parent carries', async () => {
     const id = await open(
       await form((doc) => {

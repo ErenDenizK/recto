@@ -709,6 +709,8 @@ export interface FormFacts {
   readonly fields: readonly FormField[];
   /** /NeedAppearances: readers draw the values themselves. */
   readonly needAppearances: boolean;
+  /** Names of the fields that hold something the file has no picture of. */
+  readonly undrawn: readonly string[];
 }
 
 export interface OutlineItemFacts {

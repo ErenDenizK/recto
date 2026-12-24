@@ -1698,6 +1698,16 @@ function splitMergedField(context: PdfContext, ref: PDFRef, container: FieldCont
   return fieldRef;
 }
 
+/** The /Kids of `parent`, `child` among them: some files name the parent in the child alone. */
+function kidsWith(context: PdfContext, parent: PDFRef, child: PDFRef): PDFArray {
+  const dict = context.lookup(parent, PDFDict);
+  const known = context.lookup(dict.get(N.Kids));
+  const kids = known instanceof PDFArray ? known : context.obj([]);
+  if (kids !== known) dict.set(N.Kids, kids);
+  if (kids.indexOf(child) === undefined) kids.push(child);
+  return kids;
+}
+
 /** One more widget like `ref` for its field, to stand on another page; returns its ref. */
 function copyWidget(context: PdfContext, ref: PDFRef): PDFRef {
   const widget = context.lookup(ref, PDFDict);
@@ -1711,7 +1721,7 @@ function copyWidget(context: PdfContext, ref: PDFRef): PDFRef {
   const copy = deepCloneDirect(widget);
   const copyRef = context.register(copy);
   const dict = context.lookup(field, PDFDict);
-  const kids = context.lookup(dict.get(N.Kids), PDFArray);
+  const kids = kidsWith(context, field, ref);
   // A button's /Opt has one entry for each widget, in order.
   const options = context.lookupMaybe(dict.get(PDFName.of('Opt')), PDFArray);
   const at = kids.indexOf(ref);
@@ -1891,6 +1901,7 @@ async function reconcileAcroForm(
         const parent = context.lookupMaybe(root, PDFDict)?.get(N.Parent);
         if (!(parent instanceof PDFRef) || seen.has(parent.toString())) break;
         seen.add(parent.toString());
+        kidsWith(context, parent, root);
         root = parent;
       }
       const roots = rootsBySource.get(entry.source) ?? new Map<string, PDFRef>();

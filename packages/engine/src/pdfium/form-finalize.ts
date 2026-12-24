@@ -35,12 +35,18 @@ export interface FormFinalizeRequest {
   readonly flatten: boolean;
   /** What was filled, by full field name. */
   readonly values: FieldValues;
+  /** A field of the file is still the reader's to draw (/NeedAppearances). */
+  readonly left?: boolean;
+  /** Fields the file came without a picture of (`FormFacts`). */
+  readonly undrawn?: readonly string[];
   /** Password of an encrypted input (the output is written unencrypted). */
   readonly password?: string;
 }
 
 export interface FormFinalizeResult {
   readonly bytes: ArrayBuffer;
+  /** What a reader still has to draw is left to it. */
+  readonly left: boolean;
   /** Widgets drawn into page content. */
   readonly flattened: number;
 }
@@ -137,7 +143,7 @@ export async function finalizeForms(
     ...(request.password === undefined ? {} : { password: request.password }),
   });
   const { context, catalog } = doc;
-  await fillFields(doc, request.values);
+  const left = await fillFields(doc, request.values, request);
   let flattened = 0;
   if (request.flatten) {
     for (const page of doc.getPages()) {
@@ -184,5 +190,5 @@ export async function finalizeForms(
     useObjectStreams: false,
     updateFieldAppearances: false,
   });
-  return { bytes: saved.slice().buffer, flattened };
+  return { bytes: saved.slice().buffer, left, flattened };
 }

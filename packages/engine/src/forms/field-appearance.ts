@@ -24,6 +24,8 @@ import {
   type PDFFont,
   PDFName,
   type PDFOperator,
+  type PDFPage,
+  type PDFRef,
   popGraphicsState,
   pushGraphicsState,
   rectangle,
@@ -39,7 +41,7 @@ import {
 import { APPEARANCE_WRAPPER, rgbOf } from '../annotations/free-text-appearance';
 import { turnedBack } from '../images/upright-page';
 import type { FormField, FormFieldWidget } from '../types';
-import { combCells, FIELD_LINE, layoutField } from './field-layout';
+import { combCells, FIELD_LINE, layoutField, plain } from './field-layout';
 
 /** The font's name in the appearance's own resources. */
 const FONT = 'RectoField';
@@ -74,7 +76,7 @@ function boxOps(field: FormField, widget: FormFieldWidget): PDFOperator[] {
 
 function fieldOps(field: FormField, widget: FormFieldWidget, font: PDFFont): PDFOperator[] {
   const { rect, look } = widget;
-  const layout = layoutField(field, widget, (s) => font.widthOfTextAtSize(s, 1));
+  const layout = layoutField(field, widget, (s) => font.widthOfTextAtSize(plain(s), 1));
   const { width, height, size } = layout;
   const edge = look?.borderWidth ?? 1;
   const ops = [
@@ -104,7 +106,7 @@ function fieldOps(field: FormField, widget: FormFieldWidget, font: PDFFont): PDF
   let [x, y] = [0, 0];
   for (const line of layout.lines) {
     if (line.text === '') continue;
-    ops.push(moveText(line.x - x, line.y - y), showText(font.encodeText(line.text)));
+    ops.push(moveText(line.x - x, line.y - y), showText(font.encodeText(plain(line.text))));
     [x, y] = [line.x, line.y];
   }
   ops.push(endText(), popGraphicsState(), endMarkedContent());
@@ -141,8 +143,19 @@ export async function fieldAppearancePdf(
   doc.registerFontkit(fontkit as Parameters<PDFDocument['registerFontkit']>[0]);
   const font = await doc.embedFont(fontBytes, { subset: true });
   const page = doc.addPage([Math.max(widget.rect.width, 1), Math.max(widget.rect.height, 1)]);
-  const form = fieldAppearance(doc, field, widget, font);
+  return wrapped(doc, page, fieldAppearance(doc, field, widget, font));
+}
+
+function wrapped(doc: PDFDocument, page: PDFPage, form: PDFRef): Promise<Uint8Array> {
   page.node.setXObject(PDFName.of(APPEARANCE_WRAPPER), form);
   page.pushOperators(pushGraphicsState(), drawObject(APPEARANCE_WRAPPER), popGraphicsState());
   return doc.save();
+}
+
+/** A picture PDFium gave out as a page, as a page it takes back. */
+export async function pictureAgain(bytes: Uint8Array): Promise<Uint8Array> {
+  const doc = await PDFDocument.create({ updateMetadata: false });
+  const [picture] = await doc.embedPdf(bytes);
+  if (picture === undefined) throw new Error('A picture without a page');
+  return wrapped(doc, doc.addPage([picture.width, picture.height]), picture.ref);
 }

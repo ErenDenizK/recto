@@ -5,11 +5,13 @@
  *
  * Fields nobody filled keep the appearance the file has, except where the file leaves drawing
  * to the reader (/NeedAppearances): those are drawn here once, and the flag goes, or a reader
- * would draw over the filled ones in a font without their letters.
+ * would draw over the filled ones in a font without their letters. What cannot be drawn here
+ * keeps the picture it has; where it has none, the reader is still asked to draw.
  */
+import type { Font } from '@cantoo/fontkit';
+import type { PDFDict } from '@cantoo/pdf-lib';
 import {
   PDFBool,
-  type PDFDict,
   type PDFDocument,
   type PDFFont,
   PDFHexString,
@@ -17,19 +19,19 @@ import {
   type PDFObject,
 } from '@cantoo/pdf-lib';
 
+import { missingCharacters } from '../annotations/free-text-appearance';
 import { loadPageFace, type PageFace } from '../fonts/page-faces';
 import { EngineError, type FormField } from '../types';
 import { fieldAppearance } from './field-appearance';
-import { fieldText } from './field-layout';
-import { type FieldDicts, formOf } from './form-facts';
+import { fieldText, plain } from './field-layout';
+import { type FieldDicts, formOf, isPictured } from './form-facts';
 
 /** Values by full name, as `FormField.value` has them. */
 export type FieldValues = ReadonlyMap<string, FormField['value']>;
 
 const name = (key: string) => PDFName.of(key);
 
-const isOff = (value: FormField['value']) =>
-  value === undefined || value === false || value === 'Off' || value === '';
+const isOff = (value: FormField['value']) => value === undefined || value === false || value === '';
 
 /**
  * `value` as `field` holds it: the state of a button by its export value, a choice its options
@@ -46,7 +48,7 @@ export function valueFor(field: FormField, value: FormField['value']): FormField
       return fieldText(field, list.join(''));
     case 'checkbox': {
       const several = (field.exportValues?.length ?? 0) > 1;
-      if (isOff(value)) return false;
+      if (isOff(value) || value === 'Off') return false;
       const wanted = value === true ? field.exportValues?.[0] : list[0];
       if (wanted === undefined || !field.exportValues?.includes(wanted)) {
         throw refuse(`has no state ${wanted ?? 'on'}`);
@@ -61,10 +63,9 @@ export function valueFor(field: FormField, value: FormField['value']): FormField
       return list[0];
     case 'combobox':
       if (isOff(value)) return '';
-      if (!field.editable && unknown(field.options) !== undefined) {
-        throw refuse(`has no option ${unknown(field.options)}`);
-      }
-      return list[0];
+      if (unknown(field.options) === undefined) return list[0];
+      if (!field.editable) throw refuse(`has no option ${unknown(field.options)}`);
+      return plain(list[0] as string);
     case 'listbox': {
       const wanted = list.filter((v) => v !== '');
       const missing = wanted.find((v) => !field.options?.includes(v));
@@ -92,6 +93,17 @@ export function buttonStates(field: FormField): string[] {
       ? widget.state
       : 'Off',
   );
+}
+
+/** Whether `field` holds `value` as it is. */
+export const holds = (field: FormField, value: FormField['value']) =>
+  JSON.stringify(field.value ?? '') === JSON.stringify(value ?? '');
+
+/** The letters of what is drawn of `field` that its face does not have. */
+export function lacking(font: Font, field: FormField): string[] {
+  if (field.password) return [];
+  const drawn = field.kind === 'listbox' ? field.options?.join('') : field.value;
+  return missingCharacters(font, plain(typeof drawn === 'string' ? drawn : ''));
 }
 
 /** Whether its words are drawn here. */
@@ -141,29 +153,54 @@ export function faceBytes(face: PageFace): Uint8Array {
   return bytes;
 }
 
-/** Fills `values` into `doc`. */
-export async function fillFields(doc: PDFDocument, values: FieldValues): Promise<void> {
+/**
+ * Fills `values` into `doc`. Resolves to whether a reader still has to draw something (`left`: it
+ * had to before).
+ */
+export async function fillFields(
+  doc: PDFDocument,
+  values: FieldValues,
+  {
+    left = false,
+    undrawn = [],
+  }: { readonly left?: boolean; readonly undrawn?: readonly string[] } = {},
+): Promise<boolean> {
+  let still = left;
   const { fields, form, needAppearances } = formOf(doc);
   const { default: fontkit } = await import('@cantoo/fontkit');
   doc.registerFontkit(fontkit);
-  const fonts = new Map<PageFace, PDFFont>();
+  const fonts = new Map<PageFace, { readonly own: Font; readonly font: PDFFont }>();
+  const fontOf = async (face: PageFace) => {
+    const known = fonts.get(face);
+    if (known) return known;
+    const bytes = faceBytes(face);
+    const font = await doc.embedFont(bytes, { subset: true });
+    const made = { own: fontkit.create(bytes) as Font, font };
+    fonts.set(face, made);
+    return made;
+  };
   for (const found of fields) {
     const filled = values.has(found.field.name);
-    if (!filled && !needAppearances) continue;
+    // PDFium has given it a picture by now, without the letters its own font lacks.
+    const bare = undrawn.includes(found.field.name);
+    if (!filled && !needAppearances && !bare) continue;
     const field = filled ? withValue(found.field, values.get(found.field.name)) : found.field;
-    const now = { ...found, field };
-    if (filled) writeValue(doc, now);
-    if (!isDrawn(field)) continue;
+    if (filled) writeValue(doc, { ...found, field });
     for (const [i, widget] of (field.widgets ?? []).entries()) {
-      const face = widget.look?.face ?? 'Arimo-Regular';
-      let font = fonts.get(face);
-      if (!font) {
-        font = await doc.embedFont(faceBytes(face), { subset: true });
-        fonts.set(face, font);
-      }
       const dict = found.widgets[i] as PDFDict;
-      dict.set(name('AP'), doc.context.obj({ N: fieldAppearance(doc, field, widget, font) }));
+      if (isDrawn(field)) {
+        const { own, font } = await fontOf(widget.look?.face ?? 'Arimo-Regular');
+        if (filled || lacking(own, field).length === 0) {
+          const picture = fieldAppearance(doc, field, widget, font);
+          dict.set(name('AP'), doc.context.obj({ N: picture }));
+          continue;
+        }
+      }
+      if (widget.hidden || (!bare && isPictured(doc.context, dict))) continue;
+      dict.delete(name('AP'));
+      still = true;
     }
   }
-  form?.set(name('NeedAppearances'), PDFBool.False);
+  form?.set(name('NeedAppearances'), still ? PDFBool.True : PDFBool.False);
+  return still;
 }

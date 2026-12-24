@@ -42,11 +42,35 @@ export interface FieldLayout {
   readonly lines: readonly FieldLine[];
 }
 
-/** The characters `field` can hold of `text`: one line where it has one, at most /MaxLen. */
+/** An unseen character, in no field's own words. */
+const APART = '\u2060';
+
+/**
+ * `names` with those that read alike told apart, unseen: two choices of one label, or two radio
+ * buttons of one meaning, are two values.
+ */
+export function apart(names: readonly string[]): string[] {
+  const seen = new Map<string, number>();
+  return names.map((name) => {
+    const before = seen.get(name) ?? 0;
+    seen.set(name, before + 1);
+    return name + APART.repeat(before);
+  });
+}
+
+/** `text` as it is drawn and as it is stored: without what tells it `apart`. */
+export const plain = (text: string) => text.replaceAll(APART, '');
+
+/**
+ * The characters `field` can hold of `text`: one line where it has one, and at most /MaxLen, or as
+ * many as it holds now where the file has put more in it.
+ */
 export function fieldText(field: FormField, text: string): string {
   const lines = text.replace(/\r\n?/g, '\n').replace(/\t/g, ' ');
   const kept = field.multiline ? lines : lines.replace(/\n/g, ' ');
-  return field.maxLength === undefined ? kept : Array.from(kept).slice(0, field.maxLength).join('');
+  if (field.maxLength === undefined) return kept;
+  const now = typeof field.value === 'string' ? Array.from(field.value).length : 0;
+  return Array.from(kept).slice(0, Math.max(field.maxLength, now)).join('');
 }
 
 /** The cells of a comb field; undefined for every other. */
@@ -129,7 +153,7 @@ export function layoutField(
   if (cells !== undefined) {
     const cell = width / cells;
     const size = asked || Math.min(tallest, cell);
-    const chars = Array.from(text);
+    const chars = Array.from(text).slice(0, cells);
     const skip = Math.floor(left(cells - chars.length));
     return {
       width,

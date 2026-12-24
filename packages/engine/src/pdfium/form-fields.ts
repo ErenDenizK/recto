@@ -2,10 +2,10 @@
 import type { Font } from '@cantoo/fontkit';
 import { PdfAnnotationSubtype } from '@embedpdf/models';
 
-import { missingCharacters } from '../annotations/free-text-appearance';
 import { fieldAppearancePdf } from '../forms/field-appearance';
-import { buttonStates, faceBytes } from '../forms/fill-fields';
+import { buttonStates, faceBytes, lacking } from '../forms/fill-fields';
 import { EngineError, type FormField } from '../types';
+import { saveDocumentBytes } from '../text-edit/content';
 import type { RawAccess } from './host/hosted-engine';
 
 /**
@@ -17,8 +17,7 @@ export async function fieldPages(field: FormField): Promise<Uint8Array[]> {
   const out: Uint8Array[] = [];
   for (const widget of field.widgets ?? []) {
     const bytes = faceBytes(widget.look?.face ?? 'Arimo-Regular');
-    const text = typeof field.value === 'string' ? field.value : '';
-    const missing = missingCharacters(fontkit.create(bytes) as Font, text);
+    const missing = lacking(fontkit.create(bytes) as Font, field);
     if (missing.length > 0) {
       throw new EngineError(
         'unsupported',
@@ -31,6 +30,8 @@ export async function fieldPages(field: FormField): Promise<Uint8Array[]> {
 }
 
 const WIDGET: number = PdfAnnotationSubtype.WIDGET;
+/** The picture at rest (`FPDF_ANNOT_APPEARANCEMODE_NORMAL`). */
+const NORMAL = 0;
 
 /** Runs `fn` with the `ordinal`th widget of a page. */
 function withWidget(raw: RawAccess, page: number, ordinal: number, fn: (annot: number) => void) {
@@ -63,40 +64,63 @@ function setAppearance(raw: RawAccess, annot: number, pdf: Uint8Array): boolean 
   });
 }
 
-export function showField(raw: RawAccess, field: FormField, pages: readonly Uint8Array[]): void {
-  const m = raw.module;
-  const states = pages.length > 0 ? [] : buttonStates(field);
-  const widgets = (field.widgets ?? []).map((widget, i) => ({ widget, i }));
-  // PDFium turns the others of a group off with the one it turns on: that one goes last.
-  widgets.sort((a, b) => Number(states[a.i] !== 'Off') - Number(states[b.i] !== 'Off'));
-  // A form environment without a page: a page shown to one gets its fields redrawn.
-  const info = m.PDFiumExt_OpenFormFillInfo();
-  const form = m.PDFiumExt_InitFormFillEnvironment(raw.docPtr, info);
-  try {
-    for (const { widget, i } of widgets) {
-      const page = raw.doc.acquirePage(widget.pageIndex);
-      try {
-        withWidget(raw, page.pagePtr, widget.ordinal ?? 0, (annot) => {
-          const pdf = pages[i];
-          const state = states[i];
-          let ok = true;
-          if (pdf) ok = setAppearance(raw, annot, pdf);
-          else if (state !== undefined) {
-            // PDFium knows a button by what it stands for, not by its appearance's name.
-            const on = state === 'Off' ? state : (widget.exportValue ?? state);
-            const text = raw.memory.wideString(on);
-            ok = m.EPDFAnnot_SetFormFieldValue(form, annot, text);
-            raw.memory.free(text);
-          }
-          if (!ok) throw new EngineError('internal', `Could not show the field ${field.name}`);
-        });
-      } finally {
-        page.release();
-      }
+/** The picture of each widget of a field, as a page; `null` for one that has none. */
+export type Pictures = readonly (Uint8Array | null)[];
+
+function eachWidget(
+  raw: RawAccess,
+  field: FormField,
+  fn: (annot: number, i: number) => void,
+): void {
+  for (const [i, widget] of (field.widgets ?? []).entries()) {
+    const page = raw.doc.acquirePage(widget.pageIndex);
+    try {
+      withWidget(raw, page.pagePtr, widget.ordinal ?? 0, (annot) => fn(annot, i));
+    } finally {
+      page.release();
     }
-  } finally {
-    m.PDFiumExt_ExitFormFillEnvironment(form);
-    m.PDFiumExt_CloseFormFillInfo(info);
-    for (const page of new Set(field.widgets?.map((w) => w.pageIndex))) raw.dropPageCache(page);
   }
+}
+
+/** The pictures `field` has now; undefined when one of them cannot be had. */
+export function picturesOf(raw: RawAccess, field: FormField): Pictures | undefined {
+  const m = raw.module;
+  const out: (Uint8Array | null)[] = [];
+  let whole = true;
+  eachWidget(raw, field, (annot, i) => {
+    out[i] = null;
+    if (!m.EPDFAnnot_HasAppearanceStream(annot, NORMAL)) return;
+    const doc = m.EPDFAnnot_ExportAppearanceAsDocument(annot);
+    if (!doc) {
+      whole = false;
+      return;
+    }
+    try {
+      out[i] = saveDocumentBytes(m, raw.memory, doc);
+    } finally {
+      m.FPDF_CloseDocument(doc);
+    }
+  });
+  return whole ? out : undefined;
+}
+
+/** Shows `field`: a button by its state, any other by `pictures`. */
+export function showField(raw: RawAccess, field: FormField, pictures?: Pictures): void {
+  const m = raw.module;
+  const states = buttonStates(field);
+  eachWidget(raw, field, (annot, i) => {
+    const picture = pictures?.[i];
+    let ok: boolean;
+    if (picture) ok = setAppearance(raw, annot, picture);
+    else if (pictures) ok = m.FPDFAnnot_SetAP(annot, NORMAL, 0);
+    else {
+      // Each button by itself: PDFium's form filler knows them by what they stand for, which two
+      // may share. `save()` writes the state as the name it is.
+      const text = raw.memory.wideString(states[i] ?? 'Off');
+      ok = m.FPDFAnnot_SetStringValue(annot, 'AS', text);
+      raw.memory.free(text);
+    }
+    if (!ok) throw new EngineError('internal', `Could not show the field ${field.name}`);
+  });
+  for (const page of new Set(field.widgets?.map((w) => w.pageIndex))) raw.dropPageCache(page);
 }
