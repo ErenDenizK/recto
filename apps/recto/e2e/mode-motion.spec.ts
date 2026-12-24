@@ -16,6 +16,8 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { drawsGlass, NO_WEBGL } from './webgl';
+
 const FIXTURES = new URL('../../../test/fixtures/', import.meta.url);
 const fixture = (name: string) => readFileSync(new URL(name, FIXTURES));
 
@@ -504,19 +506,21 @@ for (const path of ['own canvases', 'direct canvas'] as const) {
   test(`the rail and the bottom pill bring their glass and their icons in and out as one (${path})`, async ({
     page,
   }) => {
-    if (path === 'direct canvas') {
-      // A GPU's name for the renderer: the glass is shown on its one canvas (PF-35).
-      await page.addInitScript(() => {
-        const proto = WebGL2RenderingContext.prototype;
-        const get = Object.getOwnPropertyDescriptor(proto, 'getParameter')?.value as (
-          this: WebGL2RenderingContext,
-          name: GLenum,
-        ) => unknown;
-        proto.getParameter = function (this: WebGL2RenderingContext, name: GLenum): unknown {
-          return name === 0x9246 ? 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060)' : get.call(this, name);
-        } as typeof proto.getParameter;
-      });
-    }
+    test.skip(!(await drawsGlass(page)), NO_WEBGL);
+    // A GPU's name for the renderer: the glass is shown on its one canvas (PF-35). Both are given
+    // here, so neither path hangs on the machine (WebKit always names a GPU).
+    const renderer =
+      path === 'direct canvas' ? 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060)' : 'SwiftShader';
+    await page.addInitScript((renderer) => {
+      const proto = WebGL2RenderingContext.prototype;
+      const get = Object.getOwnPropertyDescriptor(proto, 'getParameter')?.value as (
+        this: WebGL2RenderingContext,
+        name: GLenum,
+      ) => unknown;
+      proto.getParameter = function (this: WebGL2RenderingContext, name: GLenum): unknown {
+        return name === 0x9246 ? renderer : get.call(this, name);
+      } as typeof proto.getParameter;
+    }, renderer);
     await openSample(page);
     // Software GL shows each group on a canvas of its own; a GPU's shows the one canvas.
     if (path === 'own canvases') {
@@ -1119,7 +1123,7 @@ test('on a 500-page file only the pages in view fly, and the frames are timed', 
   const note = `glass ${glass}; to pages: ${line(toPages)}; to reading: ${line(toRead)}`;
   test.info().annotations.push({ type: 'frame times', description: note });
   console.log(`[mode-motion] 500 pages, ${note}`);
-  expect(glass).not.toBe('solid');
+  expect(glass === 'solid').toBe(!(await drawsGlass(page)));
   // Only what is in view moves: the pages on screen, never the file.
   expect(toPages.copies).toBeGreaterThan(0);
   expect(toPages.copies).toBeLessThanOrEqual(reading);

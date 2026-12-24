@@ -4,6 +4,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import { CHROMIUM } from './chromium';
+import { drawsGlass, NO_WEBGL } from './webgl';
 
 type Size = 'pointer' | 'touch';
 type Dock = 'left' | 'bottom' | 'right';
@@ -499,7 +500,9 @@ function measure(): Row[] {
     );
   }
   add('optical inset', '0', f(k), near(k, 0));
-  add('glass mode', 'glass', stageEl.inspect.mode(), stageEl.inspect.mode() === 'glass');
+  // Solid is right in a browser without WebGL (webgl.ts).
+  const drawn = document.createElement('canvas').getContext('webgl2') ? 'glass' : 'solid';
+  add('glass mode', drawn, stageEl.inspect.mode(), stageEl.inspect.mode() === drawn);
   return rows;
 }
 
@@ -809,6 +812,7 @@ test('Escape closes the pen flyout and returns focus to its opener', async ({ pa
 test('a lost context turns the glass solid', async ({ page }) => {
   await page.setViewportSize(VIEWPORT.pointer);
   await open(page, 'pointer', 'left');
+  test.skip(!(await drawsGlass(page)), NO_WEBGL);
   const stage = page.locator('[data-stage="frame"]');
   await expect(stage).toHaveAttribute('data-glass', 'glass');
   await page.evaluate(() => {

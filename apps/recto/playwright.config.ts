@@ -39,8 +39,6 @@ export default defineConfig({
       name: 'firefox',
       use: {
         ...devices['Desktop Firefox'],
-        // It gives a machine without a graphics card no WebGL unless asked: the glass is drawn in it.
-        launchOptions: { firefoxUserPrefs: { 'webgl.force-enabled': true } },
       },
     },
     { name: 'webkit', use: { ...devices['Desktop Safari'] } },

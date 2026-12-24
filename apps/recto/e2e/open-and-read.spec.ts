@@ -16,6 +16,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { CHROMIUM } from './chromium';
 import { touches } from './touch';
+import { drawsGlass } from './webgl';
 
 const FIXTURES = new URL('../../../test/fixtures/', import.meta.url);
 const fixture = (name: string) => readFileSync(new URL(name, FIXTURES));
@@ -386,7 +387,9 @@ function measureFrame(): Row[] {
         near(s.r, T / 2 - k),
     );
   }
-  add('glass mode', 'glass', stageEl.inspect.mode(), stageEl.inspect.mode() === 'glass');
+  // Solid is right in a browser without WebGL (webgl.ts).
+  const drawn = document.createElement('canvas').getContext('webgl2') ? 'glass' : 'solid';
+  add('glass mode', drawn, stageEl.inspect.mode(), stageEl.inspect.mode() === drawn);
   return rows;
 }
 
@@ -539,7 +542,10 @@ for (const size of ['pointer', 'touch'] as const) {
       await start(page);
       await page.getByRole('button', { name: 'Open the sample' }).click();
       await sharp(page);
-      await expect(stage(page)).toHaveAttribute('data-glass', 'glass');
+      await expect(stage(page)).toHaveAttribute(
+        'data-glass',
+        (await drawsGlass(page)) ? 'glass' : 'solid',
+      );
       const title = page.locator('[data-title]');
       await expect(title).not.toHaveText('');
       await expect(title).not.toHaveText(/\.pdf$/);
@@ -1055,7 +1061,13 @@ async function sampleFrames(
           (el) => el.dataset.leaving ?? '',
         ),
         shapes: Object.keys(stage?.inspect?.shapes() ?? {}),
-        glass: glass ? { o: opacity(glass), fading: fading(glass) } : { o: 1, fading: false },
+        // On a solid stage its canvas is not shown, and the pieces fade by themselves.
+        glass:
+          stage?.dataset.glass === 'solid'
+            ? { o: 0, fading: false }
+            : glass
+              ? { o: opacity(glass), fading: fading(glass) }
+              : { o: 1, fading: false },
         sheets: [...(viewport?.querySelectorAll<HTMLElement>('[data-page-index]') ?? [])].map(
           (el) => ({
             i: Number(el.dataset.pageIndex),
@@ -1196,7 +1208,7 @@ test.describe('arriving, leaving and zooming (DSN-126)', () => {
       expect(first?.pieces[name], name).toBeTruthy();
       expect(first?.pieces[name]?.fading, name).toBe(true);
     }
-    expect(first?.glass.fading).toBe(true);
+    expect(first?.glass.fading).toBe(await drawsGlass(page));
     expect(first?.sheets.length).toBeGreaterThan(0);
     for (const sheet of first?.sheets ?? []) expect(sheet.fading, `page ${sheet.i}`).toBe(true);
     // The wordmark stands where it is, whole, in every frame.
