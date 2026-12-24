@@ -301,6 +301,10 @@
   user-select: text;
   -webkit-user-select: text;
 }
+.pageInput::selection {
+  background: var(--puck);
+  color: var(--puck-ink);
+}
 .said {
   position: absolute;
   width: 1px;

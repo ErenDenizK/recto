@@ -1,10 +1,11 @@
 /**
  * The document's outline (DSN-163): a control at the start of the page pill and the list it opens
  * over it, whose headings the reader jumps to as a link does. The body is a menu's (rows C tall, 4
- * apart, glass that grows out of its control and melts with its piece), grown upwards; it is wider
- * than a menu, for headings are longer than actions, and as tall as its rows up to `TALLEST` of
- * the stage, past which it scrolls. The section in view wears the selection fill and is in sight
- * as the list opens.
+ * apart, glass that grows out of its control and melts with its piece), grown upwards. It is as wide
+ * as its longest heading, within bounds, past which a heading takes a second line (`measure.ts`);
+ * as tall as its rows up to `TALLEST` of the stage and never nearer to the top bar than pieces are
+ * to each other. Then it scrolls, and fades at the end that has more. The section in view wears the
+ * selection fill and is in sight as the list opens.
  *
  * To assistive technology it is a tree, so each heading's depth is heard: every branch is open.
  * The arrow keys, Home, End and a heading's first letter move in it; Enter goes there; Escape and
@@ -15,20 +16,20 @@ import { type OutlineRow, rowInView } from '@pdf-editor/app-core/outline';
 import { viewStore } from '@pdf-editor/app-core/viewer';
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react';
 
-import { GAP_IN, GAP_OUT, IconButton, MenuMotion, PAD, type Rect, useStage } from '../design';
+import { barEnd, EDGE, GAP_OUT, IconButton, MenuMotion, type Rect, useStage } from '../design';
 import pieces from '../design/pieces/pieces.module.css';
 import { useGlassEntry } from '../design/pieces/stage';
 import type { Tone } from '../glass';
 import { getLocale, m } from '../i18n';
 import { useStore } from '../reader/use-store';
 import { IconOutline } from './icons';
+import { lay, startOf } from './measure';
 import styles from './outline.module.css';
 
-const WIDTH = 320;
 /** How much of the stage's height the list takes at most. */
 const TALLEST = 0.6;
-/** Deeper headings than this are set in no further: their words keep their room. */
-const DEEPEST = 5;
+/** How long the fade is, at most: more than a row, so one is always seen to go. */
+const FADE = 48;
 
 interface OutlineProps {
   readonly rows: readonly OutlineRow[];
@@ -49,11 +50,17 @@ export function Outline({ rows, piece, opener, open, onOpenChange }: OutlineProp
   const [gone, setGone] = useState(-1);
   const now = rows[gone]?.page === page ? gone : rowInView(rows, page);
 
-  // Cut in the middle of a row, so it is seen that more follow.
-  const step = sys.C + GAP_IN;
-  const whole = Math.floor((sys.H * TALLEST) / step);
-  const h = rows.length > whole ? 2 * PAD + whole * step + sys.C / 2 : PAD + rows.length * step;
-  const rect = { x: piece.x + piece.w - WIDTH, y: piece.y - GAP_OUT - h, w: WIDTH, h };
+  // Laid out from the first time it opens: a book's headings are many to measure.
+  const [opened, setOpened] = useState(open);
+  if (open && !opened) setOpened(true);
+  const laid = opened ? lay(rows, sys.W - 2 * EDGE, sys.C) : undefined;
+  const w = laid?.width ?? 0;
+  const h = Math.min(
+    laid?.height ?? 0,
+    Math.round(sys.H * TALLEST),
+    piece.y - GAP_OUT - (barEnd(sys) + GAP_OUT),
+  );
+  const rect = { x: piece.x + piece.w - w, y: piece.y - GAP_OUT - h, w, h };
   const geometry = useRef({ rect, opener, T: sys.T, up: true });
   useLayoutEffect(() => {
     geometry.current = { rect, opener, T: sys.T, up: true };
@@ -118,10 +125,17 @@ export function Outline({ rows, piece, opener, open, onOpenChange }: OutlineProp
             className={`${pieces.menu} ${styles.popup}`}
             data-piece="outline"
             aria-label={m.outline()}
-            style={{ width: WIDTH, height: h }}
+            style={{ width: w, height: h }}
             initialFocus={() => (listRef.current && rowAt(listRef.current, now)) ?? true}
           >
-            <List rows={rows} now={now} listRef={listRef} onGo={go} />
+            <List
+              rows={rows}
+              heights={laid?.heights ?? []}
+              height={h}
+              now={now}
+              listRef={listRef}
+              onGo={go}
+            />
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
@@ -133,14 +147,27 @@ export function Outline({ rows, piece, opener, open, onOpenChange }: OutlineProp
 const rowsIn = (list: HTMLElement) => [...list.children] as HTMLElement[];
 const rowAt = (list: HTMLElement, i: number) => rowsIn(list)[Math.max(0, i)];
 
+/** Fades the list at an end that has more, as far as there is more. */
+function fade(list: HTMLElement): void {
+  const above = list.scrollTop;
+  const below = list.scrollHeight - list.clientHeight - above;
+  // A fraction of a pixel is a rounding, not a row.
+  const long = (more: number) => `${more < 1 ? 0 : Math.min(FADE, more)}px`;
+  list.style.setProperty('--above', long(above));
+  list.style.setProperty('--below', long(below));
+}
+
 interface ListProps {
   readonly rows: readonly OutlineRow[];
+  readonly heights: readonly number[];
+  /** The list's own: another one, and other rows are hidden. */
+  readonly height: number;
   readonly now: number;
   readonly listRef: React.RefObject<HTMLDivElement | null>;
   readonly onGo: (row: OutlineRow, i: number) => void;
 }
 
-function List({ rows, now, listRef, onGo }: ListProps) {
+function List({ rows, heights, height, now, listRef, onGo }: ListProps) {
   // The section in view is in the middle of the list as it opens; it stays put while open.
   const [first] = useState(now);
   useLayoutEffect(() => {
@@ -148,6 +175,9 @@ function List({ rows, now, listRef, onGo }: ListProps) {
     const row = list && rowAt(list, first);
     if (row) list.scrollTop = row.offsetTop - (list.clientHeight - row.offsetHeight) / 2;
   }, [listRef, first]);
+  useLayoutEffect(() => {
+    if (listRef.current) fade(listRef.current);
+  }, [listRef, height, heights]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -183,6 +213,7 @@ function List({ rows, now, listRef, onGo }: ListProps) {
       aria-label={m.outline()}
       tabIndex={-1}
       onKeyDown={onKeyDown}
+      onScroll={(event) => fade(event.currentTarget)}
     >
       {rows.map((row, i) => {
         const shared = {
@@ -191,7 +222,7 @@ function List({ rows, now, listRef, onGo }: ListProps) {
           tabIndex: i === Math.max(0, first) ? 0 : -1,
           'aria-level': row.level + 1,
           'aria-current': i === now ? ('location' as const) : undefined,
-          style: { '--level': Math.min(row.level, DEEPEST) } as React.CSSProperties,
+          style: { height: heights[i], paddingInlineStart: startOf(row) },
           onClick: () => onGo(row, i),
         };
         const words = (

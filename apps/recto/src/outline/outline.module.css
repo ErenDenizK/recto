@@ -6,7 +6,8 @@
   padding: 0;
   overflow: hidden;
 }
-/* The body's padding stays clear of the rows that scroll: none runs over the glass's rim. */
+/* The body's padding stays clear of the rows that scroll, and they fade where there are more
+   (`fade` in Outline.tsx): none is cut hard, and none runs over the glass's rim. */
 .list {
   flex: 1 1 auto;
   display: flex;
@@ -17,37 +18,49 @@
   padding-inline: var(--pad);
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* A row the keys come to stands clear of the fade. */
+  scroll-padding-block: 48px;
   scrollbar-width: none;
+  mask-image: linear-gradient(
+    transparent,
+    #000 var(--above),
+    #000 calc(100% - var(--below)),
+    transparent
+  );
   outline: none;
 }
+/* C tall, or a line more: the first line stands where a single one does. */
 .row {
   flex: none;
   box-sizing: border-box;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   width: 100%;
-  height: var(--C);
   margin: 0;
-  padding: 0 16px 0 calc(16px + 16px * var(--level));
+  padding: calc((var(--C) - 1lh) / 2) 16px 0;
   border: 0;
   border-radius: calc(var(--C) / 2);
   background: none;
-  color: var(--ink);
+  color: var(--ink-2);
   font: var(--type-ui);
   text-align: start;
   text-decoration: none;
-  white-space: nowrap;
   cursor: pointer;
   /* A book's outline has thousands of rows; those out of sight cost nothing to lay out. */
   content-visibility: auto;
-  contain-intrinsic-block-size: var(--C);
+}
+.row[aria-level='1'] {
+  color: var(--ink);
 }
 .title {
   flex: 1 1 auto;
   min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .page {
   flex: none;
@@ -55,7 +68,6 @@
   font-variant-numeric: tabular-nums;
 }
 .row[aria-disabled] {
-  color: var(--ink-2);
   cursor: default;
 }
 @media (hover: hover) and (pointer: fine) {

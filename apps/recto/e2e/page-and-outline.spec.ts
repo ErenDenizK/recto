@@ -11,8 +11,11 @@ test.use({ locale: 'en-US', viewport: { width: 1440, height: 900 } });
 
 const PAGES = 40;
 
-/** Forty pages; with `outline`, a part over two chapters (the second on page 30, half way down). */
-function document(outline: boolean): Buffer {
+/**
+ * Forty pages; with `outline`, a part over two chapters (the second on page 30, half way down), or
+ * a flat list of the titles given.
+ */
+function document(outline: boolean | readonly string[]): Buffer {
   const kids = Array.from({ length: PAGES }, (_, i) => 10 + i);
   const goes = (page: number, y: number) => `/Dest [${kids[page - 1]} 0 R /XYZ 0 ${y} null]`;
   const objects = [
@@ -27,6 +30,17 @@ function document(outline: boolean): Buffer {
     '<< >>',
     ...kids.map(() => '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>'),
   ];
+  if (typeof outline === 'object') {
+    const first = objects.length + 1;
+    const last = first + outline.length - 1;
+    objects[2] = `<< /Type /Outlines /First ${first} 0 R /Last ${last} 0 R /Count ${outline.length} >>`;
+    outline.forEach((title, i) =>
+      objects.push(
+        `<< /Title (${title}) /Parent 3 0 R ${i > 0 ? `/Prev ${first + i - 1} 0 R ` : ''}` +
+          `${first + i < last ? `/Next ${first + i + 1} 0 R ` : ''}${goes(i + 1, 700)} >>`,
+      ),
+    );
+  }
   return rawPdf(objects);
 }
 
@@ -38,7 +52,7 @@ const toggle = (page: Page) => page.getByRole('button', { name: 'Contents' });
 const tree = (page: Page) => page.getByRole('tree', { name: 'Contents' });
 const heading = (page: Page, name: string) => tree(page).getByRole('treeitem', { name });
 
-async function open(page: Page, outline = true): Promise<void> {
+async function open(page: Page, outline: Parameters<typeof document>[0] = true): Promise<void> {
   await page.goto('./');
   await page.getByRole('button', { name: 'Open the sample' }).waitFor();
   await page.evaluate((pdf) => {
@@ -145,4 +159,43 @@ test('a document without an outline has no control for one', async ({ page }) =>
   await open(page, false);
   await expect(pageButton(page)).toBeVisible();
   await expect(toggle(page)).toHaveCount(0);
+});
+
+test('a long outline fades where it has more, and a long heading takes a second line', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1180, height: 320 });
+  const long = 'What is told of the harbour before the first boats came down the river to it';
+  await open(page, [long, ...Array.from({ length: 24 }, (_, i) => `Chapter ${i + 2}`)]);
+  await toggle(page).click();
+  const list = tree(page);
+  /** How long the fades are, at the top and at the bottom. */
+  const fades = () =>
+    list.evaluate((el) =>
+      ['--above', '--below'].map((name) => parseFloat(getComputedStyle(el).getPropertyValue(name))),
+    );
+  await expect.poll(fades).toEqual([0, 48]);
+
+  // As laid out: the body still swells as it opens.
+  const tall = (name: string) =>
+    heading(page, name).evaluate((el) => (el as HTMLElement).offsetHeight);
+  expect((await tall(long)) - (await tall('Chapter 9'))).toBe(20);
+  expect(
+    await heading(page, long)
+      .locator('span')
+      .first()
+      .evaluate((el) => el.scrollHeight - el.clientHeight),
+  ).toBe(0);
+  // Eight from the bar at the top, as pieces are from each other.
+  await expect
+    .poll(async () => {
+      const body = (await page.locator('[data-piece="outline"]').boundingBox())!;
+      const mode = (await page.locator('[data-piece="mode"]').boundingBox())!;
+      return Math.round(body.y - mode.y - mode.height);
+    })
+    .toBe(8);
+
+  await page.keyboard.press('End');
+  await expect(heading(page, 'Chapter 25')).toBeFocused();
+  await expect.poll(fades).toEqual([48, 0]);
 });
