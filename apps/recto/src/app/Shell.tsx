@@ -105,6 +105,7 @@ import { draftStore, fieldsTyped, leaveFields, onFieldFailed } from '../forms/dr
 import { m } from '../i18n';
 import { IconForget } from '../menu/icons';
 import { useAppearance } from '../menu/preferences';
+import { useInstall } from '../menu/install';
 import { moreRows } from '../menu/rows';
 import { onMissing, reload, sayMissing, useCanReload } from '../offline/missing';
 import { PagesLayer } from '../pages';
@@ -656,11 +657,13 @@ export function Shell() {
   const flush = () => appSession().then((session) => session.flush());
   // Without a document the same menu holds what makes sense without one (no copy, print or
   // close).
+  const install = useInstall(() => setNotice({ kind: 'install' }));
   const menuRows = moreRows({
     appearance,
     shown: theme,
     onSaveCopy: doc === undefined ? undefined : () => void copy(),
     onPrint: doc === undefined ? undefined : () => void print(),
+    onInstall: install,
     onForget: () => setQuestion({ kind: 'forget' }),
     onClose: doc === undefined ? undefined : () => void leave(true),
     beforeReload: flush,

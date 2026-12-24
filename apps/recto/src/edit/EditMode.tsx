@@ -148,8 +148,13 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
       event.preventDefault();
       void step(undo ? 'undo' : 'redo');
     };
+    // A press on a target takes the target away: its box comes in its place. Firefox then sends
+    // the click to the layer around both, so a click is read by what its press was on.
+    const own = '[data-image-target], [data-sign-target], [data-selection-box]';
+    let took = false;
     const onPress = (event: PointerEvent) => {
       const on = event.target instanceof Element ? event.target : null;
+      took = !!on?.closest(own);
       if (!on?.closest('[data-piece="edit"]')) clearImageRefusal();
       if (on?.closest('[data-refused]')) return;
       clearRefusal();
@@ -158,7 +163,7 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
     const onClick = (event: MouseEvent) => {
       const on = event.target instanceof Element ? event.target : null;
       if (!on?.closest('[data-reader-viewport]')) return;
-      if (on.closest('[data-image-target], [data-sign-target], [data-selection-box]')) return;
+      if (took || on.closest(own)) return;
       // A tap on a page is the marks layer's own (it finds the mark under it).
       if (on.closest('[data-mark-surface]')) return;
       if (imageStore.getState().selected !== null) deselectImage();

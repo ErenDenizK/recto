@@ -3,6 +3,9 @@
 Read this first. It holds the state of the December 2026 restart; the decisions log holds the
 full rows.
 
+**1.0 is close (2026-12-24).** The audit of 24 December set what is left; the scope is PRD-46, what
+comes after is in [next-release.md](next-release.md).
+
 ## The owner's look of 2026-12-22, and the lanes it set
 
 He likes the whole ("looks really quite good") and allows several lanes at once. What he decided

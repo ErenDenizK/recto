@@ -618,11 +618,14 @@ test('insert lands at the place shown: after the selection, or at a gap a file i
   await toPages(page);
   const ids = await order(page);
   await cell(page, 2).click();
-  const insert = button(page, 'Insert pages from a PDF');
+  const insert = button(page, 'Insert pages');
   await insert.hover();
   await expect(page.locator('[data-insertion-bar]')).toHaveAttribute('data-index', '2');
   const chooser = page.waitForEvent('filechooser');
   await insert.click();
+  await page.getByRole('menuitem', { name: 'Pages from a PDF' }).click();
+  // Its place stays shown while the file is chosen.
+  await expect(page.locator('[data-insertion-bar]')).toHaveAttribute('data-index', '2');
   await (await chooser).setFiles({
     name: 'rotated.pdf',
     mimeType: 'application/pdf',
@@ -660,12 +663,13 @@ test('files inserted one after another keep their order, over an undo and a redo
   await toPages(page);
   const ids = await order(page);
   await cell(page, 1).click();
-  const insert = button(page, 'Insert pages from a PDF');
+  const insert = button(page, 'Insert pages');
   /** Inserts a file and answers with the pages it brought. */
   const add = async (name: string): Promise<string[]> => {
     const had = await order(page);
     const chooser = page.waitForEvent('filechooser');
     await insert.click();
+    await page.getByRole('menuitem', { name: 'Pages from a PDF' }).click();
     await (await chooser).setFiles({ name, mimeType: 'application/pdf', buffer: fixture(name) });
     await expect.poll(() => pageCount(page)).toBeGreaterThan(had.length);
     await expect(insert).toBeEnabled();

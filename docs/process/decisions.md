@@ -105,6 +105,7 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PRD-43](decisions/product.md) | The restart: full redesign, simpler product; earlier visual and brand rows void for the new app; old app not developed | In force | 2026-12-10 |
 | [PRD-44](decisions/product.md) | New app's features per `docs/restart/features.md`; text editing is core; each behind a switch, off until approved | In force | 2026-12-10 |
 | [PRD-45](decisions/product.md) | 1.0 roadmap approved; form filling waits, image editing is in, a phone gets reading only on launch day | In force | 2026-12-10 |
+| [PRD-46](decisions/product.md) | 1.0 fills in forms and inserts a blank page; find and replace, notes and saved pens go to 1.1 | In force | 2026-12-24 |
 | [PF-27](decisions/product.md) | An image's pixels ride inline in its edit, at most 8 MB per image; each session write carries them | In force | 2026-12-10 |
 | [PF-28](decisions/product.md) | A page turn, tab switch or save writes only a small view record; the manifest is rewritten only on a content change | In force | 2026-12-10 |
 | [PF-29](decisions/product.md) | An edit is refused on a page whose rewrite would drop a text clip (PDFium's writer loses them) | In force | 2026-12-11 |
@@ -270,7 +271,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-138](decisions/design.md) | Legible first: accent selection with a white icon, type 16 and 14, icons 22 with a 2 px line, the sky steps back behind a document | In force | 2026-12-22 |
 | [DSN-139](decisions/design.md) | A paragraph is laid out no wider than its column, as its wrapped neighbours show it | In force | 2026-12-22 |
 | [DSN-140](decisions/design.md) | The selection's puck can be held and slid to another choice; it chooses on release; one mechanism in the pieces | In force; its look corrected by DSN-143 | 2026-12-22 |
-| [DSN-141](decisions/design.md) | A phone has its own shell, the Pocket Edition: one bar of glass, one flow of pages at the screen's width | In force | 2026-12-22 |
+| [DSN-141](decisions/design.md) | A phone has its own shell, the Pocket Edition: one bar of glass, one flow of pages at the screen's width | In force; the six are the bar's buttons, the menu by DSN-167 | 2026-12-22 |
 | [DSN-143](decisions/design.md) | The selection's puck opens into a drop of clear glass, pressed, slid or sent; the piece keeps still | In force; the look is for the owner to confirm; how it lands by DSN-151, a tap by DSN-154 | 2026-12-22 |
 | [DSN-144](decisions/design.md) | Find is never empty as it opens or closes; a word typed without its marks is found when it stands nowhere as typed | In force | 2026-12-22 |
 | [DSN-145](decisions/design.md) | Save is one body for Save, Saving and Saved, which it says only of a slow save | In force | 2026-12-22 |
@@ -294,6 +295,8 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-163](decisions/design.md) | The page pill takes a page number to go to, and opens the document's outline when it has one | In force; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-164](decisions/design.md) | Selected text is highlighted, underlined, struck through or copied from a pill that stands by it | In force; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-165](decisions/design.md) | A form is filled where it is read: no mode, no panel, no button | In force; the look is for the owner to confirm | 2026-12-24 |
+| [DSN-166](decisions/design.md) | Insert is a menu: a blank page, as large as the page before it, or pages from a PDF | In force; the look is for the owner to confirm | 2026-12-24 |
+| [DSN-167](decisions/design.md) | More menu: Install only where it can be done (one sentence on iPhone and iPad); Licences, also offline | In force; the sentence is for the owner to confirm | 2026-12-24 |
 
 ## Motion
 

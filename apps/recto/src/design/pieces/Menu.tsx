@@ -1,10 +1,10 @@
 /**
  * A menu: rows of an icon and a label, opened from a control on a piece (DSN-104). It sits 8
- * under its piece, flush with the piece's right end, MENU_W wide; rows are C tall, 4 apart,
- * inside 4 of padding; a divider runs the width less 12 a side. Its glass grows out of the
- * control and melts with its piece (MENU, GLS-30) on the flyout's springs, and its content comes
- * and goes as every popup's does (DSN-123): it fades in over `--pop-in` from the frame it mounts
- * and out over `--pop-out`, staying mounted until that has ended (Base UI waits for the popup's
+ * under its piece, or over one in the stage's lower half (DSN-166), flush with the piece's right
+ * end, MENU_W wide; rows are C tall, 4 apart, inside 4 of padding; a divider runs the width less
+ * 12 a side. Its glass grows out of the control and melts with its piece (MENU, GLS-30) on the
+ * flyout's springs, and its content comes and goes as every popup's does (DSN-123): it fades in
+ * over `--pop-in` from the frame it mounts and out over `--pop-out`, staying mounted until that has ended (Base UI waits for the popup's
  * animations before it unmounts it). Opening, glass and content are one object (DSN-129): the
  * body grows by scale out of the control and the content is scaled with it, so it is readable as
  * it fades in and never cut by the glass. Closing, the body shrinks back into its row
@@ -15,7 +15,7 @@
  */
 import { Menu as Base } from '@base-ui/react/menu';
 import { reducedMotion } from '@pdf-editor/app-core/motion';
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { type ComponentProps, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 
 import {
   Fade,
@@ -31,7 +31,17 @@ import {
   SPRINGS,
   type Tone,
 } from '../../glass';
-import { CTL, DIV, GAP_OUT, type Item, menu, MENU_W, type Rect, type Sys } from '../system';
+import {
+  CTL,
+  DIV,
+  GAP_OUT,
+  type Item,
+  menu,
+  MENU_W,
+  opensUp,
+  type Rect,
+  type Sys,
+} from '../system';
 import { Divider, InMenu } from './Divider';
 import { IconButton } from './IconButton';
 import styles from './pieces.module.css';
@@ -55,11 +65,15 @@ const NOTE_H = 28;
 const itemsOf = (rows: readonly MenuRow[]): Item[] =>
   rows.map((r) => (r === 'divider' ? DIV : 'note' in r ? { kind: 'cap', len: NOTE_H } : CTL));
 
-/** Where a menu of these rows lies, open, under its piece. */
+/** Where a menu of these rows lies, open, by its piece. */
 export const menuRect = (s: Sys, piece: Rect, rows: readonly MenuRow[]): Rect =>
   menu(s, piece, itemsOf(rows));
 
-interface MenuProps {
+interface MenuProps
+  extends Pick<
+    ComponentProps<'button'>,
+    'disabled' | 'onPointerEnter' | 'onPointerLeave' | 'onFocus' | 'onBlur'
+  > {
   /** The control's label (and the menu's name). */
   label: string;
   icon: ReactNode;
@@ -72,7 +86,17 @@ interface MenuProps {
   onOpenChange?: (open: boolean) => void;
 }
 
-export function Menu({ label, icon, rows, piece, pieceName, opener, onOpenChange }: MenuProps) {
+export function Menu({
+  label,
+  icon,
+  rows,
+  piece,
+  pieceName,
+  opener,
+  onOpenChange,
+  disabled,
+  ...control
+}: MenuProps) {
   const { sys, stage, wake } = useStage();
   const [open, setOpenState] = useState(false);
   const setOpen = (next: boolean) => {
@@ -119,7 +143,7 @@ export function Menu({ label, icon, rows, piece, pieceName, opener, onOpenChange
     <Base.Root open={open} onOpenChange={setOpen} modal={false}>
       <Base.Trigger
         render={
-          <IconButton label={label} expanded={open}>
+          <IconButton label={label} expanded={open} disabled={disabled} {...control}>
             {icon}
           </IconButton>
         }
@@ -127,7 +151,7 @@ export function Menu({ label, icon, rows, piece, pieceName, opener, onOpenChange
       <Base.Portal container={stage}>
         <Base.Positioner
           anchor={anchor}
-          side="bottom"
+          side={opensUp(sys, piece) ? 'top' : 'bottom'}
           align="end"
           sideOffset={GAP_OUT}
           collisionAvoidance={{ side: 'none', align: 'none' }}

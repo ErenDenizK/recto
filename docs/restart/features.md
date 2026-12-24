@@ -38,7 +38,7 @@ prototype or a Labs trial in the old app.
 | Lasso (Kement)                                                    | medium               | **Core**                                                    | owner, 2026-12-22 (DSN-131)                               |
 | **Text and forms** (Metin ve formlar)                             |                      |                                                             |                                                           |
 | Text editing, of existing text (Metin düzenleme)                  | large                | **Core**                                                    | owner                                                     |
-| Form filling                                                      | medium               | **Later**                                                   | owner, 2026-12-10 (PRD-45)                                |
+| Form filling                                                      | medium               | **Core**                                                    | owner, 2026-12-24 (PRD-46)                                |
 | Form creation                                                     | medium               | **Out**                                                     | lead, owner did not object                                |
 | **Signing and security** (İmza ve güvenlik)                       |                      |                                                             |                                                           |
 | Signature (fill and sign)                                         | medium               | **Core**                                                    | owner (2026-12-10: "save it once, then tap to place")     |

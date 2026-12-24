@@ -260,10 +260,14 @@ export function flyout(
   return { x, y: railRect.y - GAP_OUT - s.T, w: len, h: s.T };
 }
 
-/** A menu: 8 under its piece, flush with the piece's right end (a concentric corner). */
+/** Whether a piece's menu opens upwards: the piece lies in the stage's lower half (DSN-166). */
+export const opensUp = (s: Sys, piece: Rect): boolean => piece.y + piece.h / 2 > s.H / 2;
+
+/** A menu: 8 off its piece, under or over it, flush with its right end (a concentric corner). */
 export function menu(s: Sys, piece: Rect, items: readonly Item[]): Rect {
   const h = runLength(s, items);
-  return { x: piece.x + piece.w - MENU_W, y: piece.y + piece.h + GAP_OUT, w: MENU_W, h };
+  const y = opensUp(s, piece) ? piece.y - GAP_OUT - h : piece.y + piece.h + GAP_OUT;
+  return { x: piece.x + piece.w - MENU_W, y, w: MENU_W, h };
 }
 
 export type Side = 'top' | 'bottom' | 'left' | 'right';
