@@ -46,9 +46,11 @@ permissions:
   pages: write
   id-token: write
 
-# One deployment at a time; never cancel a deployment that is already running.
+# One deployment at a time; never cancel a deployment that is already running. Of those that wait
+# only the last is kept, so a push to `preview`, which the Pages environment refuses (PRC-43),
+# waits apart: it would take the place of a release's deploy.
 concurrency:
-  group: pages
+  group: ${{ github.ref == 'refs/heads/preview' && 'pages-preview' || 'pages' }}
   cancel-in-progress: false
 
 jobs:
@@ -200,8 +202,11 @@ jobs:
               --jq "any(.[]; .ref == \"refs/heads/$1\")"
           }
           exists=$(branch preview)
+          # On a line of its own: inside a test a failed call would read as "no main", and the slot
+          # would write into the released app's storage.
+          main=$(branch main)
           prefix=recto2:
-          if [ "$(branch main)" = true ]; then prefix=recto2-preview:; fi
+          if [ "$main" = true ]; then prefix=recto2-preview:; fi
           printf '%s\n' "exists=$exists" "prefix=$prefix" | tee -a "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v7

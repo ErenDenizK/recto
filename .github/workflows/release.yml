@@ -12,7 +12,8 @@
 #
 # If GitHub refuses the push of `main` to the workflow's token (it guards changes to workflow files;
 # these are on `develop` already, which is meant to be enough), push it once by hand
-# (`git push origin <commit>:refs/heads/main`) and run the failed job again: it goes on from there.
+# (`git push origin <commit>:refs/heads/main`) and run the failed job again: it goes on from there,
+# as it does when only the deploy did not start.
 # Actions are pinned to major tags here; Renovate (helpers:pinGitHubActionDigests) rewrites
 # them to commit digests with the tag kept as a comment.
 name: Release
@@ -121,6 +122,13 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -euo pipefail
+          # The tag comes with the release: on this commit it is there from an earlier attempt, whose
+          # deploy did not start.
+          tag=$(git ls-remote --tags origin "refs/tags/v$VERSION")
+          if [ "${tag%%[[:space:]]*}" = "$GITHUB_SHA" ]; then
+            echo "v$VERSION is published already."
+            exit 0
+          fi
           flags=()
           case "$VERSION" in *-*) flags+=(--prerelease) ;; esac
           gh release create "v$VERSION" "release/recto-$VERSION.zip" \

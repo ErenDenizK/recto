@@ -8,6 +8,7 @@
  */
 import './main.css';
 
+import { STORAGE_PREFIX } from '@pdf-editor/app-core';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -17,8 +18,9 @@ import { goToReleased } from './offline/moved';
 import { keepOffline } from './offline/register';
 import { sayNotLoaded, startAgain, started } from './start';
 
-// A build beside the released app (PRC-50). Without it the call is not in the build at all.
-if (__STORAGE_PREFIX__ !== 'recto2:') {
+// A build beside the released app (PRC-50), but for an icon of Safari's, which has its work here.
+// Where the build is the released app the call is not in it at all.
+if (__STORAGE_PREFIX__ !== 'recto2:' && STORAGE_PREFIX === __STORAGE_PREFIX__) {
   void goToReleased(import.meta.env.BASE_URL, (home) => window.location.replace(home)).catch(
     () => undefined,
   );
