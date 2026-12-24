@@ -7,19 +7,19 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getEngineService } from '../engine';
 import { pageFrame } from '../viewer/page-frame';
-import { layoutPageText } from '../viewer/text-model';
+import { layoutPageText, type PageText } from '../viewer/text-model';
 import { pageGeometry } from '../workspace';
 import { commitErase, createAnnotations } from './actions';
 import { markupDraft } from './drafts';
 import { readAnnotations, whenIdle } from './edit-runner';
 import { labels, model, type OpenedPage, openFixture, resetCore } from './test-page';
-import { isOwnTextMark, markText, type SelectedText } from './text-marks';
+import { isOwnTextMark, isTextMarkStep, markText, type SelectedText } from './text-marks';
 
 async function select(
   { source, doc, target }: OpenedPage,
   pageIndex: number,
   range: readonly [number, number],
-): Promise<SelectedText> {
+): Promise<SelectedText & { text: PageText }> {
   const page = model().workspace.documents[doc as never]?.pages[pageIndex];
   if (!page) throw new Error(`no page ${pageIndex}`);
   const { size, rotation } = pageGeometry(model().workspace, page);
@@ -55,6 +55,10 @@ describe('marking selected text', () => {
       await markText(kind, [first, second], '#DB1C22');
       await whenIdle();
       expect(labels()).toHaveLength(entries + 1);
+      const { past, present } = model().history;
+      expect(isTextMarkStep(past.at(-1)?.workspace ?? present.workspace, present.workspace)).toBe(
+        true,
+      );
       const [a, ...more] = await marksOf(opened, 0);
       const [b] = await marksOf(opened, 1);
       expect(more).toEqual([]);
@@ -91,6 +95,56 @@ describe('marking selected text', () => {
     );
     await whenIdle();
     expect((await marksOf(opened, 0)).map((mark) => mark.kind)).toEqual(['highlight']);
+  });
+
+  it('reads a page whose text is not known yet, and tells how many are ready', async () => {
+    const opened = await openFixture('rotated-pages.pdf');
+    const parts = await Promise.all([0, 1, 2].map((page) => select(opened, page, [0, 6])));
+    const told: number[] = [];
+    const marked = await markText(
+      'highlight',
+      parts.map((part) => ({ ...part, text: undefined })),
+      '#FFEA00',
+      { onPage: (ready) => told.push(ready) },
+    );
+    expect(told).toEqual([0, 1, 2, 3]);
+    expect(marked.map((target) => target.position)).toEqual([1, 2, 3]);
+    await whenIdle();
+    const [mark] = (await marksOf(opened, 1)) as readonly MarkupAnnotation[];
+    expect(mark?.quads).toHaveLength(1);
+  });
+
+  it.each([
+    ['while the pages are read', 1],
+    ['once they are, as the marks are made', 3],
+  ])('cancelled %s, it leaves no mark and no step', async (_, at) => {
+    const opened = await openFixture('rotated-pages.pdf');
+    const parts = await Promise.all([0, 1, 2].map((page) => select(opened, page, [0, 6])));
+    const entries = labels().length;
+    const own = new AbortController();
+    const marked = await markText('highlight', parts, '#FFEA00', {
+      signal: own.signal,
+      onPage: (ready) => {
+        if (ready < at) return;
+        if (at === 1) own.abort();
+        else queueMicrotask(() => own.abort());
+      },
+    });
+    await whenIdle();
+    expect(marked).toEqual([]);
+    expect(labels()).toHaveLength(entries);
+    for (const page of [0, 1, 2]) expect(await marksOf(opened, page)).toEqual([]);
+  });
+
+  it('a step of another kind of mark is not one of text marks', async () => {
+    const opened = await openFixture('simple-text.pdf');
+    await createAnnotations(opened.target(), [
+      markupDraft('highlight', 0, [{ x: 72, y: 700, width: 50, height: 10 }], '#FFEA00', 1),
+    ]);
+    const { past, present } = model().history;
+    expect(isTextMarkStep(past.at(-1)?.workspace ?? present.workspace, present.workspace)).toBe(
+      false,
+    );
   });
 
   it('a range of no text marks nothing', async () => {

@@ -1,28 +1,65 @@
-/** Marks the text selected while reading, on every page it spans, as one undo step (DSN-164). */
-import { markText, type SelectedText, type TextMarkKind } from '@pdf-editor/app-core/annotations';
+/**
+ * Marks the text selected while reading, on every page it spans, as one undo step, and takes that
+ * step back or makes it again from the keys (DSN-164).
+ *
+ * The selection's wash stays until the pages in view have painted the mark, so its words are never
+ * bare in between. The pages of a long selection that were never in view are read first; when that
+ * takes longer than `SLOW_MS`, Print's line says so and offers Cancel (`MarkingLine.tsx`). Cancel,
+ * and closing the document, leave no mark at all.
+ */
+import {
+  isTextMarkStep,
+  markText,
+  type PageTarget,
+  type SelectedText,
+  type TextMarkKind,
+} from '@pdf-editor/app-core/annotations';
+import { workspaceStore } from '@pdf-editor/app-core/workspace';
 
 import { highlightStyle, penStyle } from '../../mark/choice';
-import { pointsOf, readText } from './pages';
+import { whenPainted } from '../../mark/draw';
+import { createProgress } from '../../print/progress';
+import { knownText, pointsOf } from './pages';
 import type { Resting } from './resting';
+import type { TextSelection } from './selection';
 
-/** The highlighter's present tint for a highlight, the pen's present ink for a line. */
-export async function markSelection(
-  kind: TextMarkKind,
-  { selection, pages }: Pick<Resting, 'selection' | 'pages'>,
-): Promise<void> {
-  const { range } = selection;
-  if (!range) return;
-  const [from, to] = range;
-  const { color } = kind === 'highlight' ? highlightStyle() : penStyle();
-  selection.clear();
-  const selected: SelectedText[] = [];
+/** A mark that takes longer than this says so, ms. */
+const SLOW_MS = 1000;
+
+/** What the line reads. */
+export const markingProgress = createProgress();
+
+/** The marking under way: the newest. */
+let running: AbortController | undefined;
+
+const failed = new Set<() => void>();
+/** Calls `heard` whenever a text could not be marked; the shell says it. */
+export function onMarkFailed(heard: () => void): () => void {
+  failed.add(heard);
+  return () => failed.delete(heard);
+}
+
+/** Once the pages of `marked` that are in view have painted their marks. */
+function painted(marked: readonly PageTarget[]): Promise<unknown> {
+  const viewport = document.querySelector('[data-reader-viewport]');
+  const view = viewport?.getBoundingClientRect();
+  return Promise.all(
+    marked.flatMap(({ position }) => {
+      const sheet = viewport?.querySelector(`[data-page-index="${position - 1}"]`);
+      const at = sheet?.getBoundingClientRect();
+      if (!sheet || !view || !at || at.bottom < view.top || at.top > view.bottom) return [];
+      return [new Promise<void>((done) => whenPainted(sheet, done))];
+    }),
+  );
+}
+
+/** What `range` covers of each page. */
+function partsOf([from, to]: NonNullable<TextSelection['range']>, pages: Resting['pages']) {
+  const parts: SelectedText[] = [];
   for (let at = from.page; at <= to.page; at += 1) {
     const page = pages[at];
     if (page?.ref.kind !== 'source') continue;
-    // A page of a long selection may never have been in view.
-    const text = await readText(page, false);
-    if (!text) continue;
-    selected.push({
+    parts.push({
       target: {
         source: page.ref.source,
         pageIndex: page.ref.index,
@@ -30,9 +67,98 @@ export async function markSelection(
         position: at + 1,
       },
       frame: pointsOf(page),
-      text,
+      text: knownText(page),
       range: [at === from.page ? from.offset : 0, at === to.page ? to.offset : Infinity],
     });
   }
-  await markText(kind, selected, color);
+  return parts;
+}
+
+/** The highlighter's present tint for a highlight, the pen's present ink for a line. */
+export async function markSelection(
+  kind: TextMarkKind,
+  {
+    selection,
+    pages,
+  }: {
+    readonly selection: Pick<TextSelection, 'range' | 'hold'>;
+    readonly pages: Resting['pages'];
+  },
+): Promise<void> {
+  const { range } = selection;
+  if (!range) return;
+  const { color } = kind === 'highlight' ? highlightStyle() : penStyle();
+  const letGo = selection.hold();
+  const own = new AbortController();
+  running = own;
+  const { activeDocument } = workspaceStore.getState().workspace;
+  let ready = 0;
+  let total = 0;
+  let shown = false;
+  const timer = setTimeout(() => {
+    if (own.signal.aborted || markingProgress.getState().phase !== 'idle') return;
+    shown = true;
+    markingProgress.begin(own);
+    markingProgress.ready(ready, total);
+  }, SLOW_MS);
+  const over = () => {
+    clearTimeout(timer);
+    if (shown) void markingProgress.end();
+    if (running === own) running = undefined;
+  };
+  try {
+    const parts = partsOf(range, pages);
+    total = parts.length;
+    const marked = await markText(kind, parts, color, {
+      signal: own.signal,
+      onPage: (done) => {
+        ready = done;
+        if (shown) markingProgress.ready(done, total);
+        const { documents } = workspaceStore.getState().workspace;
+        if (activeDocument !== undefined && !documents[activeDocument]) own.abort();
+      },
+    });
+    over();
+    if (own.signal.aborted) return;
+    if (marked.length === 0) throw new Error('No mark was made');
+    await painted(marked);
+  } catch (error) {
+    console.warn('Marking the text failed', error);
+    for (const heard of failed) heard();
+  } finally {
+    over();
+    letGo();
+  }
+}
+
+/**
+ * Mod+Z, Shift+Mod+Z and Ctrl+Y while reading: the text marks made here, and no other change, which
+ * the edit mode's and the pages mode's own keys take back. Pressed while a mark is still being
+ * made, Mod+Z cancels it. Until the returned function.
+ */
+export function watchMarkKeys(): () => void {
+  const onKey = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+    const key = event.key.toLowerCase();
+    const back = key === 'z' && !event.shiftKey;
+    const again =
+      (key === 'z' && event.shiftKey) || (key === 'y' && event.ctrlKey && !event.metaKey);
+    if (!back && !again) return;
+    const { target } = event;
+    if (target instanceof Element && target.closest('input, textarea, [contenteditable]')) return;
+    if (back && running !== undefined) {
+      event.preventDefault();
+      running.abort();
+      return;
+    }
+    const { history, undo, redo } = workspaceStore.getState();
+    const { past, present, future } = history;
+    const [before, after] = back ? [past.at(-1), present] : [present, future[0]];
+    if (!before || !after || !isTextMarkStep(before.workspace, after.workspace)) return;
+    event.preventDefault();
+    if (back) undo();
+    else redo();
+  };
+  window.addEventListener('keydown', onKey);
+  return () => window.removeEventListener('keydown', onKey);
 }

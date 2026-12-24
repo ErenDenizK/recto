@@ -1,7 +1,7 @@
 /**
  * The pill of a text selection at rest (DSN-164): highlight it, underline it, strike it through or
  * copy it, and nothing else. A mark takes the highlighter's present tint or the pen's present ink.
- * Any of them lets the selection go. It stands by the selected text (`pillPlace`) and comes and
+ * Any of them lets the selection go, a mark once the page shows it. It stands by the selected text (`pillPlace`) and comes and
  * goes as the edit mode's selection pill does (`Beside`). Tab reaches it from the pages and Escape
  * goes back to them (`resting.ts`).
  */
@@ -36,9 +36,7 @@ const keep = (event: { preventDefault(): void }) => event.preventDefault();
 function Actions({ resting }: { readonly resting: Resting }) {
   const { selection, leave } = resting;
   const mark = (kind: Parameters<typeof markSelection>[0]) => () => {
-    markSelection(kind, resting).catch((error: unknown) => {
-      console.warn('Marking the text failed', error);
-    });
+    void markSelection(kind, resting);
     leave();
   };
   const copy = () => {

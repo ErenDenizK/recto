@@ -61,6 +61,8 @@ export type Notice =
   | { readonly kind: 'missing'; readonly name: string }
   | { readonly kind: 'save'; readonly name: string }
   | { readonly kind: 'print'; readonly name: string }
+  /** The selected text could not be marked (DSN-164). */
+  | { readonly kind: 'mark' }
   /** A part of the app did not load (PF-41). */
   | { readonly kind: 'part' }
   | { readonly kind: 'session-full' }
@@ -85,6 +87,8 @@ export function noticeText(notice: Notice): string {
       return m.save_failed({ name: notice.name });
     case 'print':
       return m.print_failed({ name: notice.name });
+    case 'mark':
+      return m.textmarks_failed();
     case 'part':
       return m.part_failed();
     case 'session-replay':

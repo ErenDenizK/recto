@@ -207,6 +207,8 @@ export interface CreateOptions {
   readonly coalesceKey?: string;
   /** The window for `coalesceKey` (default 800 ms). */
   readonly coalesceWindowMs?: number;
+  /** Cancelled before all of them are made: none is, and nothing is committed. */
+  readonly signal?: AbortSignal;
 }
 
 /** Creates annotations on one page as one history entry. Resolves to what was created. */
@@ -220,6 +222,7 @@ export function createAnnotations(
       const created: Annotation[] = [];
       const edits: EngineEdit[] = [];
       for (const draft of drafts) {
+        if (options.signal?.aborted === true) return undefined;
         const done = await create(ctx, target.source, stamped(draft));
         edits.push(done.recorded);
         if (done.annotation) created.push(done.annotation);

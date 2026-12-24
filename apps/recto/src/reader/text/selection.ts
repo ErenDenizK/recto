@@ -134,6 +134,17 @@ export class TextSelection {
     return order === 0 ? undefined : order < 0 ? [anchor, focus] : [focus, anchor];
   }
 
+  /** Lets this selection go when the returned function is called, unless it is another by then. */
+  hold(): () => void {
+    const held = this.marks;
+    return () => {
+      const { marks } = this;
+      if (!held || !marks) return;
+      if (compareMarks(held.anchor, marks.anchor) || compareMarks(held.focus, marks.focus)) return;
+      this.clear();
+    };
+  }
+
   /** The printed rows selected on the pages laid, in the window. */
   rows(): ClientBox[] {
     const { range } = this;

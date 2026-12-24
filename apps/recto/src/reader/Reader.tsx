@@ -113,6 +113,7 @@ import { PageSheet } from './PageSheet';
 import styles from './Reader.module.css';
 import { useStore } from './use-store';
 import { notePagesMoved } from './text/pages';
+import { watchMarkKeys } from './text/marking';
 import { watchRest } from './text/resting';
 import { TextSelection, TextSelectionProvider } from './text/selection';
 import { setShownZoom, setZoomStepper } from './zoom';
@@ -334,9 +335,11 @@ function DocumentColumn({
     const letGo = selection.attach(el, () => doc.pages, { words: !onPhone });
     // What can be done to it stands beside it, but not on a phone, which only reads (DSN-164).
     const leave = onPhone ? undefined : watchRest(selection, el, doc.pages);
+    const unwatch = onPhone ? undefined : watchMarkKeys();
     return () => {
       letGo();
       leave?.();
+      unwatch?.();
     };
   }, [reading, selection, doc.pages, onPhone]);
 

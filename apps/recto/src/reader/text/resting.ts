@@ -25,7 +25,7 @@ export interface Resting {
   readonly rows: readonly ClientBox[];
   /** Made by a finger or a pen: the system shows its handles and its menu. */
   readonly touch: boolean;
-  /** Gives the keyboard back to the pages. */
+  /** Sends the pill away, and gives the keyboard back to the pages: something was pressed in it. */
   readonly leave: () => void;
 }
 
@@ -62,7 +62,7 @@ export function watchRest(
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const pill = () => document.querySelector<HTMLElement>(`[data-piece="${PILL}"]`);
-  const leave = () => {
+  const giveBack = () => {
     if (pill()?.contains(document.activeElement)) viewport.focus({ preventScroll: true });
   };
   const update = () => {
@@ -70,9 +70,14 @@ export function watchRest(
     const rows = rests ? selection.rows() : [];
     if (rows.length > 0) set({ selection, pages, rows, touch, leave });
     else if (resting !== null) {
-      leave();
+      giveBack();
       set(null);
     }
+  };
+  // Until the selection is another one: a mark being made keeps it for a moment (`marking.ts`).
+  const leave = () => {
+    sentAway = true;
+    update();
   };
   const wait = () => {
     quiet = false;
@@ -128,8 +133,7 @@ export function watchRest(
       if (!inPill && !viewport.contains(target) && target !== document.body) return;
       if (event.key === 'Escape') {
         event.preventDefault();
-        sentAway = true;
-        update();
+        leave();
       } else if (event.key === 'Tab' && !event.shiftKey && !inPill) {
         event.preventDefault();
         pill()?.querySelector<HTMLElement>('[data-control]')?.focus();
@@ -142,7 +146,7 @@ export function watchRest(
     clearTimeout(timer);
     unwatch();
     unwatchPages();
-    leave();
+    giveBack();
     set(null);
   };
 }

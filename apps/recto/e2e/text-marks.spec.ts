@@ -58,6 +58,21 @@ function document(): Buffer {
   ]);
 }
 
+/** 900 pages, one text of 60 lines for all: long to read, small to write. */
+function long(): Buffer {
+  const words = Array.from({ length: 60 }, (_, i) => `(${'words '.repeat(12)}${String(i)}) Tj T*`);
+  const body = `BT /F1 10 Tf 11 TL 72 740 Td ${words.join(' ')} ET`;
+  const kids = Array.from({ length: 900 }, (_, i) => `${String(i + 5)} 0 R`);
+  return rawPdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${kids.join(' ')}] /Count 900 /MediaBox [0 0 612 792] ` +
+      '/Resources << /Font << /F1 3 0 R >> >> >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>',
+    `<< /Length ${String(body.length)} >>\nstream\n${body}\nendstream`,
+    ...kids.map(() => '<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>'),
+  ]);
+}
+
 const viewport = (page: Page) => page.locator('[data-reader-viewport]');
 const sheet = (page: Page, index: number) => page.locator(`[data-page-index="${index}"]`).first();
 const pill = (page: Page) => page.locator('[data-piece="text-marks"]');
@@ -67,7 +82,7 @@ const marks = (page: Page, index = 0) =>
   page.locator(`[data-marks-layer="${index}"] [data-mark-target="textmark"]`);
 const selected = (page: Page) => page.evaluate(() => window.getSelection()?.toString() ?? '');
 
-async function drop(page: Page, bytes: Buffer): Promise<void> {
+async function drop(page: Page, bytes: Buffer, lines = LINES.length): Promise<void> {
   await page.evaluate((data) => {
     const transfer = new DataTransfer();
     const raw = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
@@ -76,7 +91,7 @@ async function drop(page: Page, bytes: Buffer): Promise<void> {
       new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }),
     );
   }, bytes.toString('base64'));
-  await expect(sheet(page, 0).locator('[data-line]')).toHaveCount(LINES.length);
+  await expect(sheet(page, 0).locator('[data-line]')).toHaveCount(lines);
 }
 
 async function open(page: Page): Promise<void> {
@@ -197,6 +212,118 @@ test('the pill comes under a selection at rest, and a highlight is one mark to u
   await expect(marks(page)).toHaveCount(1);
   await undo(page).click();
   await expect(marks(page)).toHaveCount(0);
+});
+
+test('the selection stays until its mark is on the page, and the keys take the mark back', async ({
+  page,
+}) => {
+  await open(page);
+  await drag(page, await letter(page, 0, 0, 4), await letter(page, 0, 0, 14));
+  await standing(page);
+  // From the press on, at each frame: is the text selected, is the mark drawn.
+  const space = await letter(page, 0, 0, 9);
+  await page.evaluate(
+    ({ x, y }) => {
+      const canvas = window.document.querySelector<HTMLCanvasElement>(
+        '[data-page-index="0"] canvas[data-layer="page"]',
+      );
+      if (!canvas) throw new Error('no page');
+      const box = canvas.getBoundingClientRect();
+      const k = canvas.width / box.width;
+      const seen: string[] = [];
+      Object.assign(window, { seen });
+      const look = () => {
+        const blue = canvas.getContext('2d')?.getImageData((x - box.x) * k, (y - box.y) * k, 1, 1);
+        const washed = window.getSelection()?.isCollapsed === false;
+        const now = `${washed ? 'selected' : 'let go'}, ${(blue?.data[2] ?? 0) < 128 ? 'marked' : 'bare'}`;
+        if (seen.at(-1) !== now) seen.push(now);
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    },
+    { x: space.x + 3, y: space.y },
+  );
+  const seen = () => page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  await action(page, 'Highlight').click();
+  await expect(pill(page)).toHaveCount(0);
+  await expect.poll(async () => (await seen()).at(-1), { timeout: 30_000 }).toBe('let go, marked');
+  expect(await seen()).not.toContain('let go, bare');
+
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  await expect(save).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await seen()).at(-1), { timeout: 30_000 }).toBe('let go, bare');
+  await expect(save).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(async () => (await seen()).at(-1), { timeout: 30_000 }).toBe('let go, marked');
+  await expect(save).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Read', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+});
+
+test('the reading keys leave alone what was drawn in the edit mode', async ({ page }) => {
+  await open(page);
+  await edit(page, 'pen');
+  await drag(page, await letter(page, 0, 0, 4), await letter(page, 0, 2, 14));
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  await expect(save).toBeVisible();
+  await page.getByRole('button', { name: 'Read', exact: true }).click();
+  await expect(sheet(page, 0).locator('[data-line]')).toHaveCount(LINES.length);
+  const from = await letter(page, 0, 0, 4);
+  await page.mouse.dblclick(from.x, from.y);
+  await action(page, 'Underline').click();
+  await expect.poll(() => selected(page)).toBe('');
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await rail(page).locator('[data-tool="select"]').click();
+  await expect(marks(page)).toHaveCount(0);
+  await expect(page.locator('[data-marks-layer="0"]')).toHaveAttribute('data-marks', '1');
+});
+
+test('a long selection says that it is being marked; Cancel and closing leave no mark', async ({
+  page,
+}) => {
+  test.slow();
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Open the sample' }).waitFor();
+  await drop(page, long(), 60);
+  const line = page.locator('[data-marking-line]');
+  const mark = async () => {
+    // Beside a full page there is room for the pill.
+    await viewport(page).focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    await action(page, 'Highlight').click();
+    await expect(line).toHaveText(/^Marking…\d+ \/ 900Cancel$/);
+  };
+  await mark();
+  await line.getByRole('button', { name: 'Cancel' }).click();
+  await expect(line).toHaveCount(0);
+  await expect.poll(() => selected(page)).toBe('');
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
+
+  // The keys' undo is a cancel while there is nothing to take back yet.
+  await mark();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(line).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
+
+  await mark();
+  // A page left now asks first.
+  expect(
+    await page.evaluate(() => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    }),
+  ).toBe(true);
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Close document' }).click();
+  await expect(page.getByRole('button', { name: 'Open a PDF' })).toBeVisible();
+  await expect(line).toHaveCount(0);
+  await expect(page.locator('[data-notice]')).toHaveCount(0);
 });
 
 test('over two pages it is a mark on each and one step, saved along the words of a turned page', async ({

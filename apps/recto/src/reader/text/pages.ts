@@ -136,7 +136,8 @@ async function run(): Promise<void> {
 
 /**
  * The text to lay over a page shown: none while it is not known, or not wanted (`page` left out).
- * `revision` is the page's in the engine: an edit reads it again.
+ * `revision` is the page's in the engine: an edit reads it again, and what was there stays until
+ * then, a selection on it too (a mark made on it changes no word).
  */
 export function usePageText(
   page: VirtualPage | undefined,
@@ -149,5 +150,5 @@ export function usePageText(
     if (page === undefined || has) return;
     return wantText({ page, first, done: (text) => setGot({ page, revision, text }) });
   }, [page, revision, first, has]);
-  return has ? got.text : undefined;
+  return got !== undefined && got.page === page ? got.text : undefined;
 }
