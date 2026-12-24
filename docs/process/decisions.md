@@ -270,7 +270,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-138](decisions/design.md) | Legible first: accent selection with a white icon, type 16 and 14, icons 22 with a 2 px line, the sky steps back behind a document | In force | 2026-12-22 |
 | [DSN-139](decisions/design.md) | A paragraph is laid out no wider than its column, as its wrapped neighbours show it | In force | 2026-12-22 |
 | [DSN-140](decisions/design.md) | The selection's puck can be held and slid to another choice; it chooses on release; one mechanism in the pieces | In force; its look corrected by DSN-143 | 2026-12-22 |
-| [DSN-141](decisions/design.md) | A phone has its own shell, the Pocket Edition: one bar of glass, one flow of pages at the screen's width | In force | 2026-12-22 |
+| [DSN-141](decisions/design.md) | A phone has its own shell, the Pocket Edition: one bar of glass, one flow of pages at the screen's width | In force; the six are the bar's buttons, the menu by DSN-167 | 2026-12-22 |
 | [DSN-143](decisions/design.md) | The selection's puck opens into a drop of clear glass, pressed, slid or sent; the piece keeps still | In force; the look is for the owner to confirm; how it lands by DSN-151, a tap by DSN-154 | 2026-12-22 |
 | [DSN-144](decisions/design.md) | Find is never empty as it opens or closes; a word typed without its marks is found when it stands nowhere as typed | In force | 2026-12-22 |
 | [DSN-145](decisions/design.md) | Save is one body for Save, Saving and Saved, which it says only of a slow save | In force | 2026-12-22 |

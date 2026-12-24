@@ -35,7 +35,7 @@ test('Install is a row once the browser offers it, asks its question, and goes',
 }) => {
   await page.goto('./');
   const more = page.getByRole('button', { name: 'More' });
-  const install = page.getByRole('menuitem', { name: 'Install', exact: true });
+  const install = page.getByRole('menuitem', { name: 'Install app', exact: true });
   await more.click();
   await expect(page.getByRole('menuitem').first()).toBeVisible();
   await expect(install).toHaveCount(0);
@@ -55,7 +55,7 @@ test('Install is a row once the browser offers it, asks its question, and goes',
   await expect(page.getByRole('menuitem')).toHaveText([
     'Türkçe',
     'Night',
-    'Install',
+    'Install app',
     'Forget everything',
     'Licences',
   ]);
@@ -75,7 +75,7 @@ test('an iPad is told how in one line, only when asked', async ({ page }) => {
   const line = page.locator('[data-notice="install"]');
   await page.getByRole('button', { name: 'More' }).click();
   await expect(line).toHaveCount(0);
-  await page.getByRole('menuitem', { name: 'Install', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Install app', exact: true }).click();
   await expect(line).toHaveText('Open your browser’s Share menu and choose Add to Home Screen.');
   await line.getByRole('button', { name: 'Close' }).click();
   await expect(line).toHaveCount(0);

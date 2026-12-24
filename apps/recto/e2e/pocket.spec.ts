@@ -160,9 +160,62 @@ for (const { width, height, colorScheme, locale } of [
       await inBar(1).tap();
       await form(page, 'more').waitFor();
       await holds('the menu');
-      await form(page, 'more').locator('button').last().tap();
+      await form(page, 'more')
+        .getByRole('button', { name: /^(Forget everything|Her şeyi unut)$/ })
+        .tap();
       await form(page, 'forget').waitFor();
       await holds('the question');
+    });
+  });
+}
+
+// The smallest phone, upright and lying down, with every row the menu can have (DSN-167).
+for (const { width, height, locale, rows } of [
+  {
+    width: 320,
+    height: 568,
+    locale: 'tr-TR',
+    rows: ['English', 'Uygulamayı yükle', 'Örnek belge', 'Her şeyi unut', 'Lisanslar'],
+  },
+  {
+    width: 568,
+    height: 320,
+    locale: 'tr-TR',
+    rows: ['English', 'Uygulamayı yükle', 'Örnek belge', 'Her şeyi unut', 'Lisanslar'],
+  },
+  {
+    width: 568,
+    height: 320,
+    locale: 'en-US',
+    rows: ['Türkçe', 'Install app', 'Sample', 'Forget everything', 'Licences'],
+  },
+] as const) {
+  test.describe(`${width} × ${height}, ${locale}`, () => {
+    test.use({ viewport: { width, height }, locale });
+    test('the whole menu fits, and Install asks once', async ({ page }) => {
+      await openFixture(page, 'mixed-sizes.pdf');
+      await form(page, 'reading').waitFor();
+      await page.goBack();
+      await form(page, 'home').waitFor();
+      // Headless Chromium offers nothing by itself: its event, as it sends it.
+      await page.evaluate(() => {
+        const event = new Event('beforeinstallprompt', { cancelable: true });
+        const prompt = () => {
+          document.documentElement.dataset.asked = '';
+          return Promise.resolve({ outcome: 'accepted' });
+        };
+        window.dispatchEvent(Object.assign(event, { prompt }));
+      });
+      await button(page, /^(Menu|Menü)$/).tap();
+      const menu = form(page, 'more');
+      await menu.waitFor();
+      await still(page);
+      // After day and night: the rows.
+      await expect(menu.locator('> button')).toHaveText([...rows]);
+      expect(await broken(page)).toEqual([]);
+      await menu.getByRole('button', { name: rows[1] }).tap();
+      await expect(page.locator('html[data-asked]')).toHaveCount(1);
+      await expect(menu.locator('> button')).toHaveCount(4);
     });
   });
 }
