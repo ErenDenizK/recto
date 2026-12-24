@@ -627,6 +627,53 @@ describe('geometry rules', () => {
     expect(blocks[0]?.measure.right).toBeCloseTo(72 + measure, 1);
   });
 
+  test('an indented line after a full one starts a paragraph, though both end flush right', async () => {
+    const id = await h.open(await page(LONG.map((s, i) => tj(72, 700 - 12 * i, s))));
+    const ends = (await h.editor.locateRuns(id, 0)).map((r) => r.lineBox.x + r.lineBox.width);
+    await h.adapter.close(id);
+    // Each line stretched to end at x = 380: two justified paragraphs, the first line of each in.
+    const x = [84, 72, 84, 72];
+    const lines = LONG.map((s, i) => {
+      const extra = (380 - (ends[i] ?? 0) - ((x[i] ?? 0) - 72)) / spaceCount(s);
+      return stretchedTj(x[i] ?? 0, 700 - 12 * i, s, extra);
+    });
+    const blocks = await blocksOf(await page(lines));
+    expect(lineCounts(blocks)).toEqual([2, 2]);
+    expect(blocks.map((b) => b.align)).not.toContain('right');
+  });
+
+  test('numbers that count lines leave the sentences of a paragraph together (TXT-30)', async () => {
+    const lines = [
+      'The parties met in May. The buyer paid the first part at once.',
+      'A second part fell due in June. No side raised an objection, and',
+      'delivery took place on the day. The goods were in good order.',
+      'Payment followed. No interest was claimed. The seller then closed',
+      'the account and both sides signed. The witnesses were present.',
+    ];
+    const content = lines.flatMap((s, i) => [
+      tj(56, 700 - 12 * i, `${i + 1}`, 8),
+      tj(72, 700 - 12 * i, s),
+    ]);
+    const blocks = await blocksOf(await page(content));
+    expect(blocks.find((b) => b.text.startsWith('The parties'))?.lines).toHaveLength(5);
+  });
+
+  test('dots before a figure, a method or an unfilled blank are no leaders (TXT-30)', async () => {
+    const table = [0, 1, 2].flatMap((i) => [
+      tj(72, 700 - 16 * i, `Row ${i}`),
+      ...[130, 160, 190].map((x, k) => tj(x, 700 - 16 * i, `.${27 + 9 * i + k}`)),
+    ]);
+    const cells = (await blocksOf(await page(table))).map((b) => b.text);
+    for (const figure of ['.27', '.28', '.37', '.47']) expect(cells).toContain(figure);
+    const blanks = [
+      'I, the undersigned ................................, born on ..........',
+      'in the town of ............................ and living there since then,',
+      'declare that the statement above is true and complete in all its parts.',
+    ];
+    const [form] = await blocksOf(await page(blanks.map((s, i) => tj(72, 700 - 12 * i, s))));
+    expect(form?.lines).toHaveLength(3);
+  });
+
   test('a list: markers start items, a hanging indent continues one', async () => {
     const lines = [
       tj(72, 700, '1. The first item is long enough that its text wraps onto a'),

@@ -4,7 +4,7 @@
  * layer) stays; and the text beside it still takes an edit, tried and made.
  */
 import { PDFDocument, PDFName } from '@cantoo/pdf-lib';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 
 import { toBuffer } from '../../test/helpers';
 import { createHarness, type Harness } from './test-helpers';
@@ -91,5 +91,30 @@ test('the text beside it is edited, and nothing hidden comes to light', async ()
   const texts = (await h.editor.locateRuns(id, 0)).map((r) => r.text);
   expect(texts.join('|')).toContain('Public price 530');
   expect(texts.join('|')).not.toMatch(/Internal|Stamp/);
+  await h.adapter.close(id);
+});
+
+test('an edit draws no piece again but its own', async () => {
+  const id = await h.open(await layered());
+  await h.editor.locateRuns(id, 0);
+  // Only the drawing of a piece asks where a point of the page lies.
+  const corners = vi.spyOn(h.host.module, 'FPDF_PageToDevice');
+  try {
+    const edit = async (from: string, text: string) => {
+      const block = (await h.editor.analyzeParagraphs(id, 0)).find((b) => b.text === from);
+      if (!block) throw new Error('no paragraph');
+      const caretSpan = { start: from.lastIndexOf(' ') + 1, end: from.length };
+      const change = { ref: block.ref, text, caretSpan };
+      const done = await h.editor.applyParagraphEdit(id, 0, change, { commit: true });
+      expect(done.committed).toBe(true);
+      await h.editor.locateRuns(id, 0);
+    };
+    await edit('Shown to all', 'Shown to many');
+    expect(corners).not.toHaveBeenCalled();
+    await edit('Public price 520', 'Public price 5200');
+    expect(corners).toHaveBeenCalled();
+  } finally {
+    corners.mockRestore();
+  }
   await h.adapter.close(id);
 });

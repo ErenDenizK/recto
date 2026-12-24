@@ -31,10 +31,10 @@ interface Glyph {
 }
 
 /** Helvetica whose code 32 has no width, as a TeX font without a space glyph reads. */
-async function texPage(content: string): Promise<ArrayBuffer> {
+async function texPage(content: string, space = 0): Promise<ArrayBuffer> {
   const measure = await (await PDFDocument.create()).embedFont(StandardFonts.Helvetica);
   const widths = Array.from({ length: 95 }, (_, i) =>
-    i === 0 ? 0 : measure.widthOfTextAtSize(String.fromCharCode(32 + i), 1000),
+    i === 0 ? space : measure.widthOfTextAtSize(String.fromCharCode(32 + i), 1000),
   );
   return page(content, (ctx) =>
     ctx.register(
@@ -124,7 +124,8 @@ function expectSame(after: readonly Glyph[], before: readonly Glyph[]) {
 async function justified(words: string, y: number, width: number): Promise<string> {
   const font = await (await PDFDocument.create()).embedFont(StandardFonts.Helvetica);
   const list = words.split(' ');
-  const ink = list.reduce((sum, w) => sum + font.widthOfTextAtSize(w, 10), 0);
+  // Letter by letter: the measuring kerns, the page does not.
+  const ink = Array.from(list.join('')).reduce((sum, c) => sum + font.widthOfTextAtSize(c, 10), 0);
   const gap = -((width - ink) / (list.length - 1)) * 100;
   return `BT /F1 10 Tf 1 0 0 1 40 ${y} Tm [${list.map((w) => `(${w})`).join(` ${gap.toFixed(3)} `)}] TJ ET`;
 }
@@ -133,14 +134,18 @@ describe('gaps without a space glyph', () => {
   const LINES = [
     'The compiler records the hot loops of a script and',
     'turns each of them into straight code that runs with',
-    'no checks but the ones that guard the path it took on',
+    'the checks but those that guard the path it took, and',
   ];
-  const tex = async () =>
+  const tex = async (space = 0) =>
     texPage(
       [
         ...(await Promise.all(LINES.map((line, i) => justified(line, 250 - 12 * i, 240)))),
         'BT /F1 10 Tf 1 0 0 1 40 214 Tm [(the) -278 (first) -278 (run.)] TJ ET',
-      ].join('\n'),
+      ]
+        .join('\n')
+        // A word in another colour, whose only gap is a stretched one.
+        .replace(/\(straight\) (\S+)/u, '] TJ 1 0 0 rg [(straight) $1] TJ 0 g ['),
+      space,
     );
 
   // A word the font writes, and one that needs another face.
@@ -164,9 +169,31 @@ describe('gaps without a space glyph', () => {
     expect(after[0]?.x).toBeCloseTo(before[0]?.x ?? 0, 2);
   });
 
+  test('a space of a hundredth of a point is none', async () => {
+    const id = await h.open(await tex(1));
+    const [block] = await h.editor.analyzeParagraphs(id, 0);
+    if (!block) throw new Error('no paragraph');
+    const { input } = await h.editor.analyzeParagraphLayout(block.ref);
+    const gaps = Object.values(input?.styles ?? {}).map((s) => s.wordGap);
+    expect(block.align).toBe('justify');
+    expect(gaps).toHaveLength(2);
+    for (const gap of gaps) expect(gap).toBeGreaterThan(2);
+    await h.adapter.close(id);
+  });
+
   test('a line the edit does not reach keeps every letter in place', async () => {
     const { before, after } = await edit(await tex(), 'first', 'very first');
     for (const y of [250, 238, 226]) expectSame(at(after, y), at(before, y));
+  });
+
+  test('a formula keeps its brackets close, and the words beside it their gap', async () => {
+    const at10 = (x: number, text: string) => `BT /F1 10 Tf 1 0 0 1 ${x} 250 Tm (${text}) Tj ET`;
+    const id = await h.open(
+      await texPage([at10(40, 'O'), at10(48.4, '\\(n\\)'), at10(63.4, 'steps')].join('\n')),
+    );
+    const [block] = await h.editor.analyzeParagraphs(id, 0);
+    expect(block?.text).toBe('O(n) steps');
+    await h.adapter.close(id);
   });
 });
 

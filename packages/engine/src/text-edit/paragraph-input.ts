@@ -121,6 +121,8 @@ const TAB_GAP = 0.75;
  * are stretched (detection's `STRETCH`, `blocks.ts`).
  */
 const STRETCH = 0.03;
+/** An advance below this, in points, is none. */
+const NO_ROOM = 0.02;
 /** Text less than this many sizes off its line's baseline stands on it. */
 const MIN_RISE = 0.05;
 /** Smallest bottom margin assumed when the page gives no hint, points. */
@@ -462,16 +464,7 @@ function findBlock(
       target.sourcePageIndex,
       cache,
       loses,
-      (digest) =>
-        hiddenText(
-          access,
-          raw,
-          page.pagePtr,
-          pageIndex,
-          digest,
-          target.source,
-          target.sourcePageIndex,
-        ),
+      () => hiddenText(access, raw, page.pagePtr, pageIndex, target.source, target.sourcePageIndex),
     );
     const block = blocks[ref.index];
     if (
@@ -839,8 +832,8 @@ function measureCodes(
     for (let i = 0; i < rest.length; i += MEASURE_CHUNK) split(rest.slice(i, i + MEASURE_CHUNK));
   }
   // A font whose words stand apart by gaps alone has no space (LaTeX): code 32 reads as one and
-  // takes no room, and written between words it would glue them (TXT-30).
-  if ((out.get(' ')?.spaced ?? 1) <= 0) out.delete(' ');
+  // takes no room (but for rounding), and written between words it would glue them (TXT-30).
+  if ((out.get(' ')?.spaced ?? 1) < NO_ROOM) out.delete(' ');
   return out;
 }
 

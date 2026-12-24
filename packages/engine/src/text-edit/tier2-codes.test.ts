@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest';
 
 import type { ObjectAnalysis } from './analysis';
 import type { CodeProbe, CodeProbes } from './probe';
-import { chooseTier2Codes } from './tier2-codes';
+import { chooseTier2Codes, tier2Candidates } from './tier2-codes';
 
 const SIMPLE = { type0: false } as ObjectAnalysis;
 
@@ -65,5 +65,12 @@ describe('chooseTier2Codes', () => {
       ok: true,
       codes: [120],
     });
+  });
+
+  test('a Type0 code drawn as code 0 is, which stands for no glyph, writes nothing (TXT-30)', () => {
+    const TYPE0 = { type0: true, identity: true, toUnicode: new Map([[91, 'x']]) };
+    const list = tier2Candidates(TYPE0, 'x')?.map((code) => probe(code, code ? 'x' : '\0', 12));
+    const choice = chooseTier2Codes(probes(list ?? []), TYPE0 as unknown as ObjectAnalysis, 'x');
+    expect(choice).toEqual({ ok: false, reason: 'missing-glyphs', chars: ['x'] });
   });
 });

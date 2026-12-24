@@ -66,7 +66,7 @@ import {
   sequenceOf,
   tier2Advance,
 } from './apply';
-import { analyzePageParagraphs, pageFingerprint, ParagraphCache } from './blocks';
+import { analyzePageParagraphs, ParagraphCache } from './blocks';
 import {
   blockerOf,
   fitOption,
@@ -236,9 +236,7 @@ export class HostedTextEditor implements PdfTextEditor {
               source,
               pageIndex,
               rewriteLosesColour(access, pageIndex),
-              hiddenText(access, raw, page.pagePtr, pageIndex, () =>
-                pageFingerprint(raw, page.pagePtr, textPage),
-              ),
+              hiddenText(access, raw, page.pagePtr, pageIndex),
             ),
           );
         } finally {
@@ -267,7 +265,7 @@ export class HostedTextEditor implements PdfTextEditor {
             pageIndex,
             this.paragraphs,
             rewriteLosesColour(access, pageIndex),
-            (digest) => hiddenText(access, raw, page.pagePtr, pageIndex, digest),
+            () => hiddenText(access, raw, page.pagePtr, pageIndex),
           );
         } finally {
           page.release();
