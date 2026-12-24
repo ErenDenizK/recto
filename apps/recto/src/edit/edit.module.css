@@ -142,18 +142,6 @@
   box-shadow: none;
 }
 
-/* The selection's pill beside its thing (DSN-128): no box of its own; the pill comes and goes as
-   every popup does (DSN-123), its glass fading with it (`present`). */
-.beside {
-  display: contents;
-}
-.beside > [data-piece] {
-  animation: var(--pop-enter);
-}
-.beside[data-going] > [data-piece] {
-  animation: var(--pop-exit);
-}
-
 /* What the piece says, for assistive technology as it changes. */
 .status {
   position: absolute;
@@ -202,6 +190,11 @@
 }
 .selectionBox:focus-visible {
   box-shadow: 0 0 0 2px var(--accent-mid);
+}
+/* Round marks that do not move (DSN-164): no handles, and a press goes through to the page. */
+.selectionBox[data-still] {
+  --hit: 0px;
+  pointer-events: none;
 }
 /* A handle's hit area, its mark drawn inside on the handle's point. On a large box it is centred
    there; as the box gets small it moves outwards (`--out-x`, `--out-y`) and its mark stays, so the
@@ -581,6 +574,9 @@
 }
 [data-mark-surface][data-hovering] {
   cursor: move;
+}
+[data-mark-surface][data-hovering='still'] {
+  cursor: pointer;
 }
 /* The lasso as it is drawn: the line under the pointer and the region it closes. */
 .lasso {

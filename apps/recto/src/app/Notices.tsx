@@ -47,6 +47,7 @@ import { fromOmega } from '../glass';
 import { m } from '../i18n';
 import { usePagesUi } from '../pages/ui';
 import type { OpenFailure } from '../reader/open';
+import type { TextFailure } from '../reader/text/failed';
 import { useStore } from '../reader/use-store';
 import { leaveCopy } from './leave';
 import type { LettersNotice } from './missing-letters';
@@ -65,6 +66,8 @@ export type Notice =
   | { readonly kind: 'print'; readonly name: string }
   /** Not a failure: how an iPad installs the app, asked for from the menu (DSN-167). */
   | { readonly kind: 'install' }
+  /** The selected text could not be marked, or copied (DSN-164). */
+  | { readonly kind: TextFailure }
   /** A part of the app did not load (PF-41). */
   | { readonly kind: 'part' }
   | { readonly kind: 'session-full' }
@@ -89,6 +92,10 @@ export function noticeText(notice: Notice): string {
       return m.save_failed({ name: notice.name });
     case 'print':
       return m.print_failed({ name: notice.name });
+    case 'mark':
+      return m.textmarks_failed();
+    case 'copy':
+      return m.textmarks_copy_failed();
     case 'letters':
       return m.letters_missing({ name: notice.name });
     case 'install':

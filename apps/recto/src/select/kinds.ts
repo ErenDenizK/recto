@@ -3,17 +3,29 @@
  * kind. Each says which annotations are of it and how its box is sized: a corner keeps the
  * ratio; a text box is made wider or narrower from its sides and its lines flow again. A shape
  * (DSN-117) is sized as it was drawn (DSN-122): a rectangle or an ellipse from its corners, which
- * size it freely (DSN-131); a line or an arrow by its two ends, each moved alone.
+ * size it freely (DSN-131); a line or an arrow by its two ends, each moved alone. A text mark
+ * (DSN-164) belongs to its words: it is taken and deleted, never moved or sized (`staysPut`).
  *
  * A placed signature is known by its mark (`isPlacedSignature`), before its ink or its picture
  * could be taken for a pen stroke or a picture. Hidden and locked marks are left out: nothing
  * may change them.
  */
+import { isOwnTextMark } from '@pdf-editor/app-core/annotations';
 import { isPictureStamp } from '@pdf-editor/app-core/images';
 import { isPlacedSignature } from '@pdf-editor/app-core/signatures';
 import type { Annotation } from '@pdf-editor/engine';
 
-export type MarkKind = 'signature' | 'highlighter' | 'pen' | 'textbox' | 'picture' | 'shape';
+export type MarkKind =
+  | 'signature'
+  | 'highlighter'
+  | 'pen'
+  | 'textbox'
+  | 'picture'
+  | 'shape'
+  | 'textmark';
+
+/** A mark that is bound to its words: nothing moves or sizes it. */
+export const staysPut = isOwnTextMark;
 
 /**
  * How a mark is sized: from its corners, keeping the ratio; wider from its sides; from its
@@ -43,6 +55,7 @@ const KINDS: readonly Kind[] = [
     is: (a) => a.kind === 'square' || a.kind === 'circle' || a.kind === 'line',
     sizing: 'ratio',
   },
+  { kind: 'textmark', is: staysPut, sizing: 'ratio' },
 ];
 
 /** The kind of a mark the select tool can take, or null for one it cannot. */

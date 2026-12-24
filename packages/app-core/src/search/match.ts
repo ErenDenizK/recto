@@ -20,7 +20,7 @@ import type { Rect } from '@pdf-editor/document-model';
 import { withoutMarks } from '../case-fold';
 import { unionRect } from '../engine/clipped-repaint';
 import { type FindOptions, type MatchSpan, matchesIn } from '../text-edit/matches';
-import { assignRows } from '../viewer/text-model';
+import { assignRows, glyphStarts } from '../viewer/text-model';
 
 /** What matching reads of an engine text run (`TextRun` of `@pdf-editor/engine` fits). */
 export interface PageRun {
@@ -34,25 +34,6 @@ const SPACE = /\s/u;
 /** The query as matched: trimmed, each run of white space one space. */
 export function normalizeQuery(query: string): string {
   return query.trim().replace(/\s+/gu, ' ');
-}
-
-/**
- * Where each glyph of `run` starts in its text, or -1 for a glyph not in it. The engine builds
- * a run's text from its glyphs' texts in order, with characters between them that have no box
- * (a space PDFium made up, an invisible or zero-size character), so each glyph is found at the
- * first place its text occurs from the end of the one before: a character without a glyph never
- * shifts the glyphs after it. A ligature reaches here as one glyph per character, each with the
- * ligature's whole box, so a match that starts or ends inside it takes the whole ligature.
- */
-function glyphStarts(run: PageRun): number[] {
-  const starts: number[] = [];
-  let at = 0;
-  for (const glyph of run.glyphs) {
-    const start = run.text.indexOf(glyph.text, at);
-    starts.push(start);
-    if (start >= 0) at = start + glyph.text.length;
-  }
-  return starts;
 }
 
 /** The matches of `query` in `text`, the letters of both without their marks. */

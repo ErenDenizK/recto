@@ -112,6 +112,8 @@ import { board, type Arrival as Landing, land, layDown, pickUp } from '../pages/
 import { PrintLine } from '../print/PrintLine';
 import { Reader, readerCanvases } from '../reader';
 import { type OpenFailure, openFiles, openTheSample } from '../reader/open';
+import { onTextFailed } from '../reader/text/failed';
+import { MarkingLine } from '../reader/text/MarkingLine';
 import { useStore } from '../reader/use-store';
 import {
   type Notice,
@@ -721,6 +723,8 @@ export function Shell() {
 
   // A part of the app that did not load, wherever it was asked for (PF-41).
   useEffect(() => onMissing(() => setNotice({ kind: 'part' })), []);
+  // The text selected while reading could not be marked, or copied (DSN-164).
+  useEffect(() => onTextFailed((kind) => setNotice({ kind })), []);
 
   // A drop anywhere on the window opens what was dropped; Mod+O opens the picker, Mod+P prints;
   // Escape dismisses a state line.
@@ -1002,7 +1006,10 @@ export function Shell() {
               onClose={() => setWaitingClosed(shown)}
             />
           ) : (
-            <PrintLine />
+            <>
+              <PrintLine />
+              <MarkingLine raised={mode === 'mark' ? inBand : s.W < OFFER_ROOM} />
+            </>
           )))
         )}
         <div className={styles.drop} data-dropping={dragging || undefined} aria-hidden="true">

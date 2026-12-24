@@ -2,6 +2,7 @@
 import type {
   Annotation,
   InkAnnotation,
+  MarkupAnnotation,
   ShapeAnnotation,
   StampAnnotation,
 } from '@pdf-editor/engine';
@@ -71,6 +72,22 @@ describe('markAt', () => {
   it('finds a box-shaped mark inside its rect, grown by the reach', () => {
     expect(markAt([picture], { x: 39, y: 0 }, 0)).toBeUndefined();
     expect(markAt([picture], { x: 39, y: 0 }, 2)?.id).toBe('picture');
+  });
+
+  it('finds a text mark on its rows, not on the words between them', () => {
+    const mark: MarkupAnnotation = {
+      id: 'mark',
+      kind: 'highlight',
+      pageIndex: 0,
+      rect: { x: 0, y: 0, width: 200, height: 40 },
+      quads: [
+        { x: 100, y: 20, width: 100, height: 20 },
+        { x: 0, y: 0, width: 50, height: 20 },
+      ],
+    };
+    expect(markAt([mark], { x: 150, y: 30 }, 1)).toBe(mark);
+    expect(markAt([mark], { x: 25, y: 10 }, 1)).toBe(mark);
+    expect(markAt([mark], { x: 150, y: 10 }, 1)).toBeUndefined();
   });
 
   it('takes the topmost: the last in the page’s order', () => {

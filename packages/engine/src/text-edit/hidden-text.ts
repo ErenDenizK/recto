@@ -3,9 +3,10 @@
  * to one. PDFium's text page reads it like any other, so it was offered for editing and read
  * out. The raw API names an object's layer but not whether the layer is on, so the renderer is
  * asked: each piece of layered text is drawn alone, where it stands, on a page of its own
- * handle, and what draws nothing there, though its glyphs have ink, is hidden. Text without ink
- * of its own (an OCR layer, spaces) stays as it was. A piece keeps its answer until an edit
- * changes its place: a form of 500 fields is drawn once, not after each edit.
+ * handle, and what draws nothing there, though its glyphs have ink, is hidden. Text that paints
+ * nothing by itself (a scan's recognised words) is filled for the question; glyphs without any
+ * shape (spaces, some scanners' fonts) cannot be asked and stay as they were. A piece keeps its
+ * answer until an edit changes its place: a form of 500 fields is drawn once, not after each edit.
  */
 import type { WrappedPdfiumModule } from '@embedpdf/pdfium';
 import type { Rect, SourceId } from '@pdf-editor/document-model';
@@ -20,6 +21,9 @@ const LAYER = 'OC';
 const LONGEST = 1500;
 /** `FPDFBitmap_BGRA`. */
 const BITMAP_BGRA = 4;
+/** Text render modes that paint nothing (3 `Tr`, and 7, which only clips), and the one that fills. */
+const UNPAINTED: ReadonlySet<number> = new Set([3, 7]);
+const FILL = 0;
 /** Room round a piece, pixels. */
 const ROOM = 2;
 /** Pages whose answers are kept. */
@@ -87,7 +91,7 @@ function measure(
   wanted: readonly number[],
 ): boolean[][] {
   const { module: m, memory } = access;
-  // A handle of its own: switching objects off marks them as changed.
+  // A handle of its own: switching objects off and filling them marks them as changed.
   const page = m.FPDF_LoadPage(access.docPtr, pageIndex);
   if (!page) throw new Error('FPDF_LoadPage failed');
   const pageWidth = Math.max(1, Math.round(m.FPDF_GetPageWidthF(page)));
@@ -134,6 +138,9 @@ function measure(
       if (!piece) return [];
       const own = [...piece.forms, ...piece.objects.map(({ obj }) => obj)];
       for (const obj of own) m.FPDFPageObj_SetIsActive(obj, true);
+      for (const { obj } of piece.objects) {
+        if (UNPAINTED.has(raw.renderMode(obj))) m.FPDFTextObj_SetTextRenderMode(obj, FILL);
+      }
       const drawn = draws(placesOf(raw, piece).filter((r) => r !== undefined));
       for (const obj of own) m.FPDFPageObj_SetIsActive(obj, false);
       return piece.objects.map(
