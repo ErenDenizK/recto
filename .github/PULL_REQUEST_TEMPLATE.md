@@ -1,35 +1,22 @@
-<!--
-Title: a Conventional Commit, e.g. `feat(light-table): move pages across documents`.
-Target branch: `develop`. Releases into `main` are done by the maintainer.
--->
+<!-- Title: a Conventional Commit, e.g. `fix(recto): keep the zoom when the window turns`.
+Target branch: `develop`. -->
 
 ## What
 
-<!-- The change in one or two sentences. Link the issue: "Closes #123". -->
+<!-- The change in one or two sentences. "Closes #123" if there is an issue. -->
 
 ## Why
 
-<!-- The problem this solves, and any earlier decision it follows (docs/process/decisions.md). -->
+<!-- The problem it solves, and the decision it follows, if any (docs/process/decisions.md). -->
 
 ## How tested
 
-<!-- Unit, browser-mode, golden-file or end-to-end tests added or run; manual steps and
-browsers used. -->
+<!-- The checks you ran and their results; the browsers and devices you tried. -->
 
 ## Screenshots
 
-<!-- Required for UI changes: before and after, keyboard focus states where relevant. -->
+<!-- For a change on screen: before and after, by day and at night. Else delete this part. -->
 
-## Architecture
+## Decisions added
 
-<!-- Link the ADR for any architectural change (docs/adr/), or write "None". -->
-
-## Checklist
-
-<!-- Delete the rows that do not apply. -->
-
-- [ ] A Changeset is included (`pnpm changeset`), or this change is not user-visible.
-- [ ] Format, lint, typecheck and the covering tests pass locally; CI runs the full matrix.
-- [ ] Tests cover the changed behavior.
-- [ ] Keyboard path, focus management and ARIA are handled for new controls.
-- [ ] If this records a new product decision, the row is added under `docs/process/decisions/`.
+<!-- New rows in docs/process/decisions.md, or "None". -->
