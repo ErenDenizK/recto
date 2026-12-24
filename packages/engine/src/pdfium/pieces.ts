@@ -83,22 +83,6 @@ function renderRect(access: RawAccess, r: PieceRender, options: PdfRenderPageOpt
   return { data: out.data, width: out.width, height: out.height };
 }
 
-/** `rect` of the page's active objects at scale 1, nothing behind them (`undrawn.ts`). */
-export function renderAlone(
-  access: RawAccess,
-  doc: PdfDocumentObject,
-  page: PdfPageObject,
-  rect: DeviceRect,
-): PiecePixels {
-  const options = {
-    scaleFactor: 1,
-    withAnnotations: false,
-    withForms: false,
-    transparentBackground: true,
-  };
-  return renderRect(access, { doc, page, rect, options }, options);
-}
-
 /** Whether `obj` is active now (`FPDFPageObj_GetIsActive`). */
 function isActive(access: RawAccess, obj: number): boolean {
   return access.memory.withMem(4, (p) =>
@@ -107,7 +91,7 @@ function isActive(access: RawAccess, obj: number): boolean {
 }
 
 /** Runs `fn` with each of `objects` inactive, each put back as it was afterwards. */
-export function withInactive<R>(access: RawAccess, objects: readonly number[], fn: () => R): R {
+function withInactive<R>(access: RawAccess, objects: readonly number[], fn: () => R): R {
   const m = access.module;
   const changed: number[] = [];
   try {

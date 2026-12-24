@@ -7,21 +7,33 @@ import type { SourceId } from '@pdf-editor/document-model';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
 import { sid, wasmUrl } from '../../test/helpers';
-import { createHostedEngine } from './host';
+import type { LocatedRun } from '../types';
+import { createHarness, type Harness, runWith, span } from '../text-edit/test-helpers';
 import { PdfiumAdapter } from './pdfium-adapter';
 
-let adapter: PdfiumAdapter;
+let h: Harness;
+let opened = 0;
 
 beforeAll(async () => {
-  const host = await createHostedEngine({ wasm: wasmUrl });
-  adapter = new PdfiumAdapter({
+  const own = await createHarness();
+  // The app's adapter: its reads may reach the raw API.
+  const adapter = new PdfiumAdapter({
     wasmUrl,
-    engineFactory: () => host.engine,
-    rawTask: (source, fn, options) => host.withRawTask(source, fn, options),
+    engineFactory: () => own.host.engine,
+    rawTask: (source, fn, options) => own.host.withRawTask(source, fn, options),
   });
+  h = {
+    ...own,
+    adapter,
+    open: async (bytes) => {
+      const id = sid(`undrawn-${++opened}`);
+      await adapter.open(id, bytes);
+      return id;
+    },
+  };
 });
 afterAll(async () => {
-  await adapter.destroy?.();
+  await h.adapter.destroy();
 });
 
 const stream = (dict: string, body: string) =>
@@ -29,30 +41,30 @@ const stream = (dict: string, body: string) =>
 const line = (y: number, words: string, mode = 0) =>
   `BT /F1 12 Tf ${mode} Tr 1 0 0 1 72 ${y} Tm (${words}) Tj ET`;
 
-/** One page. Layers 6 and 7 have one name; 6 is off, 7 on. */
+/** One page. Layers 6 and 7 have one name; 6 is off, 7 on. The first line has a content stream to itself. */
 function layered(): ArrayBuffer {
   const form =
     '/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >>';
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [6 0 R 7 0 R] /D << /OFF [6 0 R] >> >> >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /Properties << /P0 6 0 R /P1 7 0 R >> /XObject << /X0 8 0 R /X1 9 0 R /X2 10 0 R >> >> >>',
-    stream(
-      '',
-      [
-        line(700, 'always here'),
-        `/OC /P0 BDC ${line(680, 'internal price 480')} EMC`,
-        `/OC /P1 BDC ${line(660, 'public price 520')} EMC`,
-        '/X0 Do /X1 Do /X2 Do',
-        line(500, 'recognised', 3),
-      ].join('\n'),
-    ),
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents [4 0 R 11 0 R] /Resources << /Font << /F1 5 0 R >> /Properties << /P0 6 0 R /P1 7 0 R >> /XObject << /X0 8 0 R /X1 9 0 R /X2 10 0 R >> >> >>',
+    stream('', line(700, 'always here')),
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
     '<< /Type /OCG /Name (Prices) >>',
     '<< /Type /OCG /Name (Prices) >>',
     stream(`${form} /OC 6 0 R`, line(600, 'hidden stamp')),
     stream(form, line(580, 'plain stamp')),
     stream(form, line(560, 'recognised in a form', 3)),
+    stream(
+      '',
+      [
+        `/OC /P0 BDC ${line(680, 'internal price 480')} EMC`,
+        `/OC /P1 BDC ${line(660, 'public price 520')} EMC`,
+        '/X0 Do /X1 Do /X2 Do',
+        line(500, 'recognised', 3),
+      ].join('\n'),
+    ),
   ];
   let out = '%PDF-1.7\n';
   const at = objects.map((body, i) => {
@@ -68,10 +80,9 @@ function layered(): ArrayBuffer {
 }
 
 test('text on a layer that is off is not drawn text', async () => {
-  const id: SourceId = sid('layered');
-  await adapter.open(id, layered());
+  const id = await h.open(layered());
   const lines = async (options?: { drawn: boolean }) =>
-    (await adapter.getPageText(id, 0, options)).map((run) => run.text);
+    (await h.adapter.getPageText(id, 0, options)).map((run) => run.text);
   const drawn = [
     'always here',
     'public price 520',
@@ -92,3 +103,36 @@ test('text on a layer that is off is not drawn text', async () => {
     'recognised',
   ]);
 });
+
+/** What an edit does to the page: the text editor's own, and the bare rewrite behind every one. */
+const edits = {
+  'a text edit': async (_id: SourceId, run: LocatedRun) => {
+    await h.editor.applyTextEdit({
+      run,
+      ...span(run, 'here'),
+      replacement: 'there',
+      tier: 'auto',
+      fit: 'overflow',
+    });
+  },
+  'a rewrite of the content': (id: SourceId) =>
+    h.host.withRawTask(id, ({ module, doc }) => {
+      const page = doc.acquirePage(0);
+      module.FPDFPage_GenerateContent(page.pagePtr);
+      page.release();
+    }),
+};
+
+test.each(Object.entries(edits))(
+  'a page read before %s is saved as one not read',
+  async (_, edit) => {
+    const saved = async (read: boolean) => {
+      const id = await h.open(layered());
+      const run = await runWith(h, id, 0, 'always here');
+      if (read) await h.adapter.getPageText(id, 0, { drawn: true });
+      await edit(id, run);
+      return new Uint8Array(await h.adapter.save(id));
+    };
+    expect(await saved(true)).toEqual(await saved(false));
+  },
+);

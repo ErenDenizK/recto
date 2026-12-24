@@ -686,11 +686,10 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
     const g = pageGeometry(page);
     const undrawn =
       options.drawn && this.rawTask && this.entry(id).layers
-        ? await this.rawTask(
-            id,
-            (raw) => undrawnChars(raw, doc, page, (rect) => userToDeviceRect(g, rect)),
-            { priority: 'normal', ...(options.signal ? { signal: options.signal } : {}) },
-          )
+        ? await this.rawTask(id, (raw) => undrawnChars(raw, pageIndex), {
+            priority: 'normal',
+            ...(options.signal ? { signal: options.signal } : {}),
+          })
         : undefined;
     const lines: { text: string; glyphs: Glyph[] }[] = [];
     let current: { text: string; glyphs: Glyph[]; band: LineBand; runId: number } | undefined;
