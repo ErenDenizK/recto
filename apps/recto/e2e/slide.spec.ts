@@ -6,14 +6,11 @@
  * the rail's own move is as it was; under reduced motion the puck still follows, with nothing
  * swelling, and a tap has it there at once.
  */
-import { type CDPSession, expect, type Locator, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
-
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+import { type Touch, touches } from './touch';
 
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: { width: 1500, height: 1000 },
@@ -22,7 +19,7 @@ test.use({
 
 type Point = readonly [x: number, y: number];
 
-/** A pointer: a mouse, or a finger through the browser's own touch input. */
+/** A pointer: a mouse, or a finger (touch.ts). */
 interface Hand {
   down(p: Point): Promise<void>;
   move(p: Point): Promise<void>;
@@ -38,24 +35,13 @@ const mouse = (page: Page): Hand => ({
   up: () => page.mouse.up(),
 });
 
-async function finger(page: Page): Promise<Hand & { readonly cdp: CDPSession }> {
-  const cdp = await page.context().newCDPSession(page);
-  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', p?: Point) =>
-    cdp.send('Input.dispatchTouchEvent', {
-      type,
-      touchPoints: p ? [{ x: p[0], y: p[1], id: 1 }] : [],
-    });
+async function finger(page: Page): Promise<Hand & { readonly touch: Touch }> {
+  const touch = await touches(page);
   return {
-    cdp,
-    down: async (p) => {
-      await send('touchStart', p);
-    },
-    move: async (p) => {
-      await send('touchMove', p);
-    },
-    up: async () => {
-      await send('touchEnd');
-    },
+    touch,
+    down: ([x, y]) => touch('touchStart', [{ x, y, id: 1 }]),
+    move: ([x, y]) => touch('touchMove', [{ x, y, id: 1 }]),
+    up: () => touch('touchEnd', []),
   };
 }
 
@@ -248,19 +234,16 @@ test('Escape lets the puck go back, and the release chooses nothing', async ({ p
 
 test('a second finger lets the puck go back', async ({ page }) => {
   await open(page);
-  const { cdp, ...hand } = await finger(page);
+  const { touch, ...hand } = await finger(page);
   const from = await centre(control(page, 'mode', 1));
   const to = await centre(control(page, 'mode', 2));
   await hand.down(from);
   await carry(hand, from, to);
   await expectPuckAt(page, 'mode', to);
-  await cdp.send('Input.dispatchTouchEvent', {
-    type: 'touchStart',
-    touchPoints: [
-      { x: to[0], y: to[1], id: 1 },
-      { x: 700, y: 600, id: 2 },
-    ],
-  });
+  await touch('touchStart', [
+    { x: to[0], y: to[1], id: 1 },
+    { x: 700, y: 600, id: 2 },
+  ]);
   await expectPuckAt(page, 'mode', from);
   await hand.up();
   await settled(page);

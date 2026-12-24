@@ -14,21 +14,17 @@
  */
 import { readFileSync } from 'node:fs';
 
-import { type CDPSession, expect, type Locator, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { sampleIsIssueSeven } from './issue-seven';
 import { rawPdf } from './raw-pdf';
+import { NATIVE_TOUCH, type Touch, touches } from './touch';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
-
-/** Headless Chromium draws WebGL2 through SwiftShader. */
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const FIXTURE = new URL('../../../test/fixtures/images.pdf', import.meta.url);
 /** Screenshots of the checks, for the lead to look at (not compared). */
 const SHOTS = process.env.LIFT_SHOTS ?? 'test-results/lift';
 
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: { width: 1440, height: 900 },
@@ -742,26 +738,25 @@ function shot(name: string, page: Page): string {
 test.describe('on a tablet', () => {
   test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true });
 
-  async function touch(cdp: CDPSession, from: { x: number; y: number }, dy: number) {
+  async function drag(touch: Touch, from: { x: number; y: number }, dy: number) {
     const at = (y: number) => [{ x: from.x, y, id: 1 }];
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(from.y) });
-    for (let i = 1; i <= 8; i++) {
-      await cdp.send('Input.dispatchTouchEvent', {
-        type: 'touchMove',
-        touchPoints: at(from.y + (dy * i) / 8),
-      });
-    }
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await touch('touchStart', at(from.y));
+    for (let i = 1; i <= 8; i++) await touch('touchMove', at(from.y + (dy * i) / 8));
+    await touch('touchEnd', []);
   }
 
-  test('a finger moves the selected image and scrolls from one not selected', async ({ page }) => {
+  test('a finger moves the selected image and scrolls from one not selected', async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== 'chromium', NATIVE_TOUCH);
     await imageTool(page);
     const viewport = page.locator('[data-reader-viewport]');
-    const cdp = await page.context().newCDPSession(page);
+    const touch = await touches(page);
 
     // A finger dragged on an image not selected scrolls the page.
     const before = await viewport.evaluate((el) => el.scrollTop);
-    await touch(cdp, await centreOf(targets(page)), -120);
+    await drag(touch, await centreOf(targets(page)), -120);
     await expect.poll(() => viewport.evaluate((el) => el.scrollTop)).toBeGreaterThan(before + 40);
     await expect(selection(page)).toHaveCount(0);
 
@@ -772,7 +767,7 @@ test.describe('on a tablet', () => {
     expect(hit?.width).toBe(44);
     const start = await rectOf(page);
     const top = await viewport.evaluate((el) => el.scrollTop);
-    await touch(cdp, await centreOf(selection(page)), 60);
+    await drag(touch, await centreOf(selection(page)), 60);
     await expect
       .poll(async () => (await rectOf(page))[1], { timeout: 20_000 })
       .toBeLessThan((start[1] ?? 0) - 20);
@@ -783,7 +778,7 @@ test.describe('on a tablet', () => {
     await imageTool(page);
     const viewport = page.locator('[data-reader-viewport]');
     const zoom = async () => Number(await viewport.getAttribute('data-zoom'));
-    const cdp = await page.context().newCDPSession(page);
+    const touch = await touches(page);
     // From the fitted zoom, which Mod+0 brings back after each pinch.
     await page.keyboard.press('ControlOrMeta+0');
     await expect.poll(zoom).toBeGreaterThan(1);
@@ -811,10 +806,10 @@ test.describe('on a tablet', () => {
       const second = await other();
       const before = await selection(page).boundingBox();
       const send = (type: 'touchStart' | 'touchMove', ...points: { x: number; y: number }[]) =>
-        cdp.send('Input.dispatchTouchEvent', {
+        touch(
           type,
-          touchPoints: points.map((p, i) => ({ ...p, id: i + 1 })),
-        });
+          points.map((p, i) => ({ ...p, id: i + 1 })),
+        );
       await send('touchStart', a);
       if (moves) {
         await send('touchMove', { x: a.x + 10, y: a.y + 10 });
@@ -834,7 +829,7 @@ test.describe('on a tablet', () => {
           { x: second.x + dx * k, y: second.y + dy * k },
         );
       }
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await touch('touchEnd', []);
       await expect.poll(zoom).toBeGreaterThan(fit * 1.2);
       await expect(thing(page)).toHaveCount(0);
       expect(await rectOf(page)).toEqual(start);
@@ -843,7 +838,7 @@ test.describe('on a tablet', () => {
       await expect.poll(zoom).toBe(fit);
     }
     // One finger moves it as before.
-    await touch(cdp, await centreOf(selection(page)), 60);
+    await drag(touch, await centreOf(selection(page)), 60);
     await expect
       .poll(async () => (await rectOf(page))[1], { timeout: 20_000 })
       .toBeLessThan((start[1] ?? 0) - 20);
@@ -853,7 +848,7 @@ test.describe('on a tablet', () => {
     page,
   }) => {
     await imageTool(page);
-    const cdp = await page.context().newCDPSession(page);
+    const touch = await touches(page);
     for (const [name, side] of [
       ['tiny.png', 24],
       ['small.png', 72],
@@ -869,11 +864,11 @@ test.describe('on a tablet', () => {
       const k = box.width / width;
       // Half-way from its middle to its edge, where a fingertip lands.
       const at = await centreOf(selection(page));
-      await touch(cdp, { x: at.x, y: at.y + box.height / 4 }, 40);
+      await drag(touch, { x: at.x, y: at.y + box.height / 4 }, 40);
       await expectRect(page, [start[0] ?? 0, y - 40 / k, width, width]);
       // A corner's area takes a finger still, and sizes it.
       const se = await centreOf(selection(page).locator('[data-handle="se"]'));
-      await touch(cdp, se, 30);
+      await drag(touch, se, 30);
       await expect
         .poll(async () => (await rectOf(page))[2], { timeout: 20_000 })
         .toBeGreaterThan(width + 5);

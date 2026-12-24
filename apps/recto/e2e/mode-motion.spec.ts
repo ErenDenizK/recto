@@ -16,14 +16,10 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
-
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const FIXTURES = new URL('../../../test/fixtures/', import.meta.url);
 const fixture = (name: string) => readFileSync(new URL(name, FIXTURES));
 
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: { width: 1440, height: 900 },
@@ -565,7 +561,12 @@ for (const path of ['own canvases', 'direct canvas'] as const) {
 
 test('leaving, the rail and the bottom pill are on the screen in every frame they are in view', async ({
   page,
+  browserName,
 }) => {
+  test.skip(
+    browserName !== 'chromium',
+    'The frames on the screen come through the CDP (Page.startScreencast).',
+  );
   await openSample(page);
   const leaving = ['rail', 'edit'];
   const compared: Record<string, number> = { rail: 0, edit: 0 };

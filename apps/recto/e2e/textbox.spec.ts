@@ -16,15 +16,12 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
+import { CHROMIUM } from './chromium';
 
-/** Headless Chromium draws WebGL2 through SwiftShader. */
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const fixture = (name: string) =>
   readFileSync(new URL(`../../../test/fixtures/${name}`, import.meta.url));
 
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: { width: 1440, height: 900 },
@@ -330,10 +327,14 @@ test('a tapped box takes Turkish text, wraps at the margin, and commits where it
 // Where the browser rounds glyph advances to whole pixels (hinted text, as on a stock Linux
 // desktop and in CI's container), the field still sets the face at its true advances. Its own
 // browser: a launch switch cannot be set per test.
-test('with hinted text, the typed box still commits where it was typed', async ({ playwright }) => {
+test('with hinted text, the typed box still commits where it was typed', async ({
+  playwright,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'It starts a Chromium of its own.');
   const browser = await playwright.chromium.launch({
-    ...chromiumLaunchOptions(),
-    args: [...GL_ARGS, '--font-render-hinting=full'],
+    ...CHROMIUM,
+    args: [...CHROMIUM.args, '--font-render-hinting=full'],
   });
   try {
     const baseURL = test.info().project.use.baseURL;

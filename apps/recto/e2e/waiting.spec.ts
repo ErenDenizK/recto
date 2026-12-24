@@ -19,6 +19,7 @@ import {
 test.use({
   ...ON_PHONE,
   hasTouch: false,
+  isMobile: false,
   viewport: { width: 1180, height: 820 },
 });
 

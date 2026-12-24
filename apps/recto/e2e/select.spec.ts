@@ -14,15 +14,12 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
+import { STYLUS, touches } from './touch';
 
-/** Headless Chromium draws WebGL2 through SwiftShader. */
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const fixture = (name: string) =>
   readFileSync(new URL(`../../../test/fixtures/${name}`, import.meta.url));
 
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: { width: 1440, height: 900 },
@@ -90,6 +87,34 @@ async function stroke(page: Page, points: readonly Point[]): Promise<void> {
   await page.mouse.down();
   for (const p of rest) await page.mouse.move(p.x, p.y, { steps: 4 });
   await page.mouse.up();
+}
+
+type Press = (type: 'Pressed' | 'Moved' | 'Released', p: Point) => Promise<unknown>;
+
+/** Presses, moves and lifts one mouse, finger or stylus. */
+async function presser(page: Page, pointer: 'mouse' | 'touch' | 'pen'): Promise<Press> {
+  if (pointer === 'mouse') {
+    return async (type, p) => {
+      await page.mouse.move(p.x, p.y);
+      if (type === 'Pressed') await page.mouse.down();
+      if (type === 'Released') await page.mouse.up();
+    };
+  }
+  if (pointer === 'touch') {
+    const touch = await touches(page);
+    const types = { Pressed: 'touchStart', Moved: 'touchMove', Released: 'touchEnd' } as const;
+    return (type, p) => touch(types[type], type === 'Released' ? [] : [{ ...p, id: 1 }]);
+  }
+  const cdp = await page.context().newCDPSession(page);
+  return (type, p) =>
+    cdp.send('Input.dispatchMouseEvent', {
+      type: `mouse${type}`,
+      ...p,
+      button: 'left',
+      buttons: type === 'Released' ? 0 : 1,
+      clickCount: 1,
+      pointerType: 'pen',
+    });
 }
 
 /** A press at `from`, a move by (dx, dy) in steps, and a release. */
@@ -582,17 +607,14 @@ test.describe('on a tablet', () => {
     await expect(selection(page)).toHaveAttribute('data-mark-kind', 'pen', { timeout: 20_000 });
     await page.keyboard.press('Escape');
     await expect(selection(page)).toHaveCount(0);
-    const cdp = await page.context().newCDPSession(page);
+    const touch = await touches(page);
     for (const [type, dx] of [
       ['touchStart', 0],
       ['touchMove', 4],
       ['touchMove', 8],
       ['touchEnd', 8],
     ] as const) {
-      await cdp.send('Input.dispatchTouchEvent', {
-        type,
-        touchPoints: type === 'touchEnd' ? [] : [{ x: pen.x + 60 + dx, y: pen.y + 8, id: 1 }],
-      });
+      await touch(type, type === 'touchEnd' ? [] : [{ x: pen.x + 60 + dx, y: pen.y + 8, id: 1 }]);
     }
     await expect(selection(page)).toHaveAttribute('data-mark-kind', 'pen');
     const handle = await selection(page).locator('[data-handle="se"]').boundingBox();
@@ -621,12 +643,12 @@ test.describe('on a tablet', () => {
     ]);
     await useTool(page, 'select');
     await expect(marksLayer(page)).toHaveAttribute('data-marks', '2', { timeout: 20_000 });
-    const cdp = await page.context().newCDPSession(page);
+    const touch = await touches(page);
     const send = (type: 'touchStart' | 'touchMove', ...points: Point[]) =>
-      cdp.send('Input.dispatchTouchEvent', {
+      touch(
         type,
-        touchPoints: points.map((p, i) => ({ ...p, id: i + 1 })),
-      });
+        points.map((p, i) => ({ ...p, id: i + 1 })),
+      );
     const by = (p: Point, dx: number, dy: number) => ({ x: p.x + dx, y: p.y + dy });
     /** One finger drags what lies at `at`, a second lands beside it, and they part. */
     const interrupted = async (at: Point) => {
@@ -639,7 +661,7 @@ test.describe('on a tablet', () => {
       await send('touchStart', moved, other);
       await expect(page.locator('[data-lift-under]')).toHaveCount(0);
       for (const d of [20, 50, 90]) await send('touchMove', by(moved, -d, -d), by(other, d, d));
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await touch('touchEnd', []);
       await expect.poll(zoom).toBeGreaterThan(fit * 1.2);
       await page.keyboard.press('ControlOrMeta+0');
       await expect.poll(zoom).toBe(fit);
@@ -673,7 +695,9 @@ test.describe('on a tablet', () => {
   for (const pointer of ['mouse', 'touch', 'pen'] as const) {
     test(`a loop begun beside a mark is drawn and moves nothing; a drag on the mark moves it (${pointer})`, async ({
       page,
+      browserName,
     }) => {
+      test.skip(pointer === 'pen' && browserName !== 'chromium', STYLUS);
       await page.goto('./');
       await page.getByRole('button', { name: 'Open the sample' }).waitFor();
       await drop(page, 'simple-text.pdf', fixture('simple-text.pdf'));
@@ -683,7 +707,7 @@ test.describe('on a tablet', () => {
       await stroke(page, [from, { x: from.x + 120, y: from.y }]);
       await useTool(page, 'select');
       await expect(marksLayer(page)).toHaveAttribute('data-marks', '1', { timeout: 20_000 });
-      const cdp = await page.context().newCDPSession(page);
+      const send = await presser(page, pointer);
       /** A press at the first of `points`, a move through the others and a release. */
       const through = async (points: readonly Point[]) => {
         const steps = points.flatMap((p, i) => {
@@ -694,22 +718,6 @@ test.describe('on a tablet', () => {
           }));
         });
         const last = steps[steps.length - 1] as Point;
-        const send = (type: 'Pressed' | 'Moved' | 'Released', p: Point) =>
-          pointer === 'touch'
-            ? cdp.send('Input.dispatchTouchEvent', {
-                type: (
-                  { Pressed: 'touchStart', Moved: 'touchMove', Released: 'touchEnd' } as const
-                )[type],
-                touchPoints: type === 'Released' ? [] : [{ ...p, id: 1 }],
-              })
-            : cdp.send('Input.dispatchMouseEvent', {
-                type: `mouse${type}`,
-                ...p,
-                button: 'left',
-                buttons: type === 'Released' ? 0 : 1,
-                clickCount: 1,
-                pointerType: pointer,
-              });
         await send('Pressed', steps[0] as Point);
         for (const p of steps) await send('Moved', p);
         await send('Released', last);

@@ -1,6 +1,6 @@
 /**
  * The phone's screen from edge to edge (DSN-161), and the app on a Home Screen (PF-42): what
- * Chromium can show of it. In Safari's shape the window is shorter than the screen by what the
+ * a desktop's browsers can show of it. In Safari's shape the window is shorter than the screen by what the
  * browser's bars take; on an iPhone's Home Screen it is all of the screen below the clock. A Safari
  * whose bars float shows the page behind the status bar too, once it is scrolled there.
  */
@@ -25,11 +25,18 @@ const CLOCK = 59;
 const HOME_BAR = 34;
 /** What of the screen the browser's bars take. */
 const BARS = SCREEN.height - IN_SAFARI.height;
+/** A Safari that ends the page at its bars, and the first whose bars float over it. */
+const SAFARI_18 =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
 const SAFARI_26 =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1';
 
-test.use({ ...ON_PHONE, contextOptions: { screen: SCREEN }, viewport: IN_SAFARI });
-test.skip(({ browserName }) => browserName !== 'chromium', 'Touches go through Chromium.');
+test.use({
+  ...ON_PHONE,
+  contextOptions: { screen: SCREEN },
+  viewport: IN_SAFARI,
+  userAgent: SAFARI_18,
+});
 test.beforeEach(({ page }) => noPicker(page));
 
 type Rgb = readonly number[];
@@ -258,14 +265,37 @@ test.describe('in a Safari whose bars float', () => {
     await expect.poll(fromSky).toBeLessThanOrEqual(4);
   });
 
-  test('a tap on the clock goes to the top, and a turned phone does not', async ({ page }) => {
-    const down = () => reader(page).evaluate((el) => Math.round(el.scrollTop));
-    const clock = () => page.evaluate(() => window.scrollTo(0, 0));
+  const down = (page: Page) => reader(page).evaluate((el) => Math.round(el.scrollTop));
+  const clock = (page: Page) => page.evaluate(() => window.scrollTo(0, 0));
+  async function readOn(page: Page): Promise<void> {
     await openSample(page);
     await still(page);
     await reader(page).evaluate((el) => (el.scrollTop = 1200));
     // The reader has noted where it is: that is what it keeps as the window changes.
     await onPage(page, 2);
+  }
+  async function toTheTop(page: Page, bars: number): Promise<void> {
+    await expect(async () => {
+      await clock(page);
+      expect(await down(page)).toBe(0);
+    }).toPass();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(bars);
+  }
+
+  test('a tap on the clock goes to the top', async ({ page }) => {
+    await readOn(page);
+    await toTheTop(page, BARS);
+  });
+
+  test('a turned phone does not go to the top, and a tap on its clock does', async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(
+      browserName !== 'chromium',
+      'The window changes under a screen that does not through the CDP (Emulation.setDeviceMetricsOverride).',
+    );
+    await readOn(page);
     // As the window changes the browser moves the page itself.
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Emulation.setDeviceMetricsOverride', {
@@ -276,7 +306,7 @@ test.describe('in a Safari whose bars float', () => {
       deviceScaleFactor: 1,
       mobile: false,
     });
-    await clock();
+    await clock(page);
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(BARS + 40);
     // It stays so for as long as a tap would take to be heard.
     await page.evaluate(
@@ -287,12 +317,8 @@ test.describe('in a Safari whose bars float', () => {
           frame();
         }),
     );
-    expect(await down()).toBeGreaterThan(1000);
-    await expect(async () => {
-      await clock();
-      expect(await down()).toBe(0);
-    }).toPass();
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(BARS + 40);
+    expect(await down(page)).toBeGreaterThan(1000);
+    await toTheTop(page, BARS + 40);
   });
 });
 
@@ -301,7 +327,12 @@ const headline = (page: Page) => page.locator('[data-pocket-read] h1').boundingB
 for (const theme of ['light', 'dark'] as const) {
   test(`from the Home Screen the ${theme} strip behind the clock is what the page begins with`, async ({
     page,
+    browserName,
   }) => {
+    test.skip(
+      browserName !== 'chromium',
+      'The clock and the home indicator take their room through the CDP (Emulation.setSafeAreaInsetsOverride).',
+    );
     await page.emulateMedia({ colorScheme: theme });
     await openSample(page);
     const inSafari = (await headline(page))?.y ?? 0;
@@ -330,14 +361,21 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
-test('the app can be put on a Home Screen, as an app of its own address', async ({ page }) => {
+test('the app can be put on a Home Screen, as an app of its own address', async ({
+  page,
+  browserName,
+}) => {
   await page.goto('./');
   const base = new URL('./', page.url());
-  const cdp = await page.context().newCDPSession(page);
-  const { errors, url, data } = await cdp.send('Page.getAppManifest');
-  expect(errors).toEqual([]);
+  if (browserName === 'chromium') {
+    const cdp = await page.context().newCDPSession(page);
+    expect((await cdp.send('Page.getAppManifest')).errors).toEqual([]);
+  }
+  const url = await page
+    .locator('link[rel="manifest"]')
+    .evaluate((el) => (el as HTMLLinkElement).href);
   expect(url).toContain(`${base.href}assets/`);
-  const manifest = JSON.parse(data ?? '{}') as {
+  const manifest = (await (await page.request.get(url)).json()) as {
     id: string;
     start_url: string;
     scope: string;

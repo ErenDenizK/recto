@@ -21,9 +21,6 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { sampleIsIssueSeven } from './issue-seven';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
-
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const FIXTURES = new URL('../../../test/fixtures/', import.meta.url);
 const fixture = (name: string) => readFileSync(new URL(name, FIXTURES));
 
@@ -33,7 +30,6 @@ const VIEWPORT = {
 } as const;
 
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: VIEWPORT.pointer,
@@ -512,7 +508,11 @@ test.describe('with a finger', () => {
     await expect(page.locator('[data-reader-viewport]')).toHaveAttribute('data-current-page', '4');
   });
 
-  test('a second finger puts a dragged page back where it was', async ({ page }) => {
+  test('a second finger puts a dragged page back where it was', async ({ page, browserName }) => {
+    test.skip(
+      browserName !== 'chromium',
+      'Two fingers go through the CDP (Input.dispatchTouchEvent).',
+    );
     await start(page);
     await toPages(page);
     const ids = await order(page);

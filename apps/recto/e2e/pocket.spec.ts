@@ -6,8 +6,7 @@
  * slide and the ruler; a found word over the keyboard; Back closing one thing at a time; opening
  * said in the bar; and a session that goes from the large shell to this one with its changes.
  *
- * The gestures are real touches sent through Chromium's protocol, so only Chromium runs them. No
- * test waits on a page's pixels, only on where things are.
+ * No test waits on a page's pixels, only on where things are.
  */
 import { expect, type Page, test } from '@playwright/test';
 
@@ -40,7 +39,6 @@ import {
   still,
 } from './pocket-kit';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'touches go through the CDP');
 test.use(ON_PHONE);
 test.beforeEach(({ page }) => noPicker(page));
 
@@ -180,8 +178,6 @@ test('pages of every size are as wide as the screen', async ({ page }) => {
 
 test('a double tap fills the screen with the column; another goes back', async ({ page }) => {
   await openSample(page);
-  const { cdp } = await finger(page);
-  await cdp.detach();
   const at = { x: 60, y: 330 };
   const under = () =>
     page.evaluate(({ y }) => {

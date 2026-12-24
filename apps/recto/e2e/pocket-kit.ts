@@ -1,26 +1,24 @@
 /**
- * What the Pocket Edition's specs share (DSN-141): a phone in Chromium, touches sent through its
- * protocol, the bar's forms, and one set of rules every state keeps. No test waits on a page's
- * pixels, only on where things are.
+ * What the Pocket Edition's specs share (DSN-141): a phone in every engine, its fingers (touch.ts),
+ * the bar's forms, and one set of rules every state keeps. No test waits on a page's pixels, only
+ * on where things are.
  */
 import { readFileSync } from 'node:fs';
 
-import { type CDPSession, expect, type Page } from '@playwright/test';
-
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
+import { expect, type Page, type PlaywrightWorkerOptions } from '@playwright/test';
 import { sampleIsIssueSeven } from './issue-seven';
+import { touches } from './touch';
 
 export const FIXTURES = new URL('../../../test/fixtures/', import.meta.url).pathname;
-export const PHONE = { width: 390, height: 844 };
+/** The window of an iPhone of 2026, all of its glass. */
+export const PHONE = { width: 402, height: 874 };
 
-/** The phone the specs run on. */
+/** The phone the specs run on. WebKit is a phone's in full; Firefox has no such window. */
 export const ON_PHONE = {
-  launchOptions: {
-    ...chromiumLaunchOptions(),
-    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
-  },
   deviceScaleFactor: 1,
   hasTouch: true,
+  isMobile: ({ browserName }: PlaywrightWorkerOptions, use: (mobile: boolean) => Promise<void>) =>
+    use(browserName === 'webkit'),
   locale: 'en-US',
   viewport: PHONE,
 };
@@ -80,21 +78,19 @@ export async function openFixture(page: Page, name: string): Promise<void> {
   await (await chooser).setFiles(FIXTURES + name);
 }
 
-export interface Finger {
-  readonly cdp: CDPSession;
-  readonly touch: (type: string, points: readonly (readonly [number, number])[]) => Promise<void>;
-}
+type Fingers = (
+  type: 'touchStart' | 'touchMove' | 'touchEnd',
+  points: readonly (readonly [number, number])[],
+) => Promise<void>;
 
-export async function finger(page: Page): Promise<Finger> {
-  const cdp = await page.context().newCDPSession(page);
+export async function finger(page: Page): Promise<{ readonly touch: Fingers }> {
+  const touch = await touches(page);
   return {
-    cdp,
-    touch: async (type, points) => {
-      await cdp.send('Input.dispatchTouchEvent', {
-        type: type as 'touchStart',
-        touchPoints: points.map(([x, y], id) => ({ x, y, id })),
-      });
-    },
+    touch: (type, points) =>
+      touch(
+        type,
+        points.map(([x, y], id) => ({ x, y, id })),
+      ),
   };
 }
 

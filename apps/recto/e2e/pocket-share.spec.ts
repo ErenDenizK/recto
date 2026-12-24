@@ -32,7 +32,6 @@ import {
   still,
 } from './pocket-kit';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'touches go through the CDP');
 test.use({ ...ON_PHONE, acceptDownloads: true });
 
 const answer = (page: Page, name: string) =>

@@ -11,15 +11,10 @@ import { type Download, expect, type Page, test } from '@playwright/test';
 
 import { rawPdf } from './raw-pdf';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
-
-/** Headless Chromium draws WebGL2 through SwiftShader. */
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const fixture = (name: string) =>
   readFileSync(new URL(`../../../test/fixtures/${name}`, import.meta.url));
 
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: { width: 1440, height: 900 },

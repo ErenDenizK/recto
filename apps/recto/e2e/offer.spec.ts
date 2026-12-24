@@ -7,14 +7,12 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
+import { touches } from './touch';
 
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const FIXTURES = new URL('../../../test/fixtures/', import.meta.url);
 const fixture = (name: string) => readFileSync(new URL(name, FIXTURES)).toString('base64');
 
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: { width: 1440, height: 900 },
@@ -262,14 +260,11 @@ for (const motion of ['no-preference', 'reduce'] as const) {
     if (!box) throw new Error('no line');
     // 16 above the bottom edge or the quiet lines there, and in the middle.
     expect(Math.abs(box.x + box.width / 2 - 590)).toBeLessThanOrEqual(0.5);
-    const cdp = await context.newCDPSession(page);
+    const send = await touches(page);
     const x = box.x + 40;
     const y = box.y + box.height / 2;
     const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', dy = 0) =>
-      cdp.send('Input.dispatchTouchEvent', {
-        type,
-        touchPoints: type === 'touchEnd' ? [] : [{ x, y: y + dy }],
-      });
+      send(type, type === 'touchEnd' ? [] : [{ x, y: y + dy }]);
     const at = async () => (await line(page).boundingBox())?.y ?? Number.NaN;
 
     // Pushed a little and held: it follows, and comes back when let go.

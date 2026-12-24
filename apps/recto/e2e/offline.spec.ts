@@ -17,8 +17,6 @@ import { type BrowserContext, expect, type Page, test } from '@playwright/test';
 
 import { button, form, noPicker, ON_PHONE, still } from './pocket-kit';
 
-/** The phone, in the browser this file starts. */
-const { launchOptions, ...PHONE } = ON_PHONE;
 const DIST = new URL('../dist/', import.meta.url).pathname;
 const FIXTURE = new URL('../../../test/fixtures/markdown-source.pdf', import.meta.url);
 const BASE = process.env.VITE_BASE_PATH ?? '/';
@@ -37,13 +35,15 @@ const TYPES: Record<string, string> = {
 };
 
 test.use({
-  launchOptions,
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: { width: 1440, height: 900 },
   serviceWorkers: 'allow',
 });
-test.skip(({ browserName }) => browserName !== 'chromium', 'Only Chromium lets a test go offline.');
+
+/** Why a test that waits for one worker to replace another runs in Chromium only. */
+const WORKERS =
+  'Playwright shows the service workers of Chromium only (BrowserContext.serviceWorkers).';
 
 /** The build's files as served, from `BASE`. */
 type Site = Map<string, Buffer>;
@@ -291,7 +291,9 @@ test('a first visit asks for nothing ahead before its first screen has settled',
 test('a tab left open works over a release, and the next start is the new build', async ({
   page,
   context,
+  browserName,
 }) => {
+  test.skip(browserName !== 'chromium', WORKERS);
   await visited(page);
   await openFromDisk(page);
   const before = await buildOf(page);
@@ -335,7 +337,9 @@ test('a tab left open works over a release, and the next start is the new build'
 test('a release that comes while the one before takes over is kept whole', async ({
   page,
   context,
+  browserName,
 }) => {
+  test.skip(browserName !== 'chromium', WORKERS);
   await visited(page);
   const worker = (which: 'waiting' | 'installing') =>
     page.evaluate(async (one) => {
@@ -380,7 +384,15 @@ test('a release that comes while the one before takes over is kept whole', async
   await openFromDisk(page);
 });
 
-test('a nearly full device keeps its room for the person', async ({ page, context }) => {
+test('a nearly full device keeps its room for the person', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(
+    browserName !== 'chromium',
+    'A device is made small through the CDP (Storage.overrideQuotaForOrigin).',
+  );
   const cdp = await context.newCDPSession(page);
   const { origin } = new URL(own.url);
   // Enough for the build, and little more.
@@ -427,7 +439,12 @@ test('the way out takes the worker away, with what it kept', async ({ page }) =>
 
 test('an edit mode that does not load says so, and the work is back after the reload', async ({
   page,
+  browserName,
 }) => {
+  test.skip(
+    browserName !== 'chromium',
+    'The mode’s code is taken out of the cache through the CDP (Network.clearBrowserCache).',
+  );
   own.lost.push(/^sw\.js$/);
   await page.goto(own.url);
   await openFromDisk(page);
@@ -509,7 +526,7 @@ test('Forget everything leaves the app’s own files, and no other', async ({ pa
 });
 
 test.describe('on a phone', () => {
-  test.use(PHONE);
+  test.use(ON_PHONE);
 
   test('it starts and signs without a connection', async ({ page, context }) => {
     await noPicker(page);

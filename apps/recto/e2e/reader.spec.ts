@@ -11,7 +11,13 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { STYLUS } from './touch';
+
 const FIXTURES = new URL('../../../test/fixtures/', import.meta.url);
+
+// A desktop's window, on every project; and one device px a CSS px, whose canvas holds a page whole
+// (above 4 MP the bitmap stays at that and tiles lie over it, PF-19).
+test.use({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
 
 const viewport = (page: Page) => page.locator('[data-reader-viewport]');
 const pageCanvas = (page: Page, index: number) =>
@@ -247,7 +253,9 @@ test.describe('on a tablet', () => {
 
   test('one finger flings the pages under the pen, as the reader’s scroll does', async ({
     page,
+    browserName,
   }) => {
+    test.skip(browserName !== 'chromium', STYLUS);
     await drop(page, 'many-pages.pdf', fixture('many-pages.pdf'));
     await expect(pageCanvas(page, 0)).toHaveAttribute('data-state', 'rendered');
     await page.getByRole('button', { name: 'Edit', exact: true }).click();

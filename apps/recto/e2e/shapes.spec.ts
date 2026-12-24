@@ -15,15 +15,12 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
+import { touches } from './touch';
 
-/** Headless Chromium draws WebGL2 through SwiftShader. */
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const fixture = (name: string) =>
   readFileSync(new URL(`../../../test/fixtures/${name}`, import.meta.url));
 
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: { width: 1440, height: 900 },
@@ -716,12 +713,9 @@ test.describe('on a tablet', () => {
     await useTool(page, 'select');
     await page.touchscreen.tap(from.x + 14, from.y + 14);
     await expect(selection(page)).toHaveAttribute('data-sizing', 'ends', { timeout: 20_000 });
-    const cdp = await page.context().newCDPSession(page);
+    const touch = await touches(page);
     const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', by = 0) =>
-      cdp.send('Input.dispatchTouchEvent', {
-        type,
-        touchPoints: type === 'touchEnd' ? [] : [{ x: from.x + 14 + by, y: from.y + 14, id: 1 }],
-      });
+      touch(type, type === 'touchEnd' ? [] : [{ x: from.x + 14 + by, y: from.y + 14, id: 1 }]);
     await finger('touchStart');
     for (let by = 10; by <= 60; by += 10) await finger('touchMove', by);
     await finger('touchEnd');

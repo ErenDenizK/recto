@@ -14,10 +14,9 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
+import { CHROMIUM } from './chromium';
+import { touches } from './touch';
 
-/** Headless Chromium draws WebGL2 through SwiftShader. */
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const FIXTURES = new URL('../../../test/fixtures/', import.meta.url);
 const fixture = (name: string) => readFileSync(new URL(name, FIXTURES));
 
@@ -30,15 +29,7 @@ const VIEWPORT: Record<Size, { width: number; height: number }> = {
 
 let total = 0;
 
-/**
- * Chromium on Linux writes a download's name in the locale's character set: in a shell without
- * a UTF-8 locale it cannot write "ö" and names the file "download", whatever the page asked.
- * The person's own browser has one; the tests say so, so a saved name is the app's.
- */
-const UTF8 = { ...process.env, LC_ALL: 'C.UTF-8' };
-
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS, env: UTF8 },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: VIEWPORT.pointer,
@@ -923,9 +914,11 @@ test('Tab goes through the controls in visual order; Mod+O opens the picker', as
 test('without WebGL the frame is solid from the same tokens, at the same rects', async ({
   playwright,
   baseURL,
+  browserName,
 }) => {
+  test.skip(browserName !== 'chromium', 'It starts a Chromium of its own.');
   const browser = await playwright.chromium.launch({
-    ...chromiumLaunchOptions(),
+    ...CHROMIUM,
     args: ['--disable-webgl', '--disable-3d-apis'],
   });
   try {
@@ -1732,12 +1725,14 @@ test.describe('home, with documents open (DSN-137)', () => {
 
   test('a finger that holds a sheet shows its corner, and does not open it', async ({
     browser,
+    browserName,
     baseURL,
   }) => {
     const context = await browser.newContext({
       viewport: VIEWPORT.touch,
       hasTouch: true,
-      isMobile: true,
+      // Firefox has no such window.
+      isMobile: browserName !== 'firefox',
       locale: 'en-US',
       ...(baseURL === undefined ? {} : { baseURL }),
     });
@@ -1746,12 +1741,11 @@ test.describe('home, with documents open (DSN-137)', () => {
     await still(page);
     const box = await sheets(page).nth(1).boundingBox();
     if (!box) throw new Error('no sheet');
-    const cdp = await context.newCDPSession(page);
-    const touchPoints = [{ x: box.x + box.width / 2, y: box.y + 80 }];
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints });
+    const touch = await touches(page);
+    await touch('touchStart', [{ x: box.x + box.width / 2, y: box.y + 80 }]);
     const corner = page.getByRole('button', { name: 'Remove Document number 2 from the list' });
     await expect(corner).toHaveCSS('opacity', '1');
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await touch('touchEnd', []);
     await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
     await corner.tap();
     await expect(sheets(page)).toHaveCount(2);

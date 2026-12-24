@@ -3,10 +3,7 @@
 // state sheet and the glass's fallbacks. A port of the shell prototype's measuring script.
 import { expect, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
-
-/** Headless Chromium draws WebGL2 through SwiftShader. */
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+import { CHROMIUM } from './chromium';
 
 type Size = 'pointer' | 'touch';
 type Dock = 'left' | 'bottom' | 'right';
@@ -36,7 +33,6 @@ const SCENARIOS: Scenario[] = (['pointer', 'touch'] as const).flatMap((size) => 
 let total = 0;
 
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
 });
@@ -832,9 +828,11 @@ test('a lost context turns the glass solid', async ({ page }) => {
 test('without WebGL the pieces are solid from the same tokens, at the same rects', async ({
   playwright,
   baseURL,
+  browserName,
 }) => {
+  test.skip(browserName !== 'chromium', 'It starts a Chromium of its own.');
   const browser = await playwright.chromium.launch({
-    ...chromiumLaunchOptions(),
+    ...CHROMIUM,
     args: ['--disable-webgl', '--disable-3d-apis'],
   });
   try {

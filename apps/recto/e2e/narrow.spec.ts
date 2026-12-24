@@ -6,13 +6,7 @@
  */
 import { expect, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
-
 test.use({
-  launchOptions: {
-    ...chromiumLaunchOptions(),
-    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
-  },
   locale: 'tr-TR',
 });
 

@@ -16,18 +16,15 @@
  */
 import { readFileSync } from 'node:fs';
 
-import { type CDPSession, expect, type Locator, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
+import { type Touch, touches } from './touch';
 import { rawPdf } from './raw-pdf.ts';
 
-/** Headless Chromium draws WebGL2 through SwiftShader. */
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const fixture = (name: string) =>
   readFileSync(new URL(`../../../test/fixtures/${name}`, import.meta.url));
 
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: { width: 1440, height: 900 },
@@ -752,29 +749,23 @@ test.describe('on a tablet', () => {
   test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true });
 
   /** One finger from `from` through `by` (dx, dy pairs), in steps. */
-  async function touch(
-    cdp: CDPSession,
+  async function drag(
+    touch: Touch,
     from: { x: number; y: number },
     by: readonly (readonly [number, number])[],
   ) {
     const at = (x: number, y: number) => [{ x, y, id: 1 }];
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchStart',
-      touchPoints: at(from.x, from.y),
-    });
+    await touch('touchStart', at(from.x, from.y));
     let x = from.x;
     let y = from.y;
     for (const [dx, dy] of by) {
       for (let i = 1; i <= 6; i++) {
-        await cdp.send('Input.dispatchTouchEvent', {
-          type: 'touchMove',
-          touchPoints: at(x + (dx * i) / 6, y + (dy * i) / 6),
-        });
+        await touch('touchMove', at(x + (dx * i) / 6, y + (dy * i) / 6));
       }
       x += dx;
       y += dy;
     }
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await touch('touchEnd', []);
   }
 
   test('a finger draws on the pad without scrolling, and moves a selected signature', async ({
@@ -782,13 +773,13 @@ test.describe('on a tablet', () => {
   }) => {
     await signTool(page);
     const viewport = page.locator('[data-reader-viewport]');
-    const cdp = await page.context().newCDPSession(page);
+    const touch = await touches(page);
     const top = await viewport.evaluate((el) => el.scrollTop);
 
     // A finger on the pad draws; the page under the card does not move.
     const pad = await page.locator('[data-sign-pad]').boundingBox();
     if (!pad) throw new Error('No pad');
-    await touch(cdp, { x: pad.x + 60, y: pad.y + 120 }, [
+    await drag(touch, { x: pad.x + 60, y: pad.y + 120 }, [
       [80, -70],
       [80, 70],
       [80, -60],
@@ -807,7 +798,7 @@ test.describe('on a tablet', () => {
     expect(hit?.width).toBe(44);
     const start = await rectOf(page);
     const scrolled = await viewport.evaluate((el) => el.scrollTop);
-    await touch(cdp, await centreOf(selection(page)), [[0, 60]]);
+    await drag(touch, await centreOf(selection(page)), [[0, 60]]);
     await expect
       .poll(async () => (await rectOf(page))[1], { timeout: 20_000 })
       .toBeLessThan((start[1] ?? 0) - 20);

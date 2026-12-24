@@ -15,16 +15,13 @@ import { readFileSync } from 'node:fs';
 
 import { type CDPSession, expect, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
 import { sampleIsIssueSeven } from './issue-seven';
+import { STYLUS } from './touch';
 
-/** Headless Chromium draws WebGL2 through SwiftShader. */
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const fixture = (name: string) =>
   readFileSync(new URL(`../../../test/fixtures/${name}`, import.meta.url));
 
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: { width: 1440, height: 900 },
@@ -739,6 +736,7 @@ async function settled(page: Page): Promise<void> {
 
 test.describe('on a long file at twice the pixels', () => {
   test.use({ deviceScaleFactor: 2 });
+  test.skip(({ browserName }) => browserName !== 'chromium', STYLUS);
 
   test('the first stroke reaches the screen about as soon as the second', async ({ page }) => {
     await open(page, 'many-pages.pdf');
@@ -821,7 +819,9 @@ test.describe('on a tablet', () => {
 
   test('a finger draws until a stylus is seen, then scrolls; two fingers never mark', async ({
     page,
+    browserName,
   }) => {
+    test.skip(browserName !== 'chromium', STYLUS);
     await open(page);
     await useTool(page, 'pen');
     const cdp = await page.context().newCDPSession(page);

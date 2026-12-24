@@ -8,7 +8,6 @@ import { expect, type Page, test } from '@playwright/test';
 import { button, form, noPicker, ON_PHONE, openSample, still } from './pocket-kit';
 
 test.use(ON_PHONE);
-test.skip(({ browserName }) => browserName !== 'chromium', 'Touches go through Chromium.');
 test.beforeEach(({ page }) => noPicker(page));
 
 type Rgb = readonly number[];
