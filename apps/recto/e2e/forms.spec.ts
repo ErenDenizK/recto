@@ -197,3 +197,12 @@ test('links and the text beside the fields go on working, and other modes have n
   await page.getByRole('button', { name: 'Read', exact: true }).click();
   await expect(field(page, 'name')).toHaveValue('Ayşe');
 });
+
+test('the wheel over a field of many lines or a list moves the page', async ({ page }) => {
+  for (const name of ['notes', 'days']) {
+    await field(page, name).hover();
+    const before = (await field(page, name).boundingBox())?.y ?? 0;
+    await page.mouse.wheel(0, 120);
+    await expect.poll(async () => (await field(page, name).boundingBox())?.y).toBeLessThan(before);
+  }
+});

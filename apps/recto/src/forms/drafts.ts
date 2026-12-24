@@ -31,6 +31,8 @@ export const fieldKey = (source: SourceId, name: string) => `${source}:${name}`;
 let drafts: Drafts = new Map();
 const listeners = new Set<() => void>();
 const failures = new Set<() => void>();
+/** The writes under way: a field left is not in the document before its own ends. */
+const writes = new Map<string, Promise<void>>();
 /** Ends each draft's name in the session (`beginTyping`). */
 const kept = new Map<string, () => void>();
 
@@ -92,8 +94,17 @@ function sheetsOf(key: string): Element[] {
 /** Commits what is typed in a field; resolves once it is in the document, or could not be. */
 export async function leaveField(source: SourceId, name: string): Promise<void> {
   const key = fieldKey(source, name);
+  for (let write = writes.get(key); write; write = writes.get(key)) await write;
   const draft = drafts.get(key);
   if (draft?.state !== 'typed') return;
+  const write = commit(key, draft);
+  writes.set(key, write);
+  await write;
+  if (writes.get(key) === write) writes.delete(key);
+}
+
+async function commit(key: string, draft: Draft): Promise<void> {
+  const { source, name } = draft;
   const writing: Draft = { ...draft, state: 'writing' };
   set(key, writing);
   let filled: boolean;

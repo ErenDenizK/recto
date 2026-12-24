@@ -7,7 +7,7 @@ afterEach(() => vi.restoreAllMocks());
 
 /** Safari's canvas has no `fontKerning`: what is set there does nothing. */
 const withoutFontKerning = () =>
-  vi.spyOn(CanvasRenderingContext2D.prototype, 'fontKerning', 'set').mockImplementation(() => {});
+  vi.spyOn(CanvasRenderingContext2D.prototype, 'fontKerning', 'set').mockReturnValue(undefined);
 
 it('measures without kerning where the canvas cannot turn it off', async () => {
   withoutFontKerning();
@@ -17,7 +17,7 @@ it('measures without kerning where the canvas cannot turn it off', async () => {
     await loadFace('Test Tinos', pageFaceUrl('Tinos-Regular')),
   ]) {
     // Three pairs that every one of these faces draws closer when it kerns.
-    const alone = [...'AVAToY'].reduce((sum, letter) => sum + measure(letter), 0);
+    const alone = Array.from('AVAToY').reduce((sum, letter) => sum + measure(letter), 0);
     expect(measure('AVAToY')).toBeCloseTo(alone, 3);
   }
 });

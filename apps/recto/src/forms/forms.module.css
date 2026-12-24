@@ -67,7 +67,6 @@
   outline: none;
   resize: none;
   overflow: auto;
-  overscroll-behavior: contain;
   scrollbar-width: none;
   caret-color: var(--accent);
 }
@@ -90,7 +89,6 @@ textarea.words {
 
 .rows {
   overflow: auto;
-  overscroll-behavior: contain;
   scrollbar-width: none;
   white-space: pre;
 }
