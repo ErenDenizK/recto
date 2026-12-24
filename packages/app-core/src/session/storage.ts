@@ -146,8 +146,8 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
 function transactionDone(tx: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve();
+    // A request's error ends in an abort too, and only there does the transaction know the reason.
     tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
-    tx.onerror = () => reject(tx.error ?? new Error('IndexedDB transaction failed'));
   });
 }
 
@@ -293,7 +293,14 @@ function sessionStorageOver(connect: () => Promise<IDBDatabase>): SessionStorage
     commit: async (change) => {
       const blobs = change.sources ?? [];
       const before = leaves;
-      if (!onlyBytes || blobs.length === 0) {
+      // A leave that came between two attempts holds what this did, or more (PF-39).
+      const unlessLeft = () => {
+        if (leaves !== before) {
+          throw new SessionStorageError('superseded', 'A leave took the place of this write');
+        }
+      };
+      // Twice, so a failure that passes is not taken for a browser that stores no Blob.
+      for (let tries = blobs.length === 0 ? 1 : onlyBytes ? 0 : 2; tries > 0; tries -= 1) {
         try {
           await write(
             change,
@@ -301,19 +308,16 @@ function sessionStorageOver(connect: () => Promise<IDBDatabase>): SessionStorage
           );
           return;
         } catch (error) {
-          const { code } = failureOf(error);
           // Full, or a leave's: the bytes would fare no better.
-          if (blobs.length === 0 || code !== 'failed') throw error;
+          if (blobs.length === 0 || failureOf(error).code !== 'failed') throw error;
+          unlessLeft();
         }
       }
       const values: Source[] = [];
       for (const { id, blob } of blobs) {
         values.push({ id, value: { bytes: await blob.arrayBuffer(), size: blob.size } });
       }
-      // A leave that came while the bytes were read holds what this did, or more (PF-39).
-      if (leaves !== before) {
-        throw new SessionStorageError('superseded', 'A leave took the place of this write');
-      }
+      unlessLeft();
       await write(change, values);
       onlyBytes = true;
     },

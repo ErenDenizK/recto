@@ -196,6 +196,30 @@ describe('the session store', () => {
       expect(await storage.usage()).toMatchObject({ sources: 3, manifests: 1 });
     });
 
+    it('does not take a failure that passes for a browser without Blobs', async () => {
+      const storage = await store();
+      const spy = refuse('throws');
+      const refusing = spy.getMockImplementation();
+      let first = true;
+      spy.mockImplementation(function (this: IDBObjectStore, ...args) {
+        if (!first || refusing === undefined) return putRecord.apply(this, args);
+        first = false;
+        return refusing.apply(this, args);
+      });
+      const blob = new Blob(['one']);
+      const read = vi.spyOn(blob, 'arrayBuffer');
+      await storage.commit({ put: put('tab-a', ['s1']), sources: [{ id: src('s1'), blob }] });
+      expect(first).toBe(false);
+      expect(read).not.toHaveBeenCalled();
+      expect(await (await storage.readSource(src('s1')))?.text()).toBe('one');
+    });
+
+    it("says a request's own reason, which tells a full device from another refusal", async () => {
+      const storage = await store();
+      refuse('answers', true);
+      await expect(kept(storage, 's1', 'one')).rejects.not.toThrow(/IndexedDB transaction/);
+    });
+
     it('says so when the bytes are refused too, and keeps what was there', async () => {
       const storage = await store();
       refuse('throws', true);
