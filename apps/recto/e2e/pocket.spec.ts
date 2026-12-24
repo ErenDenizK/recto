@@ -193,7 +193,8 @@ for (const { width, height, locale, rows } of [
   test.describe(`${width} × ${height}, ${locale}`, () => {
     test.use({ viewport: { width, height }, locale });
     test('the whole menu fits, and Install asks once', async ({ page }) => {
-      await openFixture(page, 'mixed-sizes.pdf');
+      await page.goto('./');
+      await page.locator('[data-sheet="sample"]').tap();
       await form(page, 'reading').waitFor();
       await page.goBack();
       await form(page, 'home').waitFor();
