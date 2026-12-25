@@ -1,6 +1,6 @@
 name: Something is wrong
 description: Recto does not do what it should.
-labels: [bug, triage]
+labels: [bug]
 body:
   - type: markdown
     attributes:
