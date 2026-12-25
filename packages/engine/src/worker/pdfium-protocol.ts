@@ -243,6 +243,12 @@ export interface PdfiumWorkerApi {
   ): Promise<Wire<null>>;
   /** The bytes are transferred to the caller. */
   save(id: SourceId, options: WireSaveOptions, abortPort?: MessagePort): Promise<Wire<ArrayBuffer>>;
+  copyPages(
+    id: SourceId,
+    pageIndexes: readonly number[],
+    options: WireCallOptions,
+    abortPort?: MessagePort,
+  ): Promise<Wire<ArrayBuffer>>;
   verify(
     bytes: ArrayBuffer,
     expectation: VerificationExpectation,

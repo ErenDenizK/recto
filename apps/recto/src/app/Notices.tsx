@@ -52,6 +52,7 @@ import { useStore } from '../reader/use-store';
 import { leaveCopy } from './leave';
 import type { LettersNotice } from './missing-letters';
 import { type Offer, offers } from './offer';
+import type { OldDocumentsNotice } from './old-documents';
 import { type LaunchNotice, type WaitingFile, waitingText } from './session';
 import styles from './shell.module.css';
 import { cutName } from './words';
@@ -64,13 +65,16 @@ export type Notice =
   | { readonly kind: 'missing'; readonly name: string }
   | { readonly kind: 'save'; readonly name: string }
   | { readonly kind: 'print'; readonly name: string }
+  /** Not a failure: how an iPad installs the app, asked for from the menu (DSN-167). */
+  | { readonly kind: 'install' }
   /** The selected text could not be marked, or copied (DSN-164). */
   | { readonly kind: TextFailure }
   /** A part of the app did not load (PF-41). */
   | { readonly kind: 'part' }
   | { readonly kind: 'session-full' }
   /** A change is not on the device, for another reason than its room. */
-  | { readonly kind: 'session-unkept' };
+  | { readonly kind: 'session-unkept' }
+  | OldDocumentsNotice;
 
 export function noticeText(notice: Notice): string {
   switch (notice.kind) {
@@ -96,6 +100,8 @@ export function noticeText(notice: Notice): string {
       return m.textmarks_copy_failed();
     case 'letters':
       return m.letters_missing({ name: notice.name });
+    case 'install':
+      return m.menu_install_how();
     case 'part':
       return m.part_failed();
     case 'session-replay':
@@ -114,6 +120,8 @@ export function noticeText(notice: Notice): string {
       return m.session_full();
     case 'session-unkept':
       return m.session_unkept();
+    case 'old-documents':
+      return m.old_documents();
   }
 }
 
@@ -123,7 +131,8 @@ interface NoticeLineProps {
   readonly top: number | undefined;
   /**
    * A quiet action before close, where one can help: trying the same open again (the engine's
-   * failure, the sample's), discarding kept work that cannot come back, loading the page again.
+   * failure, the sample's), discarding kept work that cannot come back, loading the page again,
+   * opening the old app.
    */
   readonly action: { readonly label: string; readonly run: () => void } | undefined;
   readonly onDismiss: () => void;

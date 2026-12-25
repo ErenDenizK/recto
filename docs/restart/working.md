@@ -59,10 +59,12 @@ cause nobody has found after one honest attempt.
 - **Where:** everything under `apps/recto` that renders.
 - **How a lane reaches him:** the lead pushes the lane's head to the branch `preview` (no one
   else does); the deploy serves it at `<site>/preview/`, beside `next/`, and he opens it on his
-  tablet. The Pages environment admits `develop` only, so the slot goes live with the next
-  push to `develop`; the lead checks the live address before he sends the link. The lane merges after his word, and the next lane takes the slot. The lane must
-  contain the deploy's `preview` trigger, and one that changes a stored format is weighed
-  first: it shares the `recto2:` storage with `next/` (PRC-43).
+  tablet. The Pages environment admits `develop` only, so the push starts nothing: the lead
+  dispatches the deploy on `develop`, and checks the live address before he sends the link. The
+  lane merges after his word, and the next lane takes the slot. The lane must have taken in
+  `develop`'s present `deploy.yml`, and one that changes a stored format is weighed first: until
+  the first release it shares the `recto2:` storage with `next/` (PRC-43). From then on the slot
+  has a storage of its own, and a lane older than PRC-50 is not served.
 - **Look again:** if he asks for more to look at per sitting.
 
 ### 2. One maker, one outcome, its own files
@@ -121,10 +123,15 @@ cause nobody has found after one honest attempt.
 
 ### 7. Budget
 
-- **What:** the lead and at most one agent (PRC-48); the most efficient way, not the cheapest.
-  The limit is shared with the owner's other work (PRC-46). Before: one or two lanes at a time.
-  Locally only the specs a change touches are run; CI runs the whole smoke, in four shards. Earlier: at most three (PRC-45; PRC-44 closed the
-  two-day window of PRC-42 the evening it opened).
+- **What:** the lead and at most two makers at a time (PRC-51; the machine has four cores, and more
+  than two wait for each other); the most efficient way, not the cheapest. The limit is shared
+  with the owner's other work (PRC-46). Locally only the specs a change touches are run; CI runs
+  the whole smoke, in seven parts.
+  - A lane that builds or runs tests is a `maker`, never a general agent: only its definition keeps
+    its context for an hour, which is what makes waiting for a build or the lock cheap.
+  - A risky lane is reviewed when it first works, before it is polished, not after.
+  - A lane that is done is done: the next one is a new maker with a new brief, not the old one
+    woken with all it remembers, unless it needs that memory.
   - Still one outcome per agent, and no agent without a brief.
   - An independent review only for storage, save, the engine seam and workflows. No separate
     design critique: the lead looks at the lane's images before it merges.
@@ -136,7 +143,23 @@ cause nobody has found after one honest attempt.
 - **Why:** a burst spends a week's budget in a day. The cheap way to spend less is fewer
   hand-overs and fewer re-dos, not a lower tier.
 - **Where:** all agents the lead starts.
-- **Look again:** every Saturday, against the ledger.
+- **Look again:** every Saturday, from the session's own usage records, not from notes: the ledger
+  kept by hand had gaps in every busy week.
+
+### 8. `main` stands still, `develop` moves
+
+- **What:** `main` is the released app, served at the site's root. All work lands on `develop`,
+  served at `next/` with a storage of its own. A release is a larger update that the owner asks
+  for, with a note a person can read (`docs/releases/<version>.md`): what came, what is fixed.
+  Only the Release workflow moves `main`, and only forward (PRC-50).
+- **How:** the version in `apps/recto/package.json` and its note go into `develop` by a pull
+  request; when `checks / ok` is green on `develop`, run Release on `develop`; it moves `main`,
+  tags, publishes and starts the deploy. A version with a dash is a pre-release and leaves `main`
+  and the site alone. Until the first release there is no `main`, and the old app is at the root.
+- **Why:** the owner does not want a released version to keep changing under people (2026-12-24).
+- **Where:** everything that ships. A serious fault in the released app is a release too, from
+  `develop`; if `develop` is not ready for that, say so to the owner.
+- **Look again:** the first time a fix cannot wait for `develop` to be ready.
 
 ## Writing a brief
 

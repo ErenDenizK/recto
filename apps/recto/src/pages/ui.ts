@@ -1,7 +1,7 @@
 /**
  * What the pages mode's two halves share while it is open (DSN-108): the grid on the stage's
  * backdrop and the pieces over the glass are rendered apart, so the place an insert will land
- * (shown in the grid as the insertion bar while the insert control is pointed at or busy) and
+ * (shown in the grid as the insertion bar while the insert control is pointed at, open or busy) and
  * the line that says why an action did nothing live here. Nothing is kept: it empties when the
  * mode closes.
  */
@@ -17,10 +17,11 @@ export interface Place {
 /** Why an action changed nothing, in words the person reads. */
 export type PagesNotice =
   | { readonly kind: 'every-page' }
+  | { readonly kind: 'duplicate-failed' }
   | { readonly kind: 'insert-failed'; readonly name: string };
 
 export interface PagesUi {
-  /** Where an insert from a file would land, shown as the insertion bar; none while undefined. */
+  /** Where an insert would land, shown as the insertion bar; none while undefined. */
   readonly insertAt: Place | undefined;
   readonly notice: PagesNotice | undefined;
 }

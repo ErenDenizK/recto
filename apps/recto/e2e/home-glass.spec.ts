@@ -96,11 +96,11 @@ const edgesAt = (page: Page, y: number, from: number, to: number) =>
     { y, from, to },
   );
 
-/** Opens the more menu; a line through it under its last row's words, clear of its rim. */
+/** Opens the more menu; a line through it under the words of a row that lies over the sheets. */
 async function throughMenu(page: Page) {
   await page.getByRole('button', { name: 'More' }).click();
   await still(page);
-  const row = await boxOf(page.getByRole('menuitem').last());
+  const row = await boxOf(page.getByRole('menuitem', { name: 'Forget everything' }));
   const x = Math.ceil(row.x) + 12;
   const w = Math.floor(row.width) - 24;
   const y = Math.floor(row.y + row.height) - 5;

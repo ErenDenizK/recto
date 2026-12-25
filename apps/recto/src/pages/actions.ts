@@ -14,6 +14,7 @@ import {
   deletePages,
   duplicatePagesInPlace,
   extractPages,
+  insertBlankPage,
   insertionTarget,
   insertPdfPages,
   pageSelectionStore,
@@ -78,10 +79,11 @@ export function remove(): void {
   });
 }
 
-/** Each page copied right after itself; the copies are selected. */
-export function duplicate(): void {
-  const result = duplicatePagesInPlace(targets());
+/** Each page copied right after itself, as a page of its own (DSN-168); the copies are selected. */
+export async function duplicate(): Promise<void> {
+  const result = await duplicatePagesInPlace(targets());
   if (result.ok) select(result.pages);
+  else if (result.code === 'none-opened') pagesUi.set({ notice: { kind: 'duplicate-failed' } });
 }
 
 /** The pages copied into a new document, which the mode then shows. */
@@ -100,6 +102,14 @@ export function insertPlace(): Place | undefined {
   return insertionTarget(ws, targets(), selectionSnapshot().focused, {
     document: ws.activeDocument ?? undefined,
   });
+}
+
+/** One blank page at `place`, as large as the page before it; it is selected (DSN-166). */
+export async function insertBlank(place: Place): Promise<void> {
+  const result = await insertBlankPage(place);
+  if (!result.ok && result.code === 'none-opened') {
+    pagesUi.set({ notice: { kind: 'insert-failed', name: m.pages_insert_blank() } });
+  }
 }
 
 /** Every page of the PDFs `files` at `place`, as one step; the inserted pages are selected. */

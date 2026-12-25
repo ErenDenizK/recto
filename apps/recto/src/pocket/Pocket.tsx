@@ -52,6 +52,7 @@ import { takeCover } from '../app/cover';
 import { type HomeFile, homeFiles, isSample } from '../app/home-files';
 import { useMissingLetters } from '../app/missing-letters';
 import { offers } from '../app/offer';
+import { openOldApp, useOldDocuments } from '../app/old-documents';
 import { useTheme } from '../app/screen';
 import {
   appSession,
@@ -68,6 +69,7 @@ import { IconMore, IconSearch, IconUndo } from '../design/icons';
 import { cutName } from '../app/words';
 import { fetchEngineWhenIdle } from '../engine/boot';
 import { m } from '../i18n';
+import { useInstall } from '../menu/install';
 import { onMissing, reload, sayMissing, useCanReload } from '../offline/missing';
 import { openFiles, openTheSample } from '../reader/open';
 import { useStore } from '../reader/use-store';
@@ -267,6 +269,7 @@ export function Pocket() {
 
   useLaunch(setLaunching, setNotice, setKept, setFull);
   useMissingLetters(here ? doc.id : undefined, notice, setNotice);
+  useOldDocuments(!launching, notice, setNotice);
   // A part of the app that did not load, wherever it was asked for (PF-41).
   useEffect(() => onMissing(() => setNotice({ kind: 'part' })), []);
   const canReload = useCanReload();
@@ -648,6 +651,9 @@ export function Pocket() {
         },
       };
     }
+    if (failure.kind === 'old-documents') {
+      return { label: m.old_documents_open(), run: openOldApp };
+    }
     if (failure.kind === 'sample') return { label: m.notice_retry(), run: sample };
     if (failure.kind !== 'engine') return undefined;
     const { file } = failure;
@@ -665,6 +671,7 @@ export function Pocket() {
     );
   };
 
+  const install = useInstall(() => setNotice({ kind: 'install' }));
   const numberWords = { number: page + 1, count };
   const form = ((): Form | undefined => {
     if (asking !== undefined) {
@@ -733,6 +740,7 @@ export function Pocket() {
         content: (
           <Menu
             onSample={files.length === 0 ? undefined : sample}
+            onInstall={install}
             onForget={() => setPanel('forget')}
             beforeReload={() => appSession().then((session) => session.flush())}
           />

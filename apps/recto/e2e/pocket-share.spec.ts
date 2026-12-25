@@ -28,7 +28,6 @@ import {
   given,
   putSheet,
   type WithSheet,
-  reader,
   still,
 } from './pocket-kit';
 
@@ -179,9 +178,9 @@ test('without a sheet for files the document is saved to the device', async ({ p
 test('a full device says what is at stake and sends the file from the bar', async ({ page }) => {
   await putSheet(page);
   await openChangedSample(page);
-  await still(page);
-  // As a full device does it: the record is taken, then its transaction ends with that error.
-  await page.evaluate(() => {
+  // Full from the start on: what comes back is written again then, and is refused. As a full
+  // device does it: the record is taken, then its transaction ends with that error.
+  await page.addInitScript(() => {
     type Put = (this: IDBObjectStore, value: unknown, key?: IDBValidKey) => IDBRequest;
     const store = IDBObjectStore.prototype as { put: Put };
     const { put } = store;
@@ -196,8 +195,7 @@ test('a full device says what is at stake and sends the file from the bar', asyn
       return request;
     };
   });
-  // Something to write: the page being read.
-  await reader(page).evaluate((el) => el.scrollBy(0, 1200));
+  await page.reload();
   await form(page, 'notice-session-full').waitFor();
   await holds(page, 'a full device');
   await expect(bar(page)).toContainText('Share the file so you do not lose them');

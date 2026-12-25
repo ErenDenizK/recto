@@ -104,6 +104,7 @@ import { editStore, typedNow } from '../edit/store';
 import { m } from '../i18n';
 import { IconForget } from '../menu/icons';
 import { useAppearance } from '../menu/preferences';
+import { useInstall } from '../menu/install';
 import { moreRows } from '../menu/rows';
 import { onMissing, reload, sayMissing, useCanReload } from '../offline/missing';
 import { PagesLayer } from '../pages';
@@ -124,9 +125,11 @@ import {
   WaitingLine,
 } from './Notices';
 import { offers } from './offer';
+import { openOldApp, useOldDocuments } from './old-documents';
 import { takeCover } from './cover';
 import { type HomeFile, homeFiles, isSample } from './home-files';
 import { noticeTop, Opening, type Pending } from './Opening';
+import { takeLaunched } from './launch-files';
 import { useMissingLetters } from './missing-letters';
 import { usePlace } from './place';
 import { type FrameMode, ReadingFrame } from './ReadingFrame';
@@ -653,11 +656,13 @@ export function Shell() {
   const flush = () => appSession().then((session) => session.flush());
   // Without a document the same menu holds what makes sense without one (no copy, print or
   // close).
+  const install = useInstall(() => setNotice({ kind: 'install' }));
   const menuRows = moreRows({
     appearance,
     shown: theme,
     onSaveCopy: doc === undefined ? undefined : () => void copy(),
     onPrint: doc === undefined ? undefined : () => void print(),
+    onInstall: install,
     onForget: () => setQuestion({ kind: 'forget' }),
     onClose: doc === undefined ? undefined : () => void leave(true),
     beforeReload: flush,
@@ -717,6 +722,7 @@ export function Shell() {
   }, []);
 
   useMissingLetters(reading, notice, setNotice);
+  useOldDocuments(!launching, notice, setNotice);
 
   // A part of the app that did not load, wherever it was asked for (PF-41).
   useEffect(() => onMissing(() => setNotice({ kind: 'part' })), []);
@@ -739,6 +745,10 @@ export function Shell() {
   useEffect(() => {
     live.current = { pick, save, print, notice, drop: dropped, offered };
   });
+  // Files the system opened the app with come as a drop does, once kept work is back.
+  useEffect(() => {
+    if (!launching) takeLaunched((files) => live.current.drop(files));
+  }, [launching]);
   useEffect(() => {
     let depth = 0;
     const enter = (event: DragEvent) => {
@@ -817,15 +827,17 @@ export function Shell() {
       ? { label: m.start_reload(), run: reload }
       : notice?.kind === 'engine' || notice?.kind === 'sample'
         ? { label: m.notice_retry(), run: () => retry(notice) }
-        : discard !== undefined
-          ? {
-              label: m.session_discard(),
-              run: () => {
-                setNotice(undefined);
-                void appSession().then(discard).then(saidAfter);
-              },
-            }
-          : undefined;
+        : notice?.kind === 'old-documents'
+          ? { label: m.old_documents_open(), run: openOldApp }
+          : discard !== undefined
+            ? {
+                label: m.session_discard(),
+                run: () => {
+                  setNotice(undefined);
+                  void appSession().then(discard).then(saidAfter);
+                },
+              }
+            : undefined;
   const line =
     notice === undefined ? null : (
       <NoticeLine

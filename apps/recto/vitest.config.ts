@@ -10,7 +10,13 @@ export default mergeConfig(
   defineConfig({
     // Pre-bundled up front: a dependency discovered mid-run reloads the browser.
     optimizeDeps: {
-      include: ['react', 'react-dom', 'react-dom/client', '@testing-library/react'],
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        '@testing-library/react',
+        '@base-ui/react/popover',
+      ],
     },
     test: {
       include: ['src/**/*.test.{ts,tsx}'],

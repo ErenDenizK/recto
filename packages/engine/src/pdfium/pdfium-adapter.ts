@@ -106,7 +106,10 @@ import { jpegInfo } from '../images/jpeg-orientation';
 import { imageStampPage, turnedStampPage, uprightJpegPage } from '../images/upright-page';
 import { restoreLostTail } from '../structure/tail-repair';
 import { checkXrefStructure } from '../structure/xref-check';
+import { pagesAndLayers } from '../pdflib/optional-content';
 import { permissionsFromP } from '../pdflib/inspect';
+import { copyPagesBytes } from './copy-pages';
+import { indexOfAscii } from './index-of-ascii';
 import { type ClearFieldsRequest, clearFields, finalizeForms } from './form-finalize';
 import {
   effectiveRect,
@@ -1920,6 +1923,53 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
     }
   }
 
+  async copyPages(
+    id: SourceId,
+    pageIndexes: readonly number[],
+    options: EngineCallOptions = {},
+  ): Promise<ArrayBuffer> {
+    const rawTask = this.rawTask;
+    if (!rawTask) throw new EngineError('unsupported', 'Copying pages needs raw access');
+    const { annotations: state, password } = this.entry(id);
+    const { signal } = options;
+    const copy = () =>
+      rawTask(
+        id,
+        (access) => copyPagesBytes(access, pageIndexes, password),
+        signal ? { signal } : {},
+      );
+    let copied = await copy();
+    if (copied.undrawn.length > 0) {
+      // PDFium makes a field's missing appearance as it draws the page.
+      for (const page of copied.undrawn) {
+        await this.renderPagePixels(id, page, { ...options, scale: 0.1 });
+      }
+      copied = await copy();
+    }
+    const alone = copied.layers ? await pagesAndLayers(copied.bytes) : copied.bytes;
+    let bytes = alone.slice().buffer;
+    if (state.dirty) {
+      // What `save()` writes of the marks, under the names they have here.
+      const named = <T>(of: ReadonlyMap<string, T>) =>
+        Object.fromEntries(
+          [...copied.names].flatMap(([name, was]) => {
+            const value = of.get(was);
+            return value === undefined ? [] : [[name, value] as const];
+          }),
+        );
+      const request: AnnotationFinalizeRequest = {
+        touched: [...copied.names].flatMap(([name, was]) => (state.touched.has(was) ? [name] : [])),
+        noteOpen: named(state.noteOpen),
+        opacity: named(state.opacity),
+        includeComments: true,
+        now: new Date().toISOString(),
+      };
+      bytes = await this.finalize(bytes, request, options);
+    }
+    if (copied.fields) bytes = (await finalizeForms(bytes, { flatten: true })).bytes;
+    return bytes;
+  }
+
   // -------------------------------------------------------------------------
   // PdfVerifier
   // -------------------------------------------------------------------------
@@ -2385,24 +2435,6 @@ interface ByteHeuristics {
   readonly outlinesToken: boolean;
   readonly popupToken: boolean;
   readonly layersToken: boolean;
-}
-
-function indexOfAscii(haystack: Uint8Array, needle: string, limit = haystack.length): number {
-  const first = needle.charCodeAt(0);
-  const end = Math.min(limit, haystack.length) - needle.length;
-  let i = haystack.indexOf(first);
-  while (i !== -1 && i <= end) {
-    let match = true;
-    for (let j = 1; j < needle.length; j++) {
-      if (haystack[i + j] !== needle.charCodeAt(j)) {
-        match = false;
-        break;
-      }
-    }
-    if (match) return i;
-    i = haystack.indexOf(first, i + 1);
-  }
-  return -1;
 }
 
 /** Cheap token scan for flags EmbedPDF does not report. Blind to compressed object streams. */

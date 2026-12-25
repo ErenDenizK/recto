@@ -1,5 +1,5 @@
-# Pull-request checks: the new app (apps/recto) and its core (packages/app-core) on every run,
-# the shared packages, the frozen app (apps/web) and the docs only when a change touches them.
+# Pull-request checks: the new app (apps/recto) and its core (packages/app-core) on every run, its
+# build and smoke unless the change is only documents or agent notes (PRC-51), the shared packages, the frozen app (apps/web) and the docs only when a change touches them.
 # Actions are pinned to major tags here; Renovate (helpers:pinGitHubActionDigests) rewrites
 # them to commit digests with the tag kept as a comment.
 name: checks
@@ -30,6 +30,7 @@ jobs:
       model: ${{ steps.areas.outputs.model }}
       web: ${{ steps.areas.outputs.web }}
       docs: ${{ steps.areas.outputs.docs }}
+      code: ${{ steps.areas.outputs.code }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -39,8 +40,8 @@ jobs:
         id: areas
         run: |
           set -euo pipefail
-          recto=false core=false engine=false model=false web=false docs=false
-          everything() { recto=true core=true engine=true model=true web=true; }
+          recto=false core=false engine=false model=false web=false docs=false code=false
+          everything() { recto=true core=true engine=true model=true web=true code=true; }
           if ! files=$(git diff --name-only HEAD^1 HEAD); then
             echo 'No parent to compare with: every area runs.'
             everything
@@ -65,6 +66,10 @@ jobs:
               */*) ;;
               *) recto=true ;; # Any other root file is configuration.
             esac
+            case "$file" in
+              docs/* | .claude/* | CLAUDE.md | README.md) ;;
+              *) code=true ;;
+            esac
           done <<< "$files"
           {
             echo "recto=$recto"
@@ -73,6 +78,7 @@ jobs:
             echo "model=$model"
             echo "web=$web"
             echo "docs=$docs"
+            echo "code=$code"
           } | tee -a "$GITHUB_OUTPUT"
 
   # Format everything; lint and typecheck the new app and core, and the other workspaces only
@@ -167,14 +173,16 @@ jobs:
 
   build-smoke:
     name: Build and smoke (Chromium)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # One runner drives the software-drawn glass one test at a time, so the suite is split over
-    # five; each builds for itself, which is quicker than waiting for a build job (PRC-48).
+    # seven; each builds for itself, which is quicker than waiting for a build job (PRC-48).
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6, 7]
     container:
       image: mcr.microsoft.com/playwright:v1.63.0-noble
       options: --user 1001 --ipc=host --init
@@ -195,7 +203,7 @@ jobs:
         run: pnpm --filter @pdf-editor/recto build
 
       - name: Smoke
-        run: pnpm --filter @pdf-editor/recto test:e2e --trace off --shard=${{ matrix.shard }}/5
+        run: pnpm --filter @pdf-editor/recto test:e2e --trace off --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           E2E_SKIP_BUILD: '1'
 

@@ -270,7 +270,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-138](decisions/design.md) | Legible first: accent selection with a white icon, type 16 and 14, icons 22 with a 2 px line, the sky steps back behind a document | In force | 2026-12-22 |
 | [DSN-139](decisions/design.md) | A paragraph is laid out no wider than its column, as its wrapped neighbours show it | In force | 2026-12-22 |
 | [DSN-140](decisions/design.md) | The selection's puck can be held and slid to another choice; it chooses on release; one mechanism in the pieces | In force; its look corrected by DSN-143 | 2026-12-22 |
-| [DSN-141](decisions/design.md) | A phone has its own shell, the Pocket Edition: one bar of glass, one flow of pages at the screen's width | In force | 2026-12-22 |
+| [DSN-141](decisions/design.md) | A phone has its own shell, the Pocket Edition: one bar of glass, one flow of pages at the screen's width | In force; the six are the bar's buttons, the menu by DSN-167 | 2026-12-22 |
 | [DSN-143](decisions/design.md) | The selection's puck opens into a drop of clear glass, pressed, slid or sent; the piece keeps still | In force; the look is for the owner to confirm; how it lands by DSN-151, a tap by DSN-154 | 2026-12-22 |
 | [DSN-144](decisions/design.md) | Find is never empty as it opens or closes; a word typed without its marks is found when it stands nowhere as typed | In force | 2026-12-22 |
 | [DSN-145](decisions/design.md) | Save is one body for Save, Saving and Saved, which it says only of a slow save | In force | 2026-12-22 |
@@ -293,6 +293,10 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-162](decisions/design.md) | Reading has the document's text over its pages: selected, copied in the file's order, and heard | In force; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-163](decisions/design.md) | The page pill takes a page number to go to, and opens the document's outline when it has one | In force; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-164](decisions/design.md) | Selected text is highlighted, underlined, struck through or copied from a pill that stands by it | In force; the look is for the owner to confirm | 2026-12-24 |
+| [DSN-166](decisions/design.md) | Insert is a menu: a blank page, as large as the page before it, or pages from a PDF | In force; the look is for the owner to confirm | 2026-12-24 |
+| [DSN-167](decisions/design.md) | More menu: Install only where it can be done (one sentence on iPhone and iPad); Licences, also offline | In force; the sentence is for the owner to confirm | 2026-12-24 |
+| [DSN-168](decisions/design.md) | A copy of a page is a page of its own: neither shows what is done to the other | In force; under review | 2026-12-25 |
+| [DSN-169](decisions/design.md) | The released app says once that the old app still holds the person's documents, and opens it | In force; the look is for the owner to confirm | 2026-12-24 |
 
 ## Motion
 
@@ -545,13 +549,15 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PRC-40](decisions/process.md) | The restart's working system: `docs/restart/working.md`, the `maker` agent, old operating docs kept as record | In force | 2026-12-10 |
 | [PRC-41](decisions/process.md) | Every push to `develop` deploys; old app at the root, new app under `next/` with a build stamp; media by hand | Superseded by PRC-49 | 2026-12-10 |
 | [PRC-42](decisions/process.md) | Until Saturday 2026-12-12 07:00 the budget is the lead's within reason; lanes of a wave are proven together before the next | Ended early by PRC-44 | 2026-12-10 |
-| [PRC-43](decisions/process.md) | One unmerged visible lane at a time at `preview/`, pushed there by the lead; shares `recto2:` storage with `next/` | In force | 2026-12-10 |
+| [PRC-43](decisions/process.md) | One unmerged visible lane at a time at `preview/`, pushed there by the lead; shares `recto2:` storage with `next/` | In force; its own storage once there is a release (PRC-50) | 2026-12-10 |
 | [PRC-44](decisions/process.md) | The budget window is closed: one or two agents at a time, reviews only for risky changes | In force; amended by PRC-45 | 2026-12-10 |
 | [PRC-45](decisions/process.md) | The owner looks in batches: visible work merges after the lead's look and one design critique; at most three agents; the lead sets each big step | In force; amended by PRC-46 | 2026-12-11 |
 | [PRC-46](decisions/process.md) | The limit is shared: one or two lanes; the lead's own look before a merge, a review only for storage, save and the engine seam; visible work is decided in writing before it is built | In force | 2026-12-11 |
 | [PRC-47](decisions/process.md) | A typed signature is drawn in one OFL face, Hurricane (39 KB woff2), loaded when the sign card opens | In force | 2026-12-12 |
-| [PRC-48](decisions/process.md) | Connected work by the lead in a line; at most one agent, for independent work; smoke in five shards | In force | 2026-12-22 |
-| [PRC-49](decisions/process.md) | `develop` is the one branch and is live; a release is a tag made by hand; every build carries its licences | In force | 2026-12-24 |
+| [PRC-48](decisions/process.md) | Connected work by the lead in a line; at most one agent, for independent work; smoke in five shards | In force; the number of agents amended by PRC-51 | 2026-12-22 |
+| [PRC-49](decisions/process.md) | `develop` is the one branch and is live; a release is a tag made by hand; every build carries its licences | In force; branches and deploy superseded by PRC-50 | 2026-12-24 |
+| [PRC-50](decisions/process.md) | `main` is the released app at the root; `develop` at `next/` with its own storage; the old app at `old/` | In force | 2026-12-24 |
+| [PRC-51](decisions/process.md) | A maker's context is kept for an hour; at most two makers at once; reviews before the polish | In force | 2026-12-25 |
 
 ## Foundations (ADR titles)
 

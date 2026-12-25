@@ -9,12 +9,13 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { HomeFile } from '../../app/home-files';
 import type { LettersNotice } from '../../app/missing-letters';
 import { type Offer, offers } from '../../app/offer';
+import type { OldDocumentsNotice } from '../../app/old-documents';
 import { discardText, type LaunchNotice, type WaitingFile, waitingText } from '../../app/session';
 import { cutName } from '../../app/words';
-import { buildLine } from '../../build';
+import { buildLine, openLicences } from '../../build';
 import { IconClose, IconFile } from '../../design/icons';
 import { getLocale, m } from '../../i18n';
-import { IconForget, IconLanguage } from '../../menu/icons';
+import { IconForget, IconInstall, IconLanguage, IconLicences } from '../../menu/icons';
 import {
   type Appearance,
   chooseLocale,
@@ -39,10 +40,13 @@ export type Notice =
   | { readonly kind: 'session-full'; readonly changed: boolean }
   /** A change is not on the device, for another reason than its room. */
   | { readonly kind: 'session-unkept' }
+  /** Not a failure: how an iPhone installs the app, asked for from the menu (DSN-167). */
+  | { readonly kind: 'install' }
   /** A part of the app did not load (PF-41). */
   | { readonly kind: 'part' }
   /** A signature did not come onto its page (DSN-156). */
-  | { readonly kind: 'sign' };
+  | { readonly kind: 'sign' }
+  | OldDocumentsNotice;
 
 function noticeText(notice: Notice): string {
   switch (notice.kind) {
@@ -60,6 +64,8 @@ function noticeText(notice: Notice): string {
       return m.pocket_sign_failed();
     case 'letters':
       return m.letters_missing({ name: notice.name });
+    case 'install':
+      return m.menu_install_how();
     case 'part':
       return m.part_failed();
     case 'missing':
@@ -80,6 +86,8 @@ function noticeText(notice: Notice): string {
       return m.pocket_unkept();
     case 'session-full':
       return notice.changed ? m.pocket_full_changed() : m.pocket_full();
+    case 'old-documents':
+      return m.old_documents();
   }
 }
 
@@ -449,6 +457,8 @@ function Password({ request, more, again, onAnswer }: PasswordProps) {
 interface MenuProps {
   /** Only beside the person's own files: with none the sample lies on the home page. */
   readonly onSample: (() => void) | undefined;
+  /** Installs the app or says how; none where it cannot be, or is (`useInstall`). */
+  readonly onInstall: (() => void) | undefined;
   readonly onForget: () => void;
   /** Writes what is waiting before the page starts again in the other language. */
   readonly beforeReload: () => Promise<unknown>;
@@ -456,7 +466,7 @@ interface MenuProps {
 
 const LOOKS: readonly Appearance[] = ['system', 'light', 'night'];
 
-export function Menu({ onSample, onForget, beforeReload }: MenuProps) {
+export function Menu({ onSample, onInstall, onForget, beforeReload }: MenuProps) {
   const appearance = useAppearance();
   const words = {
     system: m.pocket_look_phone(),
@@ -497,6 +507,12 @@ export function Menu({ onSample, onForget, beforeReload }: MenuProps) {
         <IconLanguage />
         <span>{m.menu_other_language()}</span>
       </button>
+      {onInstall === undefined ? null : (
+        <button type="button" className={styles.row} data-item="" onClick={onInstall}>
+          <IconInstall />
+          <span>{m.menu_install()}</span>
+        </button>
+      )}
       {onSample === undefined ? null : (
         <button type="button" className={styles.row} data-item="" onClick={onSample}>
           <IconFile />
@@ -506,6 +522,10 @@ export function Menu({ onSample, onForget, beforeReload }: MenuProps) {
       <button type="button" className={styles.row} data-item="" onClick={onForget}>
         <IconForget />
         <span>{m.menu_forget()}</span>
+      </button>
+      <button type="button" className={styles.row} data-item="" onClick={openLicences}>
+        <IconLicences />
+        <span>{m.menu_licences()}</span>
       </button>
       <p className={styles.build} data-item="">
         {buildLine(getLocale())}

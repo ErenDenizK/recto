@@ -516,15 +516,21 @@ test('the opening screen has the more menu without a document; each appearance i
   const rows = page.getByRole('menuitem');
   await more.click();
   // The device is light and the appearance follows it: night is the one look offered.
-  await expect(rows).toHaveText(['Türkçe', 'Night', 'Forget everything']);
+  await expect(rows).toHaveText(['Türkçe', 'Night', 'Forget everything', 'Licences']);
   await rows.filter({ hasText: 'Night' }).click();
   await expect(stage(page)).toHaveAttribute('data-theme', 'night');
   await more.click();
-  await expect(rows).toHaveText(['Türkçe', 'Light', 'Same as this device', 'Forget everything']);
+  await expect(rows).toHaveText([
+    'Türkçe',
+    'Light',
+    'Same as this device',
+    'Forget everything',
+    'Licences',
+  ]);
   await rows.filter({ hasText: 'Same as this device' }).click();
   await expect(stage(page)).toHaveAttribute('data-theme', 'day');
   await more.click();
-  await expect(rows).toHaveText(['Türkçe', 'Night', 'Forget everything']);
+  await expect(rows).toHaveText(['Türkçe', 'Night', 'Forget everything', 'Licences']);
   // Forget asks in a card; the sheets stay where they are behind it, and its primary steps back.
   await rows.filter({ hasText: 'Forget everything' }).click();
   const card = page.getByRole('form', { name: 'Forget everything on this device?' });
@@ -582,6 +588,7 @@ for (const size of ['pointer', 'touch'] as const) {
         'Night',
         'Forget everything',
         'Close document',
+        'Licences',
       ]);
       await page.keyboard.press('Escape');
       await expect(page.locator('[data-piece="menu"]')).toHaveCount(0);

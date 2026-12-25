@@ -195,7 +195,24 @@ export function broken(page: Page): Promise<string[]> {
     if (glass.length > 1) wrong.push(`${glass.length} pieces of glass`);
     const controls = all.filter((el) => el.matches('button, input, [role="slider"]'));
     const inBar = controls.filter((el) => el.closest('[data-pocket-bar]'));
-    if (inBar.length > 6) wrong.push(`${inBar.length} controls in the bar`);
+    const bar = all.find((el) => el.matches('[data-pocket-bar] > [data-form]'));
+    if (bar?.dataset.form === 'more') {
+      // The menu is rows, as many as fit (DSN-167): whole, none over another, nothing to scroll.
+      if (bar.scrollHeight > bar.clientHeight) wrong.push('the menu scrolls');
+      const top = bar.getBoundingClientRect().top;
+      if (top < 0) wrong.push(`the menu ends ${-top} over the screen`);
+      const items = [...bar.children].map((el) => el.getBoundingClientRect());
+      items.forEach((a, i) => {
+        for (const b of items.slice(i + 1)) {
+          const apart =
+            b.top >= a.bottom - 0.5 ||
+            a.top >= b.bottom - 0.5 ||
+            b.left >= a.right - 0.5 ||
+            a.left >= b.right - 0.5;
+          if (!apart) wrong.push('a row of the menu lies over another');
+        }
+      });
+    } else if (inBar.length > 6) wrong.push(`${inBar.length} controls in the bar`);
     if (inBar.length === 0) wrong.push('nothing in the bar');
     for (const el of controls) {
       const name = el.getAttribute('aria-label') ?? el.textContent;

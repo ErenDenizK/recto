@@ -112,8 +112,9 @@ On return, in this order:
 
 ## Where we are
 
-- The old app, `apps/web`, is frozen. It stays buildable and live at
-  erendenizk.github.io/recto. Nobody edits it except to keep it building.
+- The old app, `apps/web`, is frozen. It stays buildable and live: at
+  erendenizk.github.io/recto until the first release, under `old/` there from then on (PRC-50).
+  Nobody edits it except to keep it building.
 - The new app, `apps/recto`, and its UI-free core, `packages/app-core`, are being built beside it.
 - Merged into `develop`: the scaffold and the fast checks (#201), the working system and this
   memory (#204), the preview deploy (#205), and in `packages/app-core` the engine bridge (#202),
@@ -124,11 +125,13 @@ On return, in this order:
   session (#226). In `apps/recto`: the reader surface (#216) and the
   design foundation, with its pieces shown at `#system` (#217). Pull requests and `develop` run
   the checks in `pr.yml`.
-- Every push to `develop` deploys: the old app at the site root, the new app at `/recto/next/`
-  with a build stamp on `<html data-build>` (PRC-41), and one unmerged lane's new app at
-  `/recto/preview/` when the branch `preview` exists (PRC-43, #222). The Pages environment
-  admits deploys from `develop` only: a push to `preview` builds and is then refused, so the
-  slot is filled by the next push to `develop`. A dispatch on a commit that is already deployed
+- Every push to `develop` deploys the whole site: its new app at `/recto/next/` with a build
+  stamp on `<html data-build>`, and one unmerged lane's new app at `/recto/preview/` when the
+  branch `preview` exists (PRC-43, #222). At the root stands the old app until there is a branch
+  `main`; from the first release on it is the app of `main`, with the old one under
+  `/recto/old/`, and a push to `develop` changes neither (PRC-50). The Pages environment
+  admits deploys from `develop` only: a push to `preview` starts none, and the slot is filled
+  by a dispatch on `develop` or the next push to it. A dispatch on a commit that is already deployed
   reported success and left the live site unchanged (seen once, 2026-12-10).
 - The cores are proven together by `packages/app-core/src/together.engine.test.ts`: one whole
   session against the real engine and real IndexedDB (open, scroll and zoom, marks, a text edit,

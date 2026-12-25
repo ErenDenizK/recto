@@ -7,8 +7,9 @@
  *   nothing selected it waits under the stage's edge, out of reach (`inert`), and springs up
  *   when the first page is selected, as pieces arrive (DSN-102).
  * - **Undo, redo and insert**, at the bottom right where the page pill stands while reading:
- *   always there; the page pill turns into them as the mode opens, and back (DSN-119). Pointing at insert (or opening its file dialog) shows in the grid where the
- *   pages will land.
+ *   always there; the page pill turns into them as the mode opens, and back (DSN-119). Insert is a
+ *   menu of two rows, a blank page and pages from a PDF (DSN-166), which opens upwards. Pointing at
+ *   it, its open menu and its file dialog show in the grid where the pages will land.
  * - **The line** that says why an action changed nothing, above them; and the offer to undo a
  *   deletion (DSN-146), where the selection bar stood, above it when pages are selected again.
  *
@@ -18,7 +19,7 @@
 import { pickPdfFiles } from '@pdf-editor/app-core/files';
 import { pageSelectionStore, selectAllOf, selectionSnapshot } from '@pdf-editor/app-core/pages';
 import { activeDocument, workspaceStore } from '@pdf-editor/app-core/workspace';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { OFFER_W, OfferLine } from '../app/Notices';
 import { offers } from '../app/offer';
@@ -37,7 +38,10 @@ import {
   IconInfo,
   IconRedo,
   IconUndo,
+  IconFile,
   type Item,
+  itemRect,
+  Menu,
   Piece,
   type Rect,
   runLength,
@@ -50,6 +54,7 @@ import { m } from '../i18n';
 import { useStore } from '../reader/use-store';
 import * as act from './actions';
 import {
+  IconBlank,
   IconDelete,
   IconDuplicate,
   IconExtract,
@@ -58,16 +63,23 @@ import {
   IconSelectAll,
 } from './icons';
 import own from './pages.module.css';
-import { type PagesNotice, pagesUi, usePagesUi } from './ui';
+import { type PagesNotice, pagesUi, type Place, usePagesUi } from './ui';
 
 const TOOL_ITEMS: readonly Item[] = [CTL, CTL, DIV, CTL];
+/** Insert's place among them. */
+const INSERT = 3;
 /** The tools take over from the page pill in its corner, and give it back (DSN-119). */
 const CORNER: Arrival = { passage: 'corner' };
 
 function noticeText(notice: PagesNotice): string {
-  return notice.kind === 'every-page'
-    ? m.pages_every_page()
-    : m.pages_insert_failed({ name: notice.name });
+  switch (notice.kind) {
+    case 'every-page':
+      return m.pages_every_page();
+    case 'duplicate-failed':
+      return m.pages_duplicate_failed();
+    case 'insert-failed':
+      return m.pages_insert_failed({ name: notice.name });
+  }
 }
 
 export function PagesFrame() {
@@ -78,6 +90,9 @@ export function PagesFrame() {
   const notice = usePagesUi((ui) => ui.notice);
   const offer = useSyncExternalStore(offers.subscribe, offers.get);
   const [inserting, setInserting] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  /** A row was chosen: the place stays shown as the menu closes. */
+  const chosen = useRef(false);
   // The offer is this mode's: it goes with it. One message at a time: a reason takes its place.
   useEffect(() => offers.end, []);
   useEffect(() => {
@@ -111,20 +126,30 @@ export function PagesFrame() {
     if (!inserting) pagesUi.set({ insertAt: act.insertPlace() });
   };
   const hidePlace = () => {
-    if (!inserting) pagesUi.set({ insertAt: undefined });
+    if (!inserting && !menuOpen) pagesUi.set({ insertAt: undefined });
   };
-  const insert = () => {
+  const insert = (from: (place: Place) => Promise<void>) => () => {
     const place = act.insertPlace();
     if (place === undefined) return;
+    chosen.current = true;
     setInserting(true);
     pagesUi.set({ insertAt: place, notice: undefined });
-    void pickPdfFiles(m.reader_file_type())
-      .then((files) => act.insertFiles(files, place))
-      .finally(() => {
-        setInserting(false);
-        pagesUi.set({ insertAt: undefined });
-      });
+    void from(place).finally(() => {
+      chosen.current = false;
+      setInserting(false);
+      pagesUi.set({ insertAt: undefined });
+    });
   };
+  const insertRows = [
+    { label: m.pages_insert_blank(), icon: <IconBlank />, onSelect: insert(act.insertBlank) },
+    {
+      label: m.pages_insert_pdf(),
+      icon: <IconFile />,
+      onSelect: insert((place) =>
+        pickPdfFiles(m.reader_file_type()).then((files) => act.insertFiles(files, place)),
+      ),
+    },
+  ];
   /** Runs an action from a control, the last line gone first. */
   const run = (action: () => void) => () => {
     pagesUi.set({ notice: undefined });
@@ -164,7 +189,7 @@ export function PagesFrame() {
           <IconButton label={m.pages_rotate()} onClick={run(act.rotate)}>
             <IconRotate />
           </IconButton>
-          <IconButton label={m.pages_duplicate()} onClick={run(act.duplicate)}>
+          <IconButton label={m.pages_duplicate()} onClick={run(() => void act.duplicate())}>
             <IconDuplicate />
           </IconButton>
           <IconButton label={m.pages_extract()} onClick={run(act.extract)}>
@@ -190,6 +215,7 @@ export function PagesFrame() {
         items={TOOL_ITEMS}
         tipSide="top"
         arrival={CORNER}
+        selected={[menuOpen ? INSERT : null]}
       >
         <IconButton label={m.undo()} disabled={!act.canUndo(history)} onClick={run(act.undo)}>
           <IconUndo />
@@ -198,17 +224,26 @@ export function PagesFrame() {
           <IconRedo />
         </IconButton>
         <Divider />
-        <IconButton
+        <Menu
           label={m.pages_insert()}
+          icon={<IconInsert />}
+          rows={insertRows}
+          piece={tools}
+          pieceName="pages-tools"
+          opener={itemRect(s, tools, TOOL_ITEMS, INSERT, false)}
+          onOpenChange={(open) => {
+            setMenuOpen(open);
+            if (!chosen.current) pagesUi.set({ insertAt: open ? act.insertPlace() : undefined });
+          }}
           disabled={inserting}
-          onClick={insert}
           onPointerEnter={showPlace}
           onPointerLeave={hidePlace}
-          onFocus={showPlace}
+          onFocus={(event) => {
+            // A menu closed by a press gives the focus back too: that is no pointing at it.
+            if (event.currentTarget.matches(':focus-visible')) showPlace();
+          }}
           onBlur={hidePlace}
-        >
-          <IconInsert />
-        </IconButton>
+        />
       </Piece>
 
       {offer === undefined ? null : <OfferLine offer={offer} raised={raised} />}

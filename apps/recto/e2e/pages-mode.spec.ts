@@ -613,6 +613,72 @@ test('extract copies the selection into a new file; undo brings the document bac
   await expect(page.locator('[data-gone] > *')).toHaveCount(0);
 });
 
+test('a page that changes while the grid shows it is drawn again, and no other is', async ({
+  page,
+}) => {
+  await start(page);
+  await toPages(page);
+  const thumb = (position: number) => cell(page, position).locator('canvas[data-layer="thumb"]');
+  const picture = (position: number) =>
+    thumb(position).evaluate((el: HTMLCanvasElement) => el.toDataURL());
+  const drawn = (position: number) =>
+    expect(thumb(position)).toHaveAttribute('data-state', 'rendered', { timeout: 30_000 });
+  await drawn(1);
+  const bare = await picture(1);
+
+  await cell(page, 1).dblclick();
+  await button(page, 'Edit').click();
+  await page.locator('[data-piece="rail"] [data-tool="pen"]').click();
+  const sheetBox = await page.locator('[data-page-index="0"]').boundingBox();
+  if (!sheetBox) throw new Error('not shown');
+  const at = (x: number, y: number) =>
+    [sheetBox.x + sheetBox.width * x, sheetBox.y + sheetBox.height * y] as const;
+  await page.mouse.move(...at(0.2, 0.3));
+  await page.mouse.down();
+  await page.mouse.move(...at(0.8, 0.5), { steps: 12 });
+  await page.mouse.up();
+  await expect(page.locator('[data-mark-layer="0"][data-ink]:not([data-ink=""])')).toHaveCount(1);
+  await toPages(page);
+  await expect.poll(() => picture(1)).not.toBe(bare);
+  await drawn(1);
+  const marked = await picture(1);
+
+  // An extracted page is given its marks after it is shown.
+  await cell(page, 1).click();
+  await button(page, 'Extract to a new file').click();
+  await expect(page.locator('[data-title]')).toHaveText('Recto sample (extract)');
+  await gridAtRest(page);
+  await expect.poll(() => picture(1)).toBe(marked);
+  await tool(page, 'Undo').click();
+  await expect(page.locator('[data-title]')).toHaveText('Recto sample');
+  await gridAtRest(page);
+  const shown = await cell(page, 1).evaluate(
+    (el) => el.parentElement?.querySelectorAll('canvas[data-layer="thumb"]').length ?? 0,
+  );
+  expect(shown).toBeGreaterThan(3);
+  await expect(page.locator('canvas[data-layer="thumb"][data-state="rendered"]')).toHaveCount(
+    shown,
+  );
+
+  // The mark undone here goes from its page's picture; the pages beside it are left as they are.
+  await page.evaluate(() => {
+    const redrawn: string[] = [];
+    (window as unknown as { redrawn: string[] }).redrawn = redrawn;
+    const context = CanvasRenderingContext2D.prototype;
+    const draw = Reflect.get(context, 'drawImage') as (...args: unknown[]) => void;
+    context.drawImage = function (this: CanvasRenderingContext2D, ...args: unknown[]) {
+      const { canvas } = this;
+      const position = canvas.closest('[role="option"]')?.getAttribute('aria-posinset');
+      if (canvas.dataset.layer === 'thumb') redrawn.push(position ?? 'none');
+      draw.apply(this, args);
+    };
+  });
+  await tool(page, 'Undo').click();
+  await expect.poll(() => picture(1)).toBe(bare);
+  const redrawn = await page.evaluate(() => (window as unknown as { redrawn: string[] }).redrawn);
+  expect(new Set(redrawn)).toEqual(new Set(['1']));
+});
+
 test('insert lands at the place shown: after the selection, or at a gap a file is dropped on', async ({
   page,
 }) => {
@@ -620,11 +686,14 @@ test('insert lands at the place shown: after the selection, or at a gap a file i
   await toPages(page);
   const ids = await order(page);
   await cell(page, 2).click();
-  const insert = button(page, 'Insert pages from a PDF');
+  const insert = button(page, 'Insert pages');
   await insert.hover();
   await expect(page.locator('[data-insertion-bar]')).toHaveAttribute('data-index', '2');
   const chooser = page.waitForEvent('filechooser');
   await insert.click();
+  await page.getByRole('menuitem', { name: 'Pages from a PDF' }).click();
+  // Its place stays shown while the file is chosen.
+  await expect(page.locator('[data-insertion-bar]')).toHaveAttribute('data-index', '2');
   await (await chooser).setFiles({
     name: 'rotated.pdf',
     mimeType: 'application/pdf',
@@ -662,12 +731,13 @@ test('files inserted one after another keep their order, over an undo and a redo
   await toPages(page);
   const ids = await order(page);
   await cell(page, 1).click();
-  const insert = button(page, 'Insert pages from a PDF');
+  const insert = button(page, 'Insert pages');
   /** Inserts a file and answers with the pages it brought. */
   const add = async (name: string): Promise<string[]> => {
     const had = await order(page);
     const chooser = page.waitForEvent('filechooser');
     await insert.click();
+    await page.getByRole('menuitem', { name: 'Pages from a PDF' }).click();
     await (await chooser).setFiles({ name, mimeType: 'application/pdf', buffer: fixture(name) });
     await expect.poll(() => pageCount(page)).toBeGreaterThan(had.length);
     await expect(insert).toBeEnabled();

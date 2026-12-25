@@ -58,27 +58,30 @@ export function saveDocumentBytes(
 }
 
 /**
- * Pages of `docPtr` (one, or all), imported into a scratch document and saved with their
- * resources. The copy is never encrypted (an encrypted source is read decrypted), and objects
+ * Pages of `docPtr` (one, some in the order given, or all), imported into a scratch document and
+ * saved with their resources, after `change` had the scratch document. The copy is never encrypted (an encrypted source is read decrypted), and objects
  * shared by the imported pages stay shared in it.
  */
 export function savePagesBytes(
   m: WrappedPdfiumModule,
   mem: PdfiumMemory,
   docPtr: number,
-  pageIndex: number | 'all',
+  pages: number | readonly number[] | 'all',
+  change?: (scratchPtr: number) => void,
 ): Uint8Array {
   const scratch = m.FPDF_CreateNewDocument();
   if (!scratch) throw new Error('FPDF_CreateNewDocument failed');
   try {
+    const some = typeof pages === 'number' ? [pages] : pages;
     const imported =
-      pageIndex === 'all'
+      some === 'all'
         ? m.FPDF_ImportPagesByIndex(scratch, docPtr, 0, 0, 0)
-        : mem.withMem(4, (ptr) => {
-            mem.heap().HEAP32[ptr >> 2] = pageIndex;
-            return m.FPDF_ImportPagesByIndex(scratch, docPtr, ptr, 1, 0);
+        : mem.withMem(4 * some.length, (ptr) => {
+            mem.heap().HEAP32.set(some, ptr >> 2);
+            return m.FPDF_ImportPagesByIndex(scratch, docPtr, ptr, some.length, 0);
           });
     if (!imported) throw new Error('FPDF_ImportPagesByIndex failed');
+    change?.(scratch);
     return saveDocumentBytes(m, mem, scratch);
   } finally {
     m.FPDF_CloseDocument(scratch);
