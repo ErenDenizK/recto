@@ -311,6 +311,8 @@
   "start_reload": "Yeniden yükle",
   "letters_missing": "{name} içindeki bazı harfler gösterilemiyor: yazı tipi dosyada yok.",
   "part_failed": "Recto’nun bu bölümü yüklenemedi. Bağlantınızı denetleyip yeniden yükleyin.",
+  "old_documents": "Önceki belgeleriniz eski Recto’da duruyor.",
+  "old_documents_open": "Eski Recto’yu aç",
   "pocket_remove": "Kaldır",
   "pocket_remove_title": "{name} kaydedilmeden kaldırılsın mı?",
   "pocket_remove_text": "Değişiklikler henüz bir dosyada değil; kaldırınca silinir.",

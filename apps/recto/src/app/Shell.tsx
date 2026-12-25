@@ -126,9 +126,11 @@ import {
   WaitingLine,
 } from './Notices';
 import { offers } from './offer';
+import { openOldApp, useOldDocuments } from './old-documents';
 import { takeCover } from './cover';
 import { type HomeFile, homeFiles, isSample } from './home-files';
 import { noticeTop, Opening, type Pending } from './Opening';
+import { takeLaunched } from './launch-files';
 import { useMissingLetters } from './missing-letters';
 import { usePlace } from './place';
 import { type FrameMode, ReadingFrame } from './ReadingFrame';
@@ -723,6 +725,7 @@ export function Shell() {
   }, []);
 
   useMissingLetters(reading, notice, setNotice);
+  useOldDocuments(!launching, notice, setNotice);
 
   // A part of the app that did not load, wherever it was asked for (PF-41).
   useEffect(() => onMissing(() => setNotice({ kind: 'part' })), []);
@@ -747,6 +750,10 @@ export function Shell() {
   useEffect(() => {
     live.current = { pick, save, print, notice, drop: dropped, offered };
   });
+  // Files the system opened the app with come as a drop does, once kept work is back.
+  useEffect(() => {
+    if (!launching) takeLaunched((files) => live.current.drop(files));
+  }, [launching]);
   useEffect(() => {
     let depth = 0;
     const enter = (event: DragEvent) => {
@@ -825,15 +832,17 @@ export function Shell() {
       ? { label: m.start_reload(), run: reload }
       : notice?.kind === 'engine' || notice?.kind === 'sample'
         ? { label: m.notice_retry(), run: () => retry(notice) }
-        : discard !== undefined
-          ? {
-              label: m.session_discard(),
-              run: () => {
-                setNotice(undefined);
-                void appSession().then(discard).then(saidAfter);
-              },
-            }
-          : undefined;
+        : notice?.kind === 'old-documents'
+          ? { label: m.old_documents_open(), run: openOldApp }
+          : discard !== undefined
+            ? {
+                label: m.session_discard(),
+                run: () => {
+                  setNotice(undefined);
+                  void appSession().then(discard).then(saidAfter);
+                },
+              }
+            : undefined;
   const line =
     notice === undefined ? null : (
       <NoticeLine

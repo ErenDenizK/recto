@@ -4,6 +4,8 @@
  * bucket is drawn at once, else the best cached scale stretched, then the render replaces it.
  * Unmounting aborts the request and empties the canvas (once it has landed, when it flies on into
  * the reader, `flight.ts`); the engine's cache keeps the bitmap.
+ * A page that changes while it is shown (a mark undone here, the marks of an extracted page
+ * coming after it) keeps its pixels until it is drawn again, as in the reader.
  * The canvas registers with the reader's painted-canvas list, so the frame's glass refracts the
  * grid as it does the pages (GLS-29).
  *
@@ -14,6 +16,7 @@ import type { Rotation, SourceId } from '@pdf-editor/app-core/workspace';
 import { useEffect, useRef } from 'react';
 
 import { notePainted, registerCanvas } from '../reader/canvases';
+import { usePageRevision } from '../reader/page-revision';
 import { flownAway } from './flight';
 import styles from './pages.module.css';
 
@@ -82,6 +85,7 @@ interface ThumbProps {
 
 export function Thumb({ sourceId, index, rotation, bucket, priority }: ThumbProps) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const revision = usePageRevision(sourceId, index);
   /** The page (source:index:rotation) the canvas shows. */
   const shown = useRef('');
 
@@ -125,6 +129,7 @@ export function Thumb({ sourceId, index, rotation, bucket, priority }: ThumbProp
     }
     const hit = service.peek(sourceId, index, rotation, bucket);
     if (hit && draw(canvas, hit, bucket, 'rendered')) return;
+    if (canvas.dataset.state === 'rendered') canvas.dataset.state = 'preview';
     if (canvas.dataset.state === 'placeholder') {
       const preview = service.preview(sourceId, index, rotation, bucket);
       if (preview) draw(canvas, preview, bucket, 'preview');
@@ -146,7 +151,7 @@ export function Thumb({ sourceId, index, rotation, bucket, priority }: ThumbProp
       // restarts a running render.
       queueMicrotask(() => controller.abort());
     };
-  }, [sourceId, index, rotation, bucket, priority]);
+  }, [sourceId, index, rotation, bucket, priority, revision]);
 
   return (
     <canvas

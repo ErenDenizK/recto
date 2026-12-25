@@ -1,10 +1,19 @@
-# Publishes one version of the new app (PRC-49). By hand only, on `develop`, when the owner asks.
+# Publishes one version of the new app (PRC-49, PRC-50). By hand only, on `develop`, when the owner
+# asks.
 #
 # The version is the one in apps/recto/package.json; its notes are written beforehand in
 # docs/releases/<version>.md. The run refuses when the notes are missing, when the tag exists, or
 # when `checks / ok` (pr.yml) is not green on the commit it runs on. It then builds the app for the
-# root of a static host and creates the tag v<version> and its GitHub release with the zip. A
-# version with a dash (1.0.0-beta.0) becomes a pre-release. It deploys nothing: deploy.yml does.
+# root of a static host, moves `main` forward to that commit (the first release creates `main`),
+# creates the tag v<version> and its GitHub release with the zip, and starts deploy.yml, which
+# serves `main` at the site's root. `main` only ever moves forward: if it does not lead to the
+# commit, the push is refused and nothing is published. A version with a dash (1.0.0-beta.0) is a
+# pre-release: tagged and published, but `main` and the site stay as they are.
+#
+# If GitHub refuses the push of `main` to the workflow's token (it guards changes to workflow files;
+# these are on `develop` already, which is meant to be enough), push it once by hand
+# (`git push origin <commit>:refs/heads/main`) and run the failed job again: it goes on from there,
+# as it does when only the deploy did not start.
 # Actions are pinned to major tags here; Renovate (helpers:pinGitHubActionDigests) rewrites
 # them to commit digests with the tag kept as a comment.
 name: Release
@@ -90,14 +99,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      contents: write
+      contents: write # main, the tag, the release
+      actions: write # starts deploy.yml
     steps:
+      # With the whole history: a push from a shallow one cannot tell that `main` moves forward.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - uses: actions/download-artifact@v8
         with:
           name: release
           path: release
+
+      - name: Move main forward
+        if: ${{ !contains(needs.build.outputs.version, '-') }}
+        run: git push origin "$GITHUB_SHA:refs/heads/main"
 
       - name: Release
         env:
@@ -105,6 +122,13 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -euo pipefail
+          # The tag comes with the release: on this commit it is there from an earlier attempt, whose
+          # deploy did not start.
+          tag=$(git ls-remote --tags origin "refs/tags/v$VERSION")
+          if [ "${tag%%[[:space:]]*}" = "$GITHUB_SHA" ]; then
+            echo "v$VERSION is published already."
+            exit 0
+          fi
           flags=()
           case "$VERSION" in *-*) flags+=(--prerelease) ;; esac
           gh release create "v$VERSION" "release/recto-$VERSION.zip" \
@@ -112,3 +136,11 @@ jobs:
             --title "Recto $VERSION" \
             --notes-file "docs/releases/$VERSION.md" \
             "${flags[@]}"
+
+      # A push by this token starts no workflow, but a dispatch does. On `develop`, the one branch
+      # the Pages environment admits; the root is built from `main`.
+      - name: Deploy
+        if: ${{ !contains(needs.build.outputs.version, '-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy.yml --ref develop -f media=false
