@@ -4,6 +4,8 @@ description: Carries one Recto lane from start to finish in its own worktree, fr
 model: opus
 effort: high
 isolation: worktree
+experimental:
+  cacheTtl: 1h
 skills:
   - lean-change
   - verify-before-done

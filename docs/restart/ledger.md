@@ -73,6 +73,7 @@ lane's result is known and reads the table every Saturday (`working.md`, rule 7)
 | 2026-12-19 | Arriving and zooming (#263) | builder | 247K | 181 | CI red once: the glass's per-group canvases of #261 did not fade, seen only after merging develop. Landed through #264; its own second run fell on the first-stroke test. |
 | 2026-12-19 | The selection's answer (#264) | builder | 202K | 124 | Ten repeats of its own test found a one-frame flash; fixed in the lane. |
 | 2026-12-19 | Frame pieces (#265) | builder | 139K | 145 | Stopped at a time check with repeats not run; the lead's smoke found two older specs behind the new rules and one flaky new test, loosened and recorded. |
+| 2026-12-25 | The whole restart, measured | all | see PRC-51 | n/a | From the usage records, 149 conversations: agents 86 % of the spend, the lead 14 %; a third of all went into contexts written again after a wait. Lines by hand end here. |
 | 2026-12-22 | Package 1: eraser, lasso, shapes, paints | lead | | | Written in one line by the lead (PRC-48); tokens not read per package. |
 
 Lanes run earlier on 2026-12-10 (scaffold #201, brand lab, feature table, glass study and spike,

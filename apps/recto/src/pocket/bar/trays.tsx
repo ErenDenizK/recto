@@ -9,6 +9,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { HomeFile } from '../../app/home-files';
 import type { LettersNotice } from '../../app/missing-letters';
 import { type Offer, offers } from '../../app/offer';
+import type { OldDocumentsNotice } from '../../app/old-documents';
 import { discardText, type LaunchNotice, type WaitingFile, waitingText } from '../../app/session';
 import { cutName } from '../../app/words';
 import { buildLine, openLicences } from '../../build';
@@ -44,7 +45,8 @@ export type Notice =
   /** A part of the app did not load (PF-41). */
   | { readonly kind: 'part' }
   /** A signature did not come onto its page (DSN-156). */
-  | { readonly kind: 'sign' };
+  | { readonly kind: 'sign' }
+  | OldDocumentsNotice;
 
 function noticeText(notice: Notice): string {
   switch (notice.kind) {
@@ -84,6 +86,8 @@ function noticeText(notice: Notice): string {
       return m.pocket_unkept();
     case 'session-full':
       return notice.changed ? m.pocket_full_changed() : m.pocket_full();
+    case 'old-documents':
+      return m.old_documents();
   }
 }
 
