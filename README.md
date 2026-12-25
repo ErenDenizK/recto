@@ -48,7 +48,7 @@ home screen and it opens like an app.
 ## Why
 
 You have something to do with a PDF, so you look for a tool. It says free. Then it wants an account,
-or it puts a watermark on your page, or it asks for money once you are done. Or it just does not do
+or it puts a watermark on your page, or it asks for money once you are done. Or it does not even do
 the job properly. And the program that does costs a ridiculous amount.
 
 For what? Most of the time you only want to read it, write on it, change a line, put two together or
