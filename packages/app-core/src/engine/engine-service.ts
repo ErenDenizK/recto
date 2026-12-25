@@ -199,7 +199,7 @@ function isImageEditor(engine: RendererLike): engine is RendererLike & PdfImageE
 
 export type RendererLike = Pick<PdfRenderer, 'open' | 'close' | 'renderPage' | 'getPageText'> &
   Partial<Pick<PdfRenderer, 'search'>> &
-  Partial<Pick<PdfEditor, 'save'>> &
+  Partial<Pick<PdfEditor, 'save' | 'copyPages'>> &
   Partial<PdfVerifier> & {
     destroy?: () => Promise<void>;
   };
@@ -881,6 +881,25 @@ export class EngineService {
     }
   }
 
+  /** Pages of a source as they are now, ascending, as a small file of their own (DSN-168). */
+  async copyPages(
+    sourceId: SourceId,
+    pageIndexes: readonly number[],
+  ): Promise<EngineResult<ArrayBuffer>> {
+    const release = this.hold();
+    try {
+      const reopened = await this.ensureOpen(sourceId);
+      if (!reopened.ok) return reopened;
+      const engine = await this.engine();
+      if (!engine.copyPages) return fail('unsupported', 'The engine cannot copy pages');
+      return ok(await engine.copyPages(sourceId, pageIndexes));
+    } catch (error) {
+      return { ok: false, error: toFailure(error) };
+    } finally {
+      release();
+    }
+  }
+
   /** Re-opens `bytes` in PDFium and checks them against `expectation` (export step 5). */
   async verify(
     bytes: ArrayBuffer,
@@ -1083,8 +1102,9 @@ export class EngineService {
         this.cache.remove(key);
       }
     }
-    // The most recent scales are patched; older ones go (a full render if shown again).
-    const patched = pages.slice(-MAX_CLIPPED_REPAINTS).reverse();
+    // The most recent scales are patched; older ones go (a full render if shown again). The
+    // largest first: it is the page being worked on, and its thumbnails can wait.
+    const patched = pages.slice(-MAX_CLIPPED_REPAINTS).sort((a, b) => b.bucket - a.bucket);
     for (const entry of pages.slice(0, -MAX_CLIPPED_REPAINTS)) {
       tracked?.delete(entry.key);
       this.cache.remove(entry.key);

@@ -36,7 +36,7 @@ const PAGE_BREAK = '\n';
 
 const EDITABLE = 'input, textarea, [contenteditable]';
 /** What is pressed for itself. */
-const PRESSED = `a, button, [role="link"], [role="button"], ${EDITABLE}`;
+const PRESSED = `a, button, label, [role="listbox"], [role="link"], [role="button"], ${EDITABLE}`;
 
 interface Marks {
   readonly anchor: Mark;
@@ -349,7 +349,7 @@ export class TextSelection {
   }
 
   /** Puts the system's selection on the part of the marks whose pages are laid. */
-  private show(): void {
+  show(): void {
     const selection = document.getSelection();
     if (!selection) return;
     const { marks } = this;

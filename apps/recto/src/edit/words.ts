@@ -48,9 +48,16 @@ export function noteOfRefusal(reason: TextRefusal): Note {
   return reason === 'text-clip' ? { kind: 'keeps-design' } : { kind: 'refused', missing: [] };
 }
 
+/**
+ * A sentence in Chinese lacks nearly every letter, and all of them named push Discard off the
+ * screen: the first few are, and the next ones once these are gone (TXT-31).
+ */
+const NAMED = 5;
+
 /** "ğ and ş", in the interface's language. */
 function charList(chars: readonly string[]): string {
-  return new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(chars);
+  const named = chars.slice(0, NAMED);
+  return new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(named);
 }
 
 /** The line and the choices of a note. */

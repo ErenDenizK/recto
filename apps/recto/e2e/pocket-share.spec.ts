@@ -31,7 +31,6 @@ import {
   still,
 } from './pocket-kit';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'touches go through the CDP');
 test.use({ ...ON_PHONE, acceptDownloads: true });
 
 const answer = (page: Page, name: string) =>
@@ -179,14 +178,22 @@ test('without a sheet for files the document is saved to the device', async ({ p
 test('a full device says what is at stake and sends the file from the bar', async ({ page }) => {
   await putSheet(page);
   await openChangedSample(page);
-  // Full from the start on: what comes back is written again then, and that is refused. Later the
-  // changes are on the device, and there would be nothing at stake.
+  // Full from the start on: what comes back is written again then, and is refused. As a full
+  // device does it: the record is taken, then its transaction ends with that error.
   await page.addInitScript(() => {
-    const full = () => {
-      throw new DOMException('full', 'QuotaExceededError');
+    type Put = (this: IDBObjectStore, value: unknown, key?: IDBValidKey) => IDBRequest;
+    const store = IDBObjectStore.prototype as { put: Put };
+    const { put } = store;
+    store.put = function (...record) {
+      const request = put.apply(this, record);
+      const { transaction } = this;
+      request.addEventListener('success', () => {
+        const error = new DOMException('full', 'QuotaExceededError');
+        Object.defineProperty(transaction, 'error', { value: error });
+        transaction.abort();
+      });
+      return request;
     };
-    IDBObjectStore.prototype.put = full;
-    IDBObjectStore.prototype.add = full;
   });
   await page.reload();
   await form(page, 'notice-session-full').waitFor();
@@ -253,15 +260,17 @@ test('a sheet that never answers leaves Share alive, and the file can be saved',
   await putSheet(page);
   await openChangedSample(page);
   await page.evaluate(() => {
-    let open = false;
+    const { dataset } = document.documentElement;
     Navigator.prototype.share = () => {
-      if (open) return Promise.reject(new DOMException('', 'InvalidStateError'));
-      open = true;
+      if (dataset.open) return Promise.reject(new DOMException('', 'InvalidStateError'));
+      dataset.open = 'true';
       return new Promise(() => undefined);
     };
   });
   await still(page);
   await button(page, NEW).tap();
+  // The file is made first: until the sheet has it, another press is the same one.
+  await expect(page.locator('html')).toHaveAttribute('data-open', 'true');
   await still(page);
   await button(page, NEW).tap();
   await form(page, 'share-refused').waitFor();

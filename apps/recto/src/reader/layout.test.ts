@@ -15,6 +15,7 @@ import {
   pagesInBand,
   pointOf,
   pointTop,
+  sameColumn,
   scrollToShow,
   startFit,
 } from './layout';
@@ -54,6 +55,17 @@ describe('layoutColumn', () => {
   test('an empty document is only its padding', () => {
     expect(layoutColumn([], 1, 1, 500)).toEqual({ boxes: [], width: 500, height: 2 * PAD_Y });
   });
+});
+
+test('two columns are the same when no page moved', () => {
+  const lay = (sizes: Parameters<typeof layoutColumn>[0], zoom = 1) =>
+    layoutColumn(sizes, zoom, 1, 1200);
+  const column = lay([LETTER, LETTER]);
+  expect(sameColumn(column, lay([{ ...LETTER }, { ...LETTER }]))).toBe(true);
+  expect(sameColumn(column, lay([LETTER, LETTER, LETTER]))).toBe(false);
+  expect(sameColumn(column, lay([LETTER, LETTER], 1.1))).toBe(false);
+  // As high and as wide as before, its pages in another order.
+  expect(sameColumn(lay([LETTER, LANDSCAPE]), lay([LANDSCAPE, LETTER]))).toBe(false);
 });
 
 describe('a phone’s column (DSN-141)', () => {

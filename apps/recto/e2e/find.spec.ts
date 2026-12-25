@@ -17,9 +17,6 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { sampleIsIssueSeven } from './issue-seven';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
-
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const FIXTURES = new URL('../../../test/fixtures/', import.meta.url);
 
 const VIEWPORT = {
@@ -28,7 +25,6 @@ const VIEWPORT = {
 } as const;
 
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: VIEWPORT.pointer,

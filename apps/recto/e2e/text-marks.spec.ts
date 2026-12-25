@@ -10,15 +10,10 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
 import { button, form, noPicker, PHONE } from './pocket-kit';
 import { rawPdf } from './raw-pdf';
 
-/** Headless Chromium draws WebGL2 through SwiftShader. */
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
-
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: { width: 1440, height: 900 },
@@ -187,7 +182,8 @@ test('the pill comes under a selection at rest, and a highlight is one mark to u
 
   await action(page, 'Highlight').click();
   await expect(pill(page)).toHaveCount(0);
-  expect(await selected(page)).toBe('');
+  // The words are let go once they are marked, which may be after the pill has left.
+  await expect.poll(() => selected(page)).toBe('');
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
   // In the tint the highlighter has: the space after "first" is pink, not yellow.
   const space = await letter(page, 0, 0, 9);
@@ -431,6 +427,31 @@ test('the keyboard reaches it, copies and is back with the pages', async ({
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('second');
 });
 
+test('marked by the keyboard alone, the words stay selected while it is in the pill', async ({
+  page,
+}) => {
+  // Safari and Firefox let the selection go when the focus moves to a button: here Chromium too.
+  await page.addInitScript(() => {
+    const letGo = (event: FocusEvent) => {
+      if (event.target instanceof HTMLButtonElement) window.getSelection()?.removeAllRanges();
+    };
+    window.addEventListener('focusin', letGo, { capture: true });
+  });
+  await open(page);
+  await drag(page, await letter(page, 0, 1, 8), await letter(page, 0, 1, 14));
+  await standing(page);
+  expect(await selected(page)).toBe('second');
+  await page.keyboard.press('Tab');
+  await expect(action(page, 'Highlight')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(action(page, 'Underline')).toBeFocused();
+  await expect.poll(() => selected(page)).toBe('second');
+  await page.keyboard.press('Enter');
+  await expect(pill(page)).toHaveCount(0);
+  await expect(viewport(page)).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+});
+
 test('a clipboard that refuses is said in a line', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(Clipboard.prototype, 'write', {
@@ -450,17 +471,23 @@ test('a clipboard that refuses is said in a line', async ({ page }) => {
 test('at the window’s foot it stands over the words, and the eraser takes its mark whole', async ({
   page,
 }) => {
-  // Low enough that the last line stands just over the page pill.
-  await page.setViewportSize({ width: 1440, height: 420 });
+  // Lower than 600, a window with touch would be a phone's (DSN-141).
+  await page.setViewportSize({ width: 1440, height: 620 });
   await open(page);
-  await drag(page, await letter(page, 0, 1, 0), await letter(page, 0, 2, 7));
+  // The second page's last line, brought to stand just over the page pill.
+  await viewport(page).evaluate((el) => (el.scrollTop += 700));
+  await expect(sheet(page, 1).locator('[data-line]')).toHaveCount(LINES.length);
+  const last = await letter(page, 1, 2, 0);
+  await viewport(page).evaluate((el, by) => (el.scrollTop += by), last.y - 520);
+  await expect.poll(async () => Math.round((await letter(page, 1, 2, 0)).y)).toBe(520);
+  await drag(page, await letter(page, 1, 1, 0), await letter(page, 1, 2, 7));
   const box = await standing(page);
-  expect(box.y + box.height).toBeLessThan((await letter(page, 0, 1, 0)).y - 4);
+  expect(box.y + box.height).toBeLessThan((await letter(page, 1, 1, 0)).y - 4);
   await action(page, 'Strike through').click();
 
   await edit(page, 'eraser');
-  const layer = page.locator('[data-marks-layer="0"]');
-  const at = await letter(page, 0, 2, 5);
+  const layer = page.locator('[data-marks-layer="1"]');
+  const at = await letter(page, 1, 2, 5);
   await page.mouse.move(at.x, at.y);
   await page.mouse.down();
   await page.mouse.move(at.x + 6, at.y);
@@ -469,7 +496,7 @@ test('at the window’s foot it stands over the words, and the eraser takes its 
   await expect(layer).toHaveAttribute('data-marks', '0');
   await expect(undo(page)).toBeEnabled();
   await undo(page).click();
-  await expect(marks(page)).toHaveCount(1);
+  await expect(marks(page, 1)).toHaveCount(1);
 });
 
 test.describe('by touch', () => {
@@ -487,7 +514,7 @@ test.describe('by touch', () => {
     expect(box.y - ((line?.y ?? 0) + (line?.height ?? 0))).toBeGreaterThanOrEqual(24);
     await action(page, 'Highlight').tap();
     await expect(pill(page)).toHaveCount(0);
-    expect(await selected(page)).toBe('');
+    await expect.poll(() => selected(page)).toBe('');
     await edit(page, 'select');
     await expect(marks(page)).toHaveCount(1, { timeout: 30_000 });
   });

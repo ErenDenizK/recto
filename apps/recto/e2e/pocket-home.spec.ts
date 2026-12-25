@@ -30,7 +30,6 @@ import {
   still,
 } from './pocket-kit';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'touches go through the CDP');
 test.use(ON_PHONE);
 test.beforeEach(({ page }) => noPicker(page));
 
@@ -61,11 +60,10 @@ async function hold(page: Page, target: Locator): Promise<void> {
   await target.scrollIntoViewIfNeeded();
   const box = await target.boundingBox();
   if (!box) throw new Error('no sheet');
-  const { touch, cdp } = await finger(page);
+  const { touch } = await finger(page);
   await touch('touchStart', [[box.x + box.width / 2, box.y + box.height / 2]]);
   await form(page, 'held').waitFor();
   await touch('touchEnd', []);
-  await cdp.detach();
   await still(page);
 }
 

@@ -76,4 +76,33 @@ describe('file handles kept for Recents', () => {
     expect(fileHandleOf(withHandle)).toBe(handle);
     expect(fileHandleOf(plain)).toBeUndefined();
   });
+
+  it('takes a dropped file whose entry does not give it, and what is in a folder', async () => {
+    const inHand = new File(['%PDF-1.7'], 'a.pdf', { type: 'application/pdf' });
+    const inFolder = new File(['%PDF-1.7'], 'b.pdf', { type: 'application/pdf' });
+    const entryOf = (name: string, file?: File) => ({
+      isFile: true,
+      isDirectory: false,
+      name,
+      file: (success: (file: File) => void, failure: (error: unknown) => void) =>
+        file ? success(file) : failure(new DOMException('', 'NotFoundError')),
+    });
+    let read = false;
+    const folder = {
+      isFile: false,
+      isDirectory: true,
+      name: 'folder',
+      createReader: () => ({
+        readEntries: (success: (entries: unknown[]) => void) => {
+          success(read ? [] : [entryOf('b.pdf', inFolder)]);
+          read = true;
+        },
+      }),
+    };
+    const items = [
+      { kind: 'file', webkitGetAsEntry: () => entryOf('a.pdf'), getAsFile: () => inHand },
+      { kind: 'file', webkitGetAsEntry: () => folder, getAsFile: () => new File([], 'folder') },
+    ] as unknown as DataTransferItem[];
+    expect(await filesFromItems(items)).toEqual([inHand, inFolder]);
+  });
 });

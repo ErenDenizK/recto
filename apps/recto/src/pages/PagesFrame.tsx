@@ -72,9 +72,14 @@ const INSERT = 3;
 const CORNER: Arrival = { passage: 'corner' };
 
 function noticeText(notice: PagesNotice): string {
-  return notice.kind === 'every-page'
-    ? m.pages_every_page()
-    : m.pages_insert_failed({ name: notice.name });
+  switch (notice.kind) {
+    case 'every-page':
+      return m.pages_every_page();
+    case 'duplicate-failed':
+      return m.pages_duplicate_failed();
+    case 'insert-failed':
+      return m.pages_insert_failed({ name: notice.name });
+  }
 }
 
 export function PagesFrame() {
@@ -184,7 +189,7 @@ export function PagesFrame() {
           <IconButton label={m.pages_rotate()} onClick={run(act.rotate)}>
             <IconRotate />
           </IconButton>
-          <IconButton label={m.pages_duplicate()} onClick={run(act.duplicate)}>
+          <IconButton label={m.pages_duplicate()} onClick={run(() => void act.duplicate())}>
             <IconDuplicate />
           </IconButton>
           <IconButton label={m.pages_extract()} onClick={run(act.extract)}>

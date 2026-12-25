@@ -67,10 +67,10 @@ describe('insertionTarget (Insert blank, Insert pages from file…)', () => {
 
 describe('planPageMove (drop semantics)', () => {
   it('moves across documents and says where the pages landed', () => {
-    const { ws, ids, docs } = open(['report', 4], ['Invoice', 3]);
+    const { ws, docs } = open(['report', 4], ['Invoice', 3]);
     const [a, b] = docs as [DocumentId, DocumentId];
     const moving = pageIds(ws, a).slice(1, 3);
-    const plan = planned(planPageMove(ws, moving, { document: b, index: 1 }, false, ids));
+    const plan = planned(planPageMove(ws, moving, { document: b, index: 1 }));
     assertWorkspaceInvariants(plan.workspace);
     expect(pageIds(plan.workspace, b)).toEqual([
       pageIds(ws, b)[0],
@@ -82,47 +82,34 @@ describe('planPageMove (drop semantics)', () => {
   });
 
   it('uses pre-removal gap indices within one document', () => {
-    const { ws, ids, docs } = open(['report', 5]);
+    const { ws, docs } = open(['report', 5]);
     const [a] = docs as [DocumentId];
     const [p0, p1, p2, p3, p4] = pageIds(ws, a);
     // Drop p0 into the gap before p3 (index 3) → p1 p2 p0 p3 p4.
-    const plan = planned(planPageMove(ws, [p0!], { document: a, index: 3 }, false, ids));
+    const plan = planned(planPageMove(ws, [p0!], { document: a, index: 3 }));
     expect(pageIds(plan.workspace, a)).toEqual([p1, p2, p0, p3, p4]);
     expect(plan).toMatchObject({ position: 3, crossDocument: false });
   });
 
   it('refuses a drop back into the same place', () => {
-    const { ws, ids, docs } = open(['report', 5]);
+    const { ws, docs } = open(['report', 5]);
     const [a] = docs as [DocumentId];
     const [, p1] = pageIds(ws, a);
-    expect(planPageMove(ws, [p1!], { document: a, index: 1 }, false, ids)).toEqual({
+    expect(planPageMove(ws, [p1!], { document: a, index: 1 })).toEqual({
       ok: false,
       code: 'no-change',
     });
-    expect(planPageMove(ws, [p1!], { document: a, index: 2 }, false, ids)).toEqual({
+    expect(planPageMove(ws, [p1!], { document: a, index: 2 })).toEqual({
       ok: false,
       code: 'no-change',
     });
-  });
-
-  it('duplicates at the target with Alt, keeping the originals', () => {
-    const { ws, ids, docs } = open(['report', 3], ['Invoice', 2]);
-    const [a, b] = docs as [DocumentId, DocumentId];
-    const copies = pageIds(ws, a).slice(0, 2);
-    const plan = planned(planPageMove(ws, copies, { document: b, index: 2 }, true, ids));
-    assertWorkspaceInvariants(plan.workspace);
-    expect(pageIds(plan.workspace, a)).toEqual(pageIds(ws, a));
-    expect(plan.workspace.documents[b]?.pages).toHaveLength(4);
-    expect(plan.placed).toHaveLength(2);
-    expect(plan.placed).not.toContain(copies[0]);
-    expect(plan).toMatchObject({ position: 3, crossDocument: true });
   });
 
   it('moves selected pages in document order regardless of selection order', () => {
-    const { ws, ids, docs } = open(['a', 3], ['b', 3], ['c', 1]);
+    const { ws, docs } = open(['a', 3], ['b', 3], ['c', 1]);
     const [a, b, c] = docs as [DocumentId, DocumentId, DocumentId];
     const picked = [pageIds(ws, b)[2]!, pageIds(ws, a)[1]!, pageIds(ws, b)[0]!];
-    const plan = planned(planPageMove(ws, picked, { document: c, index: 1 }, false, ids));
+    const plan = planned(planPageMove(ws, picked, { document: c, index: 1 }));
     expect(pageIds(plan.workspace, c).slice(1)).toEqual([
       pageIds(ws, a)[1],
       pageIds(ws, b)[0],
@@ -131,21 +118,21 @@ describe('planPageMove (drop semantics)', () => {
   });
 
   it('clamps the gap, leaves out pages that went, and says why it refuses', () => {
-    const { ws, ids, docs } = open(['a', 3]);
+    const { ws, docs } = open(['a', 3]);
     const [a] = docs as [DocumentId];
     const [p0, p1, p2] = pageIds(ws, a);
     const gone = 'gone' as PageId;
-    const plan = planned(planPageMove(ws, [gone, p0!], { document: a, index: 99 }, false, ids));
+    const plan = planned(planPageMove(ws, [gone, p0!], { document: a, index: 99 }));
     expect(pageIds(plan.workspace, a)).toEqual([p1, p2, p0]);
-    expect(planPageMove(ws, [], { document: a, index: 0 }, false, ids)).toMatchObject({
+    expect(planPageMove(ws, [], { document: a, index: 0 })).toMatchObject({
       code: 'no-pages',
     });
-    expect(planPageMove(ws, [gone], { document: a, index: 0 }, false, ids)).toMatchObject({
+    expect(planPageMove(ws, [gone], { document: a, index: 0 })).toMatchObject({
       code: 'unknown-page',
     });
-    expect(
-      planPageMove(ws, [p0!], { document: 'x' as DocumentId, index: 0 }, false, ids),
-    ).toMatchObject({ code: 'unknown-document' });
+    expect(planPageMove(ws, [p0!], { document: 'x' as DocumentId, index: 0 })).toMatchObject({
+      code: 'unknown-document',
+    });
   });
 });
 

@@ -16,14 +16,12 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
+import { drawsGlass, NO_WEBGL } from './webgl';
 
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const FIXTURES = new URL('../../../test/fixtures/', import.meta.url);
 const fixture = (name: string) => readFileSync(new URL(name, FIXTURES));
 
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: { width: 1440, height: 900 },
@@ -382,7 +380,8 @@ test('the rail slides in from its edge and back out, the glass on it in every fr
   const first = drawn[0]?.shapes.rail;
   expect((first?.cx ?? 0) - (first?.hw ?? 0)).toBeLessThan(0);
   const track = drawn.map((s) => ({ t: s.t, v: s.shapes.rail?.cx ?? 0 }));
-  expectContinuous(track, OMEGA.dock, rest.cx - (first?.cx ?? 0));
+  // Its way began with all of it beyond the edge, however late the first frame drawn came.
+  expectContinuous(track, OMEGA.dock, rest.cx + (first?.hw ?? 0));
 
   // The bottom band's pill rises from below the stage with it, never blinking in.
   const band = Object.keys(entering.at(-1)?.shapes ?? {}).find(
@@ -508,19 +507,21 @@ for (const path of ['own canvases', 'direct canvas'] as const) {
   test(`the rail and the bottom pill bring their glass and their icons in and out as one (${path})`, async ({
     page,
   }) => {
-    if (path === 'direct canvas') {
-      // A GPU's name for the renderer: the glass is shown on its one canvas (PF-35).
-      await page.addInitScript(() => {
-        const proto = WebGL2RenderingContext.prototype;
-        const get = Object.getOwnPropertyDescriptor(proto, 'getParameter')?.value as (
-          this: WebGL2RenderingContext,
-          name: GLenum,
-        ) => unknown;
-        proto.getParameter = function (this: WebGL2RenderingContext, name: GLenum): unknown {
-          return name === 0x9246 ? 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060)' : get.call(this, name);
-        } as typeof proto.getParameter;
-      });
-    }
+    test.skip(!(await drawsGlass(page)), NO_WEBGL);
+    // A GPU's name for the renderer: the glass is shown on its one canvas (PF-35). Both are given
+    // here, so neither path hangs on the machine (WebKit always names a GPU).
+    const renderer =
+      path === 'direct canvas' ? 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060)' : 'SwiftShader';
+    await page.addInitScript((renderer) => {
+      const proto = WebGL2RenderingContext.prototype;
+      const get = Object.getOwnPropertyDescriptor(proto, 'getParameter')?.value as (
+        this: WebGL2RenderingContext,
+        name: GLenum,
+      ) => unknown;
+      proto.getParameter = function (this: WebGL2RenderingContext, name: GLenum): unknown {
+        return name === 0x9246 ? renderer : get.call(this, name);
+      } as typeof proto.getParameter;
+    }, renderer);
     await openSample(page);
     // Software GL shows each group on a canvas of its own; a GPU's shows the one canvas.
     if (path === 'own canvases') {
@@ -565,7 +566,12 @@ for (const path of ['own canvases', 'direct canvas'] as const) {
 
 test('leaving, the rail and the bottom pill are on the screen in every frame they are in view', async ({
   page,
+  browserName,
 }) => {
+  test.skip(
+    browserName !== 'chromium',
+    'The frames on the screen come through the CDP (Page.startScreencast).',
+  );
   await openSample(page);
   const leaving = ['rail', 'edit'];
   const compared: Record<string, number> = { rail: 0, edit: 0 };
@@ -593,7 +599,9 @@ test('leaving, the rail and the bottom pill are on the screen in every frame the
     for (const name of leaving) {
       for (const f of frames.slice(0, -1)) {
         const box = f.boxes[name];
-        if (!box || box.w < 16 || box.h < 16) continue;
+        // The last 16 px of the rail are bare glass: at rest too they are all but the ground (3.0;
+        // 6.6 in the last 23), so nothing can be judged by them.
+        if (!box || box.w < 20 || box.h < 20) continue;
         const full = await difference(page, whole, last.png, box);
         expect(full, `${name} at rest, in the part compared`).toBeGreaterThan(4);
         expect(
@@ -1118,7 +1126,7 @@ test('on a 500-page file only the pages in view fly, and the frames are timed', 
   const note = `glass ${glass}; to pages: ${line(toPages)}; to reading: ${line(toRead)}`;
   test.info().annotations.push({ type: 'frame times', description: note });
   console.log(`[mode-motion] 500 pages, ${note}`);
-  expect(glass).not.toBe('solid');
+  expect(glass === 'solid').toBe(!(await drawsGlass(page)));
   // Only what is in view moves: the pages on screen, never the file.
   expect(toPages.copies).toBeGreaterThan(0);
   expect(toPages.copies).toBeLessThanOrEqual(reading);

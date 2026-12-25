@@ -22,7 +22,6 @@ import {
 } from './pocket-kit';
 import { rawPdf } from './raw-pdf';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'touches go through the CDP');
 test.use({ ...ON_PHONE, acceptDownloads: true });
 
 /** Two pages; the first has a line to sign on, half way down it, the second only its text. */
@@ -266,7 +265,8 @@ test('two fingers over it size it; anywhere else they bring the page nearer', as
   expect(large.height / large.width).toBeCloseTo(first.height / first.width, 1);
   expect(await zoom()).toBe(was);
 
-  await pinch(page, [200, 170], 80, 112);
+  // Not so near that it is wider than the screen, however fast the fingers part.
+  await pinch(page, [200, 170], 80, 106);
   await expect.poll(zoom).toBeGreaterThan(was * 1.25);
   // Once the page stands still it is in sight again, over the bar, and the same size on the paper.
   await expect

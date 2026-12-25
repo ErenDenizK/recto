@@ -16,15 +16,13 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
+import { CHROMIUM } from './chromium';
+import { NEAR, strays } from './near';
 
-/** Headless Chromium draws WebGL2 through SwiftShader. */
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const fixture = (name: string) =>
   readFileSync(new URL(`../../../test/fixtures/${name}`, import.meta.url));
 
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: { width: 1440, height: 900 },
@@ -311,11 +309,13 @@ async function typedAsCommitted(page: Page): Promise<void> {
   });
   console.log(`text box evidence: ${evidence}`);
   // The same glyphs at the same place: the ink's edges within a pixel, its amount within 15 %,
-  // and the grey levels close everywhere.
+  // and the grey levels close everywhere (elsewhere than in Chromium, within a pixel: near.ts).
   for (const edge of ['left', 'top', 'right', 'bottom'] as const) {
     expect(Math.abs(a[edge] - b[edge]), `${edge} ${evidence}`).toBeLessThanOrEqual(1);
   }
   expect(Math.abs(a.count - b.count) / a.count).toBeLessThan(0.15);
+  expect(strays(before, after)).toBeLessThan(NEAR);
+  if (page.context().browser()?.browserType().name() !== 'chromium') return;
   let sum = 0;
   for (const [i, v] of before.grey.entries()) sum += Math.abs(v - (after.grey[i] ?? 0));
   expect(sum / before.grey.length).toBeLessThan(6);
@@ -351,10 +351,14 @@ test('a box is as wide as its text is set, letters a font would pull together to
 // Where the browser rounds glyph advances to whole pixels (hinted text, as on a stock Linux
 // desktop and in CI's container), the field still sets the face at its true advances. Its own
 // browser: a launch switch cannot be set per test.
-test('with hinted text, the typed box still commits where it was typed', async ({ playwright }) => {
+test('with hinted text, the typed box still commits where it was typed', async ({
+  playwright,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'It starts a Chromium of its own.');
   const browser = await playwright.chromium.launch({
-    ...chromiumLaunchOptions(),
-    args: [...GL_ARGS, '--font-render-hinting=full'],
+    ...CHROMIUM,
+    args: [...CHROMIUM.args, '--font-render-hinting=full'],
   });
   try {
     const baseURL = test.info().project.use.baseURL;
@@ -519,7 +523,7 @@ test('a box over an image moves alone: its old place shows the image without its
   await chooseTextBox(page);
   await tapPage(page, 0.3, 0.25);
   await page.keyboard.type('Merhaba');
-  await tapPage(page, 0.5, 0.8);
+  await tapPage(page, 0.5, 0.6);
   await committed(page);
   await expect(canvasOf(page)).toHaveAttribute('data-state', 'rendered');
 

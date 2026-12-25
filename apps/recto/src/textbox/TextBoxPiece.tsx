@@ -27,7 +27,7 @@ import { choose, PEN_COLOURS, useChoice } from '../mark/choice';
 import markStyles from '../mark/mark.module.css';
 import { paint } from '../mark/paint';
 import { useStore } from '../reader/use-store';
-import { styleBox, textBoxStore } from './state';
+import { boxLeft, styleBox, textBoxStore } from './state';
 import styles from './textbox.module.css';
 
 const ITEMS: readonly Item[] = [...ctls(PEN_COLOURS.length), DIV, ...ctls(TEXT_BOX_SIZES.length)];
@@ -53,7 +53,7 @@ export function TextBoxPiece({ pill }: { readonly pill: Rect }) {
   const dock = useDock();
   const choice = useChoice();
   const draft = useStore(textBoxStore, (state) => state.draft);
-  const open = draft !== null && !draft.settling ? draft : null;
+  const open = draft !== null && !boxLeft(draft) ? draft : null;
   const colour = open
     ? Math.max(0, PEN_COLOURS.indexOf(open.color as (typeof PEN_COLOURS)[number]))
     : choice.textColour;

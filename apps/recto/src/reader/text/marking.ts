@@ -14,6 +14,7 @@ import {
   type SelectedText,
   type TextMarkKind,
 } from '@pdf-editor/app-core/annotations';
+import { isFillStep } from '@pdf-editor/app-core/forms';
 import { workspaceStore } from '@pdf-editor/app-core/workspace';
 
 import { highlightStyle, penStyle } from '../../mark/choice';
@@ -128,9 +129,17 @@ export async function markSelection(
 }
 
 /**
- * Mod+Z, Shift+Mod+Z and Ctrl+Y while reading: the text marks made here, and no other change, which
- * the edit mode's and the pages mode's own keys take back. Pressed while a mark is still being
- * made, Mod+Z cancels it. Until the returned function.
+ * Mod+Z, Shift+Mod+Z and Ctrl+Y while reading: the text marks made and the fields filled here
+ * (DSN-165), and no other change, which the edit mode's and the pages mode's own keys take back.
+ * Pressed while a mark is still being made, Mod+Z cancels it; in a field, the browser takes back
+ * the typing first. Until the returned function.
+ *
+ * The browser remembers more than that: what was typed in a field and is in the document since,
+ * whose steps are the history's. Left with a key the history has no step for, it took that typing
+ * back and put it in again beside the value ("ErenEren"), with the caret in any place, for it
+ * keeps one list for the whole page. So those keys are never the browser's here, and a field takes
+ * no more of its list than what is typed now: once an undo in it has come back to the document's
+ * value, there is nothing more to take back. Emptied by hand, it still has.
  */
 export function watchMarkKeys(): () => void {
   const onKey = (event: KeyboardEvent) => {
@@ -141,20 +150,35 @@ export function watchMarkKeys(): () => void {
       (key === 'z' && event.shiftKey) || (key === 'y' && event.ctrlKey && !event.metaKey);
     if (!back && !again) return;
     const { target } = event;
-    if (target instanceof Element && target.closest('input, textarea, [contenteditable]')) return;
+    const typing =
+      target instanceof Element && target.closest('input, textarea, [contenteditable]');
+    if (typing && !typing.matches('[data-field]:not([data-typed])')) return;
+    event.preventDefault();
     if (back && running !== undefined) {
-      event.preventDefault();
       running.abort();
       return;
     }
     const { history, undo, redo } = workspaceStore.getState();
     const { past, present, future } = history;
     const [before, after] = back ? [past.at(-1), present] : [present, future[0]];
-    if (!before || !after || !isTextMarkStep(before.workspace, after.workspace)) return;
-    event.preventDefault();
+    if (!before || !after) return;
+    const step = [before.workspace, after.workspace] as const;
+    if (!isTextMarkStep(...step) && !isFillStep(...step)) return;
     if (back) undo();
     else redo();
   };
+  const onHistory = (event: InputEvent) => {
+    const back = event.inputType === 'historyUndo';
+    if (!back && event.inputType !== 'historyRedo') return;
+    const field = event.target instanceof HTMLElement && event.target.closest('[data-field]');
+    if (!field) return;
+    const typed = field.getAttribute('data-typed');
+    if (typed === null || (back && typed === 'back')) event.preventDefault();
+  };
   window.addEventListener('keydown', onKey);
-  return () => window.removeEventListener('keydown', onKey);
+  window.addEventListener('beforeinput', onHistory);
+  return () => {
+    window.removeEventListener('keydown', onKey);
+    window.removeEventListener('beforeinput', onHistory);
+  };
 }

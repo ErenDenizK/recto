@@ -9,8 +9,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { sampleIsIssueSeven } from './issue-seven';
 import { ON_PHONE } from './pocket-kit';
 
-test.use({ launchOptions: ON_PHONE.launchOptions, locale: 'en-US', colorScheme: 'dark' });
-test.skip(({ browserName }) => browserName !== 'chromium', 'One browser is enough.');
+test.use({ isMobile: ON_PHONE.isMobile, locale: 'en-US', colorScheme: 'dark' });
 
 const SIDES = ['top', 'right', 'bottom', 'left'] as const;
 type Side = (typeof SIDES)[number];

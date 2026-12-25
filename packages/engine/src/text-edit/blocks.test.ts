@@ -593,6 +593,36 @@ describe('geometry rules', () => {
     ]);
   });
 
+  test('a gap a little over two spaces in one line of seven does not cut it (TXT-32)', async () => {
+    // As TeX sets a formula: the gap stands past the end of every other line of the region.
+    const head = 'Let V be a Euclidean space with the scalar product';
+    const [width = 0] = await naturalWidths([head]);
+    const short = ['A first remark.', 'A second one.', 'Then a third.'];
+    const blocks = await blocksOf(
+      await page([
+        ...short.map((line, i) => tj(72, 724 - 12 * i, line)),
+        tj(72, 688, head),
+        tj(72 + width + 2.2 * 2.78, 688, '(.,.). Then V'),
+        ...short.map((line, i) => tj(72, 676 - 12 * i, line)),
+      ]),
+    );
+    const cut = blocks.flatMap((b) => b.lines).find((l) => l.text.startsWith('Let V'));
+    expect(cut?.text).toMatch(/product \(\.,\.\)\. Then V$/u);
+  });
+
+  test('a paragraph that starts with a bold heading goes on past its first line (TXT-32)', async () => {
+    const blocks = await blocksOf(
+      await page([
+        tj(84, 700, 'Representation specialization: objects.', 10, 'F2'),
+        tj(284, 700, 'In scripts, a name'),
+        tj(72, 688, 'lookup has a meaning that is complex, and costly, since names'),
+        tj(72, 676, 'include features like object inheritance and evaluation.'),
+      ]),
+    );
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]?.lines).toHaveLength(3);
+  });
+
   test('two justified columns 6 pt apart: a straight gutter twice the natural word space splits them', async () => {
     const left = [
       'The ferry timetable changes twice a',

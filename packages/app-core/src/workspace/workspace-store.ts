@@ -52,7 +52,6 @@ import {
   deletePages as deletePagesOp,
   type DocumentId,
   type DocumentModelErrorCode,
-  duplicatePages as duplicatePagesOp,
   type EngineEdit,
   type History,
   historyMetaOf,
@@ -112,13 +111,13 @@ export type HistoryLabel =
   /** Files opened as documents (one step per file, or files meant for a closed document). */
   | { readonly kind: 'open'; readonly names: readonly string[] }
   | { readonly kind: 'close'; readonly name: string }
-  | { readonly kind: 'rotate' | 'delete'; readonly count: number }
+  | { readonly kind: 'rotate' | 'delete' | 'duplicate'; readonly count: number }
   /**
-   * Pages moved or copied; to `position` (1-based) and into the document titled `to` when it is
-   * another one, where the operation knows them.
+   * Pages moved to `position` (1-based), and into the document titled `to` when it is another one,
+   * where the operation knows them.
    */
   | {
-      readonly kind: 'move' | 'duplicate';
+      readonly kind: 'move';
       readonly count: number;
       readonly position?: number;
       readonly to?: string;
@@ -314,7 +313,6 @@ export interface WorkspaceState {
   ) => OperationResult;
   rotatePages: (pageIds: readonly PageId[], delta: number) => OperationResult;
   deletePages: (pageIds: readonly PageId[]) => OperationResult;
-  duplicatePages: (pageIds: readonly PageId[]) => OperationResult;
   /**
    * Commits any model operation (or a composition of several) as one labelled history entry.
    * The operation receives the store's id generator for new pages and documents. A label
@@ -477,7 +475,11 @@ export function ownSources(ws: Workspace, id: DocumentId, idGenerator: IdGenerat
       ),
     );
     for (const edit of ws.engineEdits) {
-      if (edit.source === from && shown.has(edit.pageIndex)) engineEdits.push(copiedTo(edit, copy));
+      if (edit.source !== from) continue;
+      // A field may stand on several pages, and its edit names the first.
+      if (shown.has(edit.pageIndex) || edit.kind === 'form.set-value') {
+        engineEdits.push(copiedTo(edit, copy));
+      }
     }
     workspaceStore.getState().shareSource(from, copy);
   }
@@ -876,14 +878,6 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
       pageIds.length === 0
         ? refused('no-change')
         : commit((ws) => deletePagesOp(ws, pageIds), { kind: 'delete', count: pageIds.length }),
-
-    duplicatePages: (pageIds) =>
-      pageIds.length === 0
-        ? refused('no-change')
-        : commit((ws) => duplicatePagesOp(ws, pageIds, ids), {
-            kind: 'duplicate',
-            count: pageIds.length,
-          }),
 
     applyOperation: (operation, label, options = {}) => {
       if (typeof label !== 'function') {

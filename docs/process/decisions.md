@@ -126,6 +126,8 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PF-44](decisions/product.md) | A saved file keeps its layers as they were, and its accessibility tags when nothing of it was taken out or rewritten | In force | 2026-12-24 |
 | [PF-45](decisions/product.md) | A letter whose font is not in the file is drawn in a face of ours, or the app says that it is not | In force | 2026-12-24 |
 | [PF-46](decisions/product.md) | A private window of Safari keeps work as an ordinary one does | In force | 2026-12-24 |
+| [PF-47](decisions/product.md) | A form is filled as its file has it: only the filled fields are written, in letters every reader shows | In force | 2026-12-24 |
+| [PF-48](decisions/product.md) | In a saved file the ground of a field under a mark is part of the page, so the mark shows in every reader | In force | 2026-12-25 |
 
 ## Design
 
@@ -293,9 +295,13 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-162](decisions/design.md) | Reading has the document's text over its pages: selected, copied in the file's order, and heard | In force; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-163](decisions/design.md) | The page pill takes a page number to go to, and opens the document's outline when it has one | In force; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-164](decisions/design.md) | Selected text is highlighted, underlined, struck through or copied from a pill that stands by it | In force; the look is for the owner to confirm | 2026-12-24 |
+| [DSN-165](decisions/design.md) | A form is filled where it is read: no mode, no panel, no button | In force; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-166](decisions/design.md) | Insert is a menu: a blank page, as large as the page before it, or pages from a PDF | In force; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-167](decisions/design.md) | More menu: Install only where it can be done (one sentence on iPhone and iPad); Licences, also offline | In force; the sentence is for the owner to confirm | 2026-12-24 |
+| [DSN-168](decisions/design.md) | A copy of a page is a page of its own: neither shows what is done to the other | In force; under review | 2026-12-25 |
 | [DSN-169](decisions/design.md) | The released app says once that the old app still holds the person's documents, and opens it | In force; the look is for the owner to confirm | 2026-12-24 |
+| [DSN-170](decisions/design.md) | A mark put on a form field lies over it, and the field is filled as before; undo and redo never type | In force | 2026-12-25 |
+| [DSN-171](decisions/design.md) | A photographed signature is read against the paper around it: shadows, dim light and a table do not matter | In force; changes DSN-114's cleaning | 2026-12-25 |
 
 ## Motion
 
@@ -482,6 +488,8 @@ Full rows: [`decisions/text-editing.md`](decisions/text-editing.md).
 | [TXT-28](decisions/text-editing.md) | A press in the padding round a paragraph (inside its focus ring, outside the ink) opens it as a press on its nearest run does | In force | 2026-10-27 |
 | [TXT-29](decisions/text-editing.md) | The sample's slips promise reflow only where page 3 has room; the overflow header says the run-over once | In force | 2026-10-27 |
 | [TXT-30](decisions/text-editing.md) | An edit keeps the gaps, heights, letters and lines it did not touch; hidden layers are no targets | In force | 2026-12-24 |
+| [TXT-31](decisions/text-editing.md) | A text box that cannot be written stays open as typed; only its Discard drops it | In force | 2026-12-25 |
+| [TXT-32](decisions/text-editing.md) | A paragraph opens only when setting it again leaves its letters in place | In force | 2026-12-25 |
 
 ## Redaction
 

@@ -17,6 +17,7 @@ export interface Place {
 /** Why an action changed nothing, in words the person reads. */
 export type PagesNotice =
   | { readonly kind: 'every-page' }
+  | { readonly kind: 'duplicate-failed' }
   | { readonly kind: 'insert-failed'; readonly name: string };
 
 export interface PagesUi {

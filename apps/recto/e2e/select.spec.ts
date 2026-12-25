@@ -14,15 +14,12 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
+import { STYLUS, touches } from './touch';
 
-/** Headless Chromium draws WebGL2 through SwiftShader. */
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const fixture = (name: string) =>
   readFileSync(new URL(`../../../test/fixtures/${name}`, import.meta.url));
 
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: { width: 1440, height: 900 },
@@ -90,6 +87,34 @@ async function stroke(page: Page, points: readonly Point[]): Promise<void> {
   await page.mouse.down();
   for (const p of rest) await page.mouse.move(p.x, p.y, { steps: 4 });
   await page.mouse.up();
+}
+
+type Press = (type: 'Pressed' | 'Moved' | 'Released', p: Point) => Promise<unknown>;
+
+/** Presses, moves and lifts one mouse, finger or stylus. */
+async function presser(page: Page, pointer: 'mouse' | 'touch' | 'pen'): Promise<Press> {
+  if (pointer === 'mouse') {
+    return async (type, p) => {
+      await page.mouse.move(p.x, p.y);
+      if (type === 'Pressed') await page.mouse.down();
+      if (type === 'Released') await page.mouse.up();
+    };
+  }
+  if (pointer === 'touch') {
+    const touch = await touches(page);
+    const types = { Pressed: 'touchStart', Moved: 'touchMove', Released: 'touchEnd' } as const;
+    return (type, p) => touch(types[type], type === 'Released' ? [] : [{ ...p, id: 1 }]);
+  }
+  const cdp = await page.context().newCDPSession(page);
+  return (type, p) =>
+    cdp.send('Input.dispatchMouseEvent', {
+      type: `mouse${type}`,
+      ...p,
+      button: 'left',
+      buttons: type === 'Released' ? 0 : 1,
+      clickCount: 1,
+      pointerType: 'pen',
+    });
 }
 
 /** A press at `from`, a move by (dx, dy) in steps, and a release. */
@@ -419,7 +444,31 @@ async function pillAgainstBox(page: Page) {
   );
 }
 
-test('the Delete pill stands beside the selected mark and goes with it', async ({ page }) => {
+test('an edit that lands while the pages scroll does not stop them', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Open the sample' }).waitFor();
+  await drop(page, 'simple-text.pdf', fixture('simple-text.pdf'));
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await useTool(page, 'pen');
+  const pen = await onPage(page, 0.3, 0.3);
+  await stroke(page, [pen, { x: pen.x + 120, y: pen.y }]);
+  await expect(undo(page)).toBeEnabled();
+  // Taken back on the way there.
+  const undone = await page.locator('[data-reader-viewport]').evaluate(async (el) => {
+    el.scrollBy({ top: 2000, behavior: 'smooth' });
+    while (el.scrollTop === 0) await new Promise(requestAnimationFrame);
+    document.querySelector<HTMLElement>('[data-piece="rail"] [aria-label="Undo"]')?.click();
+    return el.scrollTop;
+  });
+  expect(undone).toBeLessThan(2000);
+  await expect(page.locator('[data-reader-viewport]')).toHaveJSProperty('scrollTop', 2000);
+  await expect(undo(page)).toBeDisabled();
+});
+
+test('the Delete pill stands beside the selected mark and goes with it', async ({
+  page,
+  hasTouch,
+}) => {
   await page.goto('./');
   await page.getByRole('button', { name: 'Open the sample' }).waitFor();
   await drop(page, 'simple-text.pdf', fixture('simple-text.pdf'));
@@ -445,8 +494,9 @@ test('the Delete pill stands beside the selected mark and goes with it', async (
   await expect(choices(page)).toHaveText(['Delete']);
   await expect.poll(pops).toContain('pop-in 0.16s');
   await settled(page);
-  // 8 below the box's handles (a pointer's reach 8), centred on it.
-  expect(await pillAgainstBox(page)).toMatchObject({ below: 16, across: 0 });
+  // 8 below the box's handles (a pointer's reach 8, a finger's 22), centred on it.
+  const beside = { below: hasTouch ? 30 : 16, across: 0 };
+  expect(await pillAgainstBox(page)).toMatchObject(beside);
 
   // A drag moves it with the mark, in the frame the mark moves.
   const from = await centreOf(page);
@@ -458,21 +508,21 @@ test('the Delete pill stands beside the selected mark and goes with it', async (
     [70, 50],
   ] as const) {
     await page.mouse.move(from.x + dx, from.y + dy);
-    expect(await pillAgainstBox(page)).toMatchObject({ below: 16, across: 0 });
+    expect(await pillAgainstBox(page)).toMatchObject(beside);
   }
   await page.mouse.up();
   await expect(page.locator('[data-lift-under]')).toHaveCount(0, { timeout: 20_000 });
-  expect(await pillAgainstBox(page)).toMatchObject({ below: 16, across: 0 });
+  expect(await pillAgainstBox(page)).toMatchObject(beside);
 
   // So does a nudge, and the page scrolling under it.
   await selection(page).focus();
   await page.keyboard.press('Shift+ArrowRight');
   await expect.poll(async () => (await pillAgainstBox(page)).across).toBe(0);
   const before = await pillAgainstBox(page);
-  await page.mouse.move(700, 450);
-  await page.mouse.wheel(0, 120);
+  // Not the wheel: Playwright's WebKit takes 10 px of its 120.
+  await page.locator('[data-reader-viewport]').evaluate((el) => el.scrollBy(0, 120));
   await expect.poll(async () => (await pillAgainstBox(page)).top).toBeLessThan(before.top - 100);
-  expect(await pillAgainstBox(page)).toMatchObject({ below: 16, across: 0 });
+  expect(await pillAgainstBox(page)).toMatchObject(beside);
 
   // Near the window's foot it stands above the mark, clear of the page pill's line.
   const low = await centreOf(page);
@@ -480,7 +530,7 @@ test('the Delete pill stands beside the selected mark and goes with it', async (
   // place first and then where it was, would leap. Read after the frame's callbacks and layout
   // (a resize seen), whichever order the stage's frame and this one run in.
   await page.evaluate(() => {
-    const w = window as unknown as { tops: number[]; recording: boolean };
+    const w = window as unknown as { tops: [number, number][]; recording: boolean };
     w.tops = [];
     w.recording = true;
     const probe = document.createElement('div');
@@ -489,7 +539,7 @@ test('the Delete pill stands beside the selected mark and goes with it', async (
     const seen = new ResizeObserver(() => {
       const pill = document.querySelector('[data-piece="edit"]')?.getBoundingClientRect();
       const box = document.querySelector('[data-selection-box]')?.getBoundingClientRect();
-      if (pill && box) w.tops.push(pill.top - box.top);
+      if (pill && box) w.tops.push([performance.now(), pill.top - box.top]);
     });
     seen.observe(probe);
     let n = 0;
@@ -505,15 +555,19 @@ test('the Delete pill stands beside the selected mark and goes with it', async (
   });
   await drag(page, low, 0, 820 - low.y);
   // It springs across the mark to get there, a motion the stage's settling does not count.
-  await expect.poll(async () => (await pillAgainstBox(page)).above).toBe(16);
-  expect(await pillAgainstBox(page)).toMatchObject({ above: 16, across: 0 });
+  await expect.poll(async () => (await pillAgainstBox(page)).above).toBe(beside.below);
+  expect(await pillAgainstBox(page)).toMatchObject({ above: beside.below, across: 0 });
   const tops = await page.evaluate(() => {
-    const w = window as unknown as { tops: number[]; recording: boolean };
+    const w = window as unknown as { tops: [number, number][]; recording: boolean };
     w.recording = false;
     return w.tops;
   });
-  // The jump from below to above travels: no frame leaps (one on the spring moves a few px).
-  const leaps = tops.slice(1).map((top, i) => Math.abs(top - (tops[i] ?? top)));
+  // The jump from below to above travels: no frame leaps. One on the spring moves up to 27 px in a
+  // 60th of a second, and as much more as a slow machine's frame is longer; the whole way is 116.
+  const leaps = tops.slice(1).map(([at, top], i) => {
+    const [before, was] = tops[i] ?? [at, top];
+    return Math.abs(top - was) / Math.max(1, (at - before) / 16.7);
+  });
   expect(Math.max(...leaps)).toBeLessThan(40);
 
   // Deselected, it leaves the same way, and the line comes back to the bottom band.
@@ -582,17 +636,14 @@ test.describe('on a tablet', () => {
     await expect(selection(page)).toHaveAttribute('data-mark-kind', 'pen', { timeout: 20_000 });
     await page.keyboard.press('Escape');
     await expect(selection(page)).toHaveCount(0);
-    const cdp = await page.context().newCDPSession(page);
+    const touch = await touches(page);
     for (const [type, dx] of [
       ['touchStart', 0],
       ['touchMove', 4],
       ['touchMove', 8],
       ['touchEnd', 8],
     ] as const) {
-      await cdp.send('Input.dispatchTouchEvent', {
-        type,
-        touchPoints: type === 'touchEnd' ? [] : [{ x: pen.x + 60 + dx, y: pen.y + 8, id: 1 }],
-      });
+      await touch(type, type === 'touchEnd' ? [] : [{ x: pen.x + 60 + dx, y: pen.y + 8, id: 1 }]);
     }
     await expect(selection(page)).toHaveAttribute('data-mark-kind', 'pen');
     const handle = await selection(page).locator('[data-handle="se"]').boundingBox();
@@ -621,12 +672,12 @@ test.describe('on a tablet', () => {
     ]);
     await useTool(page, 'select');
     await expect(marksLayer(page)).toHaveAttribute('data-marks', '2', { timeout: 20_000 });
-    const cdp = await page.context().newCDPSession(page);
+    const touch = await touches(page);
     const send = (type: 'touchStart' | 'touchMove', ...points: Point[]) =>
-      cdp.send('Input.dispatchTouchEvent', {
+      touch(
         type,
-        touchPoints: points.map((p, i) => ({ ...p, id: i + 1 })),
-      });
+        points.map((p, i) => ({ ...p, id: i + 1 })),
+      );
     const by = (p: Point, dx: number, dy: number) => ({ x: p.x + dx, y: p.y + dy });
     /** One finger drags what lies at `at`, a second lands beside it, and they part. */
     const interrupted = async (at: Point) => {
@@ -639,7 +690,7 @@ test.describe('on a tablet', () => {
       await send('touchStart', moved, other);
       await expect(page.locator('[data-lift-under]')).toHaveCount(0);
       for (const d of [20, 50, 90]) await send('touchMove', by(moved, -d, -d), by(other, d, d));
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await touch('touchEnd', []);
       await expect.poll(zoom).toBeGreaterThan(fit * 1.2);
       await page.keyboard.press('ControlOrMeta+0');
       await expect.poll(zoom).toBe(fit);
@@ -673,7 +724,9 @@ test.describe('on a tablet', () => {
   for (const pointer of ['mouse', 'touch', 'pen'] as const) {
     test(`a loop begun beside a mark is drawn and moves nothing; a drag on the mark moves it (${pointer})`, async ({
       page,
+      browserName,
     }) => {
+      test.skip(pointer === 'pen' && browserName !== 'chromium', STYLUS);
       await page.goto('./');
       await page.getByRole('button', { name: 'Open the sample' }).waitFor();
       await drop(page, 'simple-text.pdf', fixture('simple-text.pdf'));
@@ -683,7 +736,7 @@ test.describe('on a tablet', () => {
       await stroke(page, [from, { x: from.x + 120, y: from.y }]);
       await useTool(page, 'select');
       await expect(marksLayer(page)).toHaveAttribute('data-marks', '1', { timeout: 20_000 });
-      const cdp = await page.context().newCDPSession(page);
+      const send = await presser(page, pointer);
       /** A press at the first of `points`, a move through the others and a release. */
       const through = async (points: readonly Point[]) => {
         const steps = points.flatMap((p, i) => {
@@ -694,22 +747,6 @@ test.describe('on a tablet', () => {
           }));
         });
         const last = steps[steps.length - 1] as Point;
-        const send = (type: 'Pressed' | 'Moved' | 'Released', p: Point) =>
-          pointer === 'touch'
-            ? cdp.send('Input.dispatchTouchEvent', {
-                type: (
-                  { Pressed: 'touchStart', Moved: 'touchMove', Released: 'touchEnd' } as const
-                )[type],
-                touchPoints: type === 'Released' ? [] : [{ ...p, id: 1 }],
-              })
-            : cdp.send('Input.dispatchMouseEvent', {
-                type: `mouse${type}`,
-                ...p,
-                button: 'left',
-                buttons: type === 'Released' ? 0 : 1,
-                clickCount: 1,
-                pointerType: pointer,
-              });
         await send('Pressed', steps[0] as Point);
         for (const p of steps) await send('Moved', p);
         await send('Released', last);

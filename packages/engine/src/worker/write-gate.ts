@@ -28,6 +28,7 @@ export const ACCESS: Record<keyof PdfiumWorkerApi, 'read' | 'write' | 'edit'> = 
   setFormFieldValue: 'write',
   applyRedactions: 'write',
   save: 'write',
+  copyPages: 'read',
   verify: 'read',
   locateRuns: 'read',
   analyzeRun: 'read',

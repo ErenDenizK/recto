@@ -11,15 +11,10 @@ import { type Download, expect, type Page, test } from '@playwright/test';
 
 import { rawPdf } from './raw-pdf';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
-
-/** Headless Chromium draws WebGL2 through SwiftShader. */
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const fixture = (name: string) =>
   readFileSync(new URL(`../../../test/fixtures/${name}`, import.meta.url));
 
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: { width: 1440, height: 900 },
@@ -154,8 +149,10 @@ test('every way out takes the words, says where they run, and gives them back as
 test('a press on the paragraph the words have grown over opens that one', async ({ page }) => {
   await open(page, 'simple-text.pdf');
   await button(page, 'Edit').click();
+  // Every page has this sentence, and the second page's text can come before the first's.
+  await expect(target(page, FIRST)).toBeVisible({ timeout: 30_000 });
   const fox = await target(page, 'The quick brown fox')
-    .boundingBox({ timeout: 30_000 })
+    .boundingBox()
     .then((box) => box ?? Promise.reject(new Error('no box')));
   await typeAfter(page, FIRST, OVER);
   await expect
@@ -272,6 +269,90 @@ test('words that would run off the page stay until they are shortened or discard
   await expect(saveButton(page)).toHaveText('Saved');
   await button(page, 'Read').click();
   await expect(page.locator('[data-piece="rail"]')).toHaveCount(0);
+});
+
+test('a text box with a letter its font lacks stays through every way out, until Discard', async ({
+  page,
+}) => {
+  const files: Download[] = [];
+  page.on('download', (download) => files.push(download));
+  await open(page, 'simple-text.pdf');
+  await button(page, 'Edit').click();
+  await page.locator('[data-tool="textbox"]').click();
+  const box = page.locator('[data-textbox-editor]');
+  const tap = async (x: number, y: number) => {
+    const sheet = await page.locator('[data-page-index="0"]').boundingBox();
+    if (!sheet) throw new Error('no page');
+    await page.mouse.click(sheet.x + x, sheet.y + y);
+  };
+  await tap(200, 500);
+  await expect(box).toBeFocused();
+  const typed = 'Call me before Friday \u{1F600} \u2713';
+  await page.keyboard.insertText(typed);
+  // Said as in a paragraph: while the person writes, with nothing to press yet.
+  const said = 'This font cannot write \u{1F600} and \u2713.';
+  await expect(note(page)).toHaveText(said);
+  await expect(button(page, 'Discard')).toHaveCount(0);
+  await expect(saveButton(page)).toHaveText('Save');
+
+  const ways: readonly (readonly [string, () => Promise<void>])[] = [
+    ['another tool', () => button(page, 'Pen').click()],
+    ['a press on the page', () => tap(300, 620)],
+    ['two more, at once', () => tap(320, 640).then(() => tap(340, 660))],
+    ['Escape', () => page.keyboard.press('Escape')],
+    ['reading', () => button(page, 'Read').click()],
+    ['the pages', () => button(page, 'Pages').click()],
+    ['Save', () => saveButton(page).click()],
+    ['the Save key', () => page.keyboard.press('Control+s')],
+    ['the opening screen', () => button(page, 'recto: Home').click()],
+    ['another document', () => drop(page, 'foot.pdf', footPdf())],
+  ];
+  for (const [name, leave] of ways) {
+    await test.step(name, async () => {
+      // Written on: the button goes, and the next try to leave brings it again.
+      await box.focus();
+      await page.keyboard.press('Backspace');
+      await page.keyboard.insertText('\u2713');
+      await expect(button(page, 'Discard')).toHaveCount(0);
+      await leave();
+      await expect(button(page, 'Discard')).toBeVisible();
+      await expect(note(page)).toHaveText(said);
+      await expect(box).toHaveValue(typed);
+      await expect(page.locator('[data-tool="textbox"]')).toHaveAttribute('aria-pressed', 'true');
+      await expect(saveButton(page)).toHaveText('Save');
+    });
+  }
+  // A page left now asks first.
+  expect(
+    await page.evaluate(() => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    }),
+  ).toBe(true);
+  expect(files).toHaveLength(0);
+
+  // Without the letters it is written, and one given to it later costs only what was typed then.
+  // A tab of a paste is a space: it moved the words after it out of the box.
+  await box.fill('Call me\tbefore Friday');
+  await expect(box).toHaveValue('Call me before Friday');
+  await expect(note(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  const selected = page.locator('[data-selection-box]');
+  await expect(selected).toHaveAttribute('data-mark-text', 'Call me before Friday');
+  await expect(box).toHaveCount(0, { timeout: 20_000 });
+  await tap(230, 500);
+  await expect(box).toHaveValue('Call me before Friday');
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' \u4F60\u597D');
+  await page.keyboard.press('Escape');
+  await expect(note(page)).toHaveText('This font cannot write \u4F60 and \u597D.');
+  await button(page, 'Discard').click();
+  await expect(box).toHaveCount(0);
+  await expect(selected).toHaveAttribute('data-mark-text', 'Call me before Friday');
+  await saveButton(page).click();
+  await expect(saveButton(page)).toHaveText('Saved');
+  expect(files).toHaveLength(1);
 });
 
 test('the keyboard stays with the paragraph it edited', async ({ page }) => {

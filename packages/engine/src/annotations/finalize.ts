@@ -18,6 +18,8 @@
  * - Link colour: a touched link without /C gets the stroke colour of its appearance (the
  *   generated underline; blue when none is found). pdf.js reads a missing /C as black and
  *   draws a second, black underline from /BS.
+ * - A field under a mark: its ground goes to the page, so the mark shows over it in every
+ *   reader (`forms/field-grounds.ts`).
  *
  * Pure function of the bytes and the request; runs in the assembly worker when the
  * adapter's inspector offers `finalizeAnnotations`, else in the adapter's thread.
@@ -39,6 +41,7 @@ import {
   PDFString,
 } from '@cantoo/pdf-lib';
 
+import { layGrounds } from '../forms/field-grounds';
 import type { AnnotationFinalizeRequest } from '../types';
 import { PDFLIB_LOAD_TICKS, PDFLIB_SAVE_TICKS } from '../pdflib/ticks';
 
@@ -236,8 +239,8 @@ function appearanceStrokeRgb(doc: PDFDocument, annot: PDFDict): number[] | undef
 }
 
 /**
- * Applies the post-pass to `bytes` and returns the new bytes. Never changes page content
- * or widgets.
+ * Applies the post-pass to `bytes` and returns the new bytes. Changes no page content and no
+ * widget but those of a field under a mark.
  */
 export async function finalizeAnnotations(
   bytes: ArrayBuffer | Uint8Array,
@@ -264,8 +267,11 @@ export async function finalizeAnnotations(
     for (const entry of entries) {
       if (entry.subtype !== 'Popup') continue;
       const parentRef = entry.dict.get(N.Parent);
-      const parent = context.lookupMaybe(parentRef, PDFDict);
-      const orphan = !parent || !present.has(parentRef as PDFObject);
+      // PDFium's page import can leave any object there, the window itself too (copy-pages.ts).
+      const found = context.lookup(parentRef);
+      const parent = found instanceof PDFDict ? found : undefined;
+      const orphan =
+        !parent || parent.get(N.Subtype) === N.Popup || !present.has(parentRef as PDFObject);
       if (orphan || !request.includeComments) {
         removeFromArray(annots, entry.ref ?? entry.dict);
         if (parent?.get(N.Popup) === (entry.ref ?? entry.dict)) parent?.delete(N.Popup);
@@ -327,6 +333,7 @@ export async function finalizeAnnotations(
       annots.insert(at, popupRef);
     }
   }
+  layGrounds(doc);
   const saved = await doc.save({
     ...PDFLIB_SAVE_TICKS,
     useObjectStreams: false,

@@ -11,13 +11,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 import { expect, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
-
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const FIXTURE = new URL('../../../test/fixtures/mixed-sizes.pdf', import.meta.url);
 
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: { width: 1440, height: 900 },
@@ -84,7 +80,9 @@ test('Print in the more menu and Mod+P each print every page once', async ({ pag
 
 test('on paper each page has its own size and orientation, with the edit, and no app', async ({
   page,
+  browserName,
 }, testInfo) => {
+  test.skip(browserName !== 'chromium', 'Only Chromium prints to a file (page.pdf).');
   await openFixture(page);
   // One edit: the first page's line gains a word.
   await page.getByRole('button', { name: 'Edit', exact: true }).click();

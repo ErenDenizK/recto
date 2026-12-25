@@ -15,13 +15,9 @@ import type {
   FontFallbackConfig,
 } from '@embedpdf/engines/pdfium-worker-engine';
 import {
-  type FormFieldValue,
-  isWidgetChecked,
   type Logger,
   MatchFlag,
   PdfActionType,
-  PDF_FORM_FIELD_FLAG,
-  PDF_FORM_FIELD_TYPE,
   type PdfAnnotationObject,
   PdfAnnotationSubtype,
   type PdfBookmarkObject,
@@ -34,7 +30,6 @@ import {
   type PdfPageObject,
   type PdfPageSearchProgress,
   type PdfRenderPageOptions,
-  type PdfWidgetAnnoObject,
   PdfZoomMode,
   type SearchResult,
   type Task,
@@ -65,9 +60,8 @@ import {
   type EngineCallOptions,
   type EngineOutlineNode,
   type FormField,
-  type FormFieldKind,
+  type FormFacts,
   type FormFieldSignature,
-  type FormFieldWidget,
   type Glyph,
   type InkAnnotation,
   type NewAnnotation,
@@ -102,12 +96,20 @@ import {
   storedUpright,
 } from '../annotations/free-text-appearance';
 import { loadBundledFont } from '../fonts/bundled-fonts';
+import { pictureAgain } from '../forms/field-appearance';
+import { isMisdrawn, isWorded } from '../forms/form-facts';
+import { holds, isDrawn, valueFor, withValue } from '../forms/fill-fields';
+import { readForm } from '../forms/form-facts';
+import { loadForReading } from '../pdflib/inspect';
 import { jpegInfo } from '../images/jpeg-orientation';
 import { imageStampPage, turnedStampPage, uprightJpegPage } from '../images/upright-page';
 import { restoreLostTail } from '../structure/tail-repair';
 import { checkXrefStructure } from '../structure/xref-check';
+import { pagesAndLayers } from '../pdflib/optional-content';
 import { permissionsFromP } from '../pdflib/inspect';
-import { type ClearFieldsRequest, clearFields, finalizeForms } from './form-finalize';
+import { copyPagesBytes } from './copy-pages';
+import { finalizeForms } from './form-finalize';
+import { indexOfAscii } from './index-of-ascii';
 import {
   effectiveRect,
   followRect,
@@ -119,7 +121,6 @@ import {
   toEmbedPdf,
 } from './annotation-mapping';
 import {
-  annotationRectToUser,
   deviceToUserRect,
   type PageGeometry,
   pageGeometry,
@@ -138,6 +139,7 @@ import {
   withAnnotation,
 } from './host/annot-appearance';
 import type { RawAccess, RawAccessOptions } from './host/hosted-engine';
+import { fieldPages, type Pictures, picturesOf, showField } from './form-fields';
 import { renderPiece } from './pieces';
 import { alignTextMark } from './turned-marks';
 import { undrawnChars } from './undrawn';
@@ -233,6 +235,16 @@ interface OpenEntry {
   readonly annotations: AnnotationState;
   /** It has layers, or may have them in a compressed object stream. */
   readonly layers: boolean;
+  /** Its form as the file has it, once read. */
+  readonly form?: FormFacts;
+  /** The values set since open, by full field name; `save()` writes them. */
+  readonly filled: Map<string, FormField['value']>;
+  /** The pictures filled fields had as the file came, for when what it holds comes back. */
+  readonly pictures: Map<string, Pictures | undefined>;
+  /** Fields whose value no face here can draw (`fillFields`). */
+  readonly left: readonly string[];
+  /** The file asks readers to draw its fields: the open copy does not (`drawForm`). */
+  readonly ask?: boolean;
 }
 
 function newAnnotationState(notes: readonly NoteStateFact[] = []): AnnotationState {
@@ -251,6 +263,8 @@ function newAnnotationState(notes: readonly NoteStateFact[] = []): AnnotationSta
 }
 
 const LOG_SOURCE = 'PdfiumAdapter';
+
+const NO_FORM: FormFacts = { fields: [], needAppearances: false, undrawn: [] };
 
 /** The embedded font of a text box whose text WinAnsi cannot encode (M2-a). */
 interface FreeTextFont {
@@ -293,8 +307,6 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
   private readonly rawTask: RawTaskRunner | undefined;
   private enginePromise: Promise<PdfEngine> | undefined;
   private readonly docs = new Map<SourceId, OpenEntry>();
-  /** Sources whose form values were set since open (save regenerates appearances). */
-  private readonly formsEdited = new Set<SourceId>();
   /** Signature facts by field name, per open document (listFormFields' /V pairing). */
   private readonly signatureFactsCache = new WeakMap<
     OpenEntry,
@@ -334,7 +346,6 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
     const pending = this.enginePromise;
     this.enginePromise = undefined;
     this.docs.clear();
-    this.formsEdited.clear();
     if (pending) {
       const engine = await pending;
       await engine.destroy?.().toPromise();
@@ -399,6 +410,9 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
       doc,
       annotations: newAnnotationState(),
       layers: heuristics.layersToken || heuristics.objectStreams,
+      filled: new Map(),
+      pictures: new Map(),
+      left: [],
       ...(options.password === undefined ? {} : { password: options.password }),
     });
     try {
@@ -432,10 +446,23 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
       const labels =
         inspected.pageLabels?.length === doc.pageCount ? inspected.pageLabels : undefined;
       const mapped = mapMetadata(metadata);
-      if (inspected.noteStates) {
-        const entry = this.docs.get(id);
-        if (entry) {
-          this.docs.set(id, { ...entry, annotations: newAnnotationState(inspected.noteStates) });
+      const form = inspected.form ?? (hasAcroForm ? undefined : NO_FORM);
+      const entry = this.docs.get(id);
+      if (entry) {
+        this.docs.set(id, {
+          ...entry,
+          ...(inspected.noteStates
+            ? { annotations: newAnnotationState(inspected.noteStates) }
+            : {}),
+          ...(form ? { form } : {}),
+        });
+        // PDFium would show such a value without its ğ, ş, ı and İ, and write it so at save.
+        // A form that cannot be drawn is still a file to read.
+        if (form && !doc.isEncrypted && isMisdrawn(form)) {
+          await this.drawForm(id, options).catch((error: unknown) => {
+            throwIfAborted(options.signal, 'open');
+            console.warn('Drawing the form failed', error);
+          });
         }
       }
       return {
@@ -560,7 +587,6 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
     const entry = this.docs.get(id);
     if (!entry) return;
     this.docs.delete(id);
-    this.formsEdited.delete(id);
     const engine = await this.engine();
     await this.run(engine.closeDocument(entry.doc), undefined, 'close');
   }
@@ -601,9 +627,11 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
       withForms: options.withForms ?? options.withAnnotations ?? true,
       transparentBackground: options.background === 'transparent',
     };
-    if (options.without || options.only || options.over) {
+    const rawTask = this.rawTask;
+    // DSN-170: the marks of a page with fields lie over them.
+    const fielded = rawTask !== undefined && this.entry(id).form?.fields.length !== 0;
+    if (options.without || options.only || options.over || fielded) {
       // PF-34: one task, so no other call sees the piece left out.
-      const rawTask = this.rawTask;
       if (!rawTask) throw new EngineError('unsupported', 'A piece render needs raw access');
       const rect = options.clip
         ? userToDeviceRect(pageGeometry(page), options.clip)
@@ -1473,37 +1501,35 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
   // PdfEditor: forms
   // -------------------------------------------------------------------------
 
-  private async widgets(
-    id: SourceId,
-    options: EngineCallOptions | undefined,
-  ): Promise<WidgetRef[]> {
+  /**
+   * The form of an open source as the file has it: what the inspector read at open, else read
+   * now from PDFium's copy.
+   */
+  private async form(id: SourceId, options: EngineCallOptions): Promise<FormFacts> {
+    const entry = this.entry(id);
+    if (entry.form) return entry.form;
     const engine = await this.engine();
-    const { doc } = this.entry(id);
-    const result: WidgetRef[] = [];
-    for (const page of doc.pages) {
-      const widgets = await this.run(engine.getPageAnnoWidgets(doc, page), options, 'formFields');
-      for (const widget of widgets) result.push({ page, widget });
-    }
-    return result;
+    const bytes = await this.run(engine.saveAsCopy(entry.doc), options, 'save');
+    const doc = await loadForReading(bytes, entry.password);
+    const form = doc ? readForm(doc) : NO_FORM;
+    this.docs.set(id, { ...this.entry(id), form });
+    return form;
   }
 
   /**
    * Form fields in page order, one per fully-qualified name, with every widget (user-space
-   * rects, rotated pages included: see `annotationRectToUser`). Radio export values are the
-   * /Opt entries when the field has them (PDFium reports the appearance state, an index).
+   * rects) and the values filled since open.
    */
   async listFormFields(
     id: SourceId,
     options: EngineCallOptions = {},
   ): Promise<readonly FormField[]> {
-    const widgets = await this.widgets(id, options);
-    const groups = new Map<string, WidgetRef[]>();
-    for (const ref of widgets) {
-      const list = groups.get(ref.widget.field.name);
-      if (list) list.push(ref);
-      else groups.set(ref.widget.field.name, [ref]);
-    }
-    const fields = [...groups.values()].map(describeField);
+    const { fields: known } = await this.form(id, options);
+    const { filled, left } = this.entry(id);
+    const fields = known.map((field): FormField => {
+      if (filled.has(field.name)) return withValue(field, filled.get(field.name));
+      return left.includes(field.name) ? { ...field, unseen: true } : field;
+    });
     const signatureFields = fields.filter((f) => f.kind === 'signature');
     if (signatureFields.length === 0) return fields;
     // PDFium lists every top-level /Sig field, signed or not (an unsigned one has an empty
@@ -1573,10 +1599,14 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
   }
 
   /**
-   * Sets a field's value (see `FormField` for the value per kind) through PDFium's form
-   * filler, then regenerates the appearance of every widget of the field so the page and
-   * other viewers show the value. Checkbox values may also be state names (`Off`, or a
-   * widget's export value); radio values are export values, `undefined` clears the group.
+   * Sets a field's value (see `FormField` for the value per kind). It is kept beside the open
+   * document and written by `save()` (`forms/fill-fields.ts`); here the document only shows it.
+   * PDFium's own form filler is not used: it redraws every field of a page it is shown, leaves
+   * out letters the file's font has no code for, and can neither turn a radio group off nor
+   * empty a drop-down (PF-47).
+   *
+   * What the file itself holds comes back as the file has it, value and picture: it may be more
+   * than can be typed here (another script's letters, a choice of its own, past /MaxLen).
    */
   async setFormFieldValue(
     id: SourceId,
@@ -1584,149 +1614,64 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
     value: FormField['value'],
     options: EngineCallOptions = {},
   ): Promise<void> {
-    const engine = await this.engine();
-    const { doc } = this.entry(id);
-    const targets = (await this.widgets(id, options)).filter((w) => w.widget.field.name === name);
-    const first = targets[0];
-    if (!first) {
-      throw new EngineError('internal', `Form field ${name} not found`);
+    const form = await this.form(id, options);
+    const known = form.fields.find((field) => field.name === name);
+    if (!known) throw new EngineError('internal', `Form field ${name} not found`);
+    const { filled, pictures } = this.entry(id);
+    if (holds(known, value)) {
+      if (!filled.has(name)) return;
+      const own = pictures.get(name);
+      // A picture too broken to put back is PDFium's to draw again: undo goes on.
+      const again = !isDrawn(known)
+        ? undefined
+        : own
+          ? await Promise.all(
+              own.map((p) => (p ? pictureAgain(p).catch(() => null) : Promise.resolve(null))),
+            )
+          : await fieldPages(known);
+      await this.rawTask?.(id, (raw) => showField(raw, known, again));
+      // A button's state is written again: PDFium took it as a string.
+      if (again) filled.delete(name);
+      else filled.set(name, known.value);
+      return;
     }
-    const field = first.widget.field;
-    const kind = FIELD_KINDS[field.type] ?? 'unknown';
-    if ((field.flag & PDF_FORM_FIELD_FLAG.READONLY) !== 0) {
-      throw new EngineError('unsupported', `Form field ${name} is read-only`);
-    }
-    const apply = (page: PdfPageObject, widget: PdfWidgetAnnoObject, v: FormFieldValue) =>
-      this.run(engine.setFormFieldValue(doc, page, widget, v), options, 'setFormFieldValue');
-    const cleared = value === undefined || value === null || value === false || value === 'Off';
-    switch (kind) {
-      case 'text': {
-        const text =
-          typeof value === 'object' ? value.join('') : typeof value === 'string' ? value : '';
-        await apply(first.page, first.widget, { kind: 'text', text });
-        break;
-      }
-      case 'checkbox': {
-        const exports = targets.map((t) => widgetExportValue(t.widget));
-        if (typeof value === 'string' && !cleared && !exports.includes(value)) {
-          throw new EngineError('unsupported', `Checkbox ${name} has no state ${value}`);
-        }
-        for (const [index, { page, widget }] of targets.entries()) {
-          const on = value === true || (typeof value === 'string' && exports[index] === value);
-          await apply(page, widget, { kind: 'checked', checked: on && !cleared });
-        }
-        break;
-      }
-      case 'radio': {
-        if (cleared || value === '') {
-          // PDFium's form filler only turns radio buttons on: rewrite the PDF instead.
-          if (targets.some((t) => isWidgetChecked(t.widget))) {
-            await this.rewriteFields(id, { radiosOff: [name] }, options);
-          }
-          this.formsEdited.add(id);
-          return;
-        }
-        const wanted = String(value);
-        const target =
-          targets.find((t) => widgetExportValue(t.widget) === wanted) ??
-          targets.find((t) => t.widget.exportValue === wanted);
-        if (!target) throw new EngineError('internal', `Radio ${name} has no option ${wanted}`);
-        await apply(target.page, target.widget, { kind: 'checked', checked: true });
-        break;
-      }
-      case 'combobox': {
-        const choices = 'options' in field ? field.options : [];
-        const wanted =
-          typeof value === 'object' ? (value[0] ?? '') : typeof value === 'string' ? value : '';
-        const index = choices.findIndex((o) => o.label === wanted);
-        const editable = (field.flag & PDF_FORM_FIELD_FLAG.CHOICE_EDIT) !== 0;
-        if (wanted === '' && !editable) {
-          // PDFium cannot deselect a combo box: rewrite the PDF, then redraw the widgets.
-          if (choices.some((o) => o.isSelected) || field.value !== '') {
-            await this.rewriteFields(id, { choicesEmpty: [name] }, options);
-            const fresh = await this.widgets(id, options);
-            await this.regenerateAppearances(
-              this.entry(id).doc,
-              fresh.filter((w) => w.widget.field.name === name),
-              options,
-            );
-          }
-          this.formsEdited.add(id);
-          return;
-        }
-        // Not an option: free text (editable combo boxes; PDFium refuses it otherwise).
-        await apply(
-          first.page,
-          first.widget,
-          index >= 0
-            ? { kind: 'selection', index, isSelected: true }
-            : { kind: 'text', text: wanted },
-        );
-        break;
-      }
-      case 'listbox': {
-        const choices = 'options' in field ? field.options : [];
-        const wanted = new Set(
-          typeof value === 'object'
-            ? value
-            : typeof value === 'string' && value !== ''
-              ? [value]
-              : [],
-        );
-        const unknown = [...wanted].filter((w) => !choices.some((o) => o.label === w));
-        if (unknown.length > 0) {
-          throw new EngineError('unsupported', `List box ${name} has no option ${unknown[0]}`);
-        }
-        const multi = (field.flag & PDF_FORM_FIELD_FLAG.CHOICE_MULTL_SELECT) !== 0;
-        if (!multi && wanted.size > 1) {
-          throw new EngineError('unsupported', `List box ${name} allows one selection`);
-        }
-        // Deselect first, then select: a single-select list moves its selection.
-        const order = choices
-          .map((o, index) => ({ index, on: wanted.has(o.label), was: o.isSelected }))
-          .filter((c) => c.on !== c.was)
-          .sort((a, b) => Number(a.on) - Number(b.on));
-        for (const change of order) {
-          await apply(first.page, first.widget, {
-            kind: 'selection',
-            index: change.index,
-            isSelected: change.on,
-          });
-        }
-        break;
-      }
-      default:
-        throw new EngineError('unsupported', `Setting values of ${kind} fields is not supported`);
-    }
-    this.formsEdited.add(id);
-    await this.regenerateAppearances(doc, targets, options);
+    const field = withValue(known, valueFor(known, value));
+    const pages = isDrawn(field) ? await fieldPages(field) : undefined;
+    if (form.needAppearances || form.undrawn.length > 0) await this.drawForm(id, options);
+    await this.rawTask?.(id, (raw) => {
+      if (pages && !pictures.has(name)) pictures.set(name, picturesOf(raw, known));
+      showField(raw, field, pages);
+    });
+    filled.set(name, field.value);
   }
 
   /**
-   * Empties fields PDFium's form filler cannot empty (form-finalize.ts `clearFields`): the
-   * open document is saved, rewritten with pdf-lib and re-opened under the same id, so
-   * rendering, listing and later saves all see the change. Annotation ids survive (the
-   * engine writes the /NM it assigns); an encrypted source continues unencrypted in memory
-   * (exports of encrypted sources remove or replace security anyway).
+   * Draws the fields of a form that leaves it to the reader (/NeedAppearances, or no picture):
+   * PDFium would redraw them, the filled ones too, each time it loads their page. The open
+   * document is written, drawn and opened again under its id, and asks for no more drawing:
+   * what is `left` is a reader's again in the saved file. Annotation ids survive (the engine
+   * writes the /NM it assigns); an encrypted source goes on unencrypted in memory (an export of
+   * one removes or replaces its security anyway).
    */
-  private async rewriteFields(
-    id: SourceId,
-    request: Omit<ClearFieldsRequest, 'password'>,
-    options: EngineCallOptions,
-  ): Promise<void> {
+  private async drawForm(id: SourceId, options: EngineCallOptions): Promise<void> {
     const engine = await this.engine();
     const entry = this.entry(id);
+    const { fields, needAppearances, undrawn: bare } = await this.form(id, options);
+    // An encrypted form asking for it was drawn by PDFium when its page was, over its pictures.
+    const undrawn =
+      needAppearances && entry.doc.isEncrypted ? fields.filter(isWorded).map((f) => f.name) : bare;
     const saved = await this.run(engine.saveAsCopy(entry.doc), options, 'save');
-    const { bytes } = await clearFields(saved, {
-      ...request,
+    const { bytes, left } = await finalizeForms(saved, {
+      flatten: false,
+      values: entry.filled,
+      undrawn,
       ...(entry.doc.isEncrypted && entry.password !== undefined
         ? { password: entry.password }
         : {}),
     });
     throwIfAborted(options.signal, 'setFormFieldValue');
-    // EmbedPDF keys open documents by id: close first. Should the rewrite not open, the
+    // EmbedPDF keys open documents by id: close first. Should the new bytes not open, the
     // source comes back as it was (from PDFium's own copy).
-    const fallback = saved.slice(0);
     await this.run(engine.closeDocument(entry.doc), {}, 'close').catch(() => undefined);
     const reopen = (content: ArrayBuffer, password?: string) =>
       this.run(
@@ -1736,36 +1681,20 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
       );
     try {
       const doc = await reopen(bytes);
-      this.docs.set(id, { doc, annotations: entry.annotations, layers: entry.layers });
+      const { password: _, form, ...rest } = entry;
+      this.docs.set(id, {
+        ...rest,
+        doc,
+        left,
+        ask: needAppearances,
+        ...(form ? { form: { ...form, needAppearances: false, undrawn: [] } } : {}),
+      });
     } catch (error) {
-      const doc = await reopen(fallback, entry.password);
-      this.docs.set(id, { ...entry, doc });
+      this.docs.set(id, { ...entry, doc: await reopen(saved, entry.password) });
       throw new EngineError(
         'internal',
-        `Emptying form fields failed: ${error instanceof Error ? error.message : String(error)}`,
+        `Drawing the form failed: ${error instanceof Error ? error.message : String(error)}`,
         { cause: error },
-      );
-    }
-  }
-
-  /** Regenerates the appearance streams of the given widgets (grouped per page). */
-  private async regenerateAppearances(
-    doc: PdfDocumentObject,
-    targets: readonly WidgetRef[],
-    options: EngineCallOptions,
-  ): Promise<void> {
-    const engine = await this.engine();
-    const byPage = new Map<PdfPageObject, string[]>();
-    for (const { page, widget } of targets) {
-      const ids = byPage.get(page);
-      if (ids) ids.push(widget.id);
-      else byPage.set(page, [widget.id]);
-    }
-    for (const [page, ids] of byPage) {
-      await this.run(
-        engine.regenerateWidgetAppearances(doc, page, ids),
-        options,
-        'regenerateWidgetAppearances',
       );
     }
   }
@@ -1805,9 +1734,9 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
     const state = entry.annotations;
     const includeComments = (options.includeComments ?? true) && !options.flattenAnnotations;
     const finalize = state.dirty || !includeComments;
-    // Forms: filled fields get every text/choice appearance regenerated and
-    // /NeedAppearances false; flattening forms bakes widgets only (form-finalize.ts).
-    const formPass = this.formsEdited.has(id) || options.flattenForms === true;
+    // Forms: the filled values are written; flattening bakes widgets only (form-finalize.ts).
+    const formPass =
+      entry.filled.size > 0 || entry.left.length > 0 || options.flattenForms === true;
     if ((finalize || formPass) && entry.doc.isEncrypted && !options.removeSecurity) {
       // pdf-lib can read the encrypted copy but would write it unencrypted.
       throw new EngineError(
@@ -1817,14 +1746,6 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
     }
     if (options.removeSecurity && entry.doc.isEncrypted) {
       await this.run(engine.removeEncryption(entry.doc), options, 'save');
-    }
-    if (formPass) {
-      const widgets = await this.widgets(id, options);
-      await this.regenerateAppearances(
-        entry.doc,
-        widgets.filter((w) => REGENERATED_KINDS.has(FIELD_KINDS[w.widget.field.type] ?? 'unknown')),
-        options,
-      );
     }
     let bytes = await this.run(engine.saveAsCopy(entry.doc), options, 'save');
     if (finalize) {
@@ -1865,7 +1786,16 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
     if (formPass) {
       throwIfAborted(options.signal, 'save');
       // Encrypted sources reach here only with removeSecurity: the bytes are plain.
-      bytes = (await finalizeForms(bytes, { flatten: options.flattenForms === true })).bytes;
+      const flatten = options.flattenForms === true;
+      bytes = (
+        await finalizeForms(bytes, {
+          flatten,
+          leaving: !flatten,
+          values: entry.filled,
+          undrawn: entry.left,
+          ask: entry.ask ?? false,
+        })
+      ).bytes;
     }
     return bytes;
   }
@@ -1918,6 +1848,54 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
         .toPromise()
         .catch(() => undefined);
     }
+  }
+
+  async copyPages(
+    id: SourceId,
+    pageIndexes: readonly number[],
+    options: EngineCallOptions = {},
+  ): Promise<ArrayBuffer> {
+    const rawTask = this.rawTask;
+    if (!rawTask) throw new EngineError('unsupported', 'Copying pages needs raw access');
+    const { annotations: state, password } = this.entry(id);
+    const { signal } = options;
+    const copy = () =>
+      rawTask(
+        id,
+        (access) => copyPagesBytes(access, pageIndexes, password),
+        signal ? { signal } : {},
+      );
+    let copied = await copy();
+    if (copied.undrawn.length > 0) {
+      // PDFium makes a field's missing appearance as it draws the page.
+      for (const page of copied.undrawn) {
+        await this.renderPagePixels(id, page, { ...options, scale: 0.1 });
+      }
+      copied = await copy();
+    }
+    const alone = copied.layers ? await pagesAndLayers(copied.bytes) : copied.bytes;
+    let bytes = alone.slice().buffer;
+    if (state.dirty) {
+      // What `save()` writes of the marks, under the names they have here.
+      const named = <T>(of: ReadonlyMap<string, T>) =>
+        Object.fromEntries(
+          [...copied.names].flatMap(([name, was]) => {
+            const value = of.get(was);
+            return value === undefined ? [] : [[name, value] as const];
+          }),
+        );
+      const request: AnnotationFinalizeRequest = {
+        touched: [...copied.names].flatMap(([name, was]) => (state.touched.has(was) ? [name] : [])),
+        noteOpen: named(state.noteOpen),
+        opacity: named(state.opacity),
+        includeComments: true,
+        now: new Date().toISOString(),
+      };
+      bytes = await this.finalize(bytes, request, options);
+    }
+    if (copied.fields)
+      bytes = (await finalizeForms(bytes, { flatten: true, values: new Map() })).bytes;
+    return bytes;
   }
 
   // -------------------------------------------------------------------------
@@ -2141,124 +2119,6 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** Field kinds whose appearances the form pass regenerates (buttons keep theirs). */
-const REGENERATED_KINDS: ReadonlySet<FormFieldKind> = new Set(['text', 'combobox', 'listbox']);
-
-const FIELD_KINDS: Partial<Record<PDF_FORM_FIELD_TYPE, FormFieldKind>> = {
-  [PDF_FORM_FIELD_TYPE.TEXTFIELD]: 'text',
-  [PDF_FORM_FIELD_TYPE.CHECKBOX]: 'checkbox',
-  [PDF_FORM_FIELD_TYPE.RADIOBUTTON]: 'radio',
-  [PDF_FORM_FIELD_TYPE.COMBOBOX]: 'combobox',
-  [PDF_FORM_FIELD_TYPE.LISTBOX]: 'listbox',
-  [PDF_FORM_FIELD_TYPE.PUSHBUTTON]: 'button',
-  [PDF_FORM_FIELD_TYPE.SIGNATURE]: 'signature',
-};
-
-/** A widget and the page it sits on. */
-interface WidgetRef {
-  readonly page: PdfPageObject;
-  readonly widget: PdfWidgetAnnoObject;
-}
-
-/**
- * What a checkbox / radio widget stands for when on. PDFium reports the appearance state
- * name; when the field has /Opt, state names are indices into it (ISO 32000-2 12.7.5.2.4,
- * as pdf-lib writes radio groups), so the /Opt entry is the export value.
- */
-function widgetExportValue(widget: PdfWidgetAnnoObject): string | undefined {
-  const raw = widget.exportValue;
-  if (raw === undefined) return undefined;
-  const field = widget.field;
-  const options = 'options' in field ? field.options : undefined;
-  if (options && /^\d+$/.test(raw)) {
-    const label = options[Number(raw)]?.label;
-    if (label) return label;
-  }
-  return raw;
-}
-
-/** One `FormField` from all widgets sharing a name (in page, then /Annots order). */
-function describeField(refs: readonly WidgetRef[]): FormField {
-  const first = refs[0] as WidgetRef;
-  const field = first.widget.field;
-  const flag = field.flag;
-  const kind = FIELD_KINDS[field.type] ?? 'unknown';
-  const has = (bit: PDF_FORM_FIELD_FLAG) => (flag & bit) !== 0;
-  const widgets: FormFieldWidget[] = refs.map(({ page, widget }) => {
-    const exportValue =
-      kind === 'checkbox' || kind === 'radio' ? widgetExportValue(widget) : undefined;
-    return {
-      pageIndex: page.index,
-      rect: annotationRectToUser(pageGeometry(page), widget.rect),
-      ...(exportValue === undefined ? {} : { exportValue }),
-    };
-  });
-  const exports = [
-    ...new Set(widgets.flatMap((w) => (w.exportValue === undefined ? [] : [w.exportValue]))),
-  ];
-  const choices = 'options' in field ? field.options : undefined;
-  let value: FormField['value'];
-  let options: readonly string[] | undefined;
-  let exportValues: readonly string[] | undefined;
-  switch (kind) {
-    case 'checkbox':
-      value = refs.some((r) => isWidgetChecked(r.widget));
-      exportValues = exports;
-      break;
-    case 'radio': {
-      const on = refs.find((r) => isWidgetChecked(r.widget));
-      value = on ? widgetExportValue(on.widget) : undefined;
-      options = exports;
-      exportValues = exports;
-      break;
-    }
-    case 'combobox':
-      options = choices?.map((o) => o.label);
-      exportValues = options;
-      value = choices?.find((o) => o.isSelected)?.label ?? field.value;
-      break;
-    case 'listbox': {
-      options = choices?.map((o) => o.label);
-      exportValues = options;
-      const selected = choices?.filter((o) => o.isSelected).map((o) => o.label) ?? [];
-      value = has(PDF_FORM_FIELD_FLAG.CHOICE_MULTL_SELECT) ? selected : selected[0];
-      break;
-    }
-    case 'button':
-    case 'signature':
-      value = undefined;
-      break;
-    default:
-      value = field.value;
-  }
-  const maxLength =
-    kind === 'text' && 'maxLen' in field && typeof field.maxLen === 'number' && field.maxLen > 0
-      ? Math.round(field.maxLen)
-      : undefined;
-  const firstWidget = widgets[0] as FormFieldWidget;
-  return {
-    name: field.name,
-    kind,
-    pageIndex: firstWidget.pageIndex,
-    rect: firstWidget.rect,
-    ...(value === undefined ? {} : { value }),
-    ...(options ? { options } : {}),
-    ...(exportValues ? { exportValues } : {}),
-    readOnly: has(PDF_FORM_FIELD_FLAG.READONLY),
-    required: has(PDF_FORM_FIELD_FLAG.REQUIRED),
-    ...(field.alternateName ? { tooltip: field.alternateName } : {}),
-    ...(kind === 'text' && has(PDF_FORM_FIELD_FLAG.TEXT_MULTIPLINE) ? { multiline: true } : {}),
-    ...(kind === 'text' && has(PDF_FORM_FIELD_FLAG.TEXT_PASSWORD) ? { password: true } : {}),
-    ...(kind === 'text' && has(PDF_FORM_FIELD_FLAG.TEXT_COMB) ? { comb: true } : {}),
-    ...(maxLength === undefined ? {} : { maxLength }),
-    ...(kind === 'listbox' && has(PDF_FORM_FIELD_FLAG.CHOICE_MULTL_SELECT)
-      ? { multiSelect: true }
-      : {}),
-    ...(kind === 'combobox' && has(PDF_FORM_FIELD_FLAG.CHOICE_EDIT) ? { editable: true } : {}),
-    widgets,
-  };
-}
-
 /**
  * Created form fields missing from `listed`: each expected field must be listed under its
  * name, or a name the form merge policy derived from it (`name_2`, …), with its kind and a
@@ -2385,24 +2245,6 @@ interface ByteHeuristics {
   readonly outlinesToken: boolean;
   readonly popupToken: boolean;
   readonly layersToken: boolean;
-}
-
-function indexOfAscii(haystack: Uint8Array, needle: string, limit = haystack.length): number {
-  const first = needle.charCodeAt(0);
-  const end = Math.min(limit, haystack.length) - needle.length;
-  let i = haystack.indexOf(first);
-  while (i !== -1 && i <= end) {
-    let match = true;
-    for (let j = 1; j < needle.length; j++) {
-      if (haystack[i + j] !== needle.charCodeAt(j)) {
-        match = false;
-        break;
-      }
-    }
-    if (match) return i;
-    i = haystack.indexOf(first, i + 1);
-  }
-  return -1;
 }
 
 /** Cheap token scan for flags EmbedPDF does not report. Blind to compressed object streams. */

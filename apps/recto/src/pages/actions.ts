@@ -79,10 +79,11 @@ export function remove(): void {
   });
 }
 
-/** Each page copied right after itself; the copies are selected. */
-export function duplicate(): void {
-  const result = duplicatePagesInPlace(targets());
+/** Each page copied right after itself, as a page of its own (DSN-168); the copies are selected. */
+export async function duplicate(): Promise<void> {
+  const result = await duplicatePagesInPlace(targets());
   if (result.ok) select(result.pages);
+  else if (result.code === 'none-opened') pagesUi.set({ notice: { kind: 'duplicate-failed' } });
 }
 
 /** The pages copied into a new document, which the mode then shows. */

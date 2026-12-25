@@ -83,6 +83,21 @@ export function layoutColumn(
   return { boxes, width, height };
 }
 
+/** Whether every page lies in `b` where it does in `a`. */
+export const sameColumn = (a: ColumnLayout, b: ColumnLayout): boolean =>
+  a.width === b.width &&
+  a.height === b.height &&
+  a.boxes.length === b.boxes.length &&
+  a.boxes.every((box, i) => {
+    const other = b.boxes[i];
+    return (
+      box.left === other?.left &&
+      box.top === other.top &&
+      box.width === other.width &&
+      box.height === other.height
+    );
+  });
+
 /** The zooms that fit the widest page's width, and the tallest page whole, in the viewport. */
 export function fitZooms(
   sizes: readonly PageSize[],
