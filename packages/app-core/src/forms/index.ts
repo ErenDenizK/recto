@@ -9,4 +9,5 @@ export {
   nextStop,
   pageStops,
   resetForms,
+  sameValue,
 } from './form-store';

@@ -46,6 +46,22 @@ const field = (page: Page, name: string, box = 0) =>
 const saveButton = (page: Page) => page.getByRole('button', { name: /^Saved?$/ });
 const option = (page: Page, name: string) => page.getByRole('option', { name, exact: true });
 
+/** The colour of the page's picture at a point of page 1 in pt, from its foot. */
+const colourAt = (page: Page, x: number, y: number) =>
+  page.locator('[data-page-index="0"] canvas[data-layer="page"]').evaluate(
+    (canvas: HTMLCanvasElement, at) => {
+      // Not drawn yet.
+      if (canvas.width === 0) return [255];
+      const one = document.createElement('canvas');
+      one.width = one.height = 1;
+      const g = one.getContext('2d');
+      const k = canvas.width / 612;
+      g?.drawImage(canvas, -Math.round(at.x * k), -Math.round((792 - at.y) * k));
+      return [...(g?.getImageData(0, 0, 1, 1).data ?? [])].slice(0, 3);
+    },
+    { x, y },
+  );
+
 /** The page's own picture shows every value: no field draws its words any more. */
 const settled = (page: Page) =>
   expect
@@ -60,6 +76,14 @@ async function saved(page: Page): Promise<Buffer> {
   const download = page.waitForEvent('download');
   await page.keyboard.press('ControlOrMeta+s');
   return readFileSync(await (await download).path());
+}
+
+/** Opens a saved file where nothing of the one it came from is left. */
+async function openAgain(page: Page, bytes: Buffer): Promise<void> {
+  await page.reload();
+  await page.getByRole('button', { name: 'recto' }).first().click();
+  await page.getByRole('button', { name: 'Open a PDF' }).waitFor();
+  await drop(page, bytes);
 }
 
 test('every kind is filled from the keys, saved, and there when the file is opened again', async ({
@@ -118,10 +142,7 @@ test('every kind is filled from the keys, saved, and there when the file is open
   // The last field is still open: Save takes its words.
   const bytes = await saved(page);
   await expect(saveButton(page)).toHaveText('Saved');
-  await page.reload();
-  await page.getByRole('button', { name: 'recto' }).first().click();
-  await page.getByRole('button', { name: 'Open a PDF' }).waitFor();
-  await drop(page, bytes);
+  await openAgain(page, bytes);
   await filled();
 });
 
@@ -134,6 +155,8 @@ test('one undo step for each field, from the next field and from the page', asyn
   await field(page, 'way', 1).click();
   await expect(field(page, 'way', 1)).toBeChecked();
   await settled(page);
+  // Its dot is on the page: the last step is made.
+  await expect.poll(async () => Math.max(...(await colourAt(page, 267, 287)))).toBeLessThan(100);
   await page.keyboard.press('ControlOrMeta+z');
   await expect(field(page, 'way')).toBeChecked();
   await page.keyboard.press('ControlOrMeta+z');
@@ -146,6 +169,136 @@ test('one undo step for each field, from the next field and from the page', asyn
   await expect(saveButton(page)).toHaveText('Saved');
   await page.keyboard.press('ControlOrMeta+Shift+z');
   await expect(field(page, 'name')).toHaveValue('Ayşe');
+});
+
+/** What is typed in a field and is in the document is the history's, however often a key is pressed. */
+for (const left of ['the page', 'the next field', 'the field itself']) {
+  test(`undo and redo pressed too often from ${left} change nothing more`, async ({ page }) => {
+    const press = async (keys: string, times: number, value: string) => {
+      for (let i = 0; i < times; i++) {
+        await page.keyboard.press(keys);
+        await expect(field(page, 'name')).toHaveValue(value);
+        await settled(page);
+      }
+    };
+    await field(page, 'name').click();
+    await page.keyboard.type('Eren');
+    await page.keyboard.press(
+      { 'the page': 'Escape', 'the next field': 'Tab', 'the field itself': 'Enter' }[left] ?? '',
+    );
+    await settled(page);
+    await press('ControlOrMeta+z', 3, '');
+    await press('ControlOrMeta+Shift+z', 3, 'Eren');
+    await press('ControlOrMeta+z', 2, '');
+    await press('Control+y', 3, 'Eren');
+    // Typing takes back its own, and no more.
+    await field(page, 'name').click();
+    await page.keyboard.press('End');
+    await page.keyboard.type('!');
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ControlOrMeta+z');
+    await expect(field(page, 'name')).toHaveValue('Eren');
+    await openAgain(page, await saved(page));
+    await expect(field(page, 'name')).toHaveValue('Eren');
+  });
+}
+
+test('an answer cleared by mistake comes back', async ({ page }) => {
+  const answer = field(page, 'notes');
+  await answer.click();
+  await page.keyboard.type('a long answer');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Delete');
+  await expect(answer).toHaveValue('');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(answer).toHaveValue('a long answer');
+  // And over what the document holds.
+  await page.keyboard.press('Escape');
+  await settled(page);
+  await answer.click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('!');
+  // Moving the caret ends the typing: to WebKit a letter and its Backspace are one step else.
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Backspace');
+  await expect(answer).toHaveValue('a long answer');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(answer).toHaveValue('a long answer!');
+});
+
+test('light letters on a dark field are read while they are typed, in our own file too', async ({
+  page,
+}) => {
+  const own = '/FT /Tx /MK << /BG [0 0 0.4] >> /DA (/F1 12 Tf 1 g)';
+  await drop(page, rawForm({ name: own }));
+  await field(page, 'name').click();
+  await page.keyboard.type('Ada');
+  await page.keyboard.press('Escape');
+  await settled(page);
+  const box = await field(page, 'name').boundingBox();
+  if (!box) throw new Error('no field');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.locator('[data-piece="rail"] [data-tool="pen"]').click();
+  await expect(page.locator('[data-mark-layer="0"]')).toBeVisible();
+  await page.mouse.move(box.x + 90, box.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 150, box.y + 8, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.locator('[data-mark-layer="0"]')).toHaveAttribute('data-ink', /./);
+  await openAgain(page, await saved(page));
+  await field(page, 'name').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('m');
+  await expect(field(page, 'name')).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(field(page, 'name').locator('..')).toHaveCSS('background-image', /rgb\(0, 0, 0\)/);
+});
+
+test('a mark put on a field with a ground shows over it, and both still answer', async ({
+  page,
+}) => {
+  const ground = [255, 230, 153];
+  const signed = rawForm({ name: '/FT /Tx /TU (Your name) /MK << /BG [1 0.9 0.6] >>' });
+  const colour = (x: number, y: number) => colourAt(page, x, y);
+  const over = async () => {
+    await expect.poll(async () => Math.max(...(await colour(320, 710)))).toBeLessThan(200);
+    expect(await colour(420, 716)).toEqual(ground);
+  };
+  await drop(page, signed);
+  await expect.poll(() => colour(320, 710)).toEqual(ground);
+  const box = await field(page, 'name').boundingBox();
+  if (!box) throw new Error('no field');
+  const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const tool = (name: string) => page.locator(`[data-piece="rail"] [data-tool="${name}"]`);
+  await tool('pen').click();
+  await expect(page.locator('[data-mark-layer="0"]')).toBeVisible();
+  await page.mouse.move(middle.x - 60, middle.y);
+  await page.mouse.down();
+  await page.mouse.move(middle.x, middle.y, { steps: 6 });
+  await page.mouse.move(middle.x + 60, middle.y, { steps: 6 });
+  await page.mouse.up();
+  await over();
+  await page.getByRole('button', { name: 'Read', exact: true }).click();
+  await over();
+  await page.mouse.click(middle.x, middle.y);
+  await expect(field(page, 'name')).toBeFocused();
+  await page.keyboard.type('Ayşe');
+  await page.keyboard.press('Escape');
+  await settled(page);
+  await over();
+
+  await openAgain(page, await saved(page));
+  await over();
+  await expect(field(page, 'name')).toHaveValue('Ayşe');
+  // Taken off the file it was saved in: the ground is the page's now.
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await tool('select').click();
+  await expect(page.locator('[data-marks-layer="0"]')).toHaveAttribute('data-marks', '1');
+  await page.mouse.click(middle.x, middle.y);
+  await expect(page.locator('[data-selection-box]')).toBeVisible();
+  await page.keyboard.press('Delete');
+  await expect.poll(() => colour(320, 710)).toEqual(ground);
 });
 
 test('words typed and not left are there when the page comes back', async ({ page }) => {

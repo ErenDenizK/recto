@@ -530,7 +530,7 @@ test('the Delete pill stands beside the selected mark and goes with it', async (
   // place first and then where it was, would leap. Read after the frame's callbacks and layout
   // (a resize seen), whichever order the stage's frame and this one run in.
   await page.evaluate(() => {
-    const w = window as unknown as { tops: number[]; recording: boolean };
+    const w = window as unknown as { tops: [number, number][]; recording: boolean };
     w.tops = [];
     w.recording = true;
     const probe = document.createElement('div');
@@ -539,7 +539,7 @@ test('the Delete pill stands beside the selected mark and goes with it', async (
     const seen = new ResizeObserver(() => {
       const pill = document.querySelector('[data-piece="edit"]')?.getBoundingClientRect();
       const box = document.querySelector('[data-selection-box]')?.getBoundingClientRect();
-      if (pill && box) w.tops.push(pill.top - box.top);
+      if (pill && box) w.tops.push([performance.now(), pill.top - box.top]);
     });
     seen.observe(probe);
     let n = 0;
@@ -558,12 +558,16 @@ test('the Delete pill stands beside the selected mark and goes with it', async (
   await expect.poll(async () => (await pillAgainstBox(page)).above).toBe(beside.below);
   expect(await pillAgainstBox(page)).toMatchObject({ above: beside.below, across: 0 });
   const tops = await page.evaluate(() => {
-    const w = window as unknown as { tops: number[]; recording: boolean };
+    const w = window as unknown as { tops: [number, number][]; recording: boolean };
     w.recording = false;
     return w.tops;
   });
-  // The jump from below to above travels: no frame leaps (one on the spring moves a few px).
-  const leaps = tops.slice(1).map((top, i) => Math.abs(top - (tops[i] ?? top)));
+  // The jump from below to above travels: no frame leaps. One on the spring moves up to 27 px in a
+  // 60th of a second, and as much more as a slow machine's frame is longer; the whole way is 116.
+  const leaps = tops.slice(1).map(([at, top], i) => {
+    const [before, was] = tops[i] ?? [at, top];
+    return Math.abs(top - was) / Math.max(1, (at - before) / 16.7);
+  });
   expect(Math.max(...leaps)).toBeLessThan(40);
 
   // Deselected, it leaves the same way, and the line comes back to the bottom band.

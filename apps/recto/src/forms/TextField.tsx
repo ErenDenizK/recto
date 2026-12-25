@@ -1,3 +1,4 @@
+import { contrastRatio, hexRgb, WHITE } from '@pdf-editor/app-core/ink';
 import { combCells, FIELD_LINE, fieldText, plain } from '@pdf-editor/engine/forms';
 import type { FormField, FormFieldWidget } from '@pdf-editor/engine';
 import { type CSSProperties, type RefObject, useEffect, useRef, useState } from 'react';
@@ -13,10 +14,12 @@ const ALIGN = ['left', 'center', 'right'] as const;
 
 /**
  * The box's own ground under the wash, where its words differ from the page's picture: the old
- * words are covered, and the line the file draws round the box is not.
+ * words are covered, and the line the file draws round the box is not. Where the file does not say
+ * the ground (it is the page's own, as in a file we saved, PF-48), light letters get a dark one.
  */
 export function coverOf({ look }: FormFieldWidget, scale: number): CSSProperties {
-  const ground = look?.background ?? 'var(--paper)';
+  const light = contrastRatio(hexRgb(look?.color ?? '#000000'), WHITE) < 2;
+  const ground = look?.background ?? (light ? '#000000' : 'var(--paper)');
   const line = look?.border === undefined ? 0 : look.borderWidth * scale;
   const inside = `calc(100% - ${2 * line}px)`;
   return {
@@ -130,7 +133,12 @@ export function Words({
       setMoved(scrollLeft > 1 || scrollTop > 1);
     },
     onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
-      typeField(source, field.name, fieldText(field, event.currentTarget.value)),
+      typeField(
+        source,
+        field.name,
+        fieldText(field, event.currentTarget.value),
+        (event.nativeEvent as InputEvent).inputType === 'historyUndo',
+      ),
   };
   const words: CSSProperties = {
     ...type,

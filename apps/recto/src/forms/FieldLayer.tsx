@@ -19,6 +19,7 @@ import {
   formStore,
   nextStop,
   pageStops,
+  sameValue,
 } from '@pdf-editor/app-core/forms';
 import {
   orientedPlacement,
@@ -174,16 +175,23 @@ function Field({
     return () => void leaveField(source, name);
   }, [id, source, name]);
   const key = fieldKey(source, name);
+  const draft = drafts.get(key);
   const props: FieldProps = {
     stop,
     value: shownValue(drafts, source, field),
-    drawn: drafts.has(key) || field.unseen === true,
+    drawn: draft !== undefined || field.unseen === true,
     scale: frame.scale,
     style: placed(frame, stop),
     control: {
       'data-field': key,
       'data-stop': id,
-      'data-typed': drafts.get(key)?.state === 'typed' ? '' : undefined,
+      // `back`: typed, and undone to what the document holds (`watchMarkKeys`).
+      'data-typed':
+        draft?.state !== 'typed'
+          ? undefined
+          : draft.undone && sameValue(draft.value, field.value ?? '')
+            ? 'back'
+            : '',
     },
     label: field.tooltip ?? name,
   };
