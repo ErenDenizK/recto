@@ -202,6 +202,54 @@ for (const left of ['the page', 'the next field', 'the field itself']) {
   });
 }
 
+test('an answer cleared by mistake comes back', async ({ page }) => {
+  const answer = field(page, 'notes');
+  await answer.click();
+  await page.keyboard.type('a long answer');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Delete');
+  await expect(answer).toHaveValue('');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(answer).toHaveValue('a long answer');
+  // And over what the document holds.
+  await page.keyboard.press('Escape');
+  await settled(page);
+  await answer.click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('!');
+  await page.keyboard.press('Backspace');
+  await expect(answer).toHaveValue('a long answer');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(answer).toHaveValue('a long answer!');
+});
+
+test('light letters on a dark field are read while they are typed, in our own file too', async ({
+  page,
+}) => {
+  const own = '/FT /Tx /MK << /BG [0 0 0.4] >> /DA (/F1 12 Tf 1 g)';
+  await drop(page, rawForm({ name: own }));
+  await field(page, 'name').click();
+  await page.keyboard.type('Ada');
+  await page.keyboard.press('Escape');
+  await settled(page);
+  const box = await field(page, 'name').boundingBox();
+  if (!box) throw new Error('no field');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.locator('[data-piece="rail"] [data-tool="pen"]').click();
+  await expect(page.locator('[data-mark-layer="0"]')).toBeVisible();
+  await page.mouse.move(box.x + 90, box.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 150, box.y + 8, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.locator('[data-mark-layer="0"]')).toHaveAttribute('data-ink', /./);
+  await openAgain(page, await saved(page));
+  await field(page, 'name').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('m');
+  await expect(field(page, 'name')).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(field(page, 'name').locator('..')).toHaveCSS('background-image', /rgb\(0, 0, 0\)/);
+});
+
 test('a mark put on a field with a ground shows over it, and both still answer', async ({
   page,
 }) => {

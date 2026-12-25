@@ -21,6 +21,8 @@ interface Draft {
   readonly value: FieldValue;
   /** Being typed, being written, or written and waiting for the page to paint it. */
   readonly state: 'typed' | 'writing' | 'painting';
+  /** Its last change was an undo in the field, which may have come back to the document's value. */
+  readonly undone: boolean;
 }
 
 export type Drafts = ReadonlyMap<string, Draft>;
@@ -68,9 +70,9 @@ function handOver(key: string): void {
 }
 
 /** The field now holds `value`, not committed. */
-export function typeField(source: SourceId, name: string, value: FieldValue): void {
+export function typeField(source: SourceId, name: string, value: FieldValue, undone = false): void {
   const key = fieldKey(source, name);
-  set(key, { source, name, value, state: 'typed' });
+  set(key, { source, name, value, state: 'typed', undone });
   if (kept.has(key)) return;
   kept.set(
     key,

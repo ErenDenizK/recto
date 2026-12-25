@@ -185,11 +185,11 @@ function Field({
     control: {
       'data-field': key,
       'data-stop': id,
-      // `back`: typed, and taken back to what the document holds (`watchMarkKeys`).
+      // `back`: typed, and undone to what the document holds (`watchMarkKeys`).
       'data-typed':
         draft?.state !== 'typed'
           ? undefined
-          : sameValue(draft.value, field.value ?? '')
+          : draft.undone && sameValue(draft.value, field.value ?? '')
             ? 'back'
             : '',
     },

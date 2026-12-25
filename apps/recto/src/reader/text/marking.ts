@@ -138,7 +138,8 @@ export async function markSelection(
  * whose steps are the history's. Left with a key the history has no step for, it took that typing
  * back and put it in again beside the value ("ErenEren"), with the caret in any place, for it
  * keeps one list for the whole page. So those keys are never the browser's here, and a field takes
- * no more of its list than what is typed now.
+ * no more of its list than what is typed now: once an undo in it has come back to the document's
+ * value, there is nothing more to take back. Emptied by hand, it still has.
  */
 export function watchMarkKeys(): () => void {
   const onKey = (event: KeyboardEvent) => {
