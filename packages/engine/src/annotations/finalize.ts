@@ -264,7 +264,9 @@ export async function finalizeAnnotations(
     for (const entry of entries) {
       if (entry.subtype !== 'Popup') continue;
       const parentRef = entry.dict.get(N.Parent);
-      const parent = context.lookupMaybe(parentRef, PDFDict);
+      // PDFium's page import can leave any object there (copy-pages.ts).
+      const found = context.lookup(parentRef);
+      const parent = found instanceof PDFDict ? found : undefined;
       const orphan = !parent || !present.has(parentRef as PDFObject);
       if (orphan || !request.includeComments) {
         removeFromArray(annots, entry.ref ?? entry.dict);

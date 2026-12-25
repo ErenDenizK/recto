@@ -396,6 +396,14 @@ const api: PdfiumWorkerApi = {
       (bytes) => [bytes],
     );
   },
+  copyPages(id, pageIndexes, options, abortPort) {
+    return call(
+      abortPort,
+      (signal) =>
+        onSource(id, signal, (a) => a.copyPages(id, pageIndexes, withSignal(options, signal))),
+      (bytes) => [bytes],
+    );
+  },
   verify(bytes, expectation, options, abortPort) {
     // Scratch documents only: no source lock.
     return call(abortPort, (signal) =>

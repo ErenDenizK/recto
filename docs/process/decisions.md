@@ -295,6 +295,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-164](decisions/design.md) | Selected text is highlighted, underlined, struck through or copied from a pill that stands by it | In force; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-166](decisions/design.md) | Insert is a menu: a blank page, as large as the page before it, or pages from a PDF | In force; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-167](decisions/design.md) | More menu: Install only where it can be done (one sentence on iPhone and iPad); Licences, also offline | In force; the sentence is for the owner to confirm | 2026-12-24 |
+| [DSN-168](decisions/design.md) | A copy of a page is a page of its own: neither shows what is done to the other | In force; under review | 2026-12-25 |
 | [DSN-169](decisions/design.md) | The released app says once that the old app still holds the person's documents, and opens it | In force; the look is for the owner to confirm | 2026-12-24 |
 
 ## Motion

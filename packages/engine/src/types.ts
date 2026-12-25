@@ -543,6 +543,18 @@ export interface PdfEditor {
   save(id: SourceId, options?: SaveOptions): Promise<ArrayBuffer>;
 
   /**
+   * Optional: the given pages (ascending, each once) as the source has them now, as a file of
+   * their own, never encrypted
+   * (DSN-168). Annotations come along under new ids. Form fields come as they look, in the page's
+   * content. Links to other pages lead nowhere in it.
+   */
+  copyPages?(
+    id: SourceId,
+    pageIndexes: readonly number[],
+    options?: EngineCallOptions,
+  ): Promise<ArrayBuffer>;
+
+  /**
    * Optional: the appearance of one annotation as a one-page PDF (`application/pdf`), e.g.
    * to recreate a deleted stamp through `createAnnotation({ ..., imageBlob })`.
    */

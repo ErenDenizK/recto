@@ -10,13 +10,16 @@
 import {
   PDFArray,
   PDFDict,
-  type PDFDocument,
+  PDFDocument,
   PDFHexString,
   PDFName,
   type PDFObject,
-  type PDFObjectCopier,
+  PDFObjectCopier,
+  PDFPage,
   PDFRef,
 } from '@cantoo/pdf-lib';
+
+import { PDFLIB_LOAD_TICKS, PDFLIB_SAVE_TICKS } from './ticks';
 
 const N = {
   AS: PDFName.of('AS'),
@@ -100,4 +103,20 @@ export function carryLayers(out: PDFDocument, sources: readonly LayerSource[]): 
     if (list.length > 0) config.set(key, out.context.obj(list));
   }
   out.catalog.set(N.OCProperties, out.context.obj({ OCGs: all, D: config }));
+}
+
+/**
+ * The pages of a file and its layers, without anything else: PDFium, which deleted other pages
+ * of it, still writes what they used.
+ */
+export async function pagesAndLayers(bytes: Uint8Array): Promise<Uint8Array> {
+  const doc = await PDFDocument.load(bytes, { ...PDFLIB_LOAD_TICKS, updateMetadata: false });
+  const out = await PDFDocument.create({ updateMetadata: false });
+  const copier = PDFObjectCopier.for(doc.context, out.context);
+  for (const { node } of doc.getPages()) {
+    const copy = copier.copy(node);
+    out.addPage(PDFPage.of(copy, out.context.register(copy), out));
+  }
+  carryLayers(out, [{ doc, copier, name: '' }]);
+  return out.save({ ...PDFLIB_SAVE_TICKS, useObjectStreams: false });
 }
