@@ -107,6 +107,7 @@ import {
   pointOf,
   pointTop,
   type Room,
+  sameColumn,
   scrollToShow,
   startFit,
 } from './layout';
@@ -557,6 +558,12 @@ function DocumentColumn({
       return;
     }
     if (applied.current === layout) return;
+    // An edit that moves no page: the scroll position written again would end a scroll that is
+    // still running, a frame back from where it had come.
+    if (applied.current !== null && sameColumn(applied.current, layout)) {
+      applied.current = layout;
+      return;
+    }
     const point = applied.current === null ? null : (kept.current ?? centre.current);
     const step = stepping.current;
     kept.current = null;

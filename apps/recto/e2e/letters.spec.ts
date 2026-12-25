@@ -5,17 +5,10 @@
  */
 import { expect, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
 import { bar, button, form, ON_PHONE, still } from './pocket-kit';
 import { rawPdf } from './raw-pdf';
 
-const { launchOptions: _, ...PHONE } = ON_PHONE;
-
 test.use({
-  launchOptions: {
-    ...chromiumLaunchOptions(),
-    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
-  },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: { width: 1440, height: 900 },
@@ -194,7 +187,7 @@ test('they are said after the line about a file that did not open with it', asyn
 });
 
 test.describe('on a phone', () => {
-  test.use({ ...PHONE, viewport: { width: 402, height: 874 } });
+  test.use(ON_PHONE);
 
   test('the bar says it, whole', async ({ page }) => {
     await page.goto('./');

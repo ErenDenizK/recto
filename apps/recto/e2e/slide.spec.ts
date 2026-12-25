@@ -6,14 +6,12 @@
  * the rail's own move is as it was; under reduced motion the puck still follows, with nothing
  * swelling, and a tap has it there at once.
  */
-import { type CDPSession, expect, type Locator, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
-
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+import { type Touch, touches } from './touch';
+import { drawsGlass } from './webgl';
 
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: { width: 1500, height: 1000 },
@@ -22,7 +20,7 @@ test.use({
 
 type Point = readonly [x: number, y: number];
 
-/** A pointer: a mouse, or a finger through the browser's own touch input. */
+/** A pointer: a mouse, or a finger (touch.ts). */
 interface Hand {
   down(p: Point): Promise<void>;
   move(p: Point): Promise<void>;
@@ -38,24 +36,13 @@ const mouse = (page: Page): Hand => ({
   up: () => page.mouse.up(),
 });
 
-async function finger(page: Page): Promise<Hand & { readonly cdp: CDPSession }> {
-  const cdp = await page.context().newCDPSession(page);
-  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', p?: Point) =>
-    cdp.send('Input.dispatchTouchEvent', {
-      type,
-      touchPoints: p ? [{ x: p[0], y: p[1], id: 1 }] : [],
-    });
+async function finger(page: Page): Promise<Hand & { readonly touch: Touch }> {
+  const touch = await touches(page);
   return {
-    cdp,
-    down: async (p) => {
-      await send('touchStart', p);
-    },
-    move: async (p) => {
-      await send('touchMove', p);
-    },
-    up: async () => {
-      await send('touchEnd');
-    },
+    touch,
+    down: ([x, y]) => touch('touchStart', [{ x, y, id: 1 }]),
+    move: ([x, y]) => touch('touchMove', [{ x, y, id: 1 }]),
+    up: () => touch('touchEnd', []),
   };
 }
 
@@ -131,6 +118,9 @@ async function watch(page: Page, name: string): Promise<() => Promise<[number, n
   return () => page.evaluate(() => (window as unknown as { __seen: [number, number][] }).__seen);
 }
 
+/** What the open puck is larger than, px: a drop of glass, or the flat fill grown a tenth from 40. */
+const openSize = async (page: Page) => ((await drawsGlass(page)) ? 46 : 43);
+
 const slid = (page: Page) => frame(page).locator('[data-slid], [data-passed]');
 
 for (const kind of ['mouse', 'touch'] as const) {
@@ -149,7 +139,7 @@ for (const kind of ['mouse', 'touch'] as const) {
     await expectPuckAt(page, 'mode', [near[0], to[1]]);
     await expect
       .poll(async () => (await puck(page, 'mode').boundingBox())?.height ?? 0)
-      .toBeGreaterThan(46);
+      .toBeGreaterThan(await openSize(page));
     // Nothing is chosen yet, and nothing in the row is lit but by the puck.
     await pressed(page, 'mode', 1);
     const inks = await piece(page, 'mode')
@@ -248,19 +238,16 @@ test('Escape lets the puck go back, and the release chooses nothing', async ({ p
 
 test('a second finger lets the puck go back', async ({ page }) => {
   await open(page);
-  const { cdp, ...hand } = await finger(page);
+  const { touch, ...hand } = await finger(page);
   const from = await centre(control(page, 'mode', 1));
   const to = await centre(control(page, 'mode', 2));
   await hand.down(from);
   await carry(hand, from, to);
   await expectPuckAt(page, 'mode', to);
-  await cdp.send('Input.dispatchTouchEvent', {
-    type: 'touchStart',
-    touchPoints: [
-      { x: to[0], y: to[1], id: 1 },
-      { x: 700, y: 600, id: 2 },
-    ],
-  });
+  await touch('touchStart', [
+    { x: to[0], y: to[1], id: 1 },
+    { x: 700, y: 600, id: 2 },
+  ]);
   await expectPuckAt(page, 'mode', from);
   await hand.up();
   await settled(page);
@@ -393,7 +380,7 @@ test('the chosen control opens the drop too once it is held, and not before', as
   await expect(piece(page, 'mode').locator(':scope > canvas')).toBeVisible();
   await expect
     .poll(async () => (await puck(page, 'mode').boundingBox())?.height ?? 0)
-    .toBeGreaterThan(46);
+    .toBeGreaterThan(await openSize(page));
   await hand.up();
   await settled(page);
   await pressed(page, 'mode', 1);
@@ -420,10 +407,11 @@ test('held on another choice the drop opens there, the pill keeps still, and let
   await expect(piece(page, 'mode').locator(':scope > canvas')).toBeVisible();
   await expectPuckAt(page, 'mode', to);
   await settled(page);
-  // Only the drop is larger than the pill is thick; nothing is chosen yet.
+  // Only the drop is larger than the pill is thick (the flat fill is not); nothing is chosen yet.
   const pill = await piece(page, 'mode').boundingBox();
   const drop = await puck(page, 'mode').boundingBox();
-  expect(drop?.height ?? 0).toBeGreaterThan((pill?.height ?? 0) + 4);
+  expect(drop?.height ?? 0).toBeGreaterThan(await openSize(page));
+  if (await drawsGlass(page)) expect(drop?.height ?? 0).toBeGreaterThan((pill?.height ?? 0) + 4);
   expect(await shape()).toEqual(before);
   await pressed(page, 'mode', 1);
   await hand.up();

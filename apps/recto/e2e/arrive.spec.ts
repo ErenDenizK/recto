@@ -5,8 +5,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { addBox, FIXTURES, form, keptChanges, ON_PHONE, openLarge } from './pocket-kit';
 
-const { launchOptions, ...PHONE } = ON_PHONE;
-test.use({ launchOptions, deviceScaleFactor: 1, locale: 'en-US' });
+test.use({ deviceScaleFactor: 1, locale: 'en-US' });
 
 /** A document open in the old app, as it leaves it on the device (its `session/storage.ts`). */
 async function oldDocument(page: Page): Promise<void> {
@@ -39,12 +38,15 @@ test.describe('old documents (DSN-169)', () => {
       .toBe('1');
   });
 
-  test('are said in the phone’s bar, which opens the old app', async ({ browser, baseURL }) => {
-    const page = await browser.newPage({ ...PHONE, ...(baseURL ? { baseURL } : {}) });
-    await oldDocument(page);
-    await form(page, 'notice-old-documents').getByRole('button', { name: 'Open old Recto' }).tap();
-    await expect(page).toHaveURL(new URL('old/', baseURL).href);
-    await page.close();
+  test.describe('on a phone', () => {
+    test.use(ON_PHONE);
+
+    test('are said in the bar, which opens the old app', async ({ page, baseURL }) => {
+      await oldDocument(page);
+      const open = page.getByRole('button', { name: 'Open old Recto' });
+      await form(page, 'notice-old-documents').locator(open).tap();
+      await expect(page).toHaveURL(new URL('old/', baseURL).href);
+    });
   });
 });
 

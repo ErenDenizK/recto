@@ -1,7 +1,7 @@
 // End-to-end tests of the new app against its production build, served by `vite preview`.
 import { defineConfig, devices } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../tooling/playwright-chromium.ts';
+import { CHROMIUM } from './e2e/chromium.ts';
 
 // Served under the same base path that GitHub Pages will use (VITE_BASE_PATH, default `/`).
 const basePath = process.env.VITE_BASE_PATH ?? '/';
@@ -33,16 +33,23 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'], launchOptions: chromiumLaunchOptions() },
+      use: { ...devices['Desktop Chrome'], launchOptions: CHROMIUM },
     },
-    { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
+    {
+      name: 'firefox',
+      use: {
+        ...devices['Desktop Firefox'],
+      },
+    },
     { name: 'webkit', use: { ...devices['Desktop Safari'] } },
     {
       name: 'tablet',
+      // What a mouse alone shows (`hover: hover`) is not there on a tablet.
+      grepInvert: /with a mouse/,
       use: {
         ...devices['Galaxy Tab S4'],
         viewport: TABLET,
-        launchOptions: chromiumLaunchOptions(),
+        launchOptions: CHROMIUM,
       },
     },
   ],

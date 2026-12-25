@@ -7,14 +7,15 @@
  */
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
-
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+import { drawsGlass, NO_WEBGL } from './webgl';
 
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
+});
+
+test.beforeEach(async ({ page }) => {
+  test.skip(!(await drawsGlass(page)), NO_WEBGL);
 });
 
 /** Everything on the stage has come to rest, and is drawn as glass. */

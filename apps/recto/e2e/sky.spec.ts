@@ -5,12 +5,7 @@
  */
 import { expect, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
-
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
-
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   locale: 'en-US',
   viewport: { width: 1440, height: 900 },
   colorScheme: 'light',
@@ -96,7 +91,9 @@ test('asks for no frame at rest', async ({ page }) => {
 });
 
 for (const theme of ['day', 'night'] as const) {
-  test(`keeps 4.5:1 for the words on it by ${theme}`, async ({ page }) => {
+  test(`keeps 4.5:1 for the words on it by ${theme}`, async ({ page, hasTouch }) => {
+    // The hint is about dropping a file, which a finger does not.
+    const words = ['[data-wordmark]', '[data-device]', ...(hasTouch ? [] : ['[data-hint]'])];
     await page.emulateMedia({ colorScheme: theme === 'day' ? 'light' : 'dark' });
     await expect(page.locator('[data-stage="app"]')).toHaveAttribute('data-theme', theme);
     for (const [width, height] of [
@@ -108,7 +105,7 @@ for (const theme of ['day', 'night'] as const) {
       await page.setViewportSize({ width, height });
       await expect(page.locator('[data-stage="app"]')).toHaveCSS('width', `${width}px`);
       expect(await sky(page)).toBe(`${theme} ${width}x${height}`);
-      const lowest = await page.evaluate(() => {
+      const lowest = await page.evaluate((names) => {
         const shown = document.querySelector<HTMLCanvasElement>('[data-ground] > [data-sky]');
         if (!shown) return [];
         const copy = document.createElement('canvas');
@@ -125,7 +122,7 @@ for (const theme of ['day', 'night'] as const) {
           });
           return 0.2126 * r + 0.7152 * g + 0.0722 * b;
         };
-        return ['[data-wordmark]', '[data-hint]', '[data-device]'].map((name) => {
+        return names.map((name) => {
           const el = document.querySelector(name);
           if (!el) return 0;
           const ink = luminance((getComputedStyle(el).color.match(/\d+/g) ?? []).map(Number));
@@ -141,9 +138,9 @@ for (const theme of ['day', 'night'] as const) {
           }
           return low;
         });
-      });
+      }, words);
       console.log(`${theme} ${width}x${height}`, lowest.map((n) => n.toFixed(2)).join(' '));
-      expect(lowest).toHaveLength(3);
+      expect(lowest).toHaveLength(words.length);
       for (const ratio of lowest) expect(ratio).toBeGreaterThan(4.5);
     }
   });

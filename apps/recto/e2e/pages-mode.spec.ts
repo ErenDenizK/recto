@@ -21,9 +21,6 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { sampleIsIssueSeven } from './issue-seven';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
-
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const FIXTURES = new URL('../../../test/fixtures/', import.meta.url);
 const fixture = (name: string) => readFileSync(new URL(name, FIXTURES));
 
@@ -33,7 +30,6 @@ const VIEWPORT = {
 } as const;
 
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: VIEWPORT.pointer,
@@ -491,9 +487,11 @@ test('keys move, select, turn and open pages', async ({ page }) => {
 
 test('Delete after a key takes the page the key went to, never one left out of sight', async ({
   page,
+  hasTouch,
 }) => {
-  // Three rows of the eight pages do not fit: the first is out of sight at the end.
-  await page.setViewportSize({ width: 760, height: 480 });
+  // Three rows of the eight pages do not fit: the first is out of sight at the end. With a finger
+  // no side is under 600 px, or it is a phone, which has a shell of its own (DSN-141).
+  await page.setViewportSize(hasTouch ? { width: 620, height: 620 } : { width: 760, height: 480 });
   await start(page);
   await toPages(page);
   const ids = await order(page);
@@ -540,7 +538,11 @@ test.describe('with a finger', () => {
     await expect(page.locator('[data-reader-viewport]')).toHaveAttribute('data-current-page', '4');
   });
 
-  test('a second finger puts a dragged page back where it was', async ({ page }) => {
+  test('a second finger puts a dragged page back where it was', async ({ page, browserName }) => {
+    test.skip(
+      browserName !== 'chromium',
+      'Two fingers go through the CDP (Input.dispatchTouchEvent).',
+    );
     await start(page);
     await toPages(page);
     const ids = await order(page);

@@ -14,10 +14,10 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
+import { CHROMIUM } from './chromium';
+import { touches } from './touch';
+import { drawsGlass } from './webgl';
 
-/** Headless Chromium draws WebGL2 through SwiftShader. */
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const FIXTURES = new URL('../../../test/fixtures/', import.meta.url);
 const fixture = (name: string) => readFileSync(new URL(name, FIXTURES));
 
@@ -30,15 +30,7 @@ const VIEWPORT: Record<Size, { width: number; height: number }> = {
 
 let total = 0;
 
-/**
- * Chromium on Linux writes a download's name in the locale's character set: in a shell without
- * a UTF-8 locale it cannot write "ö" and names the file "download", whatever the page asked.
- * The person's own browser has one; the tests say so, so a saved name is the app's.
- */
-const UTF8 = { ...process.env, LC_ALL: 'C.UTF-8' };
-
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS, env: UTF8 },
   deviceScaleFactor: 1,
   locale: 'en-US',
   viewport: VIEWPORT.pointer,
@@ -395,7 +387,9 @@ function measureFrame(): Row[] {
         near(s.r, T / 2 - k),
     );
   }
-  add('glass mode', 'glass', stageEl.inspect.mode(), stageEl.inspect.mode() === 'glass');
+  // Solid is right in a browser without WebGL (webgl.ts).
+  const drawn = document.createElement('canvas').getContext('webgl2') ? 'glass' : 'solid';
+  add('glass mode', drawn, stageEl.inspect.mode(), stageEl.inspect.mode() === drawn);
   return rows;
 }
 
@@ -440,12 +434,14 @@ function measureOpening(): Row[] {
     `${f(more.w)} × ${f(more.h)}, ${f(more.y)}, ${f(button.x - more.r)}`,
     near(more.w, T) && near(more.h, T) && near(more.y, 16) && near(button.x - more.r, 8),
   );
-  add(
-    'drop hint: 16 under the card, centred on it',
-    `16, ${f(card.x + card.w / 2)}`,
-    `${f(hint.y - (card.y + card.h))}, ${f(hint.x + hint.w / 2)}`,
-    near(hint.y - (card.y + card.h), 16) && near(hint.x + hint.w / 2, card.x + card.w / 2, 0.5),
-  );
+  // Nothing is dropped with a finger: it is not shown there.
+  if (hint.w > 0)
+    add(
+      'drop hint: 16 under the card, centred on it',
+      `16, ${f(card.x + card.w / 2)}`,
+      `${f(hint.y - (card.y + card.h))}, ${f(hint.x + hint.w / 2)}`,
+      near(hint.y - (card.y + card.h), 16) && near(hint.x + hint.w / 2, card.x + card.w / 2, 0.5),
+    );
   add(
     'stays on this device: right 16, bottom 16, height T',
     `16, 16, ${T}`,
@@ -494,13 +490,17 @@ function report(name: string, rows: Row[]): void {
 
 test('the opening screen shows the wordmark, one action and the sample, no recents', async ({
   page,
+  hasTouch,
 }) => {
   await start(page);
   await expect(page.getByRole('heading', { level: 1, name: 'recto' })).toBeVisible();
   // Nothing takes focus at start: no ring shows before a key is pressed.
   await expect(page.getByRole('button', { name: 'Open a PDF' })).not.toBeFocused();
   await expect(page.getByRole('heading', { name: 'Recent files' })).toHaveCount(0);
-  await expect(page.getByText('You can also drop a PDF onto this window')).toBeVisible();
+  // Nothing is dropped with a finger.
+  await expect(page.getByText('You can also drop a PDF onto this window')).toBeVisible({
+    visible: !hasTouch,
+  });
   await expect(page.getByText('Stays on this device')).toBeVisible();
   await settled(page);
   const rows = await page.evaluate(measureOpening);
@@ -548,7 +548,10 @@ for (const size of ['pointer', 'touch'] as const) {
       await start(page);
       await page.getByRole('button', { name: 'Open the sample' }).click();
       await sharp(page);
-      await expect(stage(page)).toHaveAttribute('data-glass', 'glass');
+      await expect(stage(page)).toHaveAttribute(
+        'data-glass',
+        (await drawsGlass(page)) ? 'glass' : 'solid',
+      );
       const title = page.locator('[data-title]');
       await expect(title).not.toHaveText('');
       await expect(title).not.toHaveText(/\.pdf$/);
@@ -694,6 +697,7 @@ test('a long name ends in an ellipsis before the mode pill and shows whole in a 
 
 test('damaged, foreign and locked files show dressed states, reachable from the keyboard', async ({
   page,
+  hasTouch,
 }) => {
   await start(page);
   await drop(page, 'broken.pdf', Buffer.from('%PDF-1.7\n1 0 obj << /Type /Catalog'));
@@ -708,7 +712,7 @@ test('damaged, foreign and locked files show dressed states, reachable from the 
   });
   expect(look.bg).not.toBe('rgba(0, 0, 0, 0)');
   expect(look.shadow).toContain('0px 4px 16px -6px');
-  expect(look.h).toBe(48);
+  expect(look.h).toBe(hasTouch ? 52 : 48);
   await page.keyboard.press('Escape');
   await expect(line).toHaveCount(0);
 
@@ -930,15 +934,19 @@ test('Tab goes through the controls in visual order; Mod+O opens the picker', as
 test('without WebGL the frame is solid from the same tokens, at the same rects', async ({
   playwright,
   baseURL,
+  browserName,
 }) => {
+  test.skip(browserName !== 'chromium', 'It starts a Chromium of its own.');
   const browser = await playwright.chromium.launch({
-    ...chromiumLaunchOptions(),
+    ...CHROMIUM,
     args: ['--disable-webgl', '--disable-3d-apis'],
   });
   try {
     const page = await browser.newPage({
       viewport: VIEWPORT.pointer,
       deviceScaleFactor: 1,
+      hasTouch: false,
+      isMobile: false,
       locale: 'en-US',
       ...(baseURL ? { baseURL } : {}),
     });
@@ -1060,7 +1068,13 @@ async function sampleFrames(
           (el) => el.dataset.leaving ?? '',
         ),
         shapes: Object.keys(stage?.inspect?.shapes() ?? {}),
-        glass: glass ? { o: opacity(glass), fading: fading(glass) } : { o: 1, fading: false },
+        // On a solid stage its canvas is not shown, and the pieces fade by themselves.
+        glass:
+          stage?.dataset.glass === 'solid'
+            ? { o: 0, fading: false }
+            : glass
+              ? { o: opacity(glass), fading: fading(glass) }
+              : { o: 1, fading: false },
         sheets: [...(viewport?.querySelectorAll<HTMLElement>('[data-page-index]') ?? [])].map(
           (el) => ({
             i: Number(el.dataset.pageIndex),
@@ -1201,7 +1215,7 @@ test.describe('arriving, leaving and zooming (DSN-126)', () => {
       expect(first?.pieces[name], name).toBeTruthy();
       expect(first?.pieces[name]?.fading, name).toBe(true);
     }
-    expect(first?.glass.fading).toBe(true);
+    expect(first?.glass.fading).toBe(await drawsGlass(page));
     expect(first?.sheets.length).toBeGreaterThan(0);
     for (const sheet of first?.sheets ?? []) expect(sheet.fading, `page ${sheet.i}`).toBe(true);
     // The wordmark stands where it is, whole, in every frame.
@@ -1568,7 +1582,10 @@ test.describe('home, with documents open (DSN-137)', () => {
     expect(new URL(page.url()).pathname).toBe('/');
   });
 
-  test('several documents stay open; closing one with changes asks first', async ({ page }) => {
+  test('several documents stay open; closing one with changes asks first', async ({
+    page,
+    hasTouch,
+  }) => {
     await start(page);
     await dropAll(page, [
       { name: 'First.pdf', bytes: fixture('markdown-source.pdf') },
@@ -1595,10 +1612,16 @@ test.describe('home, with documents open (DSN-137)', () => {
     await expect(sheets(page).nth(0)).toHaveAccessibleName('First, Not saved · 2 pages');
     await still(page);
 
-    // Closing First from its corner asks; Escape keeps it.
+    // Closing First from its corner (a finger holds the sheet for it: the key here) asks; Escape
+    // keeps it.
     const card = page.getByRole('form', { name: 'Close First without saving?' });
-    await sheets(page).nth(0).hover();
-    await page.getByRole('button', { name: 'Close First' }).click();
+    if (hasTouch) {
+      await sheets(page).nth(0).focus();
+      await page.keyboard.press('Delete');
+    } else {
+      await sheets(page).nth(0).hover();
+      await page.getByRole('button', { name: 'Close First' }).click();
+    }
     await expect(card.getByRole('button', { name: 'Cancel' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(card).toHaveCount(0);
@@ -1739,12 +1762,14 @@ test.describe('home, with documents open (DSN-137)', () => {
 
   test('a finger that holds a sheet shows its corner, and does not open it', async ({
     browser,
+    browserName,
     baseURL,
   }) => {
     const context = await browser.newContext({
       viewport: VIEWPORT.touch,
       hasTouch: true,
-      isMobile: true,
+      // Firefox has no such window.
+      isMobile: browserName !== 'firefox',
       locale: 'en-US',
       ...(baseURL === undefined ? {} : { baseURL }),
     });
@@ -1753,12 +1778,11 @@ test.describe('home, with documents open (DSN-137)', () => {
     await still(page);
     const box = await sheets(page).nth(1).boundingBox();
     if (!box) throw new Error('no sheet');
-    const cdp = await context.newCDPSession(page);
-    const touchPoints = [{ x: box.x + box.width / 2, y: box.y + 80 }];
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints });
+    const touch = await touches(page);
+    await touch('touchStart', [{ x: box.x + box.width / 2, y: box.y + 80 }]);
     const corner = page.getByRole('button', { name: 'Remove Document number 2 from the list' });
     await expect(corner).toHaveCSS('opacity', '1');
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await touch('touchEnd', []);
     await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
     await corner.tap();
     await expect(sheets(page)).toHaveCount(2);

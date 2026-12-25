@@ -3,10 +3,8 @@
 // state sheet and the glass's fallbacks. A port of the shell prototype's measuring script.
 import { expect, type Page, test } from '@playwright/test';
 
-import { chromiumLaunchOptions } from '../../../tooling/playwright-chromium.ts';
-
-/** Headless Chromium draws WebGL2 through SwiftShader. */
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+import { CHROMIUM } from './chromium';
+import { drawsGlass, NO_WEBGL } from './webgl';
 
 type Size = 'pointer' | 'touch';
 type Dock = 'left' | 'bottom' | 'right';
@@ -36,7 +34,6 @@ const SCENARIOS: Scenario[] = (['pointer', 'touch'] as const).flatMap((size) => 
 let total = 0;
 
 test.use({
-  launchOptions: { ...chromiumLaunchOptions(), args: GL_ARGS },
   deviceScaleFactor: 1,
   locale: 'en-US',
 });
@@ -503,7 +500,9 @@ function measure(): Row[] {
     );
   }
   add('optical inset', '0', f(k), near(k, 0));
-  add('glass mode', 'glass', stageEl.inspect.mode(), stageEl.inspect.mode() === 'glass');
+  // Solid is right in a browser without WebGL (webgl.ts).
+  const drawn = document.createElement('canvas').getContext('webgl2') ? 'glass' : 'solid';
+  add('glass mode', drawn, stageEl.inspect.mode(), stageEl.inspect.mode() === drawn);
   return rows;
 }
 
@@ -813,6 +812,7 @@ test('Escape closes the pen flyout and returns focus to its opener', async ({ pa
 test('a lost context turns the glass solid', async ({ page }) => {
   await page.setViewportSize(VIEWPORT.pointer);
   await open(page, 'pointer', 'left');
+  test.skip(!(await drawsGlass(page)), NO_WEBGL);
   const stage = page.locator('[data-stage="frame"]');
   await expect(stage).toHaveAttribute('data-glass', 'glass');
   await page.evaluate(() => {
@@ -832,9 +832,11 @@ test('a lost context turns the glass solid', async ({ page }) => {
 test('without WebGL the pieces are solid from the same tokens, at the same rects', async ({
   playwright,
   baseURL,
+  browserName,
 }) => {
+  test.skip(browserName !== 'chromium', 'It starts a Chromium of its own.');
   const browser = await playwright.chromium.launch({
-    ...chromiumLaunchOptions(),
+    ...CHROMIUM,
     args: ['--disable-webgl', '--disable-3d-apis'],
   });
   try {

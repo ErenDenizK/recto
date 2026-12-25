@@ -349,7 +349,7 @@ export class TextSelection {
   }
 
   /** Puts the system's selection on the part of the marks whose pages are laid. */
-  private show(): void {
+  show(): void {
     const selection = document.getSelection();
     if (!selection) return;
     const { marks } = this;
