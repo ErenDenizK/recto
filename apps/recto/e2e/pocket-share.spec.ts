@@ -180,16 +180,16 @@ test('without a sheet for files the document is saved to the device', async ({ p
 test('a full device says what is at stake and sends the file from the bar', async ({ page }) => {
   await putSheet(page);
   await openChangedSample(page);
-  await still(page);
-  await page.evaluate(() => {
+  // Full from the start on: what comes back is written again then, and that is refused. Later the
+  // changes are on the device, and there would be nothing at stake.
+  await page.addInitScript(() => {
     const full = () => {
       throw new DOMException('full', 'QuotaExceededError');
     };
     IDBObjectStore.prototype.put = full;
     IDBObjectStore.prototype.add = full;
   });
-  // Something to write: the page being read.
-  await reader(page).evaluate((el) => el.scrollBy(0, 1200));
+  await page.reload();
   await form(page, 'notice-session-full').waitFor();
   await holds(page, 'a full device');
   await expect(bar(page)).toContainText('Share the file so you do not lose them');
