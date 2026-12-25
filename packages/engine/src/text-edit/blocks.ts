@@ -94,7 +94,9 @@
  *    smallest filled or stroked path whose bounds hold the block's lines and glyphs (within
  *    0.5 pt) bounds it: its right edge minus the inset the text has from its left edge
  *    (padding taken equal on both sides), unless another block in that box overlaps the
- *    block's lines vertically (a page-wide background behind two columns). Without such a
+ *    block's lines vertically (a page-wide background behind two columns), or the text was set
+ *    narrower than the box: every line leaves room for the next word, yet most go on in lower
+ *    case (a standfirst on a full-bleed ground, TXT-33). Without such a
  *    box, the column's: the furthest right edge of the blocks that share its horizontal
  *    extent, short of where a soft-wrapped line's next word would have fitted (the
  *    producer's measure was narrower: a standfirst set short of its column). Either way it
@@ -125,8 +127,8 @@
  *   longest line is followed by another keeps that break soft, and a line before a word too
  *   long to fit that is followed by more words too. Editing such a line can pull words up.
  * - A soft break is taken for a hard one when a paragraph was wrapped narrower than its box
- *   allows (a right padding larger than the left): the paragraph then keeps its lines, and
- *   only the edited line grows.
+ *   allows and most of its lines start with a capital or a figure: the paragraph then keeps
+ *   its lines, and only the edited line grows.
  * - A justified line with a gap wider than 3 × space and no space glyph, next to lines with
  *   their own gaps at that place, splits in two.
  * - A heading in the body size and weight is a paragraph; a bold single line of up to 80
@@ -2119,9 +2121,11 @@ function wrapRightOf(
       return inBox && Math.min(e.y1, mine.y1) - Math.max(e.y0, mine.y0) > BOX_TOLERANCE;
     });
   let right: number;
-  const boxed = box !== undefined && !beside;
-  if (box && boxed) {
-    right = box.x1 - Math.max(0, mine.x0 - box.x0);
+  const facts = draft.facts ?? [];
+  const inner = box ? box.x1 - Math.max(0, mine.x0 - box.x0) : own;
+  const boxed = box !== undefined && !beside && !narrowerThan(block, facts, inner);
+  if (boxed) {
+    right = inner;
   } else {
     right = own;
     for (const d of others) {
@@ -2133,7 +2137,6 @@ function wrapRightOf(
     // Never past where the producer wrapped (TXT-27): a soft break whose next word would have
     // fitted shows the measure was narrower (a standfirst set short of its column). Code breaks
     // where its writer broke it, which shows nothing.
-    const facts = draft.facts ?? [];
     const code = isCode(block, facts);
     facts.forEach((f, i) => {
       const line = block.lines[i] as ParagraphLine;
@@ -2167,6 +2170,21 @@ function roomAfter(
 ): boolean {
   const [line, f, next] = [lines[i], facts[i], facts[i + 1]];
   return !!line && !!f && !!next && line.x1 + f.space + next.firstWord <= right;
+}
+
+/**
+ * Whether prose was set narrower than the box that ends at `right` (a standfirst on a full-bleed
+ * ground): every line leaves room there for the next one's first word, yet most of them go on in
+ * lower case. Lines broken on purpose, as an address's, mostly start anew.
+ */
+function narrowerThan(
+  block: Pick<ParagraphBlock, 'lines'>,
+  facts: readonly LineFacts[],
+  right: number,
+): boolean {
+  const next = block.lines.slice(1);
+  const on = next.filter((line) => /^\p{Ll}/u.test(line.text)).length;
+  return on * 2 > next.length && next.every((_, i) => roomAfter(block, facts, i, right));
 }
 
 /** Signs that code is full of and a typewritten letter is not. */
