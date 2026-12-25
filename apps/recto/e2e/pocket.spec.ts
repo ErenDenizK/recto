@@ -650,11 +650,13 @@ test('Back and Forward at once leave no dead press', async ({ page }) => {
   await page.evaluate(
     () =>
       new Promise<void>((done) => {
-        history.back();
-        setTimeout(() => {
+        // Forward as Back is answered, before the document has closed. Later it opens it again.
+        const forward = () => {
           history.forward();
           done();
-        }, 60);
+        };
+        window.addEventListener('popstate', forward, { once: true });
+        history.back();
       }),
   );
   await expect(form(page, 'home')).toBeVisible();
