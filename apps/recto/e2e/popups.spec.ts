@@ -342,11 +342,24 @@ for (const reduced of [false, true]) {
   });
 }
 
+/**
+ * Playwright's WebKit says that the mouse moved by nothing, as WebKit does of a list that scrolls
+ * under a mouse at rest, and the menu leaves such a move out.
+ */
+async function sayMoves(page: Page, browserName: string): Promise<void> {
+  if (browserName !== 'webkit') return;
+  await page.addInitScript(() => {
+    Object.defineProperty(MouseEvent.prototype, 'movementX', { get: () => 1 });
+  });
+}
+
 test('a press looks different from a hover, on a rail tool, a capsule and a menu row', async ({
   page,
   hasTouch,
+  browserName,
 }) => {
   test.skip(hasTouch, 'A touch screen has no hover to tell a press from.');
+  await sayMoves(page, browserName);
   await openSample(page);
   await button(page, 'Edit').click();
   await still(page);
@@ -500,13 +513,7 @@ test('one menu row is lit at a time; the keys’ ring stays inside the menu', as
   page,
   browserName,
 }) => {
-  if (browserName === 'webkit') {
-    // Playwright's WebKit says that the mouse moved by nothing, as WebKit does of a list that
-    // scrolls under a mouse at rest, and the menu leaves such a move out.
-    await page.addInitScript(() => {
-      Object.defineProperty(MouseEvent.prototype, 'movementX', { get: () => 1 });
-    });
-  }
+  await sayMoves(page, browserName);
   await openSample(page);
   await button(page, 'More').click();
   await expect(menu(page)).toHaveCSS('opacity', '1');

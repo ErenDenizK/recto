@@ -519,8 +519,8 @@ test('the Delete pill stands beside the selected mark and goes with it', async (
   await page.keyboard.press('Shift+ArrowRight');
   await expect.poll(async () => (await pillAgainstBox(page)).across).toBe(0);
   const before = await pillAgainstBox(page);
-  await page.mouse.move(700, 450);
-  await page.mouse.wheel(0, 120);
+  // Not the wheel: Playwright's WebKit takes 10 px of its 120.
+  await page.locator('[data-reader-viewport]').evaluate((el) => el.scrollBy(0, 120));
   await expect.poll(async () => (await pillAgainstBox(page)).top).toBeLessThan(before.top - 100);
   expect(await pillAgainstBox(page)).toMatchObject(beside);
 

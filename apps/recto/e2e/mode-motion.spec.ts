@@ -380,7 +380,8 @@ test('the rail slides in from its edge and back out, the glass on it in every fr
   const first = drawn[0]?.shapes.rail;
   expect((first?.cx ?? 0) - (first?.hw ?? 0)).toBeLessThan(0);
   const track = drawn.map((s) => ({ t: s.t, v: s.shapes.rail?.cx ?? 0 }));
-  expectContinuous(track, OMEGA.dock, rest.cx - (first?.cx ?? 0));
+  // Its way began with all of it beyond the edge, however late the first frame drawn came.
+  expectContinuous(track, OMEGA.dock, rest.cx + (first?.hw ?? 0));
 
   // The bottom band's pill rises from below the stage with it, never blinking in.
   const band = Object.keys(entering.at(-1)?.shapes ?? {}).find(
