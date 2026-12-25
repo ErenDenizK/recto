@@ -429,7 +429,7 @@ test('the keyboard reaches it, copies and is back with the pages', async ({
 test('marked by the keyboard alone, the words stay selected while it is in the pill', async ({
   page,
 }) => {
-  // Safari lets the selection go whenever the focus moves to a button: so does every engine here.
+  // Safari and Firefox let the selection go when the focus moves to a button: here Chromium too.
   await page.addInitScript(() => {
     const letGo = (event: FocusEvent) => {
       if (event.target instanceof HTMLButtonElement) window.getSelection()?.removeAllRanges();

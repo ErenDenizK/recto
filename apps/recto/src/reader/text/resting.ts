@@ -141,14 +141,16 @@ export function watchRest(
     },
     { capture: true, signal },
   );
-  // Safari lets the page's selection go when the focus moves to a button: it is shown again before
-  // anyone is told, or the pill would leave as soon as the keyboard reached it.
+  // Safari and Firefox let the page's selection go when the focus moves to a button: it is shown
+  // again before `selection` hears of it (it listens at the document), or the pill would leave as
+  // soon as the keyboard reached it.
   window.addEventListener(
-    'focusin',
-    (event) => {
-      if (pill()?.contains(event.target as Element)) selection.show();
+    'selectionchange',
+    () => {
+      const gone = document.getSelection()?.isCollapsed;
+      if (gone && pill()?.contains(document.activeElement)) selection.show();
     },
-    { signal },
+    { capture: true, signal },
   );
   return () => {
     own.abort();
