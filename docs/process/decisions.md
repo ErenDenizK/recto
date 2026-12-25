@@ -486,6 +486,7 @@ Full rows: [`decisions/text-editing.md`](decisions/text-editing.md).
 | [TXT-29](decisions/text-editing.md) | The sample's slips promise reflow only where page 3 has room; the overflow header says the run-over once | In force | 2026-10-27 |
 | [TXT-30](decisions/text-editing.md) | An edit keeps the gaps, heights, letters and lines it did not touch; hidden layers are no targets | In force | 2026-12-24 |
 | [TXT-31](decisions/text-editing.md) | A text box that cannot be written stays open as typed; only its Discard drops it | In force | 2026-12-25 |
+| [TXT-32](decisions/text-editing.md) | A paragraph opens only when setting it again leaves its letters in place | In force | 2026-12-25 |
 
 ## Redaction
 

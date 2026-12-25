@@ -16,7 +16,9 @@
  * - **Justified** lines take their slack on word gaps only, at most 1.5 × the natural gap or
  *   1.1 × the paragraph's own largest stretch, whichever is more (TXT-15); beyond that the
  *   line stays ragged and the layout says so.
- * - **Kerning** pairs harvested from the paragraph are reapplied where the pair recurs.
+ * - **Kerning** pairs harvested from the paragraph are reapplied where the pair recurs. Two
+ *   letters the edit leaves side by side keep the distance they had (`LayoutInput.drawn`), and a
+ *   wide space its width (TXT-32).
  * - **Substitutes**: a character the original font lacks is measured in the style's
  *   substitute (class-matched; the caller picks the face) and reported.
  */
@@ -83,6 +85,11 @@ export interface LayoutSourceLine {
   readonly hyphenated?: boolean;
 }
 
+/** A space that is no word gap: it reaches to `x`, or is `width` wide (`LayoutInput.measure`). */
+export type LayoutTab =
+  | { readonly offset: number; readonly x: number }
+  | { readonly offset: number; readonly width: number };
+
 export type LayoutAlign = 'left' | 'right' | 'center' | 'justify';
 
 /**
@@ -111,10 +118,17 @@ export interface LayoutInput {
     /**
      * The first line's wide spaces, in order: the one after a list marker, those of a dot leader
      * or before a form's next column. The space at `offset` of `text` reaches to `x` (from
-     * `left`), so the words after it keep their place while there is room (DSN-152, TXT-30).
+     * `left`), so the words after it keep their place while there is room (DSN-152, TXT-30). One
+     * on a later line, or wider than its line's others, keeps its `width` (TXT-32).
      */
-    readonly tabs?: readonly { readonly offset: number; readonly x: number }[];
+    readonly tabs?: readonly LayoutTab[];
   };
+  /**
+   * Where the producer set two letters of a word otherwise than their advance and the pair's
+   * `kerning` do: the displacement after the character at each offset, points. They keep it
+   * while the edit leaves them side by side.
+   */
+  readonly drawn?: Readonly<Record<number, number>>;
   readonly align: LayoutAlign;
   /** Baseline-to-baseline distance for lines the paragraph did not have (points). */
   readonly leading: number;
@@ -209,7 +223,13 @@ interface Tables {
   readonly kern: Float64Array;
   readonly font: Uint8Array;
   /** The units that are wide spaces (`LayoutInput.measure.tabs`) and where each reaches to. */
-  readonly tabs: ReadonlyMap<number, number>;
+  readonly tabs: ReadonlyMap<number, LayoutTab>;
+}
+
+/** What a stretch of text keeps of how it was drawn, at its offsets in the edited text. */
+interface Kept {
+  readonly tabs: ReadonlyMap<number, LayoutTab>;
+  readonly drawn: ReadonlyMap<number, number>;
 }
 
 /** The left edge of line `index`, from `measure.left`. */
@@ -249,7 +269,7 @@ function buildTables(
   spans: readonly LayoutSpan[],
   { styles, measure }: LayoutInput,
   fallbackStyle: string,
-  tabs: ReadonlyMap<number, number>,
+  { tabs, drawn }: Kept,
 ): Tables {
   const n = text.length;
   const styleIds = new Array<string>(n).fill(fallbackStyle);
@@ -278,11 +298,10 @@ function buildTables(
       }
     }
     if (k === KIND_CHAR) {
-      if (prev >= 0 && kind[prev] === KIND_CHAR && styleIds[prev] === id && style?.kerning) {
-        if (font[prev] === FONT_ORIGINAL && font[i] === FONT_ORIGINAL) {
-          const prevCh = String.fromCodePoint(text.codePointAt(prev) ?? 0);
-          kern[prev] = style.kerning[prevCh + ch] ?? 0;
-        }
+      if (prev >= 0 && font[prev] === FONT_ORIGINAL && font[i] === FONT_ORIGINAL) {
+        const prevCh = String.fromCodePoint(text.codePointAt(prev) ?? 0);
+        const pair = styleIds[prev] === id ? style?.kerning?.[prevCh + ch] : undefined;
+        kern[prev] = drawn.get(prev) ?? pair ?? 0;
       }
       prev = i;
     } else {
@@ -298,11 +317,12 @@ function buildTables(
     let x = indentOf(measure, 0);
     // A line break typed before one takes it to another line, where it is a space.
     for (let i = 0; i < n && kind[i] !== KIND_NEWLINE; i++) {
-      const to = tabs.get(i);
-      if (to !== undefined) width[i] = Math.max(width[i] ?? 0, to - x);
+      const tab = tabs.get(i);
+      if (tab && 'x' in tab) width[i] = Math.max(width[i] ?? 0, tab.x - x);
       x += (width[i] ?? 0) + (kern[i] ?? 0);
     }
   }
+  for (const [i, tab] of tabs) if ('width' in tab) width[i] = tab.width;
   return { text, styleIds, kind, width, kern, font, tabs };
 }
 
@@ -413,13 +433,17 @@ export function layoutParagraph(
   return layoutWithThresholds(input, edit, options).layout;
 }
 
-/** The wide spaces `edit` leaves, at their place in the edited text. */
-function tabsAfter(
-  input: LayoutInput,
-  edit: LayoutEdit,
-  start: number,
-  end: number,
-): ReadonlyMap<number, number> {
+/** What the paragraph keeps of how it was drawn while nothing is edited. */
+function keptOf({ measure, drawn }: LayoutInput): Kept {
+  return {
+    tabs: new Map(measure.tabs?.map((tab) => [tab.offset, tab])),
+    drawn: new Map(Object.entries(drawn ?? {}).map(([offset, by]) => [Number(offset), by])),
+  };
+}
+
+/** The same for what `edit` leaves, at its place in the edited text. */
+function keptAfter(input: LayoutInput, edit: LayoutEdit, start: number, end: number): Kept {
+  const all = keptOf(input);
   const at = (offset: number): number | undefined => {
     if (offset < start) return offset;
     if (offset >= end) return offset + edit.text.length - (end - start);
@@ -430,12 +454,18 @@ function tabsAfter(
     }
     return undefined;
   };
-  const out = new Map<number, number>();
-  for (const { offset, x } of input.measure.tabs ?? []) {
+  const tabs = new Map<number, LayoutTab>();
+  for (const [offset, tab] of all.tabs) {
     const now = at(offset);
-    if (now !== undefined) out.set(now, x);
+    if (now !== undefined) tabs.set(now, tab);
   }
-  return out;
+  const drawn = new Map<number, number>();
+  for (const [offset, by] of all.drawn) {
+    const now = at(offset);
+    const next = offset + ((input.text.codePointAt(offset) ?? 0) > 0xffff ? 2 : 1);
+    if (now !== undefined && at(next) === now + next - offset) drawn.set(now, by);
+  }
+  return { tabs, drawn };
 }
 
 export function layoutWithThresholds(
@@ -497,7 +527,7 @@ export function layoutWithThresholds(
     }
     if (at < insEnd) spans.push({ start: at, end: insEnd, style: insertStyle });
   }
-  const t = buildTables(text, spans, input, insertStyle, tabsAfter(input, edit, start, end));
+  const t = buildTables(text, spans, input, insertStyle, keptAfter(input, edit, start, end));
 
   const whole = options.whole === true;
   const noChange = edit.text.length === 0 && start === end && !whole;
@@ -702,6 +732,33 @@ export function layoutWithThresholds(
   };
 }
 
+/**
+ * Every original line as a rewrite would set it, broken where it was: what an edit does to words
+ * it leaves alone (TXT-32).
+ */
+export function relaidLines(input: LayoutInput): readonly LayoutLine[] {
+  const { text, lines, measure } = input;
+  const first = input.spans[0]?.style ?? Object.keys(input.styles)[0] ?? '';
+  const t = buildTables(text, input.spans, input, first, keptOf(input));
+  const honesty = {
+    substituted: new Map<string, string>(),
+    unsupported: new Set<string>(),
+    hyphenChar: input.hyphenChar ?? '-',
+  };
+  return lines.map((line, i) => {
+    const next = lines[i + 1]?.start ?? text.length;
+    const broken: BrokenLine = {
+      start: line.start,
+      next,
+      hyphen: line.hyphenated === true && i + 1 < lines.length,
+      overfull: false,
+      status: 'rewritten',
+    };
+    const avail = measure.right - measure.left - indentOf(measure, i);
+    return placeLine(t, input, broken, i, line.y, 1, avail, text.length, honesty);
+  });
+}
+
 const COMBINING = /^\p{M}$/u;
 
 /**
@@ -754,8 +811,7 @@ function stretchCap(input: LayoutInput): number {
   cap = MAX_GAP_STRETCH;
   if (input.align === 'justify' && input.lines.length > 1) {
     const first = input.spans[0]?.style ?? Object.keys(input.styles)[0] ?? '';
-    const tabs = new Map(input.measure.tabs?.map(({ offset, x }) => [offset, x]));
-    const t = buildTables(input.text, input.spans, input, first, tabs);
+    const t = buildTables(input.text, input.spans, input, first, keptOf(input));
     const hyphenChar = input.hyphenChar ?? '-';
     let observed = 0;
     for (let j = 0; j + 1 < input.lines.length; j++) {

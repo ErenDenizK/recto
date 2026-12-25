@@ -306,3 +306,122 @@ describe('a form', () => {
     expectSame(dots(after), dots(before));
   });
 });
+
+/** Letters read back in groups by the pen: what a reader sees as words on the line at `y`. */
+const wordsAt = (glyphs: readonly Glyph[], y: number, gap: number) => {
+  let out = '';
+  at(glyphs, y).forEach((g, i, line) => {
+    const prev = line[i - 1];
+    out += prev && g.x - prev.x > gap ? ` ${g.text}` : g.text;
+  });
+  return out;
+};
+
+describe('code set in a monospaced face, no space drawn (TXT-32)', () => {
+  const courier = (ctx: PDFContext) =>
+    ctx.register(
+      ctx.obj({
+        Type: 'Font',
+        Subtype: 'Type1',
+        BaseFont: 'Courier',
+        Encoding: 'WinAnsiEncoding',
+      }),
+    );
+  /** A line whose spaces, one or many, are moves of the pen (0.6 em each). */
+  const line = (text: string, y: number) => {
+    const parts = text
+      .replace(/[\\()]/gu, (c) => `\\${c}`)
+      .split(/( +)/u)
+      .map((part) => (part.startsWith(' ') ? `${-600 * part.length}` : `(${part})`));
+    return `BT /F1 10 Tf 1 0 0 1 40 ${y} Tm [${parts.join(' ')}] TJ ET`;
+  };
+  const CODE = [
+    'v6 := js_Array_set(v0, false)  // set it',
+    'v7 := eq v6, 0  // test the value of it',
+  ];
+  const code = () => page(CODE.map((l, i) => line(l, 250 - 12 * i)).join('\n'), courier);
+
+  test('a narrow letter stands in white of its own: words stay whole', async () => {
+    const { before, after, block, result } = await edit(await code(), 'false', 'true');
+    expect(result.committed).toBe(true);
+    expect(block.text).toBe(CODE.join('\n').replace(/ +/gu, ' '));
+    expect(wordsAt(after, 250, 6.1)).toBe('v6 := js_Array_set(v0, true) // set it');
+    expectSame(at(after, 250).slice(0, 19), at(before, 250).slice(0, 19));
+    // The comment moves by the letter that went, no more.
+    const tail = (list: readonly Glyph[]) => at(list, 250).slice(-7);
+    tail(after).forEach((g, i) => {
+      expect(g.x).toBeCloseTo((tail(before)[i]?.x ?? 0) - 6, 1);
+    });
+  });
+
+  test('a shorter line takes no word from the next', async () => {
+    const { before, after } = await edit(await code(), 'false', '');
+    expectSame(at(after, 238), at(before, 238));
+  });
+
+  test('a line and the comment set beside it are written together', async () => {
+    const rows = ['ld v0', 'st v1', 'eq v2'].map((l, i) => `${l}         // ${10 ** i} is it`);
+    // The text under it shows how far the page's lines may reach.
+    const under = 'Each of the three lines above has a note of its own.';
+    const bytes = await page(
+      [...rows.map((l, i) => line(l, 250 - 12 * i)), line(under, 180)].join('\n'),
+      courier,
+    );
+    const { before, after, block, result } = await edit(bytes, 'st', 'set');
+    expect(result.committed).toBe(true);
+    expect(block.lines).toHaveLength(3);
+    expect(wordsAt(after, 238, 6.1)).toBe('set v1 // 10 is it');
+    expectSame([...at(after, 250), ...at(after, 226)], [...at(before, 250), ...at(before, 226)]);
+  });
+
+  test('a wide space on a later line keeps its width', async () => {
+    const { before, after } = await edit(await code(), 'eq', 'ne');
+    const rest = (list: readonly Glyph[]) => at(list, 238).slice(6);
+    expectSame(rest(after), rest(before));
+  });
+});
+
+test('letters set closer after a word gap stay as close (TXT-32)', async () => {
+  // The same pair stands wide in most places, so no pair kerning says how close it is here.
+  const bytes = await texPage(
+    [
+      'BT /F1 10 Tf 1 0 0 1 40 262 Tm [(The) -278 (line) -278 (above) -278 (is) -278 (longer)] TJ ET',
+      'BT /F1 10 Tf 1 0 0 1 40 250 Tm [(Go) -278 (T) 111 (oday) -278 (Tom) -278 (Tok)] TJ ET',
+    ].join('\n'),
+  );
+  const { before, after, result } = await edit(bytes, 'k', 'kk');
+  expect(result.committed).toBe(true);
+  expect(textOf(at(after, 250))).toBe('GoTodayTomTokk');
+  expectSame(at(after, 250).slice(0, -1), at(before, 250));
+});
+
+describe('refused before a word is typed (TXT-32)', () => {
+  const refusals = async (bytes: ArrayBuffer) => {
+    const id = await h.open(bytes);
+    const out: Record<string, string | undefined> = {};
+    for (const block of await h.editor.analyzeParagraphs(id, 0)) {
+      out[block.text] = (await h.editor.analyzeParagraphLayout(block.ref)).refusal;
+    }
+    await h.adapter.close(id);
+    return out;
+  };
+
+  test('a paragraph whose text object draws another one too', async () => {
+    const row = (y: number, left: string, right: string) =>
+      `BT /F1 10 Tf 1 0 0 1 40 ${y} Tm [(${left}) -9000 (${right})] TJ ET`;
+    const found = await refusals(
+      await page([row(250, 'load the state', 'from the record')].join('\n')),
+    );
+    expect(found).toEqual({
+      'load the state': 'shared-object',
+      'from the record': 'shared-object',
+    });
+  });
+
+  test('two texts printed over each other on one line', async () => {
+    const found = await refusals(
+      await page('BT /F1 10 Tf 1 0 0 1 40 250 Tm [(The law to lock) 6800 (The law to lock)] TJ ET'),
+    );
+    expect(Object.values(found)).toEqual(['unreadable-encoding']);
+  });
+});
