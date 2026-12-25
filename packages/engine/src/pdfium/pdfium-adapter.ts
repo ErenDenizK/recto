@@ -1890,7 +1890,8 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
       };
       bytes = await this.finalize(bytes, request, options);
     }
-    if (copied.fields) bytes = (await finalizeForms(bytes, { flatten: true, values: new Map() })).bytes;
+    if (copied.fields)
+      bytes = (await finalizeForms(bytes, { flatten: true, values: new Map() })).bytes;
     return bytes;
   }
 
