@@ -44,6 +44,9 @@ They go into the release notes, in plain words.
   Find does not look inside fields; the phone reads a form and does not fill it.
 - **A duplicated page** loses its links to other pages and the fields of its form become plain page,
   and each single Duplicate adds the page's fonts and images to the file again (DSN-168).
+- **A mark over a filled field** does not hide the field's words in every reader: they lie on top in
+  the saved file (PF-48).
+- **A text box** cannot hold letters Inter lacks (emoji, ✓, Arabic, Chinese); it says so (TXT-31).
 - **Text editing** refuses a paragraph it cannot write truthfully (PF-29); size and font are not
   changed.
 - **Fonts:** Chinese, Japanese and Korean letters whose font is not in the file are missing, and the
