@@ -470,6 +470,23 @@ describe('geometry rules', () => {
     }
   });
 
+  test('a standfirst set narrower than its full-bleed ground flows on in its own measure (TXT-33)', async () => {
+    const [block] = await blocksOf(
+      await page([
+        '0.8 g 0 0 612 792 re f 0 g',
+        ...[
+          'For nearly fifty years the best',
+          'eyes in Europe drew exactly',
+          'what they saw. It was not what',
+          'was there.',
+        ].map((line, i) => tj(72, 640 - 15 * i, line)),
+      ]),
+    );
+    expect(block?.text).not.toContain('\n');
+    // No further than the producer went: "eyes" was not set in the first line.
+    expect(block?.wrapRight ?? 0).toBeLessThan(230);
+  });
+
   test('a page-wide background behind two columns bounds nothing; a measure stops short of the next column', async () => {
     const left = [
       'Morning light came over the hills and the',
