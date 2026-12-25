@@ -182,7 +182,8 @@ test('the pill comes under a selection at rest, and a highlight is one mark to u
 
   await action(page, 'Highlight').click();
   await expect(pill(page)).toHaveCount(0);
-  expect(await selected(page)).toBe('');
+  // The words are let go once they are marked, which may be after the pill has left.
+  await expect.poll(() => selected(page)).toBe('');
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
   // In the tint the highlighter has: the space after "first" is pink, not yellow.
   const space = await letter(page, 0, 0, 9);
@@ -444,7 +445,7 @@ test('marked by the keyboard alone, the words stay selected while it is in the p
   await expect(action(page, 'Highlight')).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await expect(action(page, 'Underline')).toBeFocused();
-  expect(await selected(page)).toBe('second');
+  await expect.poll(() => selected(page)).toBe('second');
   await page.keyboard.press('Enter');
   await expect(pill(page)).toHaveCount(0);
   await expect(viewport(page)).toBeFocused();
@@ -513,7 +514,7 @@ test.describe('by touch', () => {
     expect(box.y - ((line?.y ?? 0) + (line?.height ?? 0))).toBeGreaterThanOrEqual(24);
     await action(page, 'Highlight').tap();
     await expect(pill(page)).toHaveCount(0);
-    expect(await selected(page)).toBe('');
+    await expect.poll(() => selected(page)).toBe('');
     await edit(page, 'select');
     await expect(marks(page)).toHaveCount(1, { timeout: 30_000 });
   });
