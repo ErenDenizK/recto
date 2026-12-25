@@ -97,7 +97,7 @@ import {
 } from '../annotations/free-text-appearance';
 import { loadBundledFont } from '../fonts/bundled-fonts';
 import { pictureAgain } from '../forms/field-appearance';
-import { isMisdrawn } from '../forms/form-facts';
+import { isMisdrawn, isWorded } from '../forms/form-facts';
 import { holds, isDrawn, valueFor, withValue } from '../forms/fill-fields';
 import { readForm } from '../forms/form-facts';
 import { loadForReading } from '../pdflib/inspect';
@@ -238,8 +238,10 @@ interface OpenEntry {
   readonly filled: Map<string, FormField['value']>;
   /** The pictures filled fields had as the file came, for when what it holds comes back. */
   readonly pictures: Map<string, Pictures | undefined>;
-  /** Its form has something only a reader can draw (`fillFields`). */
-  readonly left?: boolean;
+  /** Fields whose value no face here can draw (`fillFields`). */
+  readonly left: readonly string[];
+  /** The file asks readers to draw its fields: the open copy does not (`drawForm`). */
+  readonly ask?: boolean;
 }
 
 function newAnnotationState(notes: readonly NoteStateFact[] = []): AnnotationState {
@@ -407,6 +409,7 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
       layers: heuristics.layersToken || heuristics.objectStreams,
       filled: new Map(),
       pictures: new Map(),
+      left: [],
       ...(options.password === undefined ? {} : { password: options.password }),
     });
     try {
@@ -1516,10 +1519,12 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
     id: SourceId,
     options: EngineCallOptions = {},
   ): Promise<readonly FormField[]> {
-    const { filled } = this.entry(id);
-    const fields = (await this.form(id, options)).fields.map((field) =>
-      filled.has(field.name) ? withValue(field, filled.get(field.name)) : field,
-    );
+    const { fields: known } = await this.form(id, options);
+    const { filled, left } = this.entry(id);
+    const fields = known.map((field): FormField => {
+      if (filled.has(field.name)) return withValue(field, filled.get(field.name));
+      return left.includes(field.name) ? { ...field, unseen: true } : field;
+    });
     const signatureFields = fields.filter((f) => f.kind === 'signature');
     if (signatureFields.length === 0) return fields;
     // PDFium lists every top-level /Sig field, signed or not (an unsigned one has an empty
@@ -1611,10 +1616,13 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
     if (holds(known, value)) {
       if (!filled.has(name)) return;
       const own = pictures.get(name);
+      // A picture too broken to put back is PDFium's to draw again: undo goes on.
       const again = !isDrawn(known)
         ? undefined
         : own
-          ? await Promise.all(own.map((p) => (p ? pictureAgain(p) : Promise.resolve(null))))
+          ? await Promise.all(
+              own.map((p) => (p ? pictureAgain(p).catch(() => null) : Promise.resolve(null))),
+            )
           : await fieldPages(known);
       await this.rawTask?.(id, (raw) => showField(raw, known, again));
       // A button's state is written again: PDFium took it as a string.
@@ -1634,19 +1642,24 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
 
   /**
    * Draws the fields of a form that leaves it to the reader (/NeedAppearances, or no picture):
-   * PDFium would redraw them, the filled ones too, each time it loads their page. The open document is
-   * written, drawn and opened again under its id. Annotation ids survive (the engine writes the
-   * /NM it assigns); an encrypted source goes on unencrypted in memory (an export of one removes
-   * or replaces its security anyway).
+   * PDFium would redraw them, the filled ones too, each time it loads their page. The open
+   * document is written, drawn and opened again under its id, and asks for no more drawing:
+   * what is `left` is a reader's again in the saved file. Annotation ids survive (the engine
+   * writes the /NM it assigns); an encrypted source goes on unencrypted in memory (an export of
+   * one removes or replaces its security anyway).
    */
   private async drawForm(id: SourceId, options: EngineCallOptions): Promise<void> {
     const engine = await this.engine();
     const entry = this.entry(id);
+    const { fields, needAppearances, undrawn: bare } = await this.form(id, options);
+    // An encrypted form asking for it was drawn by PDFium when its page was, over its pictures.
+    const undrawn =
+      needAppearances && entry.doc.isEncrypted ? fields.filter(isWorded).map((f) => f.name) : bare;
     const saved = await this.run(engine.saveAsCopy(entry.doc), options, 'save');
     const { bytes, left } = await finalizeForms(saved, {
       flatten: false,
       values: entry.filled,
-      undrawn: entry.form?.undrawn ?? [],
+      undrawn,
       ...(entry.doc.isEncrypted && entry.password !== undefined
         ? { password: entry.password }
         : {}),
@@ -1668,6 +1681,7 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
         ...rest,
         doc,
         left,
+        ask: needAppearances,
         ...(form ? { form: { ...form, needAppearances: false, undrawn: [] } } : {}),
       });
     } catch (error) {
@@ -1716,7 +1730,8 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
     const includeComments = (options.includeComments ?? true) && !options.flattenAnnotations;
     const finalize = state.dirty || !includeComments;
     // Forms: the filled values are written; flattening bakes widgets only (form-finalize.ts).
-    const formPass = entry.filled.size > 0 || entry.left === true || options.flattenForms === true;
+    const formPass =
+      entry.filled.size > 0 || entry.left.length > 0 || options.flattenForms === true;
     if ((finalize || formPass) && entry.doc.isEncrypted && !options.removeSecurity) {
       // pdf-lib can read the encrypted copy but would write it unencrypted.
       throw new EngineError(
@@ -1768,7 +1783,12 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
       // Encrypted sources reach here only with removeSecurity: the bytes are plain.
       const flatten = options.flattenForms === true;
       bytes = (
-        await finalizeForms(bytes, { flatten, values: entry.filled, left: entry.left ?? false })
+        await finalizeForms(bytes, {
+          flatten,
+          values: entry.filled,
+          undrawn: entry.left,
+          ask: entry.ask ?? false,
+        })
       ).bytes;
     }
     return bytes;

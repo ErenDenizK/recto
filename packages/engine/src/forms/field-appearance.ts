@@ -20,12 +20,17 @@ import {
   lineTo,
   moveText,
   moveTo,
+  PDFArray,
+  PDFDict,
   PDFDocument,
   type PDFFont,
   PDFName,
+  type PDFNumber,
+  PDFObjectCopier,
   type PDFOperator,
   type PDFPage,
   type PDFRef,
+  PDFStream,
   popGraphicsState,
   pushGraphicsState,
   rectangle,
@@ -152,10 +157,29 @@ function wrapped(doc: PDFDocument, page: PDFPage, form: PDFRef): Promise<Uint8Ar
   return doc.save();
 }
 
-/** A picture PDFium gave out as a page, as a page it takes back. */
+/**
+ * A picture PDFium gave out as a page, as a page it takes back. The page it gives draws the
+ * file's own form, turned out of the page where its /Matrix turns it: that form is taken, on a
+ * page as large as it lies.
+ */
 export async function pictureAgain(bytes: Uint8Array): Promise<Uint8Array> {
+  const given = await PDFDocument.load(bytes, { updateMetadata: false });
+  const [own] =
+    given.getPage(0).node.Resources()?.lookup(PDFName.of('XObject'), PDFDict).values() ?? [];
   const doc = await PDFDocument.create({ updateMetadata: false });
-  const [picture] = await doc.embedPdf(bytes);
-  if (picture === undefined) throw new Error('A picture without a page');
-  return wrapped(doc, doc.addPage([picture.width, picture.height]), picture.ref);
+  const ref = own && PDFObjectCopier.for(given.context, doc.context).copy(own);
+  const { dict } = doc.context.lookup(ref, PDFStream);
+  const numbers = (key: string): readonly number[] =>
+    dict
+      .lookupMaybe(PDFName.of(key), PDFArray)
+      ?.asArray()
+      .map((n) => (n as PDFNumber).asNumber()) ?? [];
+  const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = numbers('BBox');
+  const [a = 1, b = 0, c = 0, d = 1] = numbers('Matrix');
+  const across = [a * x0, a * x1].flatMap((x) => [x + c * y0, x + c * y1]);
+  const up = [b * x0, b * x1].flatMap((y) => [y + d * y0, y + d * y1]);
+  const [left, bottom] = [Math.min(...across), Math.min(...up)];
+  dict.set(PDFName.of('Matrix'), doc.context.obj([a, b, c, d, -left, -bottom]));
+  const page = doc.addPage([Math.max(...across) - left, Math.max(...up) - bottom]);
+  return wrapped(doc, page, ref as PDFRef);
 }

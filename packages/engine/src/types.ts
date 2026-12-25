@@ -515,6 +515,8 @@ export interface FormField {
   readonly widgets?: readonly FormFieldWidget[];
   /** Signature fields: what the engine read about a signature, when one is present. */
   readonly signature?: FormFieldSignature;
+  /** The page does not show its value: no face here has its letters. */
+  readonly unseen?: true;
 }
 
 export interface SaveOptions extends EngineCallOptions {

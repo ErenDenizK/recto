@@ -6,7 +6,7 @@
  * Fields nobody filled keep the appearance the file has, except where the file leaves drawing
  * to the reader (/NeedAppearances): those are drawn here once, and the flag goes, or a reader
  * would draw over the filled ones in a font without their letters. What cannot be drawn here
- * keeps the picture it has; where it has none, the reader is still asked to draw.
+ * keeps the picture it has; where it has none, the reader is still asked to draw, if it was.
  */
 import type { Font } from '@cantoo/fontkit';
 import type { PDFDict } from '@cantoo/pdf-lib';
@@ -24,7 +24,7 @@ import { loadPageFace, type PageFace } from '../fonts/page-faces';
 import { EngineError, type FormField } from '../types';
 import { fieldAppearance } from './field-appearance';
 import { fieldText, plain } from './field-layout';
-import { type FieldDicts, formOf, isPictured } from './form-facts';
+import { type FieldDicts, formOf, isPictured, isWorded } from './form-facts';
 
 /** Values by full name, as `FormField.value` has them. */
 export type FieldValues = ReadonlyMap<string, FormField['value']>;
@@ -153,19 +153,30 @@ export function faceBytes(face: PageFace): Uint8Array {
   return bytes;
 }
 
+/** Whether a box is on, with no picture to say so. */
+function isTicked(doc: PDFDocument, { field, fields }: FieldDicts, widget: PDFDict): boolean {
+  if (field.kind !== 'checkbox' && field.kind !== 'radio') return false;
+  const state = doc.context.lookup(widget.get(name('AS')) ?? fields[0]?.get(name('V')));
+  return state !== undefined && state !== name('Off');
+}
+
+export interface Undrawn {
+  /** Fields the file came without a picture of (`FormFacts`). */
+  readonly undrawn?: readonly string[];
+  /** Whether a reader is asked to draw what cannot be drawn here: only where the file did. */
+  readonly ask?: boolean;
+}
+
 /**
- * Fills `values` into `doc`. Resolves to whether a reader still has to draw something (`left`: it
- * had to before).
+ * Fills `values` into `doc`. Resolves to the fields whose value has no picture, for no face here
+ * has its letters: what PDFium drew of them goes, or a reader would show that.
  */
 export async function fillFields(
   doc: PDFDocument,
   values: FieldValues,
-  {
-    left = false,
-    undrawn = [],
-  }: { readonly left?: boolean; readonly undrawn?: readonly string[] } = {},
-): Promise<boolean> {
-  let still = left;
+  { undrawn = [], ask = false }: Undrawn = {},
+): Promise<readonly string[]> {
+  const left = new Set<string>();
   const { fields, form, needAppearances } = formOf(doc);
   const { default: fontkit } = await import('@cantoo/fontkit');
   doc.registerFontkit(fontkit);
@@ -197,10 +208,12 @@ export async function fillFields(
         }
       }
       if (widget.hidden || (!bare && isPictured(doc.context, dict))) continue;
+      if (!isWorded(field) && !isTicked(doc, found, dict)) continue;
       dict.delete(name('AP'));
-      still = true;
+      left.add(field.name);
     }
   }
-  form?.set(name('NeedAppearances'), still ? PDFBool.True : PDFBool.False);
-  return still;
+  const asked = ask && left.size > 0;
+  form?.set(name('NeedAppearances'), asked ? PDFBool.True : PDFBool.False);
+  return [...left];
 }

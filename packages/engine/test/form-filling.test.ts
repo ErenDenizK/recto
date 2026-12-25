@@ -360,6 +360,118 @@ describe('what the file itself holds', () => {
   });
 });
 
+describe('beside something only a reader can draw', () => {
+  const asks = async (id: ReturnType<typeof sid>) => {
+    const { doc } = await dictOf(id, 'name');
+    return String(doc.getForm().acroForm.dict.get(PDFName.of('NeedAppearances')));
+  };
+  const box = (doc: PDFDocument, on: boolean) => {
+    const made = doc.getForm().createCheckBox('box');
+    made.addToPage(doc.getPage(0), { x: 20, y: 100, width: 14, height: 14 });
+    if (on) made.check();
+    made.acroField.getWidgets()[0]?.dict.delete(PDFName.of('AP'));
+  };
+  const button = (doc: PDFDocument, type: string) => {
+    const widget = doc.context.obj({ Type: 'Annot', Subtype: 'Widget', FT: type, F: 4 });
+    widget.set(PDFName.of('T'), PDFString.of(type));
+    widget.set(PDFName.of('Rect'), doc.context.obj([20, 60, 120, 80]));
+    if (type === 'Btn') widget.set(PDFName.of('Ff'), PDFNumber.of(1 << 16));
+    const ref = doc.context.register(widget);
+    doc.getForm().acroForm.addField(ref);
+    doc.getPage(0).node.addAnnot(ref);
+  };
+  const kanji = (doc: PDFDocument) => void prefilled(doc, 'kanji', '漢字', 160, false);
+
+  const cases: [string, (doc: PDFDocument) => void, string | undefined][] = [
+    ['an unsigned signature', (doc) => button(doc, 'Sig'), 'false'],
+    ['a push button', (doc) => button(doc, 'Btn'), 'false'],
+    ['an empty checkbox', (doc) => box(doc, false), 'false'],
+    ['a ticked checkbox', (doc) => box(doc, true), undefined],
+    ['a letter no face here has', kanji, 'true'],
+  ];
+  test.each(
+    // In the app a page is mostly looked at before a field on it is filled.
+    cases.flatMap(([what, ...rest]) => [
+      [what, true, ...rest] as const,
+      [`${what}, on a page not seen`, false, ...rest] as const,
+    ]),
+  )('%s: what is typed is on the page, and in the file', async (_, seen, beside, asked) => {
+    const fill = async (init: (doc: PDFDocument) => void) => {
+      const id = await open(
+        await form((doc) => {
+          prefilled(doc, 'name', '');
+          init(doc);
+          need(doc);
+        }),
+      );
+      if (seen) await ink(id, 'name');
+      await adapter.setFormFieldValue(id, 'name', 'ğışİ ğışİ');
+      return id;
+    };
+    const alone = await ink(await fill(() => undefined), 'name');
+    const id = await fill(beside);
+    expect(alone).toBeGreaterThan(100);
+    expect(await ink(id, 'name')).toBe(alone);
+    if (asked) expect(await asks(id)).toBe(asked);
+    // Drawn here or by the reader, a tick is there.
+    else
+      expect(await ink(await open((await adapter.save(id)).slice(0)), 'box')).toBeGreaterThan(30);
+    expect(stored((await dictOf(id, 'name')).dict)).toBe('ğışİ ğışİ');
+  });
+
+  test('a file that asks no reader to draw is not made to', async () => {
+    const id = await open(
+      await form((doc) => {
+        prefilled(doc, 'name', '');
+        kanji(doc);
+      }),
+    );
+    await ink(id, 'kanji');
+    await adapter.setFormFieldValue(id, 'name', 'ğışİ ğışİ');
+    expect(await ink(id, 'name')).toBeGreaterThan(100);
+    expect(await asks(id)).not.toBe('true');
+    // Nor given a picture without its letters, and the editor is told that the page has none.
+    const { dict, doc } = await dictOf(id, 'kanji');
+    expect(stored(dict)).toBe('漢字');
+    const widget = doc.getForm().getField('kanji').acroField.getWidgets()[0]?.dict;
+    expect(widget?.get(PDFName.of('AP'))).toBeUndefined();
+    expect(await field(id, 'kanji')).toMatchObject({ value: '漢字', unseen: true });
+    await adapter.setFormFieldValue(id, 'kanji', 'Ankara');
+    expect((await field(id, 'kanji')).unseen).toBeUndefined();
+    expect(await ink(id, 'kanji')).toBeGreaterThan(100);
+  });
+});
+
+/** A field turned a quarter, whose picture lies along it by its /Matrix. */
+test.each([
+  ['at its corner', [0, 0, 200, 24], [0, 1, -1, 0, 24, 0]],
+  ['away from it', [10, 5, 210, 29], [0, 1, -1, 0, 0, 0]],
+])('undo brings a turned picture back, %s', async (_, BBox, Matrix) => {
+  const id = await open(
+    await form((doc) => {
+      const text = doc.getForm().createTextField('turned');
+      text.addToPage(doc.getPage(0), { x: 20, y: 40, width: 24, height: 200 });
+      text.acroField.dict.set(PDFName.of('V'), PDFHexString.fromText('eski'));
+      const widget = text.acroField.getWidgets()[0]?.dict;
+      widget?.set(PDFName.of('MK'), doc.context.obj({ R: 90 }));
+      const own = doc.context.stream('0 g 14 9 40 14 re f', {
+        Type: 'XObject',
+        Subtype: 'Form',
+        BBox,
+        Matrix,
+      });
+      widget?.set(PDFName.of('AP'), doc.context.obj({ N: doc.context.register(own) }));
+    }),
+  );
+  const before = await ink(id, 'turned');
+  expect(before).toBeGreaterThan(1000);
+  await adapter.setFormFieldValue(id, 'turned', 'yeni');
+  await adapter.setFormFieldValue(id, 'turned', 'eski');
+  expect(await ink(id, 'turned')).toBe(before);
+  const again = await open((await adapter.save(id)).slice(0));
+  expect(await ink(again, 'turned')).toBe(before);
+});
+
 describe('choices and buttons', () => {
   test('"Off" is a choice like any other', async () => {
     const id = await open(
@@ -438,6 +550,8 @@ describe('facts', () => {
     expect((await adapter.listFormFields(id)).map((f) => f.name)).toHaveLength(6);
     await adapter.setFormFieldValue(id, 'name', 'Ankara');
     expect(stored((await dictOf(id, 'name')).dict)).toBe('Ankara');
+    // Nor is it in the way of writing the form into the pages.
+    await adapter.save(id, { flattenForms: true });
   });
 
   test('tab order by rows, words, hidden widgets and what a parent carries', async () => {

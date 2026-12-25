@@ -434,7 +434,7 @@ export function readForm(doc: PDFDocument): FormFacts {
 }
 
 /** Whether there are words of `field` to draw. */
-const isWorded = ({ kind, value, options = [] }: FormField) =>
+export const isWorded = ({ kind, value, options = [] }: FormField) =>
   kind === 'listbox'
     ? options.length > 0
     : (kind === 'text' || kind === 'combobox') && typeof value === 'string' && value !== '';

@@ -27,26 +27,22 @@ import {
   PDFRef,
   PDFStream,
 } from '@cantoo/pdf-lib';
-import { type FieldValues, fillFields } from '../forms/fill-fields';
+import { type FieldValues, fillFields, type Undrawn } from '../forms/fill-fields';
 import { PDFLIB_LOAD_TICKS, PDFLIB_SAVE_TICKS } from '../pdflib/ticks';
 
-export interface FormFinalizeRequest {
+export interface FormFinalizeRequest extends Undrawn {
   /** Bake widget appearances into the pages and remove the form. */
   readonly flatten: boolean;
   /** What was filled, by full field name. */
   readonly values: FieldValues;
-  /** A field of the file is still the reader's to draw (/NeedAppearances). */
-  readonly left?: boolean;
-  /** Fields the file came without a picture of (`FormFacts`). */
-  readonly undrawn?: readonly string[];
   /** Password of an encrypted input (the output is written unencrypted). */
   readonly password?: string;
 }
 
 export interface FormFinalizeResult {
   readonly bytes: ArrayBuffer;
-  /** What a reader still has to draw is left to it. */
-  readonly left: boolean;
+  /** Fields whose value has no picture (`fillFields`). */
+  readonly left: readonly string[];
   /** Widgets drawn into page content. */
   readonly flattened: number;
 }
@@ -69,8 +65,9 @@ const N = {
 const NOT_SHOWN = 1 | 2 | 32;
 
 function numbers(doc: PDFDocument, value: PDFObject | undefined): number[] | undefined {
-  const array = doc.context.lookupMaybe(value, PDFArray);
-  if (!array) return undefined;
+  // A broken widget is left out, not the save.
+  const array = doc.context.lookup(value);
+  if (!(array instanceof PDFArray)) return undefined;
   const out: number[] = [];
   for (let i = 0; i < array.size(); i++) {
     const n = doc.context.lookup(array.get(i));
@@ -83,13 +80,13 @@ function numbers(doc: PDFDocument, value: PDFObject | undefined): number[] | und
 /** The appearance stream a viewer shows for the widget now, as a reference. */
 function currentAppearance(doc: PDFDocument, widget: PDFDict): PDFRef | undefined {
   const { context } = doc;
-  const ap = context.lookupMaybe(widget.get(N.AP), PDFDict);
-  if (!ap) return undefined;
+  const ap = context.lookup(widget.get(N.AP));
+  if (!(ap instanceof PDFDict)) return undefined;
   let normal: PDFObject | undefined = ap.get(N.N);
   const resolved = normal === undefined ? undefined : context.lookup(normal);
   if (resolved instanceof PDFDict && !(resolved instanceof PDFStream)) {
-    const state = context.lookupMaybe(widget.get(N.AS), PDFName);
-    normal = state ? resolved.get(state) : undefined;
+    const state = context.lookup(widget.get(N.AS));
+    normal = state instanceof PDFName ? resolved.get(state) : undefined;
   }
   if (normal instanceof PDFRef) {
     return context.lookup(normal) instanceof PDFStream ? normal : undefined;
