@@ -1,13 +1,13 @@
 /**
- * Where a signature belongs on a page, by the page's text alone: the word that asks for one and
- * the run of underscores or dots at it. The phone brings a signature there (DSN-156) and so does
- * the keyboard (DSN-158). The engine keeps the text of the page being read, so this costs little.
- * A line that is only drawn, with no word at it, is not found; the signature then comes to the
- * middle of what is seen.
+ * Where a signature belongs on a page: a field of its form that is for one (the phone alone,
+ * DSN-172), else what its text says, the word that asks for one and the run of underscores or dots
+ * at it. The phone brings a signature there (DSN-156) and so does the keyboard (DSN-158). The
+ * engine keeps the text of the page being read, so this costs little. A line that is only drawn,
+ * with no word at it, is not found; the signature then comes to the middle of what is seen.
  */
 import { getEngineService } from '@pdf-editor/app-core/engine';
 import { type Box, type PageFrame, userRectToCss } from '@pdf-editor/app-core/viewer';
-import type { SourceId } from '@pdf-editor/app-core/workspace';
+import { type SourceId, workspaceStore } from '@pdf-editor/app-core/workspace';
 
 /** A run of text on the page as shown, points, y down; `glyphs` are its letters' edges. */
 export interface Run {
@@ -19,6 +19,14 @@ export interface Run {
   readonly glyphs?: readonly { readonly left: number; readonly right: number }[];
 }
 
+/** A field of the page's form that a signature could stand in: its box on the page as shown, points. */
+export interface Field extends Box {
+  /** It is there for a signature, by its kind or its name. */
+  readonly signs: boolean;
+  /** Something is in it already. */
+  readonly filled: boolean;
+}
+
 /** A place to sign: a signature stands on `y`, from `left` to `right`. */
 export interface Line {
   readonly left: number;
@@ -26,6 +34,8 @@ export interface Line {
   readonly y: number;
   /** A word there asks for a signature. */
   readonly asked: boolean;
+  /** The form has a field for it there: surer than any word. */
+  readonly field?: true;
 }
 
 const RULE = /_{5,}|\.{12,}|…{4,}/g;
@@ -34,6 +44,8 @@ const RULE = /_{5,}|\.{12,}|…{4,}/g;
 const WORD =
   /(?:^|[\s(/])(?:[iıİ]mza(?:s[ıi])?|signature|signed|sign here|unterschrift)(?=$|[\s:()/_.…])/iu;
 const FEW = 40;
+/** What else a field may be named after with one of those words in it. */
+const NOT_SIGNED = /date|tarih|datum|name/iu;
 /** Room for a signature where only a word asks for one, points. */
 const ROOM_W = 150;
 const ROOM_H = 34;
@@ -47,8 +59,37 @@ const foot = (run: Run) => run.top + run.height;
 const sameRow = (a: Run, b: Run) =>
   Math.abs(a.top + a.height / 2 - b.top - b.height / 2) < Math.max(a.height, b.height) / 2;
 
-/** Every place to sign the runs of a page show. */
-export function signLines(all: readonly Run[]): Line[] {
+/** Whether a field's name or tooltip asks for a signature: `hirer_signature`, `Signature1`. */
+export function namesSignature(said: string): boolean {
+  const words = said.replace(/(\p{Ll})(?=\p{Lu})/gu, '$1 ').replace(/[^\p{L}]+/gu, ' ');
+  return (
+    words.length <= FEW &&
+    !NOT_SIGNED.test(words) &&
+    (WORD.test(words) || /^\s*sign\s*$/iu.test(words))
+  );
+}
+
+/** The run that says what `field` is for: the nearest one before it, over it or under it. */
+function labelOf(field: Box, runs: readonly Run[]): Run | undefined {
+  const bottom = field.top + field.height;
+  const near = runs
+    .map((run) => {
+      const beside = field.left - right(run);
+      const aligned = run.left < field.left + field.width && right(run) > field.left;
+      const away = aligned
+        ? Math.max(field.top - foot(run), run.top - bottom)
+        : beside >= 0 && beside < ROOM_W / 3 && run.top < bottom && foot(run) > field.top
+          ? beside
+          : ROOM_H;
+      return { run, away };
+    })
+    .filter(({ away }) => away < ROOM_H)
+    .sort((a, b) => a.away - b.away);
+  return near[0]?.run;
+}
+
+/** Every place to sign the runs and the form's fields of a page show. */
+export function signLines(all: readonly Run[], fields: readonly Field[] = []): Line[] {
   const runs = all.filter((run) => run.text.trim() !== '');
   const words = (run: Run) => run.text.replace(RULE, ' ').trim();
   const labels = runs.filter((run) => {
@@ -67,6 +108,15 @@ export function signLines(all: readonly Run[]): Line[] {
 
   const lines: Line[] = [];
   const answered = new Set<Run>();
+  for (const field of fields) {
+    if (field.width < SHORT) continue;
+    const label = labelOf(field, runs);
+    const asks = label !== undefined && labels.includes(label);
+    if (asks) answered.add(label);
+    if ((!asks && !field.signs) || field.filled) continue;
+    const { left, width, top, height } = field;
+    lines.push({ left, right: left + width, y: top + height, asked: true, field: true });
+  }
   for (const run of runs) {
     for (const found of run.text.matchAll(RULE)) {
       const from = found.index;
@@ -121,9 +171,12 @@ const covers = (line: Line, run: Run): boolean =>
   run.top < line.y &&
   foot(run) > line.y - ROOM_H;
 
+/** How plainly the page asks for a signature on `line`. */
+const sure = (line: Line): number => Number(line.asked) + Number(line.field ?? false);
+
 /**
- * The line nearest to a point of the page, no further than `within`: one that is asked for
- * before one that is not. Undefined when there is none.
+ * The line nearest to a point of the page, no further than `within`: a field's before the others,
+ * then one that is asked for before one that is not. Undefined when there is none.
  */
 export function nearestLine(
   lines: readonly Line[],
@@ -136,7 +189,7 @@ export function nearestLine(
       return { line, away: Math.abs(line.y - at.y) + aside * 0.25 };
     })
     .filter(({ away }) => away < within)
-    .sort((a, b) => Number(b.line.asked) - Number(a.line.asked) || a.away - b.away);
+    .sort((a, b) => sure(b.line) - sure(a.line) || a.away - b.away);
   return near[0]?.line;
 }
 
@@ -151,10 +204,10 @@ export const lineIn = (
   page: { readonly left: number; readonly top: number },
   k: number,
 ): Line => ({
+  ...line,
   left: page.left + line.left * k,
   right: page.left + line.right * k,
   y: page.top + line.y * k,
-  asked: line.asked,
 });
 
 /**
@@ -191,18 +244,23 @@ export const signs = (box: Box, line: Line): boolean =>
   box.top < line.y &&
   box.top + box.height > line.y - 12;
 
-/** A page's text, as `signLines` reads it: nothing when it is not there within `patience` ms. */
-export async function runsOf(
-  frame: PageFrame,
-  page: { readonly source: SourceId; readonly index: number },
-  patience: number,
-): Promise<Run[]> {
-  const text = await Promise.race([
-    getEngineService().getPageText(page.source, page.index),
+interface SourcePage {
+  readonly source: SourceId;
+  readonly index: number;
+}
+
+/** What `read` comes to, or undefined when it is not there within `patience` ms. */
+const inTime = <T>(patience: number, read: Promise<T>): Promise<T | undefined> =>
+  Promise.race([
+    read,
     new Promise<undefined>((done) => {
       setTimeout(() => done(undefined), patience);
     }),
   ]);
+
+/** A page's text, as `signLines` reads it: nothing when it is not there within `patience` ms. */
+export async function runsOf(frame: PageFrame, page: SourcePage, patience: number): Promise<Run[]> {
+  const text = await inTime(patience, getEngineService().getPageText(page.source, page.index));
   if (!text?.ok) return [];
   return text.value.map((run) => ({
     text: run.text,
@@ -212,4 +270,32 @@ export async function runsOf(
       return { left, right: left + width };
     }),
   }));
+}
+
+/** The fields of a page's form that `signLines` reads, waited for as its text is. */
+export async function fieldsOf(
+  frame: PageFrame,
+  page: SourcePage,
+  patience: number,
+): Promise<Field[]> {
+  if (!workspaceStore.getState().workspace.sources[page.source]?.flags.hasAcroForm) return [];
+  const read = getEngineService()
+    .editor()
+    .then((editor) => editor.listFormFields(page.source))
+    .catch(() => []);
+  const fields = (await inTime(patience, read)) ?? [];
+  return fields
+    .filter(({ kind }) => kind === 'signature' || kind === 'text')
+    .flatMap(({ kind, name, tooltip, value, signature, widgets = [] }) =>
+      widgets
+        .filter(({ pageIndex, hidden }) => pageIndex === page.index && !hidden)
+        .map(({ rect }) => ({
+          ...userRectToCss(frame, rect),
+          // Of a full name its own part: its parents name the group it is in.
+          signs:
+            kind === 'signature' ||
+            [name.slice(name.lastIndexOf('.') + 1), tooltip ?? ''].some(namesSignature),
+          filled: signature !== undefined || (typeof value === 'string' && value.trim() !== ''),
+        })),
+    );
 }

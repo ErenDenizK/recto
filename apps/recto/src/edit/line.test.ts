@@ -1,6 +1,16 @@
 import { describe, expect, test } from 'vitest';
 
-import { clearOf, lineIn, nearestLine, type Run, signLines, signs, standOn } from './line';
+import {
+  clearOf,
+  type Field,
+  lineIn,
+  namesSignature,
+  nearestLine,
+  type Run,
+  signLines,
+  signs,
+  standOn,
+} from './line';
 
 const run = (text: string, left: number, top: number, width = text.length * 6): Run => ({
   text,
@@ -56,6 +66,47 @@ describe('where a page asks for a signature (DSN-156)', () => {
         run('of', 140, 200),
       ]),
     ).toEqual([]);
+  });
+
+  // The names over their fields, as in test/fixtures/demo/demo-agreement.pdf.
+  const field = (top: number, height: number, own: Partial<Field> = {}): Field => ({
+    left: 60,
+    top,
+    width: 220,
+    height,
+    signs: false,
+    filled: false,
+    ...own,
+  });
+  const form = [
+    run('Name in capitals', 60, 460),
+    run('Signature', 60, 516),
+    run('Signature', 300, 516),
+    run('Date', 60, 584),
+  ];
+  const inField = { left: 60, right: 280, y: 570, asked: true, field: true };
+
+  test('a field for it is the place, not the field over its word (DSN-172)', () => {
+    const others = [field(480, 22), field(604, 22)];
+    const middle = { x: 300, y: 500 };
+    // By its own kind or name, and by the word nearest to it.
+    for (const own of [{ signs: true }, {}]) {
+      const lines = signLines(form, [...others, field(536, 34, own)]);
+      expect(lines.filter((line) => line.field)).toEqual([inField]);
+      expect(nearestLine(lines, middle, 200)).toEqual(inField);
+    }
+    // One with something in it asks for no more, and its word for no other place.
+    const filled = signLines(form, [...others, field(536, 34, { filled: true })]);
+    expect(filled).toEqual([{ left: 300, right: 450, y: 514, asked: true }]);
+    // One that is not seen on the page (a signature's own, often) is none.
+    expect(signLines([], [field(536, 34, { signs: true, width: 0 })])).toEqual([]);
+  });
+
+  test('a field is for a signature when its name says so, whole', () => {
+    for (const name of ['hirer_signature', 'Signature1', 'tenantSignature', 'sign', 'İmza', 'IMZA'])
+      expect(namesSignature(name), name).toBe(true);
+    for (const name of ['hirer_name', 'signature_date', 'imza tarihi', 'assigned_to', 'design', ''])
+      expect(namesSignature(name), name).toBe(false);
   });
 
   test('the nearest is taken, one that is asked for first, none that is far', () => {

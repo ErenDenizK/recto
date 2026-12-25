@@ -3,6 +3,8 @@
  * and sized with the fingers, done, undone, shared; kept for the next document, and forgotten
  * with everything.
  */
+import { readFileSync } from 'node:fs';
+
 import { expect, type Page, test } from '@playwright/test';
 
 import {
@@ -10,11 +12,13 @@ import {
   broken,
   button,
   finger,
+  FIXTURES,
   form,
   given,
   keptChanges,
   noPicker,
   ON_PHONE,
+  onPage,
   PHONE,
   putSheet,
   reader,
@@ -184,6 +188,23 @@ test('a contract is signed on its line and sent: four taps', async ({ page }) =>
   await rest(page);
   const again = await heldBox(page);
   expect(Math.abs(again.midX - box.midX) + Math.abs(again.midY - box.midY)).toBeLessThan(4);
+});
+
+test('a form is signed in its signature field, not in the one over the word (DSN-172)', async ({
+  page,
+}) => {
+  await open(page, 'agreement.pdf', readFileSync(`${FIXTURES}demo/demo-agreement.pdf`));
+  await reader(page).evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await onPage(page, 3);
+  await still(page);
+  await signFirst(page);
+  // The field is 64 to 291 points from the left, its foot 371.5 from the page's.
+  const sheet = await boxOf(page, '[data-page-index="3"]');
+  const k = sheet.width / 595.28;
+  const box = await heldBox(page);
+  expect(box.x).toBeGreaterThan(sheet.x + 60 * k);
+  expect(box.x + box.width).toBeLessThan(sheet.x + 295 * k);
+  expect(Math.abs(box.y + box.height - (sheet.y + (841.89 - 371.5) * k))).toBeLessThan(8);
 });
 
 test('the next document takes two taps, and forgetting everything forgets it', async ({ page }) => {

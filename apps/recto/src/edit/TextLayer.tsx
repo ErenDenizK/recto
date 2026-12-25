@@ -83,6 +83,7 @@ import {
   linesBox,
   selectionPolygons,
 } from './geometry';
+import { drawOnPage } from './on-page';
 import {
   changeLine,
   changeParagraph,
@@ -805,6 +806,20 @@ function ParagraphEditor({
   const marks = settling ? [] : selectionPolygons(frame, block, lines, selectionOf(model));
   const shown = clip === null ? null : bitmapPlace(frame, clip);
 
+  // Written: what stands here stays on the page when this goes before the page is drawn anew.
+  useLayoutEffect(() => {
+    const { current: preview } = canvas;
+    if (!settling || preview === null || shown === null) return;
+    drawOnPage(pageIndex, (context) => {
+      context.translate(shown.cx, shown.cy);
+      context.rotate((shown.rotate * Math.PI) / 180);
+      const { width, height } = shown;
+      context.drawImage(preview, -width / 2, -height / 2, width, height);
+    });
+    // Once, as it was when it was written.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settling]);
+
   return (
     <>
       <canvas
@@ -963,6 +978,30 @@ function LineEditor({
   const at = orientedPlacement(box, angle);
   const size = run.fontSize * Math.hypot(run.matrix[2], run.matrix[3]) * frame.scale;
   const fill = run.fill;
+  const color = fill ? `rgb(${fill[0]} ${fill[1]} ${fill[2]})` : '#000';
+  const font = `${run.font.italic ? 'italic ' : ''}${run.font.bold ? 700 : 400} ${size.toFixed(2)}px / ${at.thickness.toFixed(2)}px ${familyOf(run.font)}`;
+
+  // Written: as the paragraph's preview, the line as typed stays on the page.
+  useLayoutEffect(() => {
+    const { current: el } = field;
+    if (!settling || el === null) return;
+    const { backgroundColor, paddingLeft } = getComputedStyle(el);
+    drawOnPage(pageIndex, (context) => {
+      context.translate(at.left, at.top);
+      context.rotate((angle * Math.PI) / 180);
+      context.fillStyle = backgroundColor;
+      context.fillRect(0, 0, el.offsetWidth, at.thickness);
+      context.font = font;
+      context.fillStyle = color;
+      // Where a line box this high has its baseline.
+      const { fontBoundingBoxAscent: up, fontBoundingBoxDescent: down } = context.measureText('');
+      const baseline = (at.thickness + up - down) / 2;
+      context.fillText(el.value, Number.parseFloat(paddingLeft), baseline);
+    });
+    // Once, as it was when it was written.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settling]);
+
   return (
     <input
       ref={field}
@@ -983,8 +1022,8 @@ function LineEditor({
         minWidth: at.length,
         height: at.thickness,
         transform: angle === 0 ? undefined : `rotate(${angle}deg)`,
-        font: `${run.font.italic ? 'italic ' : ''}${run.font.bold ? 700 : 400} ${size.toFixed(2)}px / ${at.thickness.toFixed(2)}px ${familyOf(run.font)}`,
-        color: fill ? `rgb(${fill[0]} ${fill[1]} ${fill[2]})` : '#000',
+        font,
+        color,
       }}
       onInput={onInput}
       onKeyDown={onKeyDown}
