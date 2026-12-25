@@ -49,7 +49,8 @@ const MAX_TOKENS_PER_STREAM = 20_000_000;
 type Token =
   | { kind: 'num'; value: number }
   | { kind: 'name'; value: string }
-  | { kind: 'op'; value: string };
+  /** `end`: the byte after it, and after its data for an inline image (`BI`). */
+  | { kind: 'op'; value: string; end: number };
 
 const WHITESPACE = new Set([0x00, 0x09, 0x0a, 0x0c, 0x0d, 0x20]);
 const DELIMITERS = new Set([0x28, 0x29, 0x3c, 0x3e, 0x5b, 0x5d, 0x7b, 0x7d, 0x2f, 0x25]);
@@ -58,7 +59,7 @@ function isRegular(byte: number): boolean {
   return !WHITESPACE.has(byte) && !DELIMITERS.has(byte);
 }
 
-/** Tokens of a content stream: numbers, names and operators; the rest is skipped. */
+/** Tokens of a content stream: numbers, names and operators; strings and brackets are skipped. */
 export function* tokenize(data: Uint8Array): Generator<Token> {
   let i = 0;
   let count = 0;
@@ -133,9 +134,10 @@ export function* tokenize(data: Uint8Array): Generator<Token> {
           }
           k++;
         }
-        i = k + 2;
+        i = Math.min(k + 2, n);
+        yield { kind: 'op', value: word, end: i };
       } else {
-        yield { kind: 'op', value: word };
+        yield { kind: 'op', value: word, end: i };
       }
     }
   }

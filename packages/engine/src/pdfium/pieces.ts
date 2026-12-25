@@ -22,18 +22,26 @@
  *
  * The renders themselves are EmbedPDF's (`PdfiumNative.renderPageRect`), the same call the
  * adapter makes for every page and tile, so a piece's pixels line up with the page's.
+ *
+ * **Marks lie over the fields** (DSN-170). PDFium draws a form's fields after every other
+ * annotation, whatever /Annots says, so a field with a ground of its own hid the signature put on
+ * it. A page with a mark over a field is drawn without its annotations, then its annotations are
+ * drawn over it by the same page render, with every object of the page inactive.
  */
 import {
   buildUserToDeviceMatrix,
   type ImageDataLike,
+  PdfAnnotationSubtype,
   type PdfDocumentObject,
   type PdfPageObject,
   type PdfRenderPageOptions,
   type Rect as DeviceRect,
 } from '@embedpdf/models';
+import type { Rect } from '@pdf-editor/document-model';
 
 import { resolveImage } from '../image-objects/locate';
 import { RawImages } from '../image-objects/raw';
+import { intersects } from '../redaction/pdf-util';
 import { EngineError, type PagePiece } from '../types';
 import { APPEARANCE_MODE_NORMAL, withAnnotation } from './host/annot-appearance';
 import type { RawAccess } from './host/hosted-engine';
@@ -42,6 +50,8 @@ import type { RawAccess } from './host/hosted-engine';
 const ANNOT_HIDDEN = 1 << 1;
 /** `FPDF_REVERSE_BYTE_ORDER`: RGBA out, as EmbedPDF renders. */
 const RENDER_RGBA = 0x10;
+/** `FPDF_ANNOT`: the page's annotations with it. */
+const RENDER_ANNOTATIONS = 0x01;
 /** `FPDF_OBJECT_NUMBER`. */
 const OBJECT_NUMBER = 2;
 /** `FPDFBitmap_BGRA`. */
@@ -64,8 +74,98 @@ export interface PieceRender {
   readonly over?: Extract<PagePiece, { kind: 'image' }>;
 }
 
+const WIDGET: number = PdfAnnotationSubtype.WIDGET;
+/** Annotations that are no marks: a field, a link's box, the window of a note. */
+const NO_MARK: ReadonlySet<number> = new Set([
+  WIDGET,
+  PdfAnnotationSubtype.LINK,
+  PdfAnnotationSubtype.POPUP,
+]);
+
+/** Whether a mark of the page lies over one of its form's fields. */
+function marksOverFields(access: RawAccess, pagePtr: number): boolean {
+  const { module: m, memory } = access;
+  const fields: Rect[] = [];
+  const marks: Rect[] = [];
+  memory.withMem(16, (p) => {
+    for (let i = 0; i < m.FPDFPage_GetAnnotCount(pagePtr); i++) {
+      const annot = m.FPDFPage_GetAnnot(pagePtr, i);
+      const kind = m.FPDFAnnot_GetSubtype(annot);
+      if ((kind === WIDGET || !NO_MARK.has(kind)) && m.EPDFAnnot_GetRect(annot, p)) {
+        const [x0, y0, x1, y1] = [0, 4, 8, 12].map((at) => memory.f32(p + at)) as [
+          number,
+          number,
+          number,
+          number,
+        ];
+        (kind === WIDGET ? fields : marks).push({
+          x: Math.min(x0, x1),
+          y: Math.min(y0, y1),
+          width: Math.abs(x1 - x0),
+          height: Math.abs(y1 - y0),
+        });
+      }
+      m.FPDFPage_CloseAnnot(annot);
+    }
+  });
+  return marks.some((mark) => fields.some((field) => intersects(mark, field)));
+}
+
+/** The annotations of the page but its fields, drawn over `under` as the page render does. */
+function withMarks(access: RawAccess, r: PieceRender, pagePtr: number, under: PiecePixels) {
+  const { module: m, memory } = access;
+  const { width, height } = under;
+  const buffer = memory.malloc(under.data.length);
+  const matrix = memory.malloc(6 * 4);
+  const clip = memory.malloc(4 * 4);
+  let bitmap = 0;
+  try {
+    memory.heap().HEAPU8.set(under.data, buffer);
+    bitmap = m.FPDFBitmap_CreateEx(width, height, BITMAP_BGRA, buffer, width * 4);
+    if (!bitmap) throw new EngineError('out-of-memory', 'FPDFBitmap_CreateEx failed');
+    const M = buildUserToDeviceMatrix(r.rect, r.options.rotation ?? 0, width, height);
+    const floats = memory.heap().HEAPF32;
+    floats.set([M.a, M.b, M.c, M.d, M.e, M.f], matrix >> 2);
+    floats.set([0, 0, width, height], clip >> 2);
+    withInactive(access, new RawImages(m, memory).pageObjects(pagePtr), () =>
+      m.FPDF_RenderPageBitmapWithMatrix(
+        bitmap,
+        pagePtr,
+        matrix,
+        clip,
+        RENDER_RGBA | RENDER_ANNOTATIONS,
+      ),
+    );
+    const data = new Uint8ClampedArray(under.data.length);
+    data.set(memory.readBytes(buffer, data.length));
+    return { data, width, height };
+  } finally {
+    if (bitmap) m.FPDFBitmap_Destroy(bitmap);
+    memory.free(clip);
+    memory.free(matrix);
+    memory.free(buffer);
+  }
+}
+
+/** The page as it is shown: its content, its fields, and its marks over both. */
+function renderRect(access: RawAccess, r: PieceRender, options: PdfRenderPageOptions): PiecePixels {
+  if (!options.withAnnotations || !options.withForms) return renderPlain(access, r, options);
+  const page = access.doc.acquirePage(r.page.index);
+  try {
+    if (!marksOverFields(access, page.pagePtr)) return renderPlain(access, r, options);
+    const under = renderPlain(access, r, { ...options, withAnnotations: false });
+    return withMarks(access, r, page.pagePtr, under);
+  } finally {
+    page.release();
+  }
+}
+
 /** EmbedPDF's render of `rect`, read out of its (synchronous) task. */
-function renderRect(access: RawAccess, r: PieceRender, options: PdfRenderPageOptions) {
+function renderPlain(
+  access: RawAccess,
+  r: PieceRender,
+  options: PdfRenderPageOptions,
+): PiecePixels {
   let out: ImageDataLike | undefined;
   let failed: unknown;
   access.native.renderPageRect(r.doc, r.page, r.rect, options).wait(
