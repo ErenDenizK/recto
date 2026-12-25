@@ -69,6 +69,8 @@ export type Notice =
   | { readonly kind: 'install' }
   /** The selected text could not be marked, or copied (DSN-164). */
   | { readonly kind: TextFailure }
+  /** What was typed in a form's field could not be written (DSN-165). */
+  | { readonly kind: 'field' }
   /** A part of the app did not load (PF-41). */
   | { readonly kind: 'part' }
   | { readonly kind: 'session-full' }
@@ -98,6 +100,8 @@ export function noticeText(notice: Notice): string {
       return m.textmarks_failed();
     case 'copy':
       return m.textmarks_copy_failed();
+    case 'field':
+      return m.field_failed();
     case 'letters':
       return m.letters_missing({ name: notice.name });
     case 'install':

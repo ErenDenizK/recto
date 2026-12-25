@@ -1102,8 +1102,9 @@ export class EngineService {
         this.cache.remove(key);
       }
     }
-    // The most recent scales are patched; older ones go (a full render if shown again).
-    const patched = pages.slice(-MAX_CLIPPED_REPAINTS).reverse();
+    // The most recent scales are patched; older ones go (a full render if shown again). The
+    // largest first: it is the page being worked on, and its thumbnails can wait.
+    const patched = pages.slice(-MAX_CLIPPED_REPAINTS).sort((a, b) => b.bucket - a.bucket);
     for (const entry of pages.slice(0, -MAX_CLIPPED_REPAINTS)) {
       tracked?.delete(entry.key);
       this.cache.remove(entry.key);

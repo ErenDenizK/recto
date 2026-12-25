@@ -147,8 +147,12 @@ export interface HostedEngine {
  * Instantiates `pdfium.wasm` (a URL, its bytes or a compiled module). Single-threaded, no CDN.
  * A URL is stream-compiled once per realm (`compilePdfiumWasm`, PF-4).
  */
-export function initPdfiumModule(wasm: PdfiumWasm): Promise<WrappedPdfiumModule> {
-  return initFromModule(init, wasm);
+export async function initPdfiumModule(wasm: PdfiumWasm): Promise<WrappedPdfiumModule> {
+  const module = await initFromModule(init, wasm);
+  // EmbedPDF tells PDFium's form filler of a page before it reads the page's annotations, and
+  // PDFium then draws every field on it again, in fonts that lack ğ, ş, ı and İ (PF-47). Reading
+  // the annotations does not need it, and a field is changed only by the person who fills it.
+  return Object.assign(module, { FORM_OnAfterLoadPage: () => undefined });
 }
 
 /**

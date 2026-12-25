@@ -215,6 +215,17 @@ describe('EngineService clipped repaint', () => {
     expect(service.cacheStats.entries).toBe(MAX_CLIPPED_REPAINTS + 1);
   });
 
+  it('patches the page before its thumbnails, whichever was drawn last', async () => {
+    const { service, id, calls } = await openService();
+    for (const bucket of [2, 0.25, 0.5]) {
+      await service.renderPage({ sourceId: id, index: 0, rotation: 0, bucket, priority: 3 });
+    }
+    const before = calls.length;
+    service.requestClippedRepaint(id, 0, BOX);
+    await service.renderPage({ sourceId: id, index: 0, rotation: 0, bucket: 0.25, priority: 3 });
+    expect(calls.slice(before).map((c) => c.options.scale)).toEqual([2, 0.5, 0.25]);
+  });
+
   // Review F5: a bitmap still being patched was offered by `preview()`, and PageCanvas drew
   // it as the new revision, so the dry ink layer dropped the new stroke a frame too early.
   it('preview() does not offer a bitmap that is still being repainted', async () => {

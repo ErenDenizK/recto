@@ -101,6 +101,7 @@ import {
   useStage,
 } from '../design';
 import { editStore, typedNow } from '../edit/store';
+import { draftStore, fieldsTyped, leaveFields, onFieldFailed } from '../forms/drafts';
 import { m } from '../i18n';
 import { IconForget } from '../menu/icons';
 import { useAppearance } from '../menu/preferences';
@@ -243,7 +244,8 @@ export function Shell() {
   // What is being taken off the opening screen is out of sight while the way back is offered.
   const removed = useStore(removedStore, (state) => state);
   const offer = useSyncExternalStore(offers.subscribe, offers.get);
-  const typed = useStore(editStore, typedNow);
+  const inFields = useStore(draftStore, fieldsTyped);
+  const typed = useStore(editStore, typedNow) || inFields;
   const dock = useDock();
   // Changed work kept here that is not open: said at each start, and on its sheet until the person
   // brings it back or throws it away (DSN-150).
@@ -379,6 +381,7 @@ export function Shell() {
       const edit = await import('../edit').catch(() => undefined);
       if (edit !== undefined && !(await edit.finishEditing())) return false;
     }
+    if (!(await leaveFields())) return false;
     await whenIdle();
     return true;
   };
@@ -728,6 +731,8 @@ export function Shell() {
   useEffect(() => onMissing(() => setNotice({ kind: 'part' })), []);
   // The text selected while reading could not be marked, or copied (DSN-164).
   useEffect(() => onTextFailed((kind) => setNotice({ kind })), []);
+  // What was typed in a field could not be written (DSN-165).
+  useEffect(() => onFieldFailed(() => setNotice({ kind: 'field' })), []);
 
   // A drop anywhere on the window opens what was dropped; Mod+O opens the picker, Mod+P prints;
   // Escape dismisses a state line.

@@ -475,7 +475,11 @@ export function ownSources(ws: Workspace, id: DocumentId, idGenerator: IdGenerat
       ),
     );
     for (const edit of ws.engineEdits) {
-      if (edit.source === from && shown.has(edit.pageIndex)) engineEdits.push(copiedTo(edit, copy));
+      if (edit.source !== from) continue;
+      // A field may stand on several pages, and its edit names the first.
+      if (shown.has(edit.pageIndex) || edit.kind === 'form.set-value') {
+        engineEdits.push(copiedTo(edit, copy));
+      }
     }
     workspaceStore.getState().shareSource(from, copy);
   }

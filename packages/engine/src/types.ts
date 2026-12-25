@@ -19,6 +19,7 @@ import type {
   VirtualDocument,
 } from '@pdf-editor/document-model';
 
+import type { PageFace } from './fonts/page-faces';
 import type { LayoutEditSpan, LayoutInput } from './text-edit/linebreak';
 
 // ---------------------------------------------------------------------------
@@ -427,6 +428,35 @@ export interface FormFieldWidget {
    * its state when the field has /Opt, else its appearance state name, e.g. `Yes`).
    */
   readonly exportValue?: string;
+  /** Checkbox / radio: the name of its appearance when it is on (the key in /AP /N). */
+  readonly state?: string;
+  /** Which of its page's widgets it is, in /Annots order. */
+  readonly ordinal?: number;
+  /** Its place in the page's tab order (/Tabs; without one, /Annots order). */
+  readonly tab?: number;
+  /** The file keeps it off the page (/F Invisible, Hidden or NoView). */
+  readonly hidden?: boolean;
+  /** How its words and its box are drawn. */
+  readonly look?: FormFieldLook;
+}
+
+/** What /DA, /Q, /MK and /BS say of a widget, its parents' and the form's words included. */
+export interface FormFieldLook {
+  /** The bundled face with the widths of the font the file names (`fonts/page-faces.ts`). */
+  readonly face: PageFace;
+  /** In points; 0 for "as large as fits". */
+  readonly size: number;
+  /** Of the words, `#rrggbb`. */
+  readonly color: string;
+  /** /Q: 0 left, 1 centred, 2 right. */
+  readonly align: 0 | 1 | 2;
+  /** /MK /R: the turn, anticlockwise, of the words in the box. */
+  readonly turn: Rotation;
+  readonly borderWidth: number;
+  /** /BS /S: `S`, `D`, `B`, `I` or `U`. */
+  readonly borderStyle: string;
+  readonly border?: string;
+  readonly background?: string;
 }
 
 /**
@@ -443,7 +473,8 @@ export interface FormFieldSignature {
 
 /**
  * A form field (all widgets sharing a fully-qualified name). Values:
- * text → string; checkbox → boolean; radio → the selected export value (undefined when
+ * text → string; checkbox → boolean, or the export value that is on when its boxes stand for
+ * different ones; radio → the selected export value (undefined when
  * none is on); combo box → the selected option; list box → the selected option, or every
  * selected option when `multiSelect`.
  */
@@ -461,8 +492,7 @@ export interface FormField {
   readonly options?: readonly string[];
   /**
    * The value exported for each of `options` (same order). Radio: the export values
-   * themselves. Combo / list box: the display labels (EmbedPDF 2.15 does not expose /Opt
-   * export pairs). Checkbox: its on state(s).
+   * themselves. Combo / list box: the first of each /Opt pair. Checkbox: its on state(s).
    */
   readonly exportValues?: readonly string[];
   readonly readOnly: boolean;
@@ -475,7 +505,7 @@ export interface FormField {
   readonly password?: boolean;
   /** Text: /Ff comb (characters spread over `maxLength` cells). */
   readonly comb?: boolean;
-  /** Text: /MaxLen when the widget carries it. */
+  /** Text: /MaxLen. */
   readonly maxLength?: number;
   /** List box: /Ff MultiSelect. */
   readonly multiSelect?: boolean;
@@ -485,6 +515,8 @@ export interface FormField {
   readonly widgets?: readonly FormFieldWidget[];
   /** Signature fields: what the engine read about a signature, when one is present. */
   readonly signature?: FormFieldSignature;
+  /** The page does not show its value: no face here has its letters. */
+  readonly unseen?: true;
 }
 
 export interface SaveOptions extends EngineCallOptions {
@@ -683,6 +715,16 @@ export interface SourceInspection {
   readonly customInfo?: Readonly<Record<string, string>>;
   /** The /Encrypt dictionary's facts, for encrypted files. */
   readonly encryption?: EncryptionFacts;
+  /** Its form fields (`forms/form-facts.ts`), when it has a form that could be read. */
+  readonly form?: FormFacts;
+}
+
+export interface FormFacts {
+  readonly fields: readonly FormField[];
+  /** /NeedAppearances: readers draw the values themselves. */
+  readonly needAppearances: boolean;
+  /** Names of the fields that hold something the file has no picture of. */
+  readonly undrawn: readonly string[];
 }
 
 export interface OutlineItemFacts {

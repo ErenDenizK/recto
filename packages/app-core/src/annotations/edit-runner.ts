@@ -283,7 +283,7 @@ export interface SourcePage {
   readonly pageIndex: number;
 }
 
-type PagesListener = (pages: readonly SourcePage[]) => void;
+type PagesListener = (pages: readonly SourcePage[], edits: readonly EngineEdit[]) => void;
 const pageListeners = new Set<PagesListener>();
 
 /** Called after engine edits changed pages (created, replayed or undone). */
@@ -295,7 +295,7 @@ export function onPagesChanged(listener: PagesListener): () => void {
 }
 
 /** Whether `edit` is an annotation edit: it leaves the page's text as it was. */
-function isAnnotationEdit(edit: EngineEdit): boolean {
+export function isAnnotationEdit(edit: EngineEdit): boolean {
   return edit.kind.startsWith('annotation.');
 }
 
@@ -318,7 +318,7 @@ function pagesChanged(edits: readonly EngineEdit[]): void {
     }
     service.invalidatePage(page.source, page.pageIndex);
   }
-  for (const listener of pageListeners) listener(pages);
+  for (const listener of pageListeners) listener(pages, edits);
 }
 
 // ---------------------------------------------------------------------------

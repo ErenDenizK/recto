@@ -7,14 +7,8 @@
  *   (/AP /N, or /AP /N /<AS> for buttons) is drawn into the page content exactly where a
  *   viewer shows it (ISO 32000-2 12.5.5: BBox transformed by Matrix, fitted to Rect), the
  *   widget leaves /Annots, and /AcroForm goes. Other annotations are untouched.
- * - `/NeedAppearances false` once PDFium regenerated the appearance of every text and
- *   choice widget (spec document-tools §1), so other viewers show the stored appearances
- *   instead of re-laying out the values themselves.
- *
- * - Emptying fields PDFium's form filler cannot empty (`clearFields`): it only ever turns
- *   radio buttons on, and it cannot deselect a non-editable combo box. The field gets
- *   `/V /Off` and every widget `/AS /Off` (radio), or loses `/V` and `/I` (choice); the
- *   adapter re-opens the rewritten bytes so rendering and listing agree at once.
+ * - The filled values and their appearances (`forms/fill-fields.ts`, PF-47), before any
+ *   flattening.
  *
  * Pure functions of the bytes and the request; the adapter runs them around PDFium.
  */
@@ -23,7 +17,6 @@ import {
   concatTransformationMatrix,
   drawObject,
   PDFArray,
-  PDFBool,
   PDFDict,
   PDFDocument,
   PDFName,
@@ -33,20 +26,23 @@ import {
   pushGraphicsState,
   PDFRef,
   PDFStream,
-  PDFString,
-  PDFHexString,
 } from '@cantoo/pdf-lib';
+import { type FieldValues, fillFields, type Undrawn } from '../forms/fill-fields';
 import { PDFLIB_LOAD_TICKS, PDFLIB_SAVE_TICKS } from '../pdflib/ticks';
 
-export interface FormFinalizeRequest {
+export interface FormFinalizeRequest extends Undrawn {
   /** Bake widget appearances into the pages and remove the form. */
   readonly flatten: boolean;
+  /** What was filled, by full field name. */
+  readonly values: FieldValues;
   /** Password of an encrypted input (the output is written unencrypted). */
   readonly password?: string;
 }
 
 export interface FormFinalizeResult {
   readonly bytes: ArrayBuffer;
+  /** Fields whose value has no picture (`fillFields`). */
+  readonly left: readonly string[];
   /** Widgets drawn into page content. */
   readonly flattened: number;
 }
@@ -60,13 +56,6 @@ const N = {
   F: PDFName.of('F'),
   Matrix: PDFName.of('Matrix'),
   N: PDFName.of('N'),
-  Fields: PDFName.of('Fields'),
-  I: PDFName.of('I'),
-  Kids: PDFName.of('Kids'),
-  NeedAppearances: PDFName.of('NeedAppearances'),
-  Off: PDFName.of('Off'),
-  T: PDFName.of('T'),
-  V: PDFName.of('V'),
   Rect: PDFName.of('Rect'),
   Subtype: PDFName.of('Subtype'),
   Widget: PDFName.of('Widget'),
@@ -76,8 +65,9 @@ const N = {
 const NOT_SHOWN = 1 | 2 | 32;
 
 function numbers(doc: PDFDocument, value: PDFObject | undefined): number[] | undefined {
-  const array = doc.context.lookupMaybe(value, PDFArray);
-  if (!array) return undefined;
+  // A broken widget is left out, not the save.
+  const array = doc.context.lookup(value);
+  if (!(array instanceof PDFArray)) return undefined;
   const out: number[] = [];
   for (let i = 0; i < array.size(); i++) {
     const n = doc.context.lookup(array.get(i));
@@ -90,13 +80,13 @@ function numbers(doc: PDFDocument, value: PDFObject | undefined): number[] | und
 /** The appearance stream a viewer shows for the widget now, as a reference. */
 function currentAppearance(doc: PDFDocument, widget: PDFDict): PDFRef | undefined {
   const { context } = doc;
-  const ap = context.lookupMaybe(widget.get(N.AP), PDFDict);
-  if (!ap) return undefined;
+  const ap = context.lookup(widget.get(N.AP));
+  if (!(ap instanceof PDFDict)) return undefined;
   let normal: PDFObject | undefined = ap.get(N.N);
   const resolved = normal === undefined ? undefined : context.lookup(normal);
   if (resolved instanceof PDFDict && !(resolved instanceof PDFStream)) {
-    const state = context.lookupMaybe(widget.get(N.AS), PDFName);
-    normal = state ? resolved.get(state) : undefined;
+    const state = context.lookup(widget.get(N.AS));
+    normal = state instanceof PDFName ? resolved.get(state) : undefined;
   }
   if (normal instanceof PDFRef) {
     return context.lookup(normal) instanceof PDFStream ? normal : undefined;
@@ -150,6 +140,7 @@ export async function finalizeForms(
     ...(request.password === undefined ? {} : { password: request.password }),
   });
   const { context, catalog } = doc;
+  const left = await fillFields(doc, request.values, request);
   let flattened = 0;
   if (request.flatten) {
     for (const page of doc.getPages()) {
@@ -190,105 +181,11 @@ export async function finalizeForms(
       else page.node.set(N.Annots, context.obj(keep));
     }
     catalog.delete(N.AcroForm);
-  } else {
-    const form = context.lookupMaybe(catalog.get(N.AcroForm), PDFDict);
-    form?.set(N.NeedAppearances, PDFBool.False);
   }
   const saved = await doc.save({
     ...PDFLIB_SAVE_TICKS,
     useObjectStreams: false,
     updateFieldAppearances: false,
   });
-  return { bytes: saved.slice().buffer, flattened };
-}
-
-export interface ClearFieldsRequest {
-  /** Radio groups (fully-qualified names) to turn off: no option selected. */
-  readonly radiosOff?: readonly string[];
-  /** Choice fields (fully-qualified names) to leave without a selection. */
-  readonly choicesEmpty?: readonly string[];
-  /** Password of an encrypted input (the output is written unencrypted). */
-  readonly password?: string;
-}
-
-function partialName(doc: PDFDocument, dict: PDFDict): string | undefined {
-  const t = doc.context.lookup(dict.get(N.T));
-  return t instanceof PDFString || t instanceof PDFHexString ? t.decodeText() : undefined;
-}
-
-/** Field dictionaries by fully-qualified name (terminal fields and groups). */
-function fieldsByName(doc: PDFDocument): Map<string, PDFDict> {
-  const out = new Map<string, PDFDict>();
-  const form = doc.context.lookupMaybe(doc.catalog.get(N.AcroForm), PDFDict);
-  const seen = new Set<PDFDict>();
-  const visit = (value: PDFObject | undefined, parent: string | undefined) => {
-    const dict = doc.context.lookupMaybe(value, PDFDict);
-    if (!dict || seen.has(dict)) return;
-    seen.add(dict);
-    const t = partialName(doc, dict);
-    const name = t === undefined ? parent : parent === undefined ? t : `${parent}.${t}`;
-    if (t !== undefined && name !== undefined && !out.has(name)) out.set(name, dict);
-    const kids = doc.context.lookupMaybe(dict.get(N.Kids), PDFArray);
-    for (let i = 0; i < (kids?.size() ?? 0); i++) visit(kids?.get(i), name);
-  };
-  const fields = doc.context.lookupMaybe(form?.get(N.Fields), PDFArray);
-  for (let i = 0; i < (fields?.size() ?? 0); i++) visit(fields?.get(i), undefined);
-  return out;
-}
-
-/** The widget dictionaries of a field: itself when merged, and its widget descendants. */
-function widgetDicts(doc: PDFDocument, field: PDFDict): PDFDict[] {
-  const out: PDFDict[] = [];
-  const visit = (dict: PDFDict) => {
-    if (dict.get(N.Subtype) === N.Widget) out.push(dict);
-    const kids = doc.context.lookupMaybe(dict.get(N.Kids), PDFArray);
-    for (let i = 0; i < (kids?.size() ?? 0); i++) {
-      const kid = doc.context.lookupMaybe(kids?.get(i), PDFDict);
-      if (kid) visit(kid);
-    }
-  };
-  visit(field);
-  return out;
-}
-
-/**
- * Empties the named fields (see the module comment). Resolves to the new bytes and the
- * names that were not found.
- */
-export async function clearFields(
-  bytes: ArrayBuffer | Uint8Array,
-  request: ClearFieldsRequest,
-): Promise<{ bytes: ArrayBuffer; missing: string[] }> {
-  const doc = await PDFDocument.load(bytes, {
-    ...PDFLIB_LOAD_TICKS,
-    updateMetadata: false,
-    throwOnInvalidObject: false,
-    ...(request.password === undefined ? {} : { password: request.password }),
-  });
-  const fields = fieldsByName(doc);
-  const missing: string[] = [];
-  for (const name of request.radiosOff ?? []) {
-    const field = fields.get(name);
-    if (!field) {
-      missing.push(name);
-      continue;
-    }
-    field.set(N.V, N.Off);
-    for (const widget of widgetDicts(doc, field)) widget.set(N.AS, N.Off);
-  }
-  for (const name of request.choicesEmpty ?? []) {
-    const field = fields.get(name);
-    if (!field) {
-      missing.push(name);
-      continue;
-    }
-    field.delete(N.V);
-    field.delete(N.I);
-  }
-  const saved = await doc.save({
-    ...PDFLIB_SAVE_TICKS,
-    useObjectStreams: false,
-    updateFieldAppearances: false,
-  });
-  return { bytes: saved.slice().buffer, missing };
+  return { bytes: saved.slice().buffer, left, flattened };
 }
