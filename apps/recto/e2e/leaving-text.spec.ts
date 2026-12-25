@@ -146,6 +146,149 @@ test('every way out takes the words, says where they run, and gives them back as
   await expect(saveButton(page)).toHaveText('Save');
 });
 
+/**
+ * From now on, reads in every frame whether the page shows ink in `spot` (window px): the open
+ * editor's own drawing where it lies there, else the page's picture. `seen` gives the readings.
+ */
+async function watch(page: Page, spot: { x: number; y: number; width: number; height: number }) {
+  await page.evaluate((spot) => {
+    const w = window as unknown as { __seen: boolean[] };
+    const seen: boolean[] = [];
+    w.__seen = seen;
+    const inked = (canvas: HTMLCanvasElement) => {
+      const box = canvas.getBoundingClientRect();
+      const k = canvas.width / box.width;
+      const at = [spot.x - box.left, spot.y - box.top, spot.width, spot.height];
+      const [x = 0, y = 0, width = 0, height = 0] = at.map((v) => Math.round(v * k));
+      const pixels = canvas.getContext('2d')?.getImageData(x, y, width, height).data ?? [];
+      return pixels.some((v, i) => i % 4 === 0 && v < 128 && pixels[i + 3] === 255);
+    };
+    const step = () => {
+      if (w.__seen !== seen) return;
+      const own = document.querySelector<HTMLCanvasElement>('[data-edit-preview]:not([hidden])');
+      const line = document.querySelector<HTMLInputElement>('input[data-edit-editor]');
+      const sheet = document.querySelector<HTMLCanvasElement>(
+        '[data-reader-viewport] [data-page-index="0"] canvas[data-layer="page"]',
+      );
+      if (own !== null) seen.push(inked(own));
+      else if (line !== null) seen.push(line.value.endsWith('word'));
+      else if (sheet !== null && sheet.width > 0) seen.push(inked(sheet));
+      requestAnimationFrame(step);
+    };
+    step();
+  }, spot);
+}
+const seen = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __seen: boolean[] }).__seen);
+
+/** Holds what asks the engine for a page's picture until `release`, as on a slow machine. */
+async function holdPictures(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const own = Object.getOwnPropertyDescriptor(Worker.prototype, 'postMessage')?.value as (
+      this: Worker,
+      ...args: unknown[]
+    ) => void;
+    const held: (() => void)[] = [];
+    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+      const [asked] = args as [{ path?: readonly string[] } | undefined];
+      if (asked?.path?.[0] === 'renderPage') held.push(() => own.apply(this, args));
+      else own.apply(this, args);
+    } as Worker['postMessage'];
+    (window as unknown as { __release: () => void }).__release = () => {
+      Worker.prototype.postMessage = own as Worker['postMessage'];
+      for (const send of held) send();
+    };
+  });
+}
+const release = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __release: () => void }).__release());
+
+/** A page with a line drawn by a form, which is edited in place as a line, and a paragraph. */
+function lineInForm(): Buffer {
+  const stream = (dict: string, content: string) =>
+    `<< ${dict}/Length ${content.length} >>\nstream\n${content}\nendstream`;
+  return rawPdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R ' +
+      '/Resources << /Font << /F1 5 0 R >> /XObject << /X1 6 0 R >> >> >>',
+    stream('', '/X1 Do BT /F1 12 Tf 72 500 Td (This is page 1 of the form) Tj ET'),
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    stream(
+      '/Type /XObject /Subtype /Form /BBox [0 0 612 792] ' +
+        '/Resources << /Font << /F1 5 0 R >> >> ',
+      'BT /F1 18 Tf 72 680 Td (Letterhead) Tj ET',
+    ),
+  ]);
+}
+
+for (const [kind, start, bytes] of [
+  ['paragraph', 'PAGE 1 OF', () => fixture('simple-text.pdf')],
+  ['line', 'Letterhead', lineInForm],
+] as const) {
+  test(`the words typed in a ${kind} never leave the screen, whatever is pressed after Escape`, async ({
+    page,
+  }) => {
+    await open(page, 'typed.pdf', bytes());
+    await button(page, 'Edit').click();
+    const ways: readonly (readonly [string, () => Promise<void>, () => Promise<void>])[] = [
+      [
+        'another tool',
+        () => button(page, 'Pen').click(),
+        () => expect(button(page, 'Pen')).toHaveAttribute('aria-pressed', 'true'),
+      ],
+      [
+        'reading',
+        () => button(page, 'Read').click(),
+        () => expect(page.locator('[data-piece="rail"]')).toHaveCount(0),
+      ],
+      [
+        'another paragraph',
+        () => target(page, FIRST).click(),
+        () => expect(field(page)).toHaveValue(/^This is page 1/),
+      ],
+      [
+        'Save',
+        () => page.keyboard.press('Control+s'),
+        () => expect(saveButton(page)).toHaveText('Saved'),
+      ],
+    ];
+    for (const [name, leave, left] of ways) {
+      await test.step(name, async () => {
+        const block = target(page, start);
+        await expect(block).toBeVisible({ timeout: 30_000 });
+        const box = await block.boundingBox();
+        if (!box) throw new Error('The block has no box');
+        // Paper, until the next word stands there.
+        const spot = { x: box.x + box.width + 6, y: box.y, width: 20, height: box.height };
+        await block.click({ position: { x: box.width - 3, y: box.height / 2 } });
+        await expect(editor(page)).toHaveAttribute('data-edit-editor', kind);
+        await page.keyboard.press('End');
+        await page.keyboard.insertText(' word');
+        await watch(page, spot);
+        await expect.poll(() => seen(page).then((all) => all.at(-1))).toBe(true);
+
+        await holdPictures(page);
+        await watch(page, spot);
+        await page.keyboard.press('Escape');
+        await leave();
+        await left();
+        // A frame of it as it was left, then the page as the engine draws it.
+        await page.evaluate(() => new Promise(requestAnimationFrame));
+        await release(page);
+        await rendered(page);
+        expect(await seen(page)).not.toContain(false);
+
+        await button(page, 'Edit').click();
+        await button(page, 'Edit text').click();
+        await page.keyboard.press('Control+z');
+        await expect(block).toHaveAccessibleName(/(?<!word)$/, { timeout: 20_000 });
+        await rendered(page);
+      });
+    }
+  });
+}
+
 test('a press on the paragraph the words have grown over opens that one', async ({ page }) => {
   await open(page, 'simple-text.pdf');
   await button(page, 'Edit').click();

@@ -16,7 +16,8 @@
  *   shrink what does not fit where that is enough: the overlay has the engine check the text in
  *   each pause (`noteCheck`, `noteParagraphCheck`).
  * - **Settling.** A committed editor stays on the page, read-only, until the page has painted
- *   the change (`settled`), so the old text never flashes back in between.
+ *   the change (`settled`), so the old text never flashes back in between. Whatever is pressed
+ *   meanwhile may take it away at once: the page's picture holds the words by then (`on-page.ts`).
  * - **The page goes** with an editor open: the session keeps what leaving it would write, so the
  *   words are on the page at the next launch, one step that can be undone (PF-39).
  */
