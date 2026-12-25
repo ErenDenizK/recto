@@ -180,12 +180,21 @@ test('a full device says what is at stake and sends the file from the bar', asyn
   await putSheet(page);
   await openChangedSample(page);
   await still(page);
+  // As a full device does it: the record is taken, then its transaction ends with that error.
   await page.evaluate(() => {
-    const full = () => {
-      throw new DOMException('full', 'QuotaExceededError');
+    type Put = (this: IDBObjectStore, value: unknown, key?: IDBValidKey) => IDBRequest;
+    const store = IDBObjectStore.prototype as { put: Put };
+    const { put } = store;
+    store.put = function (...record) {
+      const request = put.apply(this, record);
+      const { transaction } = this;
+      request.addEventListener('success', () => {
+        const error = new DOMException('full', 'QuotaExceededError');
+        Object.defineProperty(transaction, 'error', { value: error });
+        transaction.abort();
+      });
+      return request;
     };
-    IDBObjectStore.prototype.put = full;
-    IDBObjectStore.prototype.add = full;
   });
   // Something to write: the page being read.
   await reader(page).evaluate((el) => el.scrollBy(0, 1200));
