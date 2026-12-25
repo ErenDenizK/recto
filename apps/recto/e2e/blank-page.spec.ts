@@ -158,6 +158,8 @@ test('it lands after the selected page, as that one lies, selected, in one step'
 
   // A menu left without a choice leaves nothing behind.
   await insert(page).click();
+  // The place shows under the pointer already: only a menu that has the focus hears a press outside.
+  await expect(menu).toBeFocused();
   await expect(place(page)).toHaveAttribute('data-index', '4');
   await page.mouse.click(720, 12);
   await expect(menu).toHaveCount(0);

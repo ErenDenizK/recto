@@ -123,10 +123,15 @@ cause nobody has found after one honest attempt.
 
 ### 7. Budget
 
-- **What:** the lead and at most one agent (PRC-48); the most efficient way, not the cheapest.
-  The limit is shared with the owner's other work (PRC-46). Before: one or two lanes at a time.
-  Locally only the specs a change touches are run; CI runs the whole smoke, in seven parts. Earlier: at most three (PRC-45; PRC-44 closed the
-  two-day window of PRC-42 the evening it opened).
+- **What:** the lead and at most two makers at a time (PRC-51; the machine has four cores, and more
+  than two wait for each other); the most efficient way, not the cheapest. The limit is shared
+  with the owner's other work (PRC-46). Locally only the specs a change touches are run; CI runs
+  the whole smoke, in seven parts.
+  - A lane that builds or runs tests is a `maker`, never a general agent: only its definition keeps
+    its context for an hour, which is what makes waiting for a build or the lock cheap.
+  - A risky lane is reviewed when it first works, before it is polished, not after.
+  - A lane that is done is done: the next one is a new maker with a new brief, not the old one
+    woken with all it remembers, unless it needs that memory.
   - Still one outcome per agent, and no agent without a brief.
   - An independent review only for storage, save, the engine seam and workflows. No separate
     design critique: the lead looks at the lane's images before it merges.
@@ -138,7 +143,8 @@ cause nobody has found after one honest attempt.
 - **Why:** a burst spends a week's budget in a day. The cheap way to spend less is fewer
   hand-overs and fewer re-dos, not a lower tier.
 - **Where:** all agents the lead starts.
-- **Look again:** every Saturday, against the ledger.
+- **Look again:** every Saturday, from the session's own usage records, not from notes: the ledger
+  kept by hand had gaps in every busy week.
 
 ### 8. `main` stands still, `develop` moves
 
