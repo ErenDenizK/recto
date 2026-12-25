@@ -217,6 +217,9 @@ test('an answer cleared by mistake comes back', async ({ page }) => {
   await answer.click();
   await page.keyboard.press('End');
   await page.keyboard.type('!');
+  // Moving the caret ends the typing: to WebKit a letter and its Backspace are one step else.
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('End');
   await page.keyboard.press('Backspace');
   await expect(answer).toHaveValue('a long answer');
   await page.keyboard.press('ControlOrMeta+z');
