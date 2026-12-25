@@ -364,8 +364,9 @@ test('a press looks different from a hover, on a rail tool, a capsule and a menu
     if (hovers) await expect.poll(() => background(selector)).not.toBe('rgba(0, 0, 0, 0)');
     const hover = await background(selector);
     await page.mouse.down();
-    await expect.poll(() => background(selector)).not.toBe(hover);
-    const pressed = await background(selector);
+    // The colour that was seen: held on, a tool's own gives way to the drop over it.
+    let pressed = hover;
+    await expect.poll(async () => (pressed = await background(selector))).not.toBe(hover);
     await page.mouse.move(5, 450);
     await page.mouse.up();
     return { hover, pressed };
