@@ -170,6 +170,7 @@
   "pages_select_all": "Tümünü seç",
   "pages_rotate": "Döndür",
   "pages_duplicate": "Çoğalt",
+  "pages_duplicate_failed": "Sayfalar çoğaltılamadı.",
   "pages_extract": "Yeni dosyaya çıkar",
   "pages_extract_title": "{title} (çıkarılan sayfalar)",
   "pages_delete": "Sil",

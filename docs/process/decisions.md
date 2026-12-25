@@ -297,6 +297,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-165](decisions/design.md) | A form is filled where it is read: no mode, no panel, no button | In force; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-166](decisions/design.md) | Insert is a menu: a blank page, as large as the page before it, or pages from a PDF | In force; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-167](decisions/design.md) | More menu: Install only where it can be done (one sentence on iPhone and iPad); Licences, also offline | In force; the sentence is for the owner to confirm | 2026-12-24 |
+| [DSN-168](decisions/design.md) | A copy of a page is a page of its own: neither shows what is done to the other | In force; under review | 2026-12-25 |
 | [DSN-169](decisions/design.md) | The released app says once that the old app still holds the person's documents, and opens it | In force; the look is for the owner to confirm | 2026-12-24 |
 
 ## Motion
@@ -555,9 +556,10 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PRC-45](decisions/process.md) | The owner looks in batches: visible work merges after the lead's look and one design critique; at most three agents; the lead sets each big step | In force; amended by PRC-46 | 2026-12-11 |
 | [PRC-46](decisions/process.md) | The limit is shared: one or two lanes; the lead's own look before a merge, a review only for storage, save and the engine seam; visible work is decided in writing before it is built | In force | 2026-12-11 |
 | [PRC-47](decisions/process.md) | A typed signature is drawn in one OFL face, Hurricane (39 KB woff2), loaded when the sign card opens | In force | 2026-12-12 |
-| [PRC-48](decisions/process.md) | Connected work by the lead in a line; at most one agent, for independent work; smoke in five shards | In force | 2026-12-22 |
+| [PRC-48](decisions/process.md) | Connected work by the lead in a line; at most one agent, for independent work; smoke in five shards | In force; the number of agents amended by PRC-51 | 2026-12-22 |
 | [PRC-49](decisions/process.md) | `develop` is the one branch and is live; a release is a tag made by hand; every build carries its licences | In force; branches and deploy superseded by PRC-50 | 2026-12-24 |
 | [PRC-50](decisions/process.md) | `main` is the released app at the root; `develop` at `next/` with its own storage; the old app at `old/` | In force | 2026-12-24 |
+| [PRC-51](decisions/process.md) | A maker's context is kept for an hour; at most two makers at once; reviews before the polish | In force | 2026-12-25 |
 
 ## Foundations (ADR titles)
 

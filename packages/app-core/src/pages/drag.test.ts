@@ -33,7 +33,7 @@ function centreOf(grid: PagesGrid, ws: Parameters<typeof pageBoxes>[0], page: Pa
 
 describe('a pointer path to an insertion index', () => {
   // Ten Letter pages, 700 px wide: four 144 px columns, three rows.
-  const { ws, ids, docs } = open(['report', 10]);
+  const { ws, docs } = open(['report', 10]);
   const doc = docs[0] as DocumentId;
   const pages = pageIds(ws, doc);
   const grid = layoutPagesGrid(ws, gridSections(ws, 'document'), { width: 700 });
@@ -60,7 +60,7 @@ describe('a pointer path to an insertion index', () => {
     ]);
     // The drop at the gap before page 6 (pre-removal) puts page 0 after page 5.
     const last = targets[targets.length - 1] as DropTarget;
-    const plan = planned(planPageMove(ws, [pages[0]!], last, false, ids));
+    const plan = planned(planPageMove(ws, [pages[0]!], last));
     expect(pageIds(plan.workspace, doc)).toEqual([
       ...pages.slice(1, 6),
       pages[0],
@@ -74,7 +74,7 @@ describe('a pointer path to an insertion index', () => {
     // Just left of page 4's centre is the gap before it.
     const target = dropTargetAt(grid, start.x - 5, start.y) as DropTarget;
     expect(target.index).toBe(4);
-    expect(planPageMove(ws, [pages[4]!, pages[5]!], target, false, ids)).toMatchObject({
+    expect(planPageMove(ws, [pages[4]!, pages[5]!], target)).toMatchObject({
       code: 'no-change',
     });
   });
@@ -108,7 +108,7 @@ describe('a pointer path to an insertion index', () => {
 });
 
 describe('sections in All open', () => {
-  const { ws, ids, docs } = open(['a', 3], ['b', 4], ['c', 2]);
+  const { ws, docs } = open(['a', 3], ['b', 4], ['c', 2]);
   const [a, b, c] = docs as [DocumentId, DocumentId, DocumentId];
   const shown = setActiveDocument(ws, a);
   const grid = layoutPagesGrid(shown, gridSections(shown, 'all', [c]), { width: 1000 });
@@ -117,7 +117,7 @@ describe('sections in All open', () => {
     const [sa, sb, sc] = grid.layout.sections;
     const intoB = dropTargetAt(grid, grid.metrics.padX - 5, sb!.gridTop + 10) as DropTarget;
     expect(intoB).toMatchObject({ document: b, index: 0, collapsed: false });
-    const plan = planned(planPageMove(shown, [pageIds(ws, a)[2]!], intoB, false, ids));
+    const plan = planned(planPageMove(shown, [pageIds(ws, a)[2]!], intoB));
     expect(pageIds(plan.workspace, b)).toEqual([pageIds(ws, a)[2], ...pageIds(ws, b)]);
     expect(plan.crossDocument).toBe(true);
     // A collapsed section: its end, and no bar.

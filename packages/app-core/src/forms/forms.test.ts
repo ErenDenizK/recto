@@ -1,6 +1,6 @@
 /**
  * Filling a file's own form on the real engine (PF-47): one undo step for each field, kept over a
- * closed tab; the tab order over moved, copied and deleted pages; two files with the same names.
+ * closed tab; the tab order over moved and deleted pages; two files with the same names.
  */
 import {
   type DocumentId,
@@ -13,7 +13,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetEditRunner, whenIdle } from '../annotations/edit-runner';
 import { labels, model, resetCore } from '../annotations/test-page';
 import { getEngineService } from '../engine';
-import { deletePages, extractPages, insertPdfPages, movePagesTo } from '../pages';
+import {
+  deletePages,
+  duplicatePagesInPlace,
+  extractPages,
+  insertPdfPages,
+  movePagesTo,
+} from '../pages';
 import { defaultExportDependencies, prepareExport } from '../save/export';
 import { bootSaveTestEngine } from '../save/test-engine';
 import { withUnderWay } from '../session/under-way';
@@ -126,20 +132,17 @@ describe('filling a form', () => {
     expect(stops()).toEqual([one, two]);
     movePagesTo([second], { document: document().id, index: 0 });
     expect(stops()).toEqual([two, one]);
-    movePagesTo([second], { document: document().id, index: 2 }, { duplicate: true });
-    expect(stops()).toEqual([two, one, two]);
-    const last = document().pages.at(-1) as { id: PageId };
     const from = (pageId: PageId, i: number) => {
       const page = document().pages.find((p) => p.id === pageId);
       const stop = page && pageStops(formStore.getState().sources, page).at(i);
       if (!stop) throw new Error('no field');
       return stop;
     };
-    expect(nextStop(document(), from(first, -1), 1)).toMatchObject({ pageId: last.id });
+    expect(nextStop(document(), from(second, -1), 1)).toMatchObject({ pageId: first });
     expect(nextStop(document(), from(second, 0), -1)).toBeUndefined();
-    expect(nextStop(document(), from(last.id, -1), 1)).toBeUndefined();
+    expect(nextStop(document(), from(first, -1), 1)).toBeUndefined();
     deletePages([first]);
-    expect(stops()).toEqual([two, two]);
+    expect(stops()).toEqual([two]);
   });
 
   it('a page taken out into a new file has what was filled on another: a field may be on both', async () => {
@@ -152,16 +155,16 @@ describe('filling a form', () => {
     await vi.waitFor(() => expect(value({ source: ref.source } as Opened, 'name')).toBe('Ayşe'));
   });
 
-  it('two files with fields of one name keep a value each, and a copied page its fields', async () => {
+  it('two files with fields of one name keep a value each, and a copied page what its fields show', async () => {
     const a = await openForm();
     await fillField(a.source, 'name', 'Birinci Şahıs');
     await fillField(a.source, 'address.city', 'İzmir');
-    const at = { document: document().id, index: 2 };
-    movePagesTo([a.pages[1] as PageId], at, { duplicate: true });
-    await insertPdfPages([await fixtureFile('forms-b.pdf')], { ...at, index: 3 });
-    const other = document().pages.find(
-      (page) => page.ref.kind === 'source' && page.ref.source !== a.source,
-    );
+    expect(await duplicatePagesInPlace([a.pages[1] as PageId])).toMatchObject({ ok: true });
+    await insertPdfPages([await fixtureFile('forms-b.pdf')], {
+      document: document().id,
+      index: 3,
+    });
+    const other = document().pages[3];
     if (other?.ref.kind !== 'source') throw new Error('not joined');
     await fillField(other.ref.source, 'name', 'İkinci Şahıs');
     const fields = await saved();

@@ -72,6 +72,7 @@ const KINDS: Readonly<Record<string, CallKind>> = {
   open: 'write',
   close: 'write',
   save: 'write',
+  copyPages: 'write',
   createAnnotation: 'write',
   updateAnnotation: 'write',
   deleteAnnotation: 'write',

@@ -56,6 +56,7 @@ import {
   marqueeSelection,
   movePagesBy,
   movePagesTo,
+  originalOf,
   normalizeRect,
   type PageBox,
   pageBoxes,
@@ -72,7 +73,6 @@ import { viewStore } from '@pdf-editor/app-core/viewer';
 import {
   activeDocument,
   type PageId,
-  type SourceId,
   type VirtualDocument,
   type Workspace,
   workspaceStore,
@@ -187,9 +187,15 @@ interface Commit {
   readonly scroll: number;
 }
 
-/** The source whose file `source` reads: an extracted page has a source of its own over the same one. */
-const fileOf = (source: SourceId): SourceId =>
-  workspaceStore.getState().files[source]?.bytes ?? source;
+/**
+ * What a page shows, the same for a page and its copy: a copy is a page of a file of its own
+ * (DSN-168), and an extracted page has a source of its own over the same file.
+ */
+function showsOf(ref: VirtualDocument['pages'][number]['ref']): string {
+  if (ref.kind !== 'source') return JSON.stringify(ref);
+  const { source, index } = originalOf(ref);
+  return `${workspaceStore.getState().files[source]?.bytes ?? source}:${index}`;
+}
 
 /** A mounted cell as its commit laid it out (its inline place and its sheet's box). */
 function shownOf(el: HTMLElement): Shown | undefined {
@@ -579,7 +585,7 @@ function DocumentGrid({
         act.rotate();
         return true;
       case 'duplicate':
-        act.duplicate();
+        void act.duplicate();
         return true;
     }
   };
@@ -1177,11 +1183,7 @@ function DocumentGrid({
         aria-setsize={count}
         tabIndex={page.id === tabStop ? 0 : -1}
         data-page-id={page.id}
-        data-shows={
-          page.ref.kind === 'source'
-            ? `${fileOf(page.ref.source)}:${page.ref.index}`
-            : JSON.stringify(page.ref)
-        }
+        data-shows={showsOf(page.ref)}
         data-rotation={page.rotation}
         data-dragging={dragging.has(page.id) || undefined}
         data-lifted={lifted === page.id || undefined}
