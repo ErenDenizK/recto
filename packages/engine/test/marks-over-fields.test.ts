@@ -233,4 +233,148 @@ describe('a mark over a field', () => {
       expect([kept.has(PDFName.of('BG')), kept.has(PDFName.of('BC'))]).toEqual([true, true]);
     }
   });
+
+  /** The form with one thing of it changed, saved with a mark over `free` and over `agree`. */
+  const marked = async (change: (doc: PDFDocument) => void) => {
+    const doc = await PDFDocument.load(await form());
+    change(doc);
+    const id = await open(toBuffer(await doc.save({ updateFieldAppearances: false })));
+    await adapter.createAnnotation(id, stroke(...AT.free));
+    await adapter.createAnnotation(id, stroke(...AT.agree, 30));
+    const bytes = await adapter.save(id);
+    return { bytes, saved: await PDFDocument.load(bytes) };
+  };
+  const N = (key: string) => PDFName.of(key);
+  /** Gives `field` a picture of `content`, or one for each state. */
+  const paint = (
+    doc: PDFDocument,
+    field: string,
+    content: string | Readonly<Record<string, string>>,
+  ) => {
+    const picture = (ops: string) =>
+      doc.context.register(
+        doc.context.stream(ops, {
+          Type: 'XObject',
+          Subtype: 'Form',
+          BBox: [0, 0, 200, 24],
+          Resources: {},
+        }),
+      );
+    const states = (all: Readonly<Record<string, string>>) =>
+      doc.context.obj(Object.fromEntries(Object.entries(all).map(([k, v]) => [k, picture(v)])));
+    const normal = typeof content === 'string' ? picture(content) : states(content);
+    widget(doc, field).set(N('AP'), doc.context.obj({ N: normal }));
+  };
+  const page = (doc: PDFDocument, index = 0) => doc.getPage(index).node;
+  /** How often a page draws a ground: what it drew stands in its resources. */
+  const drawn = (doc: PDFDocument, index = 0) => {
+    const resources = doc.context.lookup(page(doc, index).get(N('Resources')));
+    const forms = resources instanceof PDFDict && doc.context.lookup(resources.get(N('XObject')));
+    if (!(forms instanceof PDFDict)) return 0;
+    return forms.keys().filter((key) => String(key).startsWith('/FieldGround')).length;
+  };
+  const FILL = '0.8 0.9 1 rg 0 0 200 24 re f ';
+  const TICK = '0 g 5 5 9 9 re f';
+
+  test.each<[string, (doc: PDFDocument) => void]>([
+    [
+      'a page whose forms are an array',
+      (doc) => page(doc).set(N('Resources'), doc.context.obj({ XObject: [] })),
+    ],
+    [
+      'a page whose resources are a number',
+      (doc) => page(doc).set(N('Resources'), doc.context.obj(-1)),
+    ],
+    [
+      'a page whose content closes what it did not open',
+      (doc) =>
+        page(doc).set(N('Contents'), doc.context.register(doc.context.stream('Q 2 0 0 2 0 0 cm'))),
+    ],
+    [
+      'a field that stands on two pages',
+      (doc) => {
+        const other = doc.addPage([...SIZE]).node;
+        other.set(N('Annots'), doc.context.obj([...(page(doc).Annots()?.asArray() ?? [])]));
+      },
+    ],
+    [
+      'a signature',
+      (doc) => {
+        for (const field of ['free', 'agree', 'bare']) {
+          const { dict } = doc.getForm().getField(field).acroField;
+          dict.set(N('FT'), N('Sig'));
+          dict.set(N('V'), doc.context.obj({ Type: 'Sig' }));
+        }
+      },
+    ],
+  ])('is saved, and leaves the fields alone, on %s', async (_, change) => {
+    const { saved } = await marked(change);
+    expect(drawn(saved)).toBe(0);
+    for (const field of ['free', 'agree', 'bare']) {
+      expect(widget(saved, field).lookup(N('MK'), PDFDict).has(N('BG'))).toBe(true);
+    }
+  });
+
+  test('needs nothing of a page but its forms', async () => {
+    const { saved } = await marked((doc) =>
+      page(doc).set(N('Resources'), doc.context.obj({ Font: [] })),
+    );
+    expect(drawn(saved)).toBe(2);
+  });
+
+  test.each<[string, string, string | Readonly<Record<string, string>>]>([
+    ['an image under its colour', 'free', `BI /W 1 /H 1 /BPC 8 /CS /G ID \x01 EI ${FILL}`],
+    [
+      'another line width when it is on',
+      'agree',
+      { Off: '1 w 0 0 200 24 re S', Yes: `8 w 0 0 200 24 re S ${TICK}` },
+    ],
+    ['another place when it is on', 'agree', { Off: FILL, Yes: `.5 0 0 .5 0 0 cm ${FILL}${TICK}` }],
+  ])('leaves a field alone that has %s', async (_, field, content) => {
+    const { saved } = await marked((doc) => paint(doc, field, content));
+    expect(drawn(saved)).toBe(1);
+    expect(widget(saved, field).lookup(N('MK'), PDFDict).has(N('BG'))).toBe(true);
+  });
+
+  test('leaves the chosen row of a list alone that does not say where its words are', async () => {
+    const { saved } = await marked((doc) => {
+      widget(doc, 'free').set(N('FT'), N('Ch'));
+      paint(doc, 'free', `${FILL}0.6 0.7 0.8 rg 0 12 200 12 re f`);
+    });
+    expect(drawn(saved)).toBe(1);
+  });
+
+  test('has its ground where the field is, whatever the page leaves open', async () => {
+    const plain = await elsewhere(await form());
+    const { bytes } = await marked((doc) =>
+      page(doc).set(
+        N('Contents'),
+        doc.context.register(doc.context.stream('q .5 0 0 .5 0 0 cm q .5 0 0 .5 0 0 cm q')),
+      ),
+    );
+    const read = await elsewhere(bytes);
+    for (const spot of [beside(AT.free, 0, 8), beside(AT.free, -99, 0), beside(AT.agree, 9, 9)]) {
+      expect(at(read, spot)).toEqual(at(plain, spot));
+    }
+    expect(at(read, AT.free)).toEqual(RED);
+  });
+
+  test('lays nothing on a page that shares its content or its resources', async () => {
+    const { saved } = await marked((doc) => {
+      const { context } = doc;
+      const first = page(doc);
+      const other = doc.addPage([...SIZE]).node;
+      const contents = context.register(
+        context.obj([context.register(context.stream('0.9 g 0 0 9 9 re f'))]),
+      );
+      const resources = context.register(context.obj({ XObject: {} }));
+      for (const node of [first, other]) {
+        node.set(N('Contents'), contents);
+        node.set(N('Resources'), resources);
+      }
+    });
+    expect(drawn(saved)).toBe(2);
+    expect(drawn(saved, 1)).toBe(0);
+    expect(page(saved, 1).lookup(N('Contents'), PDFArray).size()).toBe(1);
+  });
 });

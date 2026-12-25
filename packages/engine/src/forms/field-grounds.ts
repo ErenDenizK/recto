@@ -7,14 +7,18 @@
  *
  * - The ground is read from the field's own picture, so it looks as it did: what is painted
  *   outside the `/Tx` part of a text or choice field, before the first letter or image where there
- *   is no such part, and what every state of a button paints alike.
+ *   is no such part, and what every state of a button paints alike. An image, letters or another
+ *   form outside that part end the ground: what follows them lies over them.
  * - /BG and /BC go from /MK, or a reader that draws the field again would lay its ground over the
  *   mark. The field stays a field, with its value.
  * - Only a field with a mark over it is changed. Its page keeps the ground when the mark goes, so
  *   it is there once, whoever opens the file next.
  *
  * What stays: the words of a field are over a mark in those readers, for only the field can hold
- * them. One whose picture cannot be read, or a button without a picture for "off", is left as it is.
+ * them. Where anything is in doubt the field stays as the file has it: a picture that cannot be
+ * read, a button without a picture for "off", a list that does not say where its words are, a
+ * signature, a field that stands in two places, a page whose content does not close what it opens.
+ * None of it stops a save.
  */
 import {
   beginMarkedContent,
@@ -28,6 +32,7 @@ import {
   type PDFDocument,
   PDFFlateStream,
   PDFName,
+  PDFNull,
   PDFNumber,
   type PDFObject,
   type PDFPage,
@@ -58,12 +63,12 @@ const NOT_SHOWN = 1 | 2 | 32;
 /** Annotations that are no marks. */
 const NO_MARK = new Set<PDFObject | undefined>(['Widget', 'Link', 'Popup'].map(name));
 
-/** Operators that build a path, and those that paint an area or a line (`sh` its clip). */
-const PATH = new Set(['m', 'l', 'c', 'v', 'y', 'h', 're', 'W', 'W*']);
+/** Operators that paint an area or a line (`sh` its clip). */
 const AREA = new Set(['f', 'F', 'f*', 'B', 'B*', 'b', 'b*', 'S', 's', 'sh']);
 /** Letters, images and forms. */
 const OTHER = new Set(['Tj', 'TJ', "'", '"', 'Do', 'BI']);
-const COLOR = new Set(['g', 'rg', 'k', 'sc', 'scn', 'G', 'RG', 'K', 'SC', 'SCN']);
+/** What a page's content may leave open, and what closes it. */
+const CLOSES: Readonly<Record<string, string>> = { Q: 'q', ET: 'BT', EMC: 'BMC' };
 
 /** One painting operator of a content stream. */
 interface Paint {
@@ -71,8 +76,8 @@ interface Paint {
   readonly from: number;
   readonly end: number;
   readonly area: boolean;
-  /** An area with its path and colours, to know it again in another picture. */
-  readonly key: string;
+  /** Its place among `Picture.ops`. */
+  readonly op: number;
   /** In the part of the words, `/Tx BMC … EMC`. */
   readonly words: boolean;
   /** What a `Do` draws. */
@@ -82,6 +87,8 @@ interface Paint {
 interface Picture {
   readonly dict: PDFDict;
   readonly data: Uint8Array;
+  /** Every operator with its operands; several `q` in a row are one, for they save one state. */
+  readonly ops: readonly string[];
   readonly paints: readonly Paint[];
   readonly parted: boolean;
 }
@@ -92,57 +99,50 @@ interface Parts {
   readonly rest: PDFObject;
 }
 
-function paintsOf(data: Uint8Array): Pick<Picture, 'paints' | 'parted'> {
-  const text = (from: number, to: number) => String.fromCharCode(...data.subarray(from, to));
+const LATIN = new TextDecoder('latin1');
+
+function readOps(data: Uint8Array): Pick<Picture, 'ops' | 'paints' | 'parted'> {
+  const ops: string[] = [];
   const paints: Paint[] = [];
   const parts: boolean[] = [];
-  const colors = { fill: '', stroke: '' };
   let parted = false;
   let operand = '';
   let from = 0;
-  let path = 0;
   for (const token of tokenize(data)) {
     if (token.kind !== 'op') {
       if (token.kind === 'name') operand = token.value;
       continue;
     }
     const { value: op, end } = token;
+    const text = LATIN.decode(data.subarray(from, end)).trim();
+    if (text !== 'q' || ops.at(-1) !== 'q') ops.push(text);
     if (op === 'BMC' || op === 'BDC') {
       parts.push(operand === 'Tx');
       parted ||= operand === 'Tx';
     } else if (op === 'EMC') parts.pop();
-    else if (COLOR.has(op)) {
-      colors[op === op.toUpperCase() ? 'stroke' : 'fill'] = text(from, end).trim();
-    } else if (AREA.has(op) || OTHER.has(op)) {
-      const area = AREA.has(op);
+    else if (AREA.has(op) || OTHER.has(op)) {
       paints.push({
         from,
         end,
-        area,
-        key: area ? [colors.fill, colors.stroke, text(path, end).trim()].join(' ') : '',
+        area: AREA.has(op),
+        op: ops.length - 1,
         words: parts.includes(true),
         ...(op === 'Do' ? { draws: operand } : {}),
       });
     }
     from = end;
-    if (!PATH.has(op)) path = end;
   }
-  return { paints, parted };
+  return { ops, paints, parted };
+}
+
+function bytesOf(value: PDFObject | undefined): Uint8Array | undefined {
+  if (value instanceof PDFRawStream) return decodePDFRawStream(value).decode();
+  return value instanceof PDFFlateStream ? value.getUnencodedContents() : undefined;
 }
 
 function pictureOf(value: PDFObject | undefined): Picture | undefined {
-  if (!(value instanceof PDFStream)) return undefined;
-  try {
-    const data =
-      value instanceof PDFRawStream
-        ? decodePDFRawStream(value).decode()
-        : value instanceof PDFFlateStream
-          ? value.getUnencodedContents()
-          : undefined;
-    return data && { dict: value.dict, data, ...paintsOf(data) };
-  } catch {
-    return undefined;
-  }
+  const data = bytesOf(value);
+  return data && { dict: (value as PDFStream).dict, data, ...readOps(data) };
 }
 
 /** `data` without `gone`: an area leaves its path unpainted, which still clips. */
@@ -187,20 +187,23 @@ function formLike(
   return context.register(form);
 }
 
-/** The one picture of a field; undefined when it paints no ground. */
+/** The one picture of a field; undefined when it paints no ground. `list`: it has rows. */
 function partPicture(
   context: PDFContext,
   value: PDFObject | undefined,
+  list: boolean,
   depth = 0,
 ): Parts | undefined {
   const picture = pictureOf(value);
   if (!picture) return undefined;
   const { data, paints, parted } = picture;
-  const other = paints.findIndex((paint) => !paint.area);
+  const other = paints.findIndex((paint) => !paint.area && !paint.words);
   const ground = paints.filter(
-    (paint, i) => paint.area && !paint.words && (parted || other < 0 || i < other),
+    (paint, i) => paint.area && !paint.words && (other < 0 || i < other),
   );
   if (ground.length > 0) {
+    // One of its areas may be the colour of the chosen row.
+    if (list && !parted) return undefined;
     const rest = paints.filter((paint) => !ground.includes(paint));
     return {
       ground: formLike(context, picture, without(data, rest)),
@@ -215,7 +218,7 @@ function partPicture(
   );
   const inner =
     forms instanceof PDFDict
-      ? partPicture(context, context.lookup(forms.get(name(key))), depth + 1)
+      ? partPicture(context, context.lookup(forms.get(name(key))), list, depth + 1)
       : undefined;
   return (
     inner && {
@@ -230,14 +233,27 @@ function partStates(context: PDFContext, states: PDFDict): Parts | undefined {
   const pictures = states.entries().map(([key, v]) => [key, pictureOf(context.lookup(v))] as const);
   const off = pictures.find(([key]) => key === name('Off'))?.[1];
   if (!off) return undefined;
-  const rest = states.clone(context);
+  const same = (picture: Picture, key: string) =>
+    String(context.lookup(picture.dict.get(name(key)))) ===
+    String(context.lookup(off.dict.get(name(key))));
   let alike = off.paints.findIndex((paint) => !paint.area);
   if (alike < 0) alike = off.paints.length;
   for (const [, picture] of pictures) {
-    if (!picture) return undefined;
-    while (off.paints.slice(0, alike).some((p, i) => p.key !== picture.paints[i]?.key)) alike -= 1;
+    if (!picture || !same(picture, 'BBox') || !same(picture, 'Matrix')) return undefined;
+    if (openIn([picture.data]) === undefined) return undefined;
+    // An area is alike when all that is said before it is: its colour, width, place and clip.
+    // A name may stand for another thing in other resources.
+    const named = !same(picture, 'Resources');
+    const other = off.ops.findIndex(
+      (op, i) => op !== picture.ops[i] || (named && op.includes('/')),
+    );
+    const differs = off.paints.findIndex(
+      ({ op }, i) => (other >= 0 && op >= other) || picture.paints[i]?.op !== op,
+    );
+    if (differs >= 0) alike = Math.min(alike, differs);
   }
   if (alike === 0) return undefined;
+  const rest = states.clone(context);
   for (const [key, picture] of pictures) {
     if (!picture) return undefined;
     const kept = without(picture.data, picture.paints.slice(0, alike));
@@ -289,21 +305,37 @@ function numbers(context: PDFContext, value: PDFObject | undefined): number[] {
   });
 }
 
-/** Lays the ground of one widget on its page. */
-function lay(page: PDFPage, field: FormField, widget: FormFieldWidget, dict: PDFDict): void {
-  const { context } = page.doc;
+/** The ground of a field on its way to the page. */
+interface Ground {
+  readonly form: PDFRef;
+  readonly cm: NonNullable<ReturnType<typeof appearanceTransform>>;
+  /** Takes it from the field. */
+  readonly leave: () => void;
+}
+
+function groundOf(
+  context: PDFContext,
+  field: FormField,
+  widget: FormFieldWidget,
+  dict: PDFDict,
+): Ground | undefined {
   const ap = dictOf(context, dict.get(name('AP')));
   const normal = context.lookup(ap?.get(name('N')));
+  const look = dictOf(context, dict.get(name('MK')))?.clone(context);
   const { rect } = widget;
   let parts: (Pick<Parts, 'ground'> & Partial<Parts>) | undefined;
   if (normal === undefined) {
-    // Drawn by the reader, from /MK.
+    // Drawn by the reader, from /MK: in a colour we cannot tell, it stays the reader's.
+    const { background, border } = widget.look ?? {};
+    const told = (key: string, colour?: string) =>
+      colour !== undefined || numbers(context, look?.get(name(key))).length === 0;
+    if (!told('BG', background) || !told('BC', border)) return undefined;
     const ops = boxOps(field, widget);
     const box = { BBox: [0, 0, rect.width, rect.height] };
     if (ops.length > 0) parts = { ground: context.register(context.formXObject(ops, box)) };
   } else if (normal instanceof PDFDict) parts = partStates(context, normal);
-  else parts = partPicture(context, normal);
-  if (!parts) return;
+  else parts = partPicture(context, normal, field.kind === 'listbox');
+  if (!parts) return undefined;
 
   const drawn = context.lookup(parts.ground, PDFStream).dict;
   const matrix = numbers(context, drawn.get(name('Matrix')));
@@ -316,34 +348,105 @@ function lay(page: PDFPage, field: FormField, widget: FormFieldWidget, dict: PDF
           matrix.length === 6 ? matrix : undefined,
         )
       : undefined;
-  if (!cm) return;
-  page.pushOperators(
-    beginMarkedContent('Artifact'),
-    pushGraphicsState(),
-    concatTransformationMatrix(...cm),
-    drawObject(page.node.newXObject('FieldGround', parts.ground)),
-    popGraphicsState(),
-    endMarkedContent(),
-  );
+  if (!cm) return undefined;
   // Copies: a file may share them between fields.
-  if (ap && parts.rest) {
-    const pictures = ap.clone(context);
-    pictures.set(name('N'), parts.rest);
-    dict.set(name('AP'), pictures);
+  const pictures = parts.rest && ap?.clone(context);
+  if (parts.rest) pictures?.set(name('N'), parts.rest);
+  look?.delete(name('BG'));
+  look?.delete(name('BC'));
+  return {
+    form: parts.ground,
+    cm,
+    leave: () => {
+      if (pictures) dict.set(name('AP'), pictures);
+      if (look) dict.set(name('MK'), look);
+    },
+  };
+}
+
+/** How many `q` the content leaves open; undefined when anything else in it is not closed. */
+function openIn(streams: readonly Uint8Array[]): number | undefined {
+  const open: Record<string, number> = { q: 0, BT: 0, BMC: 0 };
+  for (const stream of streams) {
+    for (const token of tokenize(stream)) {
+      if (token.kind !== 'op') continue;
+      const op = token.value === 'BDC' ? 'BMC' : token.value;
+      const closes = CLOSES[op];
+      if (closes !== undefined) open[closes] = (open[closes] ?? 0) - 1;
+      else if (open[op] !== undefined) open[op] += 1;
+      if (closes !== undefined && (open[closes] ?? 0) < 0) return undefined;
+    }
   }
-  const look = dictOf(context, dict.get(name('MK')))?.clone(context);
-  if (!look) return;
-  look.delete(name('BG'));
-  look.delete(name('BC'));
-  dict.set(name('MK'), look);
+  return open.BT === 0 && open.BMC === 0 ? open.q : undefined;
+}
+
+const absent = (value: PDFObject | undefined) => value === undefined || value === PDFNull;
+
+/** What `dict` or its parents hold for `key`. */
+function inherited(context: PDFContext, dict: PDFDict, key: string): PDFObject | undefined {
+  const seen = new Set<PDFDict>();
+  for (let at: PDFDict | undefined = dict; at && !seen.has(at); ) {
+    const found = context.lookup(at.get(name(key)));
+    if (!absent(found)) return found;
+    seen.add(at);
+    at = dictOf(context, at.get(name('Parent')));
+  }
+  return undefined;
+}
+
+/**
+ * Lays `grounds` at the end of the page's content, or changes nothing. The page's /Contents and
+ * /Resources become its own: another page may use the same ones.
+ */
+function layOn(context: PDFContext, node: PDFDict, grounds: readonly Ground[]): void {
+  const own = node.get(name('Contents'));
+  const found = context.lookup(own);
+  const streams = (found instanceof PDFArray ? found.asArray() : own ? [own] : []).filter(
+    (item) => !absent(context.lookup(item)),
+  );
+  const bytes = streams.flatMap((item) => bytesOf(context.lookup(item)) ?? []);
+  const open = bytes.length === streams.length ? openIn(bytes) : undefined;
+  const copy = (value: PDFObject | undefined) => {
+    if (absent(value)) return context.obj({});
+    return value instanceof PDFDict ? value.clone(context) : undefined;
+  };
+  const resources = copy(inherited(context, node, 'Resources'));
+  const forms = resources && copy(context.lookup(resources.get(name('XObject'))));
+  if (open === undefined || !resources || !forms) return;
+
+  const ops = Array.from({ length: open + 1 }, popGraphicsState);
+  for (const { form, cm } of grounds) {
+    const key = forms.uniqueKey('FieldGround');
+    forms.set(key, form);
+    ops.push(
+      beginMarkedContent('Artifact'),
+      pushGraphicsState(),
+      concatTransformationMatrix(...cm),
+      drawObject(key),
+      popGraphicsState(),
+      endMarkedContent(),
+    );
+  }
+  resources.set(name('XObject'), forms);
+  const contents = context.obj([
+    context.getPushGraphicsStateContentStream(),
+    ...streams,
+    context.register(context.contentStream(ops)),
+  ]);
+  node.set(name('Contents'), contents);
+  node.set(name('Resources'), resources);
+  for (const { leave } of grounds) leave();
+}
+
+function annotsOf(page: PDFPage): PDFObject[] {
+  const annots = page.doc.context.lookup(page.node.get(name('Annots')));
+  return annots instanceof PDFArray ? annots.asArray() : [];
 }
 
 /** Where the marks of a page are. */
 function marksOf(page: PDFPage): Rect[] {
   const { context } = page.doc;
-  const annots = context.lookup(page.node.get(name('Annots')));
-  if (!(annots instanceof PDFArray)) return [];
-  return annots.asArray().flatMap((item) => {
+  return annotsOf(page).flatMap((item) => {
     const dict = context.lookup(item);
     if (!(dict instanceof PDFDict) || NO_MARK.has(context.lookup(dict.get(name('Subtype'))))) {
       return [];
@@ -354,19 +457,45 @@ function marksOf(page: PDFPage): Rect[] {
   });
 }
 
-/** Lays the ground of every field under a mark on its page. */
-export function layGrounds(doc: PDFDocument): void {
-  if (!doc.catalog.has(name('AcroForm'))) return;
-  const pages = doc.getPages();
-  const marks = pages.map(marksOf);
-  if (marks.every((here) => here.length === 0)) return;
-  for (const { field, widgets } of formOf(doc).fields) {
-    field.widgets?.forEach((widget, i) => {
-      const [page, dict] = [pages[widget.pageIndex], widgets[i]];
-      // One a layer may switch off keeps what goes with it.
-      if (!page || !dict || widget.hidden || dict.has(name('OC'))) return;
-      if (!marks[widget.pageIndex]?.some((mark) => intersects(mark, widget.rect))) return;
-      lay(page, field, widget, dict);
-    });
+/** What `make` makes; nothing where the file is too broken for it. */
+function attempt<T>(make: () => T): T | undefined {
+  try {
+    return make();
+  } catch (error) {
+    console.warn('A field under a mark stays as it is', error);
+    return undefined;
   }
+}
+
+/** Lays the ground of every field under a mark on its page. Never throws. */
+export function layGrounds(doc: PDFDocument): void {
+  const { catalog, context } = doc;
+  if (!catalog.has(name('AcroForm'))) return;
+  attempt(() => {
+    const pages = doc.getPages();
+    const marks = pages.map(marksOf);
+    if (marks.every((here) => here.length === 0)) return;
+    const places = pages.flatMap((page) => annotsOf(page).map((item) => context.lookup(item)));
+    const once = new Set<PDFObject | undefined>();
+    const again = new Set(places.filter((place) => once.size === once.add(place).size));
+    const grounds = new Map<number, Ground[]>();
+    for (const { field, widgets, fields } of formOf(doc).fields) {
+      if (field.kind === 'signature' && fields.some((dict) => dict.has(name('V')))) continue;
+      field.widgets?.forEach((widget, i) => {
+        const { pageIndex } = widget;
+        const dict = widgets[i];
+        // One a layer may switch off keeps what goes with it.
+        if (!dict || widget.hidden || dict.has(name('OC'))) return;
+        if (!marks[pageIndex]?.some((mark) => intersects(mark, widget.rect))) return;
+        // On another page too, it would lose there what only this one gets.
+        if (again.has(dict)) return;
+        const ground = attempt(() => groundOf(context, field, widget, dict));
+        if (ground) grounds.set(pageIndex, [...(grounds.get(pageIndex) ?? []), ground]);
+      });
+    }
+    for (const [index, here] of grounds) {
+      const node = pages[index]?.node;
+      if (node) attempt(() => layOn(context, node, here));
+    }
+  });
 }
