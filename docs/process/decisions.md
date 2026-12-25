@@ -301,6 +301,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-168](decisions/design.md) | A copy of a page is a page of its own: neither shows what is done to the other | In force; under review | 2026-12-25 |
 | [DSN-169](decisions/design.md) | The released app says once that the old app still holds the person's documents, and opens it | In force; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-170](decisions/design.md) | A mark put on a form field lies over it, and the field is filled as before; undo and redo never type | In force | 2026-12-25 |
+| [DSN-171](decisions/design.md) | A photographed signature is read against the paper around it: shadows, dim light and a table do not matter | In force; changes DSN-114's cleaning | 2026-12-25 |
 
 ## Motion
 
