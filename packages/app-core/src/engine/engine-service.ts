@@ -199,7 +199,7 @@ function isImageEditor(engine: RendererLike): engine is RendererLike & PdfImageE
 
 export type RendererLike = Pick<PdfRenderer, 'open' | 'close' | 'renderPage' | 'getPageText'> &
   Partial<Pick<PdfRenderer, 'search'>> &
-  Partial<Pick<PdfEditor, 'save'>> &
+  Partial<Pick<PdfEditor, 'save' | 'copyPages'>> &
   Partial<PdfVerifier> & {
     destroy?: () => Promise<void>;
   };
@@ -874,6 +874,23 @@ export class EngineService {
       const engine = await this.engine();
       if (!engine.save) return fail('unsupported', 'The engine cannot save sources');
       return ok(await engine.save(sourceId, options));
+    } catch (error) {
+      return { ok: false, error: toFailure(error) };
+    } finally {
+      release();
+    }
+  }
+
+  /** Pages of a source as they are now, ascending, as a small file of their own (DSN-168). */
+  async copyPages(
+    sourceId: SourceId,
+    pageIndexes: readonly number[],
+  ): Promise<EngineResult<ArrayBuffer>> {
+    const release = this.hold();
+    try {
+      const engine = await this.engine();
+      if (!engine.copyPages) return fail('unsupported', 'The engine cannot copy pages');
+      return ok(await engine.copyPages(sourceId, pageIndexes));
     } catch (error) {
       return { ok: false, error: toFailure(error) };
     } finally {

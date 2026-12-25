@@ -43,19 +43,23 @@ import {
   type OutlineNode,
   pageDisplaySize,
   type PageId,
+  type PageRef,
   type PageTarget,
   restrictOutline,
   setActiveDocument,
+  type SourceId,
   type VirtualDocument,
   type Workspace,
   wrapOutline,
 } from '@pdf-editor/document-model';
 
-import type { EngineFailure, OpenedSource } from '../engine';
+import { runExclusive } from '../annotations/edit-runner';
+import { type EngineFailure, getEngineService, type OpenedSource } from '../engine';
 import {
   addLoadedSource,
   type HistoryLabel,
   type LoadedSources,
+  type ProtectionLease,
   type OperationRefusalCode,
   ownSources,
   workspaceStore,
@@ -99,7 +103,7 @@ const refuse = (code: PageRefusalCode): PageRefusal => ({ ok: false, code });
 /** A planned change: the next workspace and what it placed. */
 export interface PageMovePlan {
   readonly workspace: Workspace;
-  /** Pages at their destination (the originals for a move, the copies for a duplicate). */
+  /** The moved pages. */
   readonly placed: readonly PageId[];
   /** 1-based position of the first placed page in the target document. */
   readonly position: number;
@@ -108,7 +112,7 @@ export interface PageMovePlan {
 }
 
 /**
- * Moves `pageIds` (or copies them, `duplicate`) to the gap `target.index` of `target.document`,
+ * Moves `pageIds` to the gap `target.index` of `target.document`,
  * pre-removal (the gap the drop showed), keeping their document order whatever the order given.
  * The index is clamped to the document. Pages no longer in the workspace are left out. Does not
  * commit; the target becomes the active document.
@@ -117,8 +121,6 @@ export function planPageMove(
   ws: Workspace,
   pageIds: readonly PageId[],
   target: PageTarget,
-  duplicate: boolean,
-  ids: IdGenerator,
 ): PageMovePlan | PageRefusal {
   if (pageIds.length === 0) return refuse('no-pages');
   const targetDoc = ws.documents[target.document];
@@ -128,23 +130,13 @@ export function planPageMove(
   const index = Math.min(Math.max(0, target.index), targetDoc.pages.length);
   const to = { document: targetDoc.id, index };
   const crossDocument = pages.some((id) => findPageLocation(ws, id)?.document !== targetDoc.id);
-  let next: Workspace;
-  let placed: PageId[];
-  if (duplicate) {
-    next = duplicatePages(ws, pages, ids, { target: to });
-    placed = (next.documents[targetDoc.id]?.pages ?? [])
-      .slice(index, index + pages.length)
-      .map((p) => p.id);
-  } else {
-    next = movePages(ws, { pageIds: pages, target: to });
-    placed = pages;
-  }
+  const next = movePages(ws, { pageIds: pages, target: to });
   if (next === ws) return refuse('no-change');
-  const first = placed[0];
+  const first = pages[0];
   const position = first === undefined ? 1 : (findPageLocation(next, first)?.index ?? 0) + 1;
   return {
     workspace: setActiveDocument(next, targetDoc.id),
-    placed,
+    placed: pages,
     position,
     crossDocument,
   };
@@ -290,8 +282,6 @@ function livePages(pageIds: readonly PageId[]): PageId[] | PageRefusal {
 }
 
 export interface MoveOptions {
-  /** Copy the pages to the target instead (Alt on drop). */
-  readonly duplicate?: boolean;
   /** Steps with the same key within 800 ms join one undo step (keyboard moves). */
   readonly coalesceKey?: string;
   /**
@@ -302,20 +292,18 @@ export interface MoveOptions {
 }
 
 /**
- * Reorder: moves `pageIds` to the gap `target` (a drop, "Move to", a keyboard move), or copies
- * them there with `duplicate`, within a document or into another. One undo step; the target
- * becomes active.
+ * Reorder: moves `pageIds` to the gap `target` (a drop, "Move to", a keyboard move), within a
+ * document or into another. One undo step; the target becomes active.
  */
 export function movePagesTo(
   pageIds: readonly PageId[],
   target: PageTarget,
   options: MoveOptions = {},
 ): PageResult<{ readonly position: number }> {
-  const duplicate = options.duplicate === true;
   const result = commitPlan(
-    (ws, ids) => planPageMove(ws, pageIds, target, duplicate, ids),
+    (ws) => planPageMove(ws, pageIds, target),
     (plan) => ({
-      kind: duplicate ? 'duplicate' : 'move',
+      kind: 'move',
       count: plan.placed.length,
       position: plan.position,
       ...(plan.crossDocument ? { to: plan.workspace.documents[target.document]?.title ?? '' } : {}),
@@ -411,19 +399,129 @@ export function deletePages(pageIds: readonly PageId[]): PageResult {
   return { ok: true, pages };
 }
 
-/** Duplicates the pages, each copy right after its original. Answers with the copies. */
-export function duplicatePagesInPlace(pageIds: readonly PageId[]): PageResult {
+/** A page of a source, as a page's `ref` names it. */
+type SourceRef = Extract<PageRef, { kind: 'source' }>;
+
+const keyOf = ({ source, index }: SourceRef) => `${source}:${index}`;
+
+/** What each copied page was taken from, while the app is open: the grid's motion asks. */
+const copiedFrom = new Map<string, SourceRef>();
+
+/** The page `ref` was first copied from (`ref` itself for a page that is no copy). */
+export function originalOf(ref: SourceRef): SourceRef {
+  const from = copiedFrom.get(keyOf(ref));
+  return from === undefined ? ref : originalOf(from);
+}
+
+/** Copies of source pages in files of their own, opened, not yet in the model. */
+interface TakenPages {
+  readonly files: readonly OpenedSource[];
+  /** The copies of each page, by `keyOf` its ref: as many as it was asked for. */
+  readonly copies: ReadonlyMap<string, readonly SourceRef[]>;
+}
+
+/**
+ * Takes `refs` as they are drawn now into small files of their own, one for each source they are
+ * of, and opens them. Undefined when one could not be made.
+ */
+async function takePages(
+  refs: readonly SourceRef[],
+  lease: ProtectionLease,
+): Promise<TakenPages | undefined> {
+  const store = model();
+  // A page asked for twice (two pages of a document kept from before DSN-168 can show one) goes in
+  // two files: in one it would be one page again.
+  const wanted: { readonly from: SourceId; readonly indices: Set<number> }[] = [];
+  for (const { source, index } of refs) {
+    const file = wanted.find((w) => w.from === source && !w.indices.has(index));
+    if (file) file.indices.add(index);
+    else wanted.push({ from: source, indices: new Set([index]) });
+  }
+  if (wanted.length === 0) return { files: [], copies: new Map() };
+  const plan = wanted.map(({ from, indices }) => ({
+    from,
+    indices: [...indices].sort((a, b) => a - b),
+  }));
+  // After the marks and text edits made so far, and before any made later.
+  const taken = await runExclusive(
+    async () => {
+      const files: File[] = [];
+      for (const { from, indices } of plan) {
+        const bytes = await getEngineService().copyPages(from, indices);
+        if (!bytes.ok) return undefined;
+        const name = store.files[from]?.name ?? 'document.pdf';
+        files.push(new File([bytes.value], name, { type: 'application/pdf' }));
+      }
+      return files;
+    },
+    () => plan.map(({ from }) => from),
+  );
+  if (taken === undefined) return undefined;
+  const { loaded } = await store.loadSources(taken, lease);
+  if (loaded.length < plan.length) return undefined;
+  const copies = new Map<string, SourceRef[]>();
+  plan.forEach(({ from, indices }, file) => {
+    const source = loaded[file]?.source.id;
+    if (source === undefined) return;
+    indices.forEach((index, at) => {
+      const original: SourceRef = { kind: 'source', source: from, index };
+      const copy: SourceRef = { kind: 'source', source, index: at };
+      copiedFrom.set(keyOf(copy), original);
+      copies.set(keyOf(original), [...(copies.get(keyOf(original)) ?? []), copy]);
+    });
+  });
+  return { files: loaded.map(({ source }) => source), copies };
+}
+
+/**
+ * Duplicates the pages, each copy right after its original, as one undo step (DSN-168). A copy is
+ * a page of its own: it has the marks and text edits made so far, and from here on neither changes
+ * the other. Marks and edits belong to a source's page, so a copy is a page of a small file made
+ * of it as it is drawn now; the files are opened first, as an inserted one is. Answers with the
+ * copies.
+ */
+export async function duplicatePagesInPlace(pageIds: readonly PageId[]): Promise<PageResult> {
   const pages = livePages(pageIds);
   if (!Array.isArray(pages)) return pages;
-  const before = model().workspace;
-  const known = new Set(Object.values(before.documents).flatMap((d) => d.pages.map((p) => p.id)));
-  const result = model().duplicatePages(pages);
-  if (!result.ok) return refuse(result.code);
-  const after = model().workspace;
-  const copies = after.documentOrder.flatMap(
-    (id) => after.documents[id]?.pages.filter((p) => !known.has(p.id)).map((p) => p.id) ?? [],
+  const store = model();
+  const asked = new Set(pages);
+  const refs = Object.values(store.workspace.documents).flatMap((doc) =>
+    doc.pages.flatMap(({ id, ref }) => (asked.has(id) && ref.kind === 'source' ? [ref] : [])),
   );
-  return { ok: true, pages: copies };
+  let placed: PageId[] = [];
+  const committed = await store.applyComposed(
+    (lease) => takePages(refs, lease),
+    (ws, ids, { files, copies }) => {
+      // Pages may have gone while the files were made.
+      const live = pages.filter((id) => findPageLocation(ws, id) !== undefined);
+      if (live.length === 0) return ws;
+      const next = duplicatePages(ws, live, ids);
+      const sources = { ...next.sources };
+      for (const file of files) {
+        const record = addLoadedSource(ws, file, ids).workspace.sources[file.id];
+        if (record !== undefined) sources[file.id] = record;
+      }
+      const left = new Map([...copies].map(([key, of]) => [key, [...of]]));
+      const documents = { ...next.documents };
+      placed = [];
+      for (const doc of Object.values(next.documents)) {
+        const had = new Set(ws.documents[doc.id]?.pages.map((p) => p.id));
+        documents[doc.id] = {
+          ...doc,
+          pages: doc.pages.map((page) => {
+            if (had.has(page.id)) return page;
+            placed.push(page.id);
+            const own = page.ref.kind === 'source' ? left.get(keyOf(page.ref))?.shift() : undefined;
+            return own === undefined ? page : { ...page, ref: own };
+          }),
+        };
+      }
+      return { ...next, sources, documents };
+    },
+    { kind: 'duplicate', count: pages.length },
+  );
+  if (!committed.ok) return refuse(committed.code === 'cancelled' ? 'none-opened' : committed.code);
+  return { ok: true, pages: placed };
 }
 
 /**

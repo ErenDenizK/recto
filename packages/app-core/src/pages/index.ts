@@ -70,6 +70,7 @@ export {
   movePagesBy,
   movePagesTo,
   movePagesToEdge,
+  originalOf,
   type PageDone,
   type PageMovePlan,
   type PageRefusal,

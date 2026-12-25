@@ -405,6 +405,12 @@ export function createPdfiumProxy(worker: Worker, options: PdfiumProxyOptions): 
       const { signal, wire } = split(saveOptions);
       return invoke('save', signal, (port) => remote.save(id, wire, withPort(port, port)));
     },
+    copyPages(id, pageIndexes, callOptions) {
+      const { signal, wire } = split(callOptions);
+      return invoke('copyPages', signal, (port) =>
+        remote.copyPages(id, pageIndexes, wire, withPort(port, port)),
+      );
+    },
     verify(bytes, expectation, callOptions) {
       const { signal, wire } = split(callOptions);
       return invoke('verify', signal, (port) =>
