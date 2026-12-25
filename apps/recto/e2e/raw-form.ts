@@ -18,17 +18,17 @@ const ROWS = [
 
 /**
  * A form of two pages, the second drawn on its side and stood up by /Rotate. `instead` gives a field
- * of page 1 other entries.
+ * of page 1 other entries; with an /MK it stands without the box of the others.
  */
 export function rawForm(instead: Readonly<Record<string, string>> = {}): Buffer {
   const box = '/MK << /BC [0.3 0.3 0.3] >> /BS << /W 1 /S /S >>';
   const at = (x: number, y: number, w: number, h: number) => `/Rect [${x} ${y} ${x + w} ${y + h}]`;
   const widget = '/Type /Annot /Subtype /Widget /F 4';
   const mark = '/AP << /N << /On 9 0 R /Off 10 0 R >> >> /AS /Off';
-  const fields = ROWS.map(
-    ([name, y, h, more]) =>
-      `<< ${widget} /P 4 0 R /T (${name}) ${instead[name] ?? more} ${at(200, y, 240, h)} ${box} /DA (/F1 12 Tf 0 g) >>`,
-  );
+  const fields = ROWS.map(([name, y, h, more]) => {
+    const own = instead[name] ?? more;
+    return `<< ${widget} /P 4 0 R /T (${name}) ${own} ${at(200, y, 240, h)} ${own.includes('/MK') ? '' : box} /DA (/F1 12 Tf 0 g) >>`;
+  });
   const first = 12;
   const refs = fields.map((_, i) => `${first + i} 0 R`).join(' ');
   const box1 = first + fields.length;
