@@ -28,7 +28,6 @@ import {
   given,
   putSheet,
   type WithSheet,
-  reader,
   still,
 } from './pocket-kit';
 
