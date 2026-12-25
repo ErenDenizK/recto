@@ -425,3 +425,58 @@ describe('refused before a word is typed (TXT-32)', () => {
     expect(Object.values(found)).toEqual(['unreadable-encoding']);
   });
 });
+
+describe('monospaced text that is no code (TXT-32)', () => {
+  const courier = (ctx: PDFContext) =>
+    ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Courier' }));
+  /** Lines of 10 pt Courier, 6 pt a letter, each beginning at its `x`. */
+  const set = (lines: readonly (readonly [number, string])[]) =>
+    page(
+      lines
+        .map(([x, text], i) => `BT /F1 10 Tf ${x} ${250 - 12 * i} Td (${text}) Tj ET`)
+        .join('\n'),
+      courier,
+    );
+  const rows = (glyphs: readonly Glyph[]) => new Set(glyphs.map((g) => Math.round(g.y))).size;
+  const middle = (text: string) => [200 - text.length * 3, text] as const;
+
+  test('centred lines flow on as text', async () => {
+    const { block, after } = await edit(
+      await set(
+        [
+          'This version of the book is given',
+          'to you now under a permit',
+          'for any use of this work that is',
+          'not made for money',
+        ].map(middle),
+      ),
+      'under',
+      'under lane',
+    );
+    expect(block.align).toBe('center');
+    expect(block.text).not.toContain('\n');
+    expect(rows(after)).toBe(4);
+  });
+
+  test('two typewritten lines flow on, two lines of code do not', async () => {
+    const letter = await edit(
+      await set([
+        [40, 'Dear Sir, I write to you about the bill'],
+        [40, 'that came last week in the post.'],
+      ]),
+      'bill',
+      'beill',
+    );
+    expect(letter.block.text).not.toContain('\n');
+    expect(rows(letter.after)).toBe(2);
+    const code = await edit(
+      await set([
+        [40, 'total = first_value + second_value'],
+        [40, 'return total'],
+      ]),
+      'first',
+      'one',
+    );
+    expect(code.block.text).toContain('\n');
+  });
+});

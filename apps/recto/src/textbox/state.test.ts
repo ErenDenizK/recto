@@ -207,6 +207,22 @@ describe('a box that cannot be written (TXT-31)', () => {
     expect(kept()).toBe('untold');
   });
 
+  test("another program's box, only opened, is left as it is", async () => {
+    const theirs = {
+      id: 'b',
+      kind: 'free-text',
+      pageIndex: 0,
+      rect: { x: 10, y: 600, width: 200, height: 40 },
+      text: '你好',
+      fontSize: 1,
+    } as FreeTextAnnotation;
+    editBox(place, theirs, 300, tens);
+    expect(boxNote(draft())).toBeNull();
+    expect(kept()).toEqual([]);
+    expect(await leaveTextBox()).toBe(true);
+    expect(markStore.getState().selected?.mark).toBe(theirs);
+  });
+
   test('a box opened again keeps its earlier text on Discard', async () => {
     const box = {
       id: 'b',

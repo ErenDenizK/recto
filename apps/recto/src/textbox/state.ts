@@ -122,9 +122,22 @@ export function draftLayout(draft: TextBoxDraft, measure: Measure): TextBoxLayou
   return draft.fixed ? { ...layout, width: draft.wrapAt } : layout;
 }
 
+/**
+ * Whether the box opened again is as it was. Its rect is not asked: a box of another program's has
+ * a layout of its own, and one nobody changed stays as it is, whatever letters it has.
+ */
+function asOpened({ box, text, fontSize, color }: TextBoxDraft): boolean {
+  return (
+    box !== null &&
+    text === box.text &&
+    fontSize === box.fontSize &&
+    color === (box.textColor ?? box.color ?? '#000000')
+  );
+}
+
 /** What the line says of the open box, as the paragraph editor's does; null for nothing. */
 export function boxNote(draft: TextBoxDraft): Note | null {
-  if (boxLeft(draft)) return null;
+  if (boxLeft(draft) || asOpened(draft)) return null;
   if (draft.failed) return { kind: 'failed' };
   const missing = lettersMissing(draft.text);
   return missing.length === 0 ? null : { kind: 'refused', missing };
@@ -246,13 +259,7 @@ function writtenBy(draft: TextBoxDraft, measure: Measure): Written | undefined {
     const made = textBoxDraft(draft.place.index, rect, kept, { fontSize, color, upright });
     return made === undefined ? undefined : { kind: 'make', made };
   }
-  const unchanged =
-    kept === box.text &&
-    fontSize === box.fontSize &&
-    color === (box.textColor ?? box.color) &&
-    Math.abs(rect.width - box.rect.width) < 0.01 &&
-    Math.abs(rect.height - box.rect.height) < 0.01;
-  if (unchanged) return undefined;
+  if (asOpened(draft)) return undefined;
   if (kept === '') return { kind: 'delete', id: box.id };
   return {
     kind: 'change',

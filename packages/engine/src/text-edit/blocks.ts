@@ -2169,16 +2169,23 @@ function roomAfter(
   return !!line && !!f && !!next && line.x1 + f.space + next.firstWord <= right;
 }
 
-/** Monospaced lines are code, unless there are enough of them, each filled, to show a measure. */
+/** Signs that code is full of and a typewritten letter is not. */
+const CODE_SIGNS = /[=;{}[\]<>_\\]|\/\//u;
+
+/**
+ * Monospaced lines are code, unless they show a measure: enough of them, each filled. Lines set to
+ * the middle or the right are text, which nobody writes code in. Two lines show too little, so they
+ * are text only when the second goes on in lower case and neither has a sign of code.
+ */
 function isCode(
-  block: Pick<ParagraphBlock, 'lines' | 'measure'>,
+  block: Pick<ParagraphBlock, 'lines' | 'measure' | 'align'>,
   facts: readonly LineFacts[],
 ): boolean {
-  const { lines, measure } = block;
-  return (
-    facts.every((f) => f.mono) &&
-    (lines.length < 3 || lines.some((_, i) => roomAfter(block, facts, i, measure.right)))
-  );
+  const { lines, measure, align } = block;
+  if (align === 'center' || align === 'right' || !facts.every((f) => f.mono)) return false;
+  if (lines.some((_, i) => roomAfter(block, facts, i, measure.right))) return true;
+  if (lines.length > 2) return false;
+  return !/^\p{Ll}/u.test(lines[1]?.text ?? '') || lines.some((l) => CODE_SIGNS.test(l.text));
 }
 
 /**
