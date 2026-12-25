@@ -43,11 +43,12 @@ import {
 } from '@pdf-editor/app-core/engine';
 import { displayRectToUser, type PageFrame } from '@pdf-editor/app-core/viewer';
 import type { Rotation, SourceId, VirtualPage } from '@pdf-editor/app-core/workspace';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { notePainted, registerCanvas } from './canvases';
 import type { Box } from './layout';
 import styles from './Reader.module.css';
+import { usePageRevision } from './page-revision';
 import { usePageText } from './text/pages';
 import { TextLayer } from './text/TextLayer';
 import { needsTiles, type Tile, TILE_PX, tilesFor } from './tiles';
@@ -110,17 +111,6 @@ function draw(canvas: HTMLCanvasElement, entry: CachedBitmap, state: DrawState):
   notePainted(canvas);
   arrive?.();
   return true;
-}
-
-/**
- * The page's content revision: an edit of the page bumps it (`invalidatePage`), and the canvas
- * and its tiles ask for the page again.
- */
-function usePageRevision(sourceId: SourceId | undefined, index: number): number {
-  const service = getEngineService();
-  return useSyncExternalStore(service.subscribeRevisions, () =>
-    sourceId === undefined ? 0 : service.pageRevision(sourceId, index),
-  );
 }
 
 /** Registers `canvas` with the painted-canvas list and empties it on unmount. */

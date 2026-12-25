@@ -52,6 +52,7 @@ import { useStore } from '../reader/use-store';
 import { leaveCopy } from './leave';
 import type { LettersNotice } from './missing-letters';
 import { type Offer, offers } from './offer';
+import type { OldDocumentsNotice } from './old-documents';
 import { type LaunchNotice, type WaitingFile, waitingText } from './session';
 import styles from './shell.module.css';
 import { cutName } from './words';
@@ -72,7 +73,8 @@ export type Notice =
   | { readonly kind: 'part' }
   | { readonly kind: 'session-full' }
   /** A change is not on the device, for another reason than its room. */
-  | { readonly kind: 'session-unkept' };
+  | { readonly kind: 'session-unkept' }
+  | OldDocumentsNotice;
 
 export function noticeText(notice: Notice): string {
   switch (notice.kind) {
@@ -118,6 +120,8 @@ export function noticeText(notice: Notice): string {
       return m.session_full();
     case 'session-unkept':
       return m.session_unkept();
+    case 'old-documents':
+      return m.old_documents();
   }
 }
 
@@ -127,7 +131,8 @@ interface NoticeLineProps {
   readonly top: number | undefined;
   /**
    * A quiet action before close, where one can help: trying the same open again (the engine's
-   * failure, the sample's), discarding kept work that cannot come back, loading the page again.
+   * failure, the sample's), discarding kept work that cannot come back, loading the page again,
+   * opening the old app.
    */
   readonly action: { readonly label: string; readonly run: () => void } | undefined;
   readonly onDismiss: () => void;

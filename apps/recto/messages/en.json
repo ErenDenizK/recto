@@ -310,6 +310,8 @@
   "start_reload": "Reload",
   "letters_missing": "Some letters in {name} cannot be shown: their font is not in the file.",
   "part_failed": "This part of Recto did not load. Check your connection and reload.",
+  "old_documents": "Your earlier documents are in the old Recto.",
+  "old_documents_open": "Open old Recto",
   "pocket_remove": "Remove",
   "pocket_remove_title": "Remove {name} without saving?",
   "pocket_remove_text": "Its changes are not in a file yet. They go with it.",
