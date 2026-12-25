@@ -62,8 +62,9 @@ cause nobody has found after one honest attempt.
   tablet. The Pages environment admits `develop` only, so the push starts nothing: the lead
   dispatches the deploy on `develop`, and checks the live address before he sends the link. The
   lane merges after his word, and the next lane takes the slot. The lane must have taken in
-  `develop`'s present `deploy.yml`, and one that changes a stored format is weighed first: until the first release it shares the `recto2:` storage with `next/` (PRC-43). From then
-  on the slot has a storage of its own, and a lane older than PRC-50 is not served.
+  `develop`'s present `deploy.yml`, and one that changes a stored format is weighed first: until
+  the first release it shares the `recto2:` storage with `next/` (PRC-43). From then on the slot
+  has a storage of its own, and a lane older than PRC-50 is not served.
 - **Look again:** if he asks for more to look at per sitting.
 
 ### 2. One maker, one outcome, its own files

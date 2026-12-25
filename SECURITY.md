@@ -14,8 +14,9 @@ You are credited in the advisory unless you prefer not to be.
 
 ## What is supported
 
-Only the newest version: the live site, which is built from `develop`, and the newest release.
-Fixes are not carried back to older ones.
+Only the newest version: the app on the live site, the build of `develop` under `next/` beside it,
+and the newest release. Fixes are not carried back to older ones, nor to the old app once it has
+moved to `old/`.
 
 ## What counts
 
