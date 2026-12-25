@@ -1,0 +1,162 @@
+/*
+ * The fields of a form over a page (DSN-165). A page is white by day and by night, so what lies on
+ * it is the day's accent in both; nothing here is in the file or in a print.
+ */
+.layer {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* One light wash, and the caret's place told by a thin line round the field. */
+.field {
+  --wash: color-mix(in srgb, var(--accent-mid) 13%, transparent);
+  position: absolute;
+  box-sizing: border-box;
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  background: linear-gradient(var(--wash), var(--wash));
+  outline: none;
+  pointer-events: auto;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.field[data-text] {
+  cursor: text;
+}
+@media (hover: hover) and (pointer: fine) {
+  .field:hover {
+    --wash: color-mix(in srgb, var(--accent-mid) 20%, transparent);
+  }
+}
+.field:active:not([data-text]) {
+  --wash: color-mix(in srgb, var(--accent-mid) 34%, transparent);
+}
+.field:focus-visible,
+.field:focus-within {
+  outline: 1.5px solid var(--accent-mid);
+  outline-offset: 0;
+}
+
+/* The words as they are written into the file: no kerning, the face's true advances. */
+.words,
+.char,
+.rows {
+  font-kerning: none;
+  font-variant-ligatures: none;
+  text-rendering: geometricPrecision;
+  letter-spacing: 0;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+}
+.words {
+  position: absolute;
+  left: 0;
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+  resize: none;
+  overflow: auto;
+  scrollbar-width: none;
+  caret-color: var(--accent);
+}
+span.words {
+  white-space: pre;
+  overflow: hidden;
+}
+textarea.words {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.words::selection {
+  background: color-mix(in srgb, var(--accent-mid) 30%, transparent);
+}
+.char {
+  position: absolute;
+  white-space: pre;
+  pointer-events: none;
+}
+
+.rows {
+  overflow: auto;
+  scrollbar-width: none;
+  white-space: pre;
+}
+.rows > * {
+  box-sizing: border-box;
+}
+/* What the file draws behind a chosen row. */
+.rows > [data-chosen] {
+  background: rgb(153 193 218);
+}
+
+/* A menu's body with rows that scroll inside it (as the outline's, DSN-163). */
+.menu {
+  padding: 0;
+  overflow: hidden;
+}
+.list {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-in);
+  min-height: 0;
+  margin-block: var(--pad);
+  padding-inline: var(--pad);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  outline: none;
+}
+.row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: var(--C);
+  padding-inline-start: 16px;
+  border-radius: calc(var(--C) / 2);
+  color: var(--ink);
+  font: var(--type-ui);
+  white-space: pre;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .row:hover {
+    background: var(--hover);
+  }
+}
+.row[data-active] {
+  background: var(--hover);
+}
+.row:active {
+  background: var(--press);
+}
+.row[aria-selected='true'] {
+  background: var(--puck);
+  color: var(--puck-ink);
+}
+
+@media (forced-colors: active) {
+  .field {
+    outline: 1px solid GrayText;
+  }
+  .field:focus-visible,
+  .field:focus-within {
+    outline: 2px solid Highlight;
+  }
+  .row[aria-selected='true'] {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+}

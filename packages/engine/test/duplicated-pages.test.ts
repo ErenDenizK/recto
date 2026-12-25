@@ -20,7 +20,7 @@ import { planExport } from '../src/export-plan';
 import { PdfiumAdapter } from '../src/pdfium/pdfium-adapter';
 import { encryptStrings, PdfLibAssembler } from '../src/pdflib/pdflib-assembler';
 import type { LinkAnnotation } from '../src/types';
-import { makePdf, sid, vdoc, vpage, wasmUrl } from './helpers';
+import { makePdf, sid, toBuffer, vdoc, vpage, wasmUrl } from './helpers';
 
 const S = sid('dup-src');
 const assembler = new PdfLibAssembler();
@@ -197,4 +197,70 @@ describe('notes on duplicated pages', () => {
     expect(report.problems).toEqual([]);
     expect(report.counts).toEqual([2, 2]);
   });
+});
+
+describe('form fields on duplicated pages', () => {
+  test('each page has the fields, and one value for both', async () => {
+    const bytes = await makePdf([{ size: [200, 300] }], (doc) => {
+      const form = doc.getForm();
+      const page = doc.getPage(0);
+      const name = form.createTextField('person.name');
+      name.setText('Ada');
+      name.addToPage(page, { x: 20, y: 200, width: 100, height: 20 });
+      const pick = form.createRadioGroup('pick');
+      pick.addOptionToPage('left', page, { x: 20, y: 20, width: 15, height: 15 });
+      pick.addOptionToPage('right', page, { x: 60, y: 20, width: 15, height: 15 });
+      pick.select('right');
+    });
+    const { bytes: out, report } = await assembler.assemble(
+      {
+        document: vdoc([occurrence(), occurrence()]),
+        sources: new Map([[S, bytes]]),
+        blobs: new Map(),
+      },
+      {},
+    );
+    expect(report.warnings).toEqual([]);
+    const doc = await PDFDocument.load(out);
+    const form = doc.getForm();
+    expect(form.getFields().map((f) => f.getName())).toEqual(['person.name', 'pick']);
+    expect(form.getTextField('person.name').getText()).toBe('Ada');
+    expect(form.getRadioGroup('pick').getSelected()).toBe('right');
+    const pages = doc.getPages().map((page) => String(page.ref));
+    const placed = (name: string) =>
+      form
+        .getField(name)
+        .acroField.getWidgets()
+        .map((w) => pages.indexOf(String(w.dict.get(PDFName.of('P')))));
+    expect(placed('person.name')).toEqual([0, 1]);
+    expect(placed('pick')).toEqual([0, 0, 1, 1]);
+    const id = sid('dup-form');
+    await adapter.open(id, out.slice(0));
+    await adapter.setFormFieldValue(id, 'pick', 'left');
+    await adapter.setFormFieldValue(id, 'person.name', 'Grace');
+    const saved = (await PDFDocument.load(await adapter.save(id))).getForm();
+    expect(
+      saved
+        .getRadioGroup('pick')
+        .acroField.getWidgets()
+        .map((w) => String(w.getAppearanceState())),
+    ).toEqual(['/0', '/Off', '/0', '/Off']);
+    await adapter.close(id);
+  });
+});
+
+test('a copied page whose field is named by its box alone keeps the field on both', async () => {
+  const doc = await PDFDocument.create();
+  const box = doc.getForm().createCheckBox('box');
+  box.addToPage(doc.addPage([200, 300]), { x: 20, y: 20, width: 12, height: 12 });
+  // The box names its field, and the field does not name the box.
+  box.acroField.dict.delete(PDFName.of('Kids'));
+  const bytes = toBuffer(await doc.save({ updateFieldAppearances: false }));
+  const { bytes: out } = await assembler.assemble({
+    document: vdoc([occurrence(), occurrence()]),
+    sources: new Map([[S, bytes]]),
+    blobs: new Map(),
+  });
+  const widgets = (await PDFDocument.load(out)).getForm().getField('box').acroField.getWidgets();
+  expect(widgets).toHaveLength(2);
 });

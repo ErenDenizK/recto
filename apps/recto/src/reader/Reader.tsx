@@ -25,6 +25,7 @@
  *   second row of pieces in the edit mode. Fit page fits between the two.
  * - **Links.** While `links` is on (the read mode) the document's links lie over the pages
  *   (`LinkLayer`, DSN-113); in the other modes they are inert.
+ * - **The fields** of the document's form lie over them too, to be filled (`forms/`, DSN-165).
  * - **Laid.** Once the first pages are mounted where the document opens, `onLaid` hears of it,
  *   before they are painted: the frame lands the pages flying in from the pages mode (DSN-119).
  * - **Landing.** A scroll request of the view store (a find hit, DSN-111; a link) is landed with
@@ -76,7 +77,9 @@ import {
   workspaceStore,
 } from '@pdf-editor/app-core/workspace';
 import {
+  lazy,
   type ReactNode,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -86,6 +89,8 @@ import {
 } from 'react';
 
 import { m } from '../i18n';
+import { sayMissing } from '../offline/missing';
+import { Part } from '../offline/Part';
 import {
   type Anchor,
   anchorAt,
@@ -108,7 +113,7 @@ import {
 import { holdLast, whenPainted } from './canvases';
 import { useFloorRoom } from './floor';
 import { LinkLayer } from './LinkLayer';
-import { PageOverlayHost, setPageOverlay, usePageOverlay } from './overlay';
+import { PageOverlayHost, type PageOverlayProps, setPageOverlay, usePageOverlay } from './overlay';
 import { PageSheet } from './PageSheet';
 import styles from './Reader.module.css';
 import { useStore } from './use-store';
@@ -117,6 +122,11 @@ import { watchMarkKeys } from './text/marking';
 import { watchRest } from './text/resting';
 import { TextSelection, TextSelectionProvider } from './text/selection';
 import { setShownZoom, setZoomStepper } from './zoom';
+
+/** The fields of a form (DSN-165): a file without one never loads them. */
+const FieldLayer = lazy(() =>
+  import('../forms/FieldLayer').then((forms) => ({ default: forms.FieldLayer })),
+);
 
 /** The page and zoom are written this long after they last changed (and on leaving the page). */
 const REMEMBER_DELAY_MS = 600;
@@ -211,6 +221,22 @@ function frameOf(
   });
 }
 
+/** The fields over one page of a file that has a form; the pages stay when its code does not come. */
+function Fields(page: PageOverlayProps) {
+  const form = useStore(
+    workspaceStore,
+    ({ workspace: { sources } }) =>
+      page.sourceId !== undefined && sources[page.sourceId]?.flags.hasAcroForm === true,
+  );
+  return form ? (
+    <Part onMissing={sayMissing}>
+      <Suspense fallback={null}>
+        <FieldLayer {...page} />
+      </Suspense>
+    </Part>
+  ) : null;
+}
+
 /** The reader of the workspace's active document; nothing while no document is open. */
 export function Reader({ insetY = PAD_Y, links = false, onLaid, phone }: ReaderProps) {
   const ws = useStore(workspaceStore, (s) => s.workspace);
@@ -219,6 +245,9 @@ export function Reader({ insetY = PAD_Y, links = false, onLaid, phone }: ReaderP
     setDocumentReader(workspaceDocumentReader());
   }, []);
   useEffect(() => (links ? setPageOverlay((page) => <LinkLayer {...page} />) : undefined), [links]);
+  // A phone reads a form and does not fill it.
+  const fills = links && phone === undefined;
+  useEffect(() => (fills ? setPageOverlay((page) => <Fields {...page} />) : undefined), [fills]);
   const doc = activeDocument(ws);
   if (doc === undefined) return null;
   return (

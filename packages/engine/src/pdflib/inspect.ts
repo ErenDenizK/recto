@@ -29,7 +29,14 @@ import {
 } from '@cantoo/pdf-lib';
 import type { PageLabelStyle, PermissionFlags, SecurityHandler } from '@pdf-editor/document-model';
 
-import type { EncryptionFacts, NoteStateFact, OutlineItemFacts, SourceInspection } from '../types';
+import { readForm } from '../forms/form-facts';
+import type {
+  EncryptionFacts,
+  FormFacts,
+  NoteStateFact,
+  OutlineItemFacts,
+  SourceInspection,
+} from '../types';
 import { nameText, namedDestinationResolver } from './named-destinations';
 import { formatNumber } from './page-labels';
 import { PDFLIB_LOAD_TICKS } from './ticks';
@@ -426,6 +433,7 @@ export async function inspectSource(
     noteStates?: NoteStateFact[];
     customInfo?: Record<string, string>;
     encryption?: EncryptionFacts;
+    form?: FormFacts;
   } = {};
   if (encryption) out.encryption = encryption;
   try {
@@ -453,6 +461,11 @@ export async function inspectSource(
     if (notes.length > 0) out.noteStates = notes;
   } catch {
     // Malformed annotations: open states stay unknown.
+  }
+  try {
+    if (doc.catalog.has(PDFName.of('AcroForm'))) out.form = readForm(doc);
+  } catch {
+    // Malformed form: the adapter tries PDFium's copy of the file when it is asked.
   }
   return out;
 }
