@@ -82,6 +82,29 @@ export function wrapTextBox(
   return lines;
 }
 
+/**
+ * `text` as a box draws it: what has nothing to draw (a joiner, a soft hyphen, a control character
+ * of a paste) is left out, for the face lacks most of it and one such would cost the whole box;
+ * every way of ending a line is `\n`. A tab is a space: the browser and the engine give it widths
+ * of their own, and the words after it wrapped out of the box.
+ */
+export function drawnText(text: string): string {
+  return text
+    .replace(/\r\n?|[\v\f\u0085\u2028\u2029]/g, '\n')
+    .replaceAll('\t', ' ')
+    .replace(/(?!\n)\p{Cc}|\p{Default_Ignorable_Code_Point}/gu, '');
+}
+
+/** The letters of `text`, as a person sees them, that a face with `characters` cannot write (TXT-31). */
+export function unwritable(text: string, characters: ReadonlySet<number>): string[] {
+  const missing = new Set<string>();
+  for (const { segment } of new Intl.Segmenter().segment(text)) {
+    const drawn = Array.from(drawnText(segment).replaceAll('\n', ''));
+    if (drawn.some((ch) => !characters.has(ch.codePointAt(0) ?? 0))) missing.add(segment);
+  }
+  return [...missing];
+}
+
 export interface TextBoxLayout {
   readonly lines: readonly string[];
   /** Points. */

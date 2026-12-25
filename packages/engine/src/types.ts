@@ -1123,6 +1123,11 @@ export interface LocatedGlyph extends Glyph {
   readonly origin: { readonly x: number; readonly y: number };
   /** A space the text page generated for a gap (no code draws it); absent when drawn. */
   readonly generated?: true;
+  /**
+   * How far the glyph moves the pen along the line, unrotated user space (its loose box, so the
+   * font's width without the letter spacing); absent for text not along an axis of the page.
+   */
+  readonly advance?: number;
 }
 
 /**
@@ -3301,7 +3306,8 @@ export type ParagraphLayoutInput = LayoutInput;
  * - `clipped`: the paragraph's objects share a clip path the rewritten glyphs would leave;
  * - `shared-object`: a text object the edit must change also draws text outside the edited
  *   lines (another paragraph, or a line the edit keeps);
- * - `shared-form`, `unreadable-encoding`: as for single-line edits (`TextEditBlocker`);
+ * - `shared-form`, `unreadable-encoding`: as for single-line edits (`TextEditBlocker`); the
+ *   latter also when the paragraph's own letters would not come back to their places (TXT-32);
  * - `unsupported-chars`: a typed character neither the font nor a bundled face has;
  * - `off-page`: this edit (not the paragraph) would put text outside the page's visible box
  *   (the text grew past the page edge); shortening it makes it acceptable again.

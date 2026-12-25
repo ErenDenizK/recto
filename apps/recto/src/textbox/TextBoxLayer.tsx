@@ -6,7 +6,8 @@
  *   tap), and the keyboard comes up: the box is drawn and focused within the tap itself (a tap
  *   before the face has loaded starts it too, shown and focused once the face is there). A tap on
  *   a text box opens its text again. With a box selected, a tap beside it deselects instead, as
- *   the other tools' do. A press while a box is open commits it and does nothing else.
+ *   the other tools' do. A press while a box is open commits it and does nothing else; one while
+ *   it is still being written does nothing, for it may yet have to stay open (TXT-31).
  * - **The box** is a field set in the box's face at the committed annotation's place, size and
  *   line breaks (`draftLayout`, `layoutTextBox`), so nothing moves when it is committed. Escape,
  *   a tap outside or the focus leaving (not to the pill) commits. A box opened again covers its
@@ -34,6 +35,7 @@ import { PageMarks } from '../select/SelectLayer';
 import { deselectMark, type MarkPlace, markStore } from '../select/state';
 import { boxCss, useTextBoxMeasure } from './boxing';
 import {
+  boxLeft,
   commitBox,
   draftLayout,
   editBox,
@@ -153,6 +155,7 @@ function Editor({
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const { upright, fontSize, color } = draft;
+  const left = boxLeft(draft);
   const box = cssBox(frame, textBoxRectAt(draft.top, draftLayout(draft, measure), upright));
 
   // A box started before the face had loaded takes the focus when it shows.
@@ -193,15 +196,25 @@ function Editor({
       className={styles.editor}
       data-textbox-editor=""
       data-again={draft.box === null ? undefined : ''}
-      data-settling={draft.settling ? '' : undefined}
+      data-edit-anchor={left ? undefined : ''}
+      data-settling={left ? '' : undefined}
       aria-label={m.textbox_field()}
       value={draft.text}
-      readOnly={draft.settling}
+      readOnly={left}
       spellCheck={false}
       autoCapitalize="sentences"
       wrap="soft"
       style={boxCss(box, turnedBy(frame, upright), fontSize, frame.scale, color)}
-      onChange={(event) => typeText(event.currentTarget.value)}
+      onChange={(event) => {
+        const el = event.currentTarget;
+        // A pasted tab is typed as it will be drawn, a space (`drawnText`); the caret stays.
+        if (el.value.includes('\t')) {
+          const { selectionStart, selectionEnd } = el;
+          el.value = el.value.replaceAll('\t', ' ');
+          el.setSelectionRange(selectionStart, selectionEnd);
+        }
+        typeText(el.value);
+      }}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         event.preventDefault();
@@ -210,7 +223,8 @@ function Editor({
       }}
       onBlur={(event) => {
         const to = event.relatedTarget;
-        if (to instanceof Element && to.closest('[data-piece="textbox"]')) return;
+        if (to instanceof Element && to.closest('[data-piece="textbox"], [data-piece="edit"]'))
+          return;
         // The window lost focus (another app): the box waits for the person to come back.
         if (!document.hasFocus()) return;
         void commitBox(measure);

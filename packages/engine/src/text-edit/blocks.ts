@@ -27,7 +27,8 @@
  *    along the line, or another piece between two of its lines) falls back to geometry.
  * 4. **Columns and reading order.** Recursive XY-cut on the pieces: a vertical channel at
  *    least 2 × space wide in a region of at least 3 lines splits it into columns (left
- *    first), unless the left side is only list markers; so does a straight gutter: at least
+ *    first), unless the left side is only list markers, or it is no wider than a gap a line
+ *    keeps (step 5) and has one line on either side; so does a straight gutter: at least
  *    2 × the region's natural word space (its least stretched piece's median space, since
  *    justified lines inflate the page's) with the text right of it starting at one x
  *    (within 0.5 pt) on at least 3 lines and ¾ of its lines. Otherwise the widest horizontal
@@ -38,8 +39,8 @@
  *    lone list marker keeps text up to 4 × size away, and a gap before a leader's dots counts
  *    as one with a space glyph), the space being at least the line's
  *    own median drawn word space (two stretched spaces of a justified line between two
- *    objects are no tab stop). A gap is kept, whatever its width,
- *    when a same-size line within 2 × size above or below has ink at its middle: a
+ *    objects are no tab stop; inside a monospaced object no gap is one). A gap is kept,
+ *    whatever its width, when a same-size line within 2 × size above or below has ink at its middle: a
  *    justified line's stretched space, not a gutter or a gap between cells. A short piece
  *    at most 0.8 × the size, within 0.6 × size of a line's baseline and touching it, is a
  *    superscript or subscript of that line.
@@ -53,7 +54,8 @@
  *    - it is no line of a form of its own (TXT-30): the line above ends in a dot leader (a
  *      contents entry too); both are lone item numbers (`7`, `8a`); or such a number stands left
  *      of it and a new sentence starts with it, unless the numbers count lines;
- *    - the dominant family, weight and size match (size within 0.5 pt);
+ *    - the dominant family, weight and size match (size within 0.5 pt), or the line above ends
+ *      in the new line's family and weight (it starts with a heading of its own);
  *    - the baseline pitch is over 0.5 × size, at most 1.6 × size, and within ±15 % of the
  *      paragraph's running leading (the first pair sets it);
  *    - the white space between the lines is at most `blockBreakGap(size, gap)` (from
@@ -83,7 +85,8 @@
  *    line's smallest space step, within 0.2, is n spaces; `spaceCounts`), and adds a space
  *    where two runs are more than 0.8 × space apart, or, on a page with no space glyph at all
  *    (pdfTeX), where the ink gap inside a run exceeds 0.15 × size, as between two runs of
- *    fonts the page draws no space with. A line-end hyphen (flagged by
+ *    fonts the page draws no space with. Neither counts where the pen did not leave its place
+ *    after the letter (0.1 × size, letter spacing taken off: `PEN_GAP`). A line-end hyphen (flagged by
  *    `FPDFText_IsHyphen`, or a hyphen after a letter) before a lower-case start is dropped
  *    and the word joined; before anything else it stays, with no space (`Jean-Paul`); a
  *    soft hyphen always joins. This is the Markdown converter's rule (`convert/markdown.ts`).
@@ -107,6 +110,8 @@
  *    address), which counts before the last line only when the block has another hard
  *    break. A line ending in a hyphen never does. Tagged and geometric blocks alike; a
  *    tagged block's hard-break lines are left out of the justification test (step 8).
+ *    Every line of monospaced text ends in one (it is code: TXT-32), unless three lines or
+ *    more are each filled as far as the next word lets them.
  *
  * Known failure modes (research 11 §3.4) and what the user sees:
  * - Two columns with a gutter under 2 × space that is not straight (the right column's lines
@@ -215,6 +220,13 @@ const WORD_STARTS = /^[\p{L}\p{N}'‘"“•]/u;
 /** White a full stop or comma brings with it (Helvetica's is 0.09, and its `n` adds 0.07). */
 const STOP_BEARING = 0.1;
 const RUN_WORD_GAP = 0.8;
+/**
+ * No gap is a word space unless the pen moved this many sizes past the glyph before it: a narrow
+ * letter in a monospaced face, or a heavy heading's, stands in white of its own (TXT-32).
+ */
+const PEN_GAP = 0.1;
+/** Letters a run needs to show the spacing it adds after each. */
+const TRACKED_LETTERS = 4;
 /** A lone list marker (`•`, `1.`, `a)`, `iv.`) that keeps the text after it on its line. */
 const MARKER_ONLY = /^([•◦▪▫‣⁃●○■□·–\-*]|\d{1,3}[.)]|[a-z][.)]|\(?[ivxlcdm]{1,6}[.)])$/iu;
 /** A dot leader ends the line, maybe with the number it leads to. */
@@ -269,6 +281,8 @@ interface Prepared {
   readonly refusal?: ParagraphRefusal;
   /** No text of the page in this font draws a space: its words stand apart by gaps alone. */
   gaps?: boolean;
+  /** What the run adds after most of its letters (letter spacing), points. */
+  readonly tracking: number;
 }
 
 /** A glyph projected into text space. */
@@ -278,6 +292,8 @@ interface GlyphGeo {
   readonly bottom: number;
   readonly top: number;
   readonly origin: number;
+  /** Where the pen stands after it: its origin and advance, where the run has them. */
+  readonly pen?: number;
   /** The origin across the line (its baseline). */
   readonly base: number;
   readonly blank: boolean;
@@ -398,6 +414,20 @@ export function runRefusal(run: LocatedRun): ParagraphRefusal | undefined {
   return undefined;
 }
 
+/** The median pen step between a run's letters beyond their advance; of a few letters none. */
+function trackingOf(run: LocatedRun): number {
+  const extra: number[] = [];
+  for (let i = 1; i < run.glyphs.length; i++) {
+    const a = run.glyphs[i - 1] as LocatedRun['glyphs'][number];
+    const b = run.glyphs[i] as LocatedRun['glyphs'][number];
+    if (a.advance === undefined || a.text.trim() === '' || b.text.trim() === '') continue;
+    const step = along(b.origin, run.direction) - along(a.origin, run.direction);
+    // The letters of one glyph (a ligature) share an origin.
+    if (step > 0) extra.push(step - a.advance);
+  }
+  return extra.length < TRACKED_LETTERS ? 0 : (median(extra) ?? 0);
+}
+
 function prepare(run: LocatedRun): Prepared {
   const scale = Math.hypot(run.matrix[2], run.matrix[3]);
   let size = Math.abs(run.fontSize) * scale;
@@ -408,6 +438,7 @@ function prepare(run: LocatedRun): Prepared {
     size,
     family: fontFamily(run.font.baseName),
     bold: run.font.bold,
+    tracking: trackingOf(run),
     ...(refusal ? { refusal } : {}),
   };
 }
@@ -437,11 +468,12 @@ function glyphGeometry(run: LocatedRun, u: Vec): GlyphGeo[] {
     const origin = along(g.origin, u);
     const base = across(g.origin, u);
     const blank = g.text.trim() === '' && !SOFT_HYPHENS.has(g.text);
+    const pen = g.advance === undefined ? {} : { pen: origin + g.advance };
     if (g.rect.width <= 0 || g.rect.height <= 0) {
-      return { x0: origin, x1: origin, bottom: base, top: base, origin, base, blank };
+      return { x0: origin, x1: origin, bottom: base, top: base, origin, ...pen, base, blank };
     }
     const r = projectRect(g.rect, u);
-    return { x0: r.x0, x1: r.x1, bottom: r.y0, top: r.y1, origin, base, blank };
+    return { x0: r.x0, x1: r.x1, bottom: r.y0, top: r.y1, origin, ...pen, base, blank };
   });
 }
 
@@ -640,6 +672,9 @@ function piecesOf(
   const n = geo.length;
   if (n === 0) return [];
   const space = ratio * prep.size;
+  // One object draws a line of code and the comment set beside it: apart, neither could be
+  // written (TXT-32).
+  const code = prep.run.font.monospace;
   const out: Piece[] = [];
   let start = 0;
   let last: GlyphGeo | undefined;
@@ -652,7 +687,7 @@ function piecesOf(
     }
     if (last) {
       const gap = g.x0 - last.x1;
-      const limit = (blankSince ? SPACED_BREAK_SPACES : BREAK_SPACES) * space;
+      const limit = code ? Infinity : (blankSince ? SPACED_BREAK_SPACES : BREAK_SPACES) * space;
       if (gap > limit || gap < -4 * prep.size) {
         // The blanks after the previous glyph stay with it.
         out.push(makePiece(prep, geo, start, i, ratio, spaces, u, advances));
@@ -770,9 +805,12 @@ function readingOrder(items: readonly Piece[]): void {
       if (v && lineCount(region) >= CHANNEL_LINES && isChannel(region, v, space)) {
         const left = region.filter((p) => (p.x0 + p.x1) / 2 < v.at);
         const right = region.filter((p) => (p.x0 + p.x1) / 2 >= v.at);
-        // A column of list markers is not a text column.
+        // A column of list markers is not a text column, and no wider than the spaces that keep a
+        // line whole, beside one line it is a space of that line (TXT-32).
         const markers = left.every((p) => MARKER_ONLY.test(pieceText(p)));
-        if (left.length > 0 && right.length > 0 && !markers) {
+        const within =
+          v.size <= BREAK_SPACES * space && Math.min(lineCount(left), lineCount(right)) === 1;
+        if (left.length > 0 && right.length > 0 && !markers && !within) {
           visit(left, `${path}L`);
           visit(right, `${path}R`);
           return;
@@ -965,15 +1003,21 @@ function glyphText(text: string): string {
  * Whether the ink gap before a glyph is a word space. Inside a run it counts when the run draws
  * no space of its own; between two runs that never draw one (LaTeX) by such a measure too, since
  * the page's median space is a stretched one there and a last line's own would be missed
- * (TXT-30). A full stop or comma stands off its word by its own side bearing.
+ * (TXT-30). A full stop or comma stands off its word by its own side bearing. White the pen
+ * did not cross is no word space (`PEN_GAP`).
  */
 function isWordGap(
-  gap: number,
+  { from, to }: { readonly from: GlyphGeo; readonly to: GlyphGeo },
   [before, after]: readonly [string, string],
   piece: Piece,
   prev: Piece | undefined,
   size: number,
 ) {
+  const gap = to.x0 - from.x1;
+  if (from.pen !== undefined) {
+    const { tracking } = (prev ?? piece).prep;
+    if (to.origin - from.pen - tracking <= PEN_GAP * size) return false;
+  }
   if (prev !== piece && !(piece.prep.gaps && prev?.prep.gaps)) {
     return gap > RUN_WORD_GAP * Math.max(piece.space, prev?.space ?? 0);
   }
@@ -1026,8 +1070,10 @@ function wordSpace(row: Row): number | undefined {
       }
       if (blankAt !== undefined) steps.push(g.origin - blankAt);
       else if (prev) {
-        const gap = g.x0 - prev.x1;
-        if (isWordGap(gap, [before, text], piece, prevPiece, row.size)) gaps.push(gap);
+        const between = { from: prev, to: g };
+        if (isWordGap(between, [before, text], piece, prevPiece, row.size)) {
+          gaps.push(g.x0 - prev.x1);
+        }
       }
       blankAt = undefined;
       prev = g;
@@ -1119,8 +1165,8 @@ function rowText(row: Row): { text: string; soft: boolean; flagged: boolean } {
         continue;
       }
       if (prev && !spaced) {
-        const gap = g.x0 - prev.x1;
-        if (isWordGap(gap, [out, text], piece, prevPiece, row.size)) out += ' ';
+        const between = { from: prev, to: g };
+        if (isWordGap(between, [out, text], piece, prevPiece, row.size)) out += ' ';
       }
       soft = SOFT_HYPHENS.has(text);
       flagged = i === glyphs.length - 1 && piece.prep.run.endsWithHyphen === true;
@@ -1150,6 +1196,17 @@ const overlaps = (a: Row, b: Row) => Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)
 
 function sameStyleRows(a: Row, b: Row): boolean {
   return a.bold === b.bold && a.family === b.family && Math.abs(a.size - b.size) <= SIZE_TOLERANCE;
+}
+
+/** `next` goes on in the style `row` ends in: a line that starts with a heading of its own does not. */
+function runsOnInStyle(row: Row, next: Row): boolean {
+  const last = row.pieces[row.pieces.length - 1] as Piece;
+  return (
+    Math.abs(row.size - next.size) <= SIZE_TOLERANCE &&
+    last.prep.bold === next.bold &&
+    last.prep.family === next.family &&
+    Math.abs(last.size - next.size) <= SIZE_TOLERANCE
+  );
 }
 
 /** The nearest line above `row` in `above` that overlaps it along the line. */
@@ -1226,7 +1283,7 @@ function joinable(
     }
     if (column.numbered.has(line) && ENDS.test(above)) return undefined;
   }
-  if (!sameStyleRows(prev, line)) return undefined;
+  if (!sameStyleRows(prev, line) && !runsOnInStyle(prev, line)) return undefined;
   const size = Math.max(prev.size, line.size, 1);
   const pitch = prev.baseline - line.baseline;
   if (pitch <= 0.5 * size || pitch > MAX_PITCH * size) return undefined;
@@ -1506,10 +1563,11 @@ interface DraftBlock {
   readonly facts?: readonly LineFacts[];
 }
 
-/** A line's space width and the width of its first word (text space). */
+/** A line's space width, the width of its first word (text space), and whether all of it is monospaced. */
 interface LineFacts {
   readonly space: number;
   readonly firstWord: number;
+  readonly mono: boolean;
 }
 
 function toBlock(group: Group, ctx: BlockContext): DraftBlock {
@@ -1627,7 +1685,11 @@ function toBlock(group: Group, ctx: BlockContext): DraftBlock {
     box: rects.length > 0 ? unionRects(rects) : unionRects(runs.map((r) => r.lineBox)),
     ...(refusal ? { refusal } : {}),
   };
-  const facts = rows.map((r) => ({ space: r.space, firstWord: firstWordWidth(r) }));
+  const facts = rows.map((r) => ({
+    space: r.space,
+    firstWord: firstWordWidth(r),
+    mono: r.pieces.every((p) => p.prep.run.font.monospace),
+  }));
   return { block, runs, rank: Math.min(...rows.map((r) => r.rank)), facts };
 }
 
@@ -2069,11 +2131,14 @@ function wrapRightOf(
       if (overlap > 0) right = Math.max(right, o.measure.right);
     }
     // Never past where the producer wrapped (TXT-27): a soft break whose next word would have
-    // fitted shows the measure was narrower (a standfirst set short of its column).
-    draft.facts?.forEach((f, i) => {
+    // fitted shows the measure was narrower (a standfirst set short of its column). Code breaks
+    // where its writer broke it, which shows nothing.
+    const facts = draft.facts ?? [];
+    const code = isCode(block, facts);
+    facts.forEach((f, i) => {
       const line = block.lines[i] as ParagraphLine;
-      const next = draft.facts?.[i + 1];
-      if (next && line.end === 'space') {
+      const next = facts[i + 1];
+      if (next && line.end === 'space' && !code) {
         right = Math.min(right, line.x1 + f.space + next.firstWord - BOX_TOLERANCE);
       }
     });
@@ -2093,6 +2158,36 @@ function wrapRightOf(
   return { right: Math.max(own, Math.min(right, pageBox.x1)), boxed };
 }
 
+/** Whether the next line's first word would have fitted at the end of line `i`. */
+function roomAfter(
+  { lines }: Pick<ParagraphBlock, 'lines'>,
+  facts: readonly LineFacts[],
+  i: number,
+  right: number,
+): boolean {
+  const [line, f, next] = [lines[i], facts[i], facts[i + 1]];
+  return !!line && !!f && !!next && line.x1 + f.space + next.firstWord <= right;
+}
+
+/** Signs that code is full of and a typewritten letter is not. */
+const CODE_SIGNS = /[=;{}[\]<>_\\]|\/\//u;
+
+/**
+ * Monospaced lines are code, unless they show a measure: enough of them, each filled. Lines set to
+ * the middle or the right are text, which nobody writes code in. Two lines show too little, so they
+ * are text only when the second goes on in lower case and neither has a sign of code.
+ */
+function isCode(
+  block: Pick<ParagraphBlock, 'lines' | 'measure' | 'align'>,
+  facts: readonly LineFacts[],
+): boolean {
+  const { lines, measure, align } = block;
+  if (align === 'center' || align === 'right' || !facts.every((f) => f.mono)) return false;
+  if (lines.some((_, i) => roomAfter(block, facts, i, measure.right))) return true;
+  if (lines.length > 2) return false;
+  return !/^\p{Ll}/u.test(lines[1]?.text ?? '') || lines.some((l) => CODE_SIGNS.test(l.text));
+}
+
 /**
  * The block with its hard line breaks (step 11 of the module comment): such a line ends in
  * `forced`, and `\n` replaces the space that joined it to the next line in `text`.
@@ -2107,15 +2202,16 @@ function withHardBreaks(
   const { lines } = block;
   if (width <= 0 || lines.length < 2) return block;
   const short = (line: ParagraphLine) => line.x1 - left < SHORT_LINE * width;
+  const code = isCode(block, facts);
   // A short line before a line of one short word (an e-mail address, a URL): a soft break
   // leaves one only before the last line, unless the paragraph has other hard breaks.
   const hardAt = (i: number, beforeLast: boolean): boolean => {
     const line = lines[i] as ParagraphLine;
     const next = lines[i + 1];
-    const f = facts[i];
-    const g = facts[i + 1];
-    if (!next || !f || !g || line.end !== 'space' || !short(line)) return false;
-    if (line.x1 + f.space + g.firstWord <= right) return true;
+    if (!next || line.end !== 'space') return false;
+    if (code) return true;
+    if (!short(line)) return false;
+    if (roomAfter(block, facts, i, right)) return true;
     return (beforeLast || i + 2 < lines.length) && !/\s/u.test(next.text) && short(next);
   };
   let hard = lines.map((_, i) => hardAt(i, false));

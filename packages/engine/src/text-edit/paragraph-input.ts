@@ -92,7 +92,13 @@ import {
   missingInFace,
   readPanose,
 } from './fonts';
-import type { LayoutInput, LayoutSpan, LayoutStyle } from './linebreak';
+import {
+  type LayoutInput,
+  type LayoutSpan,
+  type LayoutStyle,
+  type LayoutTab,
+  relaidLines,
+} from './linebreak';
 import {
   charsByObject,
   fontIds,
@@ -121,6 +127,8 @@ const TAB_GAP = 0.75;
  * are stretched (detection's `STRETCH`, `blocks.ts`).
  */
 const STRETCH = 0.03;
+/** A space this many times as wide as the line's others stands for more than one (TXT-32). */
+const WIDE_SPACE = 1.5;
 /** An advance below this, in points, is none. */
 const NO_ROOM = 0.02;
 /** Text less than this many sizes off its line's baseline stands on it. */
@@ -526,7 +534,7 @@ function buildModel(
   block.lines.forEach((line, li) => {
     const objects = new Set<number>();
     const shown = line.end === 'joined' ? line.text.length - 1 : line.text.length;
-    let cursor = 0;
+    let k = 0;
     line.spans.forEach((span, si) => {
       const ref = block.ref.runs[span.run];
       if (!ref) return;
@@ -546,25 +554,25 @@ function buildModel(
         styleByKey.set(key, style);
       }
       objectStyle.set(object, objectStyle.get(object) ?? style.id);
-      const found = line.text.indexOf(span.text, cursor);
-      const at = found >= 0 ? found : cursor;
-      let k = at;
       const lastSpan = si === line.spans.length - 1;
       glyphs.forEach((g, gi) => {
         const text = g.text === '\u0002' ? '-' : g.text;
-        // A space glyph may stand for several spaces of the span's text (detection's
-        // `spaceCounts`: the text page folds a double space into one glyph); the spaces of
-        // the space glyphs after it are theirs.
+        // The spaces detection found between glyphs are in the line's text and in no glyph, and
+        // those around the line in no text: every glyph is counted from the text itself. A space
+        // glyph may stand for several (detection's `spaceCounts`: the text page folds a double
+        // space into one glyph); the ones of the space glyphs after it are theirs.
+        const blank = text.trim() === '';
+        let spaces = 0;
+        while (line.text[k + spaces] === ' ') spaces++;
+        if (!blank) k += spaces;
         let width = text.length;
-        if (text === ' ') {
-          let spaces = 0;
-          while (span.text[k - at + spaces] === ' ') spaces++;
+        if (blank) {
           let following = 0;
           while (glyphs[gi + 1 + following]?.text === ' ') following++;
-          width = Math.max(1, spaces - following);
+          width = spaces === 0 ? 0 : Math.max(1, spaces - following);
         }
         const joinedHyphen = lastSpan && gi === glyphs.length - 1 && line.end === 'joined';
-        const offset = joinedHyphen || k >= shown ? -1 : line.start + k;
+        const offset = joinedHyphen || width === 0 || k >= shown ? -1 : line.start + k;
         chars.push({
           offset,
           text,
@@ -577,7 +585,6 @@ function buildModel(
         });
         k += width;
       });
-      cursor = at + span.text.length;
     });
     lineObjects.push([...objects].sort((a, b) => a - b));
   });
@@ -608,6 +615,8 @@ function buildModel(
       if (mine.has(object)) sharedObjects.add(object);
     }
   }
+  // Said here, before a word is typed: the writer refuses every edit of such a line (TXT-32).
+  if (sharedObjects.size > 0) refusal ??= 'shared-object';
 
   const page = target.access.doc.acquirePage(target.pageIndex);
   let pageBox: Rect;
@@ -859,10 +868,12 @@ function harvestPairs(
     // Two characters of one glyph (a ligature) share an origin. An accent set over its letter
     // (LaTeX's "ï") does not quite: its step back is kerning, or a rewrap takes them apart.
     if (Math.abs(distance) < KERN_NOISE * model.block.size) continue;
-    // `a` is the second character of a ligature: the distance to `b` spans the whole glyph.
+    // `a` is the second character of a ligature: the distance to `b` spans the whole glyph. A
+    // space the text page made up stands at the next letter's origin too, and is none.
     const prev = model.chars[i - 1];
     if (
       prev?.line === a.line &&
+      prev.text.trim() !== '' &&
       Math.abs(along(model.u, prev.origin, a.origin)) < KERN_NOISE * model.block.size
     ) {
       continue;
@@ -886,6 +897,36 @@ function harvestPairs(
     }
     out[pair] = best;
   }
+  return out;
+}
+
+/** Where the letters stand otherwise than their pairs' kerning sets them (`LayoutInput.drawn`). */
+function drawnApart(
+  model: ParagraphModel,
+  metrics: ReadonlyMap<string, StyleMetrics>,
+): Record<number, number> {
+  const out: Record<number, number> = {};
+  const noise = KERN_NOISE * model.block.size;
+  const { chars, u } = model;
+  chars.forEach((a, i) => {
+    const b = chars[i + 1];
+    if (b?.line !== a.line || a.offset < 0 || b.offset !== a.offset + a.text.length) return;
+    if (/\s/u.test(a.text) || /\s/u.test(b.text)) return;
+    const style = metrics.get(a.style);
+    const advance = style?.chars.get(a.text)?.spaced;
+    if (style === undefined || advance === undefined) return;
+    // The letters of a ligature share an origin; it is written again letter by letter.
+    const before = chars[i - 1];
+    const ligature =
+      Math.abs(along(u, a.origin, b.origin)) < noise ||
+      (before?.line === a.line &&
+        before.text.trim() !== '' &&
+        Math.abs(along(u, before.origin, a.origin)) < noise);
+    if (ligature) return;
+    const by = along(u, a.origin, b.origin) - advance;
+    const pair = a.style === b.style ? (style.kerning[a.text + b.text] ?? 0) : 0;
+    if (Math.abs(by - pair) >= noise) out[a.offset] = Math.round(by * 1000) / 1000;
+  });
   return out;
 }
 
@@ -1088,6 +1129,9 @@ function columnRight(model: ParagraphModel): number {
   return Math.min(right, page.x1);
 }
 
+/** The lines of `block` start at one left edge. */
+const flush = (block: ParagraphBlock) => block.align === 'left' || block.align === 'justify';
+
 /**
  * Where the lines after the first one start, from `measure.left`, and the first line's tabs: the
  * one that takes a list marker's words there (DSN-152), and every gap wide enough to be a tab
@@ -1104,7 +1148,6 @@ function bodyShape(
   const { left } = block.measure;
   const head = block.lines[0];
   const natural = metrics.get(model.charStyles[0] ?? '')?.wordGap ?? 0.25 * block.size;
-  const flush = (b: ParagraphBlock) => b.align === 'left' || b.align === 'justify';
   if (!head) return {};
   const away = (b: ParagraphBlock) => Math.abs((b.lines[0]?.baseline ?? 0) - head.baseline);
   const shown =
@@ -1126,7 +1169,7 @@ function bodyShape(
   // The first line's wide space: the words after it start at that edge.
   let marked = !flush(block);
   const spread = block.align === 'justify' && block.lines.length > 1;
-  const tabs: { offset: number; x: number }[] = [];
+  const tabs: LayoutTab[] = [];
   const line = model.chars.filter((c) => c.line === 0 && c.offset >= 0 && !/\s/u.test(c.text));
   for (let i = 1; i < line.length; i++) {
     const before = line[i - 1] as OldChar;
@@ -1156,10 +1199,38 @@ function bodyShape(
     }
     if (body === undefined || x > body) marked = true;
   }
+  tabs.push(...wideSpaces(model, metrics, new Set(tabs.map((tab) => tab.offset))));
   return {
     ...(flush(block) && body !== undefined && Math.abs(body) > natural ? { bodyIndent: body } : {}),
     ...(tabs.length > 0 ? { tabs } : {}),
   };
+}
+
+/** The spaces at least `WIDE_SPACE` times as wide as their line's others, but those at `known`. */
+function wideSpaces(
+  model: ParagraphModel,
+  metrics: ReadonlyMap<string, StyleMetrics>,
+  known: ReadonlySet<number>,
+): LayoutTab[] {
+  const out: LayoutTab[] = [];
+  model.block.lines.forEach((_line, li) => {
+    const on = model.chars.filter((c) => c.line === li && c.offset >= 0 && !/\s/u.test(c.text));
+    const gaps = on.flatMap((a, i) => {
+      const b = on[i + 1];
+      const style = metrics.get(a.style);
+      const advance = style?.chars.get(a.text)?.spaced;
+      const spaces = b === undefined ? 0 : b.offset - a.offset - a.text.length;
+      if (!b || !style || advance === undefined || spaces < 1) return [];
+      const width = along(model.u, a.origin, b.origin) - advance;
+      return [{ offset: b.offset - 1, width, spaces, natural: style.wordGap }];
+    });
+    const usual = median(gaps.map((g) => g.width / g.spaces)) ?? 0;
+    for (const { offset, width, spaces, natural } of gaps) {
+      if (known.has(offset) || width <= WIDE_SPACE * spaces * Math.max(natural, usual)) continue;
+      out.push({ offset, width: width - (spaces - 1) * natural });
+    }
+  });
+  return out;
 }
 
 function layoutInputOf(
@@ -1202,8 +1273,10 @@ function layoutInputOf(
     else spans.push({ start: i, end: i + 1, style });
   });
   const top = block.lines[0]?.baseline ?? 0;
+  const drawn = drawnApart(model, metrics);
   return {
     text: block.text,
+    ...(Object.keys(drawn).length > 0 ? { drawn } : {}),
     spans,
     lines: block.lines.map((line) => ({
       start: line.start,
@@ -1215,7 +1288,8 @@ function layoutInputOf(
       left: block.measure.left,
       // Detection's measure: the enclosing box's inner edge, else the column's (`wrapRight`).
       right: block.wrapRight ?? block.measure.right,
-      ...(block.indent !== 0 ? { firstIndent: block.indent } : {}),
+      // Centred and right-aligned lines have no left edge to start from.
+      ...(flush(block) && block.indent !== 0 ? { firstIndent: block.indent } : {}),
       ...bodyShape(model, metrics),
     },
     align: block.align,
@@ -1403,6 +1477,49 @@ function styleInfos(
   return out;
 }
 
+/** How far a letter may stand from where it was drawn after the one before it, in font sizes. */
+const DRIFT_IN_WORD = 0.2;
+/** The same between two words, and where a line starts. */
+const DRIFT = 1;
+
+/**
+ * Whether setting the paragraph's own lines again, with nothing typed, would lose a letter's
+ * place: another order, a word pulled apart, a word or a line start elsewhere. Such a paragraph
+ * was read wrongly (two texts printed over each other, a layout no line of text has), and an edit
+ * would move words nobody touched (TXT-32). Two letters drawn from one glyph share its origin, so
+ * the second has no place of its own.
+ */
+function losesPlaces(model: ParagraphModel, input: LayoutInput): boolean {
+  const { u } = model;
+  const size = model.block.size;
+  const set = new Map<number, number>();
+  for (const run of relaidLines(input).flatMap((l) => l.runs)) {
+    const advances = input.styles[run.style]?.advances;
+    let x = run.x;
+    let offset = run.start;
+    Array.from(run.text).forEach((ch, i) => {
+      set.set(offset, x);
+      x += (advances?.[ch]?.spaced ?? 0) + (run.kerning[i] ?? 0);
+      offset += ch.length;
+    });
+  }
+  let prev: { char: OldChar; was: number; now: number } | undefined;
+  for (const char of model.chars) {
+    if (char.offset < 0 || char.text.trim() === '') continue;
+    const was = char.origin.x * u.x + char.origin.y * u.y;
+    const now = set.get(char.offset);
+    if (now === undefined) return true;
+    const before = prev?.char.line === char.line ? prev : undefined;
+    if (before && Math.abs(was - before.was) < 0.01 * size) continue;
+    if (before && was < before.was - DRIFT * size) return true;
+    const joined = before && char.offset === before.char.offset + before.char.text.length;
+    const drift = now - was - (before ? before.now - before.was : 0);
+    if (Math.abs(drift) > (joined ? DRIFT_IN_WORD : DRIFT) * size) return true;
+    prev = { char, was, now };
+  }
+  return false;
+}
+
 /**
  * Everything an edit of `ref` needs on `target`'s page: the model, the metrics of the
  * characters in `wanted` (plus the paragraph's own), the layout input and the overflow facts.
@@ -1435,6 +1552,7 @@ export async function prepareParagraph(
     refusal = measured.refusal ?? (model.chars.every(written) ? undefined : 'unreadable-encoding');
   }
   const input = layoutInputOf(model, metrics);
+  if (!refusal && losesPlaces(model, input)) refusal = 'unreadable-encoding';
   const { gapBelow, paragraphGap, pageRoom } = overflowFacts(model);
   const frame = refusal ? undefined : frameRefusalOf(model);
   return {

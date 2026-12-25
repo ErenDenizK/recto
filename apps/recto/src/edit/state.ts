@@ -251,11 +251,11 @@ export function commitOf(text: ParagraphBlock | LocatedRun): Promise<boolean> {
 
 /**
  * Leaves before something else happens (another mode, another tool); true when nothing is left
- * open. An open text box is committed first (DSN-116: nothing typed is lost).
+ * open. An open text box is committed first (DSN-116: nothing typed is lost), and stays when it
+ * cannot be written (TXT-31).
  */
 export async function finishEditing(): Promise<boolean> {
-  await leaveTextBox();
-  return commit();
+  return (await leaveTextBox()) && commit();
 }
 
 /**

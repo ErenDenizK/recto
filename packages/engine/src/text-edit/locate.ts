@@ -251,6 +251,16 @@ export function lineRanges(info: ObjectInfo): [number, number][] {
   return ranges;
 }
 
+/** From `origin` to the far edge of `box` along `u`, an axis of the page. */
+function penStep(box: Rect, origin: Point, u: Point): number {
+  const xs = [box.x, box.x + box.width];
+  const ys = [box.y, box.y + box.height];
+  return (
+    Math.max(...xs.map((x) => (x - origin.x) * u.x)) +
+    Math.max(...ys.map((y) => (y - origin.y) * u.y))
+  );
+}
+
 /** The public view of `info.chars.slice(from, to)`. */
 export function toLocatedRun(
   source: SourceId,
@@ -260,6 +270,8 @@ export function toLocatedRun(
   to: number,
 ): LocatedRun {
   const chars = info.chars.slice(from, to);
+  const { u } = axis(info.pageMatrix);
+  const upright = Math.min(Math.abs(u.x), Math.abs(u.y)) < 1e-6;
   const glyphs: LocatedGlyph[] = chars.map((c) => ({
     text: c.text,
     rect: c.box,
@@ -268,8 +280,8 @@ export function toLocatedRun(
     charIndex: c.index,
     origin: c.origin,
     ...(c.generated ? { generated: true as const } : {}),
+    ...(c.looseBox && upright ? { advance: penStep(c.looseBox, c.origin, u) } : {}),
   }));
-  const { u } = axis(info.pageMatrix);
   const loose = chars.flatMap((c) => (c.looseBox ? [c.looseBox] : []));
   const head = chars[0];
   const last = chars[chars.length - 1];
