@@ -18,7 +18,13 @@ import { openSession } from '../session/session';
 import { openSessionStorage } from '../session/storage';
 import { resetWorkspace, workspaceStore } from '../workspace';
 import { fixtureFile } from '../workspace/test-engine';
-import { deletePages, duplicatePagesInPlace, insertBlankPage, originalOf } from './operations';
+import {
+  deletePages,
+  duplicatePagesInPlace,
+  extractPages,
+  insertBlankPage,
+  originalOf,
+} from './operations';
 import { resetPageSelection } from './selection';
 
 const model = () => workspaceStore.getState();
@@ -151,6 +157,21 @@ describe('a copy is a page of its own', { timeout: 40_000 }, () => {
     expect(await notes(await savedAndOpened(doc))).toEqual(after);
   });
 
+  it('takes the comment windows of its marks with it: a copy of a copy, a saved file, save', async () => {
+    const doc = await openFixture('simple-text.pdf');
+    for (const words of ['one', 'two', 'three']) await note(doc, 0, words);
+    await duplicate(pagesOf(doc)[0]?.id);
+    await duplicate(pagesOf(doc)[1]?.id);
+    const three = 'one+two+three';
+    const again = await savedAndOpened(doc);
+    expect(await notes(again)).toEqual([three, three, three, '', '']);
+
+    await duplicate(pagesOf(again)[0]?.id);
+    await note(again, 1, 'four');
+    const last = [three, `${three}+four`, three, three, '', ''];
+    expect(await notes(await savedAndOpened(again))).toEqual(last);
+  });
+
   it('is one step to undo and redo, whatever was marked since', async () => {
     const doc = await openFixture('simple-text.pdf');
     await note(doc, 0, 'before');
@@ -236,6 +257,62 @@ describe('a copy is a page of its own', { timeout: 40_000 }, () => {
     expect(await notes(await savedAndOpened(doc))).toEqual(['before', 'before', ...rest]);
   });
 
+  it('is not made when Undo is pressed first: that takes the last step back, and Redo brings it', async () => {
+    const doc = await openFixture('simple-text.pdf');
+    await note(doc, 0, 'keep');
+    await note(doc, 0, 'last');
+    const making = duplicatePagesInPlace([pagesOf(doc)[0]!.id]);
+    model().undo();
+    expect(await making).toEqual({ ok: false, code: 'no-change' });
+    expect(await notes(doc)).toEqual(['keep', '', '']);
+    // The small file made for it is let go.
+    expect(Object.keys(model().files)).toHaveLength(1);
+    model().redo();
+    expect(await notes(doc)).toEqual(['keep+last', '', '']);
+  });
+
+  it('loses no mark made while the copy is opened', async () => {
+    const doc = await openFixture('simple-text.pdf');
+    const { loadSources } = model();
+    let marking: Promise<void> | undefined;
+    // The mark begins as the small file is opened, and is still being made when that is done.
+    workspaceStore.setState({
+      loadSources: async (...args) => {
+        marking = note(doc, 0, 'meanwhile');
+        return loadSources(...args);
+      },
+    });
+    const editor = await getEngineService().editor();
+    const create = editor.createAnnotation.bind(editor);
+    let copied = false;
+    vi.spyOn(editor, 'createAnnotation').mockImplementation(async (...args) => {
+      const made = await create(...args);
+      await vi.waitFor(() => {
+        if (!copied) throw new Error('not copied yet');
+      });
+      return made;
+    });
+    try {
+      const [copy] = await duplicate(pagesOf(doc)[0]?.id);
+      copied = true;
+      await marking;
+      expect(await notes(doc)).toEqual(['meanwhile', '', '', '']);
+      expect(pagesOf(doc)[1]?.id).toBe(copy);
+    } finally {
+      workspaceStore.setState({ loadSources });
+    }
+  });
+
+  it('is made of a page just extracted, whose file waits closed until it is shown', async () => {
+    const doc = await openFixture('simple-text.pdf');
+    await note(doc, 0, 'before');
+    const extracted = extractPages([pagesOf(doc)[0]!.id], { title: 'part', keep: true });
+    if (!extracted.ok) throw new Error(extracted.code);
+    const [page] = pagesOf(extracted.documentId);
+    await duplicate(page?.id);
+    expect(await notes(extracted.documentId)).toEqual(['before', 'before']);
+  });
+
   it('is not made of a page deleted while it was being copied, nor when the engine cannot', async () => {
     const doc = await openFixture('simple-text.pdf');
     const [first, second] = pagesOf(doc);
@@ -243,6 +320,15 @@ describe('a copy is a page of its own', { timeout: 40_000 }, () => {
     deletePages([first!.id]);
     expect(await making).toMatchObject({ ok: true, pages: [pagesOf(doc)[1]?.id] });
     expect(pagesOf(doc)).toHaveLength(3);
+    // Nor is its file kept: here the only page of a second one.
+    const files = Object.keys(model().files).length;
+    await insertBlankPage({ document: doc, index: 0 });
+    const [blank, page] = pagesOf(doc);
+    const both = duplicatePagesInPlace([blank!.id, page!.id]);
+    deletePages([blank!.id]);
+    expect(await both).toMatchObject({ ok: true });
+    expect(Object.keys(model().files)).toHaveLength(files + 2);
+    model().undo();
 
     const engine = getEngineService() as unknown as { engine: () => Promise<RendererLike> };
     const real = await engine.engine();
@@ -255,8 +341,9 @@ describe('a copy is a page of its own', { timeout: 40_000 }, () => {
       }),
     );
     const past = model().history.past.length;
+    const pages = pagesOf(doc);
     expect(await duplicatePagesInPlace([second!.id])).toEqual({ ok: false, code: 'none-opened' });
     expect(model().history.past.length).toBe(past);
-    expect(pagesOf(doc)).toHaveLength(3);
+    expect(pagesOf(doc)).toBe(pages);
   });
 });

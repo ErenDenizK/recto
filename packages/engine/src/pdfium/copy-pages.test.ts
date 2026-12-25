@@ -2,7 +2,7 @@
  * `copyPages` (DSN-168): pages as a small file of their own. What a person sees is compared as it
  * is drawn, page against copy.
  */
-import { PDFName, PDFString } from '@cantoo/pdf-lib';
+import { PDFDict, PDFDocument, PDFName, PDFRef, PDFString } from '@cantoo/pdf-lib';
 import type { SourceId } from '@pdf-editor/document-model';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -92,6 +92,43 @@ describe('copyPages', () => {
     expect(has.filter((a) => had.some((b) => b.id === a.id))).toEqual([]);
     await adapter.deleteAnnotation(id, 1, had[0]!.id);
     expect(await adapter.listAnnotations(copy, 0)).toHaveLength(has.length);
+  });
+
+  test('a comment window belongs to the copied mark; one that never did goes at the next save', async () => {
+    const [parentKey, popupKey] = [PDFName.of('Parent'), PDFName.of('Popup')];
+    /** Of each window on page `index`: whether its mark is on the page and points back at it. */
+    const windows = async (bytes: ArrayBuffer, index: number) => {
+      const doc = await PDFDocument.load(bytes);
+      const refs = doc.getPage(index).node.Annots()?.asArray() ?? [];
+      return refs.flatMap((ref) => {
+        const dict = doc.context.lookup(ref, PDFDict);
+        if (dict.get(PDFName.of('Subtype')) !== popupKey) return [];
+        const parent = dict.get(parentKey);
+        const mark = parent instanceof PDFRef ? doc.context.lookup(parent) : undefined;
+        return [refs.includes(parent as PDFRef) && (mark as PDFDict).get(popupKey) === ref];
+      });
+    };
+    const fixture = await (await fetch(annotationsUrl)).arrayBuffer();
+    const had = await windows(fixture, 1);
+    expect(had).toContain(true);
+    const id = await open(annotationsUrl);
+    expect(await windows(await adapter.copyPages(id, [1]), 0)).toEqual(had);
+
+    const mark = { Type: 'Annot', Subtype: 'Text', Rect: [20, 20, 40, 40], NM: PDFString.of('a') };
+    const lone = await makePdf([{ size: [200, 300] }], (doc) => {
+      const ctx = doc.context;
+      const parent = ctx.register(ctx.obj(mark));
+      const popup = ctx.obj({ Type: 'Annot', Subtype: 'Popup', Rect: [50, 50, 90, 90] });
+      popup.set(parentKey, parent);
+      const page = doc.getPage(0).node;
+      // Fonts and content before it, so that its number is another object's in the copy.
+      page.set(PDFName.of('Contents'), ctx.register(ctx.flateStream('0 g 0 0 10 10 re f')));
+      page.set(PDFName.of('Annots'), ctx.obj([parent, ctx.register(popup)]));
+    });
+    const copy = await open(await adapter.copyPages(await open(lone), [0]));
+    const [note] = await adapter.listAnnotations(copy, 0);
+    await adapter.updateAnnotation(copy, { ...note!, contents: 'changed' });
+    expect(await windows(await adapter.save(copy), 0)).not.toContain(false);
   });
 
   test('several pages are one file; web links work, others lead nowhere', async () => {

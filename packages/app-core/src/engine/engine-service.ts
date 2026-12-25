@@ -888,6 +888,8 @@ export class EngineService {
   ): Promise<EngineResult<ArrayBuffer>> {
     const release = this.hold();
     try {
+      const reopened = await this.ensureOpen(sourceId);
+      if (!reopened.ok) return reopened;
       const engine = await this.engine();
       if (!engine.copyPages) return fail('unsupported', 'The engine cannot copy pages');
       return ok(await engine.copyPages(sourceId, pageIndexes));

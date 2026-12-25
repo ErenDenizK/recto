@@ -51,6 +51,12 @@ export function copyPagesBytes(
               fields = true;
               if (!m.EPDFAnnot_HasAppearanceStream(annot, 0)) undrawn.add(from);
             }
+            // The import leaves a comment window's /Parent on some other object of the copy.
+            const popup = m.FPDFAnnot_GetLinkedAnnot(annot, 'Popup');
+            if (popup) {
+              m.EPDFAnnot_SetLinkedAnnot(popup, 'Parent', annot);
+              m.FPDFPage_CloseAnnot(popup);
+            }
             // /NM is one annotation's in a document, and the copies go beside their originals.
             const was = memory.readUtf16Result((buf, len) =>
               m.FPDFAnnot_GetStringValue(annot, 'NM', buf, len),

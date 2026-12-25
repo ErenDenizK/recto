@@ -61,6 +61,7 @@ import {
   type LoadedSources,
   type ProtectionLease,
   type OperationRefusalCode,
+  type OperationResult,
   ownSources,
   workspaceStore,
 } from '../workspace';
@@ -420,15 +421,14 @@ interface TakenPages {
   readonly copies: ReadonlyMap<string, readonly SourceRef[]>;
 }
 
-/**
- * Takes `refs` as they are drawn now into small files of their own, one for each source they are
- * of, and opens them. Undefined when one could not be made.
- */
-async function takePages(
-  refs: readonly SourceRef[],
-  lease: ProtectionLease,
-): Promise<TakenPages | undefined> {
-  const store = model();
+/** Pages of the source `from`, ascending, that go into one file. */
+interface WantedFile {
+  readonly from: SourceId;
+  readonly indices: readonly number[];
+}
+
+/** The files the copies of `refs` go into: one for each source they are of. */
+function filesFor(refs: readonly SourceRef[]): WantedFile[] {
   // A page asked for twice (two pages of a document kept from before DSN-168 can show one) goes in
   // two files: in one it would be one page again.
   const wanted: { readonly from: SourceId; readonly indices: Set<number> }[] = [];
@@ -437,26 +437,29 @@ async function takePages(
     if (file) file.indices.add(index);
     else wanted.push({ from: source, indices: new Set([index]) });
   }
-  if (wanted.length === 0) return { files: [], copies: new Map() };
-  const plan = wanted.map(({ from, indices }) => ({
+  return wanted.map(({ from, indices }) => ({
     from,
     indices: [...indices].sort((a, b) => a - b),
   }));
-  // After the marks and text edits made so far, and before any made later.
-  const taken = await runExclusive(
-    async () => {
-      const files: File[] = [];
-      for (const { from, indices } of plan) {
-        const bytes = await getEngineService().copyPages(from, indices);
-        if (!bytes.ok) return undefined;
-        const name = store.files[from]?.name ?? 'document.pdf';
-        files.push(new File([bytes.value], name, { type: 'application/pdf' }));
-      }
-      return files;
-    },
-    () => plan.map(({ from }) => from),
-  );
-  if (taken === undefined) return undefined;
+}
+
+/**
+ * Takes the pages of `plan` as they are drawn now into small files of their own, and opens them.
+ * Undefined when one could not be made.
+ */
+async function takePages(
+  plan: readonly WantedFile[],
+  lease: ProtectionLease,
+): Promise<TakenPages | undefined> {
+  if (plan.length === 0) return { files: [], copies: new Map() };
+  const store = model();
+  const taken: File[] = [];
+  for (const { from, indices } of plan) {
+    const bytes = await getEngineService().copyPages(from, indices);
+    if (!bytes.ok) return undefined;
+    const name = store.files[from]?.name ?? 'document.pdf';
+    taken.push(new File([bytes.value], name, { type: 'application/pdf' }));
+  }
   const { loaded } = await store.loadSources(taken, lease);
   if (loaded.length < plan.length) return undefined;
   const copies = new Map<string, SourceRef[]>();
@@ -488,38 +491,60 @@ export async function duplicatePagesInPlace(pageIds: readonly PageId[]): Promise
   const refs = Object.values(store.workspace.documents).flatMap((doc) =>
     doc.pages.flatMap(({ id, ref }) => (asked.has(id) && ref.kind === 'source' ? [ref] : [])),
   );
+  const plan = filesFor(refs);
   let placed: PageId[] = [];
-  const committed = await store.applyComposed(
-    (lease) => takePages(refs, lease),
-    (ws, ids, { files, copies }) => {
-      // Pages may have gone while the files were made.
-      const live = pages.filter((id) => findPageLocation(ws, id) !== undefined);
-      if (live.length === 0) return ws;
-      const next = duplicatePages(ws, live, ids);
-      const sources = { ...next.sources };
-      for (const file of files) {
-        const record = addLoadedSource(ws, file, ids).workspace.sources[file.id];
-        if (record !== undefined) sources[file.id] = record;
-      }
-      const left = new Map([...copies].map(([key, of]) => [key, [...of]]));
-      const documents = { ...next.documents };
-      placed = [];
-      for (const doc of Object.values(next.documents)) {
-        const had = new Set(ws.documents[doc.id]?.pages.map((p) => p.id));
-        documents[doc.id] = {
-          ...doc,
-          pages: doc.pages.map((page) => {
-            if (had.has(page.id)) return page;
-            placed.push(page.id);
-            const own = page.ref.kind === 'source' ? left.get(keyOf(page.ref))?.shift() : undefined;
-            return own === undefined ? page : { ...page, ref: own };
-          }),
-        };
-      }
-      return { ...next, sources, documents };
-    },
-    { kind: 'duplicate', count: pages.length },
-  );
+  // Undo pressed meanwhile takes back the step before, and this one, put on top, would end its redo.
+  let undone = false;
+  const commit = () =>
+    store.applyComposed(
+      (lease) => takePages(plan, lease),
+      (ws, ids, { files, copies }) => {
+        // Pages may have gone while the files were made.
+        const live = pages.filter((id) => findPageLocation(ws, id) !== undefined);
+        if (undone || live.length === 0) return ws;
+        const next = duplicatePages(ws, live, ids);
+        const left = new Map([...copies].map(([key, of]) => [key, [...of]]));
+        const used = new Set<SourceId>();
+        const documents = { ...next.documents };
+        placed = [];
+        for (const doc of Object.values(next.documents)) {
+          const had = new Set(ws.documents[doc.id]?.pages.map((p) => p.id));
+          documents[doc.id] = {
+            ...doc,
+            pages: doc.pages.map((page) => {
+              if (had.has(page.id)) return page;
+              placed.push(page.id);
+              const own =
+                page.ref.kind === 'source' ? left.get(keyOf(page.ref))?.shift() : undefined;
+              if (own === undefined) return page;
+              used.add(own.source);
+              return { ...page, ref: own };
+            }),
+          };
+        }
+        const sources = { ...next.sources };
+        for (const file of files.filter(({ id }) => used.has(id))) {
+          const record = addLoadedSource(ws, file, ids).workspace.sources[file.id];
+          if (record !== undefined) sources[file.id] = record;
+        }
+        return { ...next, sources, documents };
+      },
+      { kind: 'duplicate', count: pages.length },
+    );
+  const stop = workspaceStore.subscribe((now, before) => {
+    undone ||= now.history.future.includes(before.history.present);
+  });
+  let committed: OperationResult;
+  try {
+    // One task of the edit queue, to the commit: the copies have the marks and text edits made so
+    // far, and one made meanwhile waits, as an action drops itself when the history moves under it.
+    committed = await runExclusive(commit, () => plan.map(({ from }) => from));
+  } catch (error) {
+    console.warn('Copying pages failed', error);
+    return refuse('none-opened');
+  } finally {
+    stop();
+  }
   if (!committed.ok) return refuse(committed.code === 'cancelled' ? 'none-opened' : committed.code);
   return { ok: true, pages: placed };
 }
