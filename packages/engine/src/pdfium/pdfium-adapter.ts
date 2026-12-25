@@ -627,9 +627,11 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
       withForms: options.withForms ?? options.withAnnotations ?? true,
       transparentBackground: options.background === 'transparent',
     };
-    if (options.without || options.only || options.over) {
+    const rawTask = this.rawTask;
+    // DSN-170: the marks of a page with fields lie over them.
+    const fielded = rawTask !== undefined && this.entry(id).form?.fields.length !== 0;
+    if (options.without || options.only || options.over || fielded) {
       // PF-34: one task, so no other call sees the piece left out.
-      const rawTask = this.rawTask;
       if (!rawTask) throw new EngineError('unsupported', 'A piece render needs raw access');
       const rect = options.clip
         ? userToDeviceRect(pageGeometry(page), options.clip)
@@ -1788,6 +1790,7 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
       bytes = (
         await finalizeForms(bytes, {
           flatten,
+          leaving: !flatten,
           values: entry.filled,
           undrawn: entry.left,
           ask: entry.ask ?? false,

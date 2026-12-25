@@ -54,7 +54,8 @@ const FONT = 'RectoField';
 /** Behind a chosen row of a list: what Acrobat paints there. */
 const CHOSEN = [0.6, 0.757, 0.855] as const;
 
-function boxOps(field: FormField, widget: FormFieldWidget): PDFOperator[] {
+/** The box around a field from /MK and /BS, as readers draw it: its ground and its border. */
+export function boxOps(field: FormField, widget: FormFieldWidget): PDFOperator[] {
   const { width, height } = widget.rect;
   const look = widget.look;
   const ops: PDFOperator[] = [];

@@ -27,12 +27,15 @@ import {
   PDFRef,
   PDFStream,
 } from '@cantoo/pdf-lib';
+import { appearanceTransform, layGrounds } from '../forms/field-grounds';
 import { type FieldValues, fillFields, type Undrawn } from '../forms/fill-fields';
 import { PDFLIB_LOAD_TICKS, PDFLIB_SAVE_TICKS } from '../pdflib/ticks';
 
 export interface FormFinalizeRequest extends Undrawn {
   /** Bake widget appearances into the pages and remove the form. */
   readonly flatten: boolean;
+  /** The bytes go to other readers: marks over fields show there too (`forms/field-grounds.ts`). */
+  readonly leaving?: boolean;
   /** What was filled, by full field name. */
   readonly values: FieldValues;
   /** Password of an encrypted input (the output is written unencrypted). */
@@ -95,40 +98,6 @@ function currentAppearance(doc: PDFDocument, widget: PDFDict): PDFRef | undefine
   return undefined;
 }
 
-/** The `cm` that maps the appearance (BBox through Matrix) onto the widget's Rect. */
-export function appearanceTransform(
-  rect: readonly number[],
-  bbox: readonly number[],
-  matrix: readonly number[] = [1, 0, 0, 1, 0, 0],
-): [number, number, number, number, number, number] | undefined {
-  const [x0, y0, x1, y1] = bbox as [number, number, number, number];
-  const [a, b, c, d, e, f] = matrix as [number, number, number, number, number, number];
-  const corners = [
-    [x0, y0],
-    [x1, y0],
-    [x0, y1],
-    [x1, y1],
-  ].map(([x, y]) => [
-    a * (x as number) + c * (y as number) + e,
-    b * (x as number) + d * (y as number) + f,
-  ]);
-  const xs = corners.map((p) => p[0] as number);
-  const ys = corners.map((p) => p[1] as number);
-  const bx0 = Math.min(...xs);
-  const by0 = Math.min(...ys);
-  const bw = Math.max(...xs) - bx0;
-  const bh = Math.max(...ys) - by0;
-  const [r0, s0, r1, s1] = rect as [number, number, number, number];
-  const rx = Math.min(r0, r1);
-  const ry = Math.min(s0, s1);
-  const rw = Math.abs(r1 - r0);
-  const rh = Math.abs(s1 - s0);
-  if (bw <= 0 || bh <= 0 || rw <= 0 || rh <= 0) return undefined;
-  const sx = rw / bw;
-  const sy = rh / bh;
-  return [sx, 0, 0, sy, rx - sx * bx0, ry - sy * by0];
-}
-
 export async function finalizeForms(
   bytes: ArrayBuffer | Uint8Array,
   request: FormFinalizeRequest,
@@ -141,6 +110,7 @@ export async function finalizeForms(
   });
   const { context, catalog } = doc;
   const left = await fillFields(doc, request.values, request);
+  if (request.leaving) layGrounds(doc);
   let flattened = 0;
   if (request.flatten) {
     for (const page of doc.getPages()) {
