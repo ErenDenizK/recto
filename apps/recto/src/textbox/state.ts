@@ -14,6 +14,9 @@
  * - **Leaving** (a tap outside, Escape, another tool, the mode) commits: an empty box is dropped
  *   (an emptied one deleted), anything typed is kept. The committed box is selected; the box
  *   stays shown, read-only, until the page has painted it (`settled`), so nothing jumps.
+ * - **What cannot be written stays** (TXT-31), as in the paragraph editor: with a letter its face
+ *   lacks, or when the engine did not take it, the box stays open as typed, the line says why
+ *   (`boxNote`), and only its Discard drops it (`discardBox`). Nothing else may take its place.
  * - **The page goes** with a box open: the session keeps what leaving it would write (PF-39).
  */
 import {
@@ -30,6 +33,7 @@ import {
   type TextBoxLayout,
   updateAnnotations,
   deleteAnnotations,
+  drawnText,
 } from '@pdf-editor/app-core/annotations';
 import { beginTyping, type Typed } from '@pdf-editor/app-core/session';
 import { readSize } from '@pdf-editor/app-core/viewer';
@@ -37,6 +41,7 @@ import type { Rotation } from '@pdf-editor/app-core/workspace';
 import type { Annotation, FreeTextAnnotation, NewAnnotation } from '@pdf-editor/engine';
 
 import { set as setEdit, state as edit } from '../edit/store';
+import type { Note } from '../edit/words';
 import {
   keepMark,
   type MarkPlace,
@@ -45,6 +50,7 @@ import {
   serial,
   targetOf,
 } from '../select/state';
+import { lettersMissing } from './face';
 
 /** A point in the page's user space (y up). */
 export interface Point {
@@ -68,9 +74,21 @@ export interface TextBoxDraft {
   readonly wrapAt: number;
   /** The box keeps `wrapAt` as its width, however short its lines. */
   readonly fixed: boolean;
+  /** Being written; shown read-only. */
+  readonly busy: boolean;
   /** Committed: shown read-only until the page has painted it. */
   readonly settling: boolean;
+  /** The engine did not take it as it stands. */
+  readonly failed: boolean;
+  /** Leaving could not write it: the line offers to discard it, until the text changes. */
+  readonly stuck: boolean;
 }
+
+/** A box just opened, or open again. */
+const fresh = { busy: false, settling: false, failed: false, stuck: false } as const;
+
+/** Whether the box takes no more typing: it is being written, or is. */
+export const boxLeft = (draft: TextBoxDraft): boolean => draft.busy || draft.settling;
 
 export interface TextBoxState {
   readonly draft: TextBoxDraft | null;
@@ -82,7 +100,7 @@ const listeners = new Set<() => void>();
 function set(next: Partial<TextBoxState>): void {
   state = { ...state, ...next };
   if (state.draft === null) handOver();
-  else if (!state.draft.settling) typing ??= beginTyping(typed);
+  else if (!boxLeft(state.draft)) typing ??= beginTyping(typed);
   // Until the box has gone: its words reach the document some time after it is left.
   const { draft } = state;
   const boxTyped = draft !== null && draft.text.trimEnd() !== (draft.box?.text ?? '');
@@ -100,13 +118,28 @@ export const textBoxStore = {
 
 /** The lines and size of `draft` as it stands. */
 export function draftLayout(draft: TextBoxDraft, measure: Measure): TextBoxLayout {
-  const layout = layoutTextBox(draft.text, draft.fontSize, draft.wrapAt, measure);
+  const layout = layoutTextBox(drawnText(draft.text), draft.fontSize, draft.wrapAt, measure);
   return draft.fixed ? { ...layout, width: draft.wrapAt } : layout;
+}
+
+/** What the line says of the open box, as the paragraph editor's does; null for nothing. */
+export function boxNote(draft: TextBoxDraft): Note | null {
+  if (boxLeft(draft)) return null;
+  if (draft.failed) return { kind: 'failed' };
+  const missing = lettersMissing(draft.text);
+  return missing.length === 0 ? null : { kind: 'refused', missing };
+}
+
+/** Whether an open box holds words that are not in the document: none may take its place yet. */
+function held(): boolean {
+  const { draft } = state;
+  if (draft === null || draft.settling) return false;
+  return draft.busy || draft.text !== (draft.box?.text ?? '');
 }
 
 /**
  * Starts a new box at `top` (user space) that may grow to `wrapAt` points wide, upright on a page
- * shown turned `upright`.
+ * shown turned `upright`; nothing over words not yet written.
  */
 export function startBox(
   place: MarkPlace,
@@ -115,6 +148,7 @@ export function startBox(
   style: { readonly fontSize: number; readonly color: string },
   upright: Rotation,
 ): void {
+  if (held()) return;
   deselectMark();
   set({
     draft: {
@@ -127,14 +161,15 @@ export function startBox(
       color: style.color,
       wrapAt,
       fixed: false,
-      settling: false,
+      ...fresh,
     },
   });
 }
 
 /**
  * Opens `box` again; `margin` is the width it may grow to from where it stands. A box laid out
- * at the margin as wide as it is now grows as it is typed; any other keeps its width.
+ * at the margin as wide as it is now grows as it is typed; any other keeps its width. Nothing
+ * over words not yet written.
  */
 export function editBox(
   place: MarkPlace,
@@ -142,6 +177,7 @@ export function editBox(
   margin: number,
   measure: Measure,
 ): void {
+  if (held()) return;
   const grows = layoutTextBox(box.text, box.fontSize, margin, measure).width;
   const upright = box.upright ?? 0;
   const { width } = readSize(box.rect, upright);
@@ -158,7 +194,7 @@ export function editBox(
       color: box.textColor ?? box.color ?? '#000000',
       wrapAt: fixed ? width : margin,
       fixed,
-      settling: false,
+      ...fresh,
     },
   });
 }
@@ -166,31 +202,31 @@ export function editBox(
 /** The open box's text, as typed. */
 export function typeText(text: string): void {
   const draft = state.draft;
-  if (draft === null || draft.settling || draft.text === text) return;
-  set({ draft: { ...draft, text } });
+  if (draft === null || boxLeft(draft) || draft.text === text) return;
+  set({ draft: { ...draft, text, failed: false, stuck: false } });
 }
 
 /** The open box's size or colour, chosen in the pill. */
 export function styleBox(style: { readonly fontSize?: number; readonly color?: string }): void {
   const draft = state.draft;
-  if (draft === null || draft.settling) return;
-  set({ draft: { ...draft, ...style } });
+  if (draft === null || boxLeft(draft)) return;
+  set({ draft: { ...draft, ...style, failed: false, stuck: false } });
 }
 
 /**
- * Commits the open box (see the module comment) with `measure`; resolves once it is written.
- * Nothing open, or a box already committed, does nothing.
+ * Commits the open box (see the module comment) with `measure`; resolves once it is written, to
+ * whether it is: false when it stays open. Nothing open, or a box already committed, does nothing.
  */
-export function commitBox(measure: Measure): Promise<void> {
+export function commitBox(measure: Measure): Promise<boolean> {
   const draft = state.draft;
-  if (draft === null) return Promise.resolve();
-  if (draft.settling) return committing;
+  if (draft === null) return Promise.resolve(true);
+  if (boxLeft(draft)) return committing;
   committing = commitNow(draft, measure);
   return committing;
 }
 
 /** The commit running, or the last one. */
-let committing: Promise<void> = Promise.resolve();
+let committing: Promise<boolean> = Promise.resolve(true);
 
 /** What leaving `draft` writes: a new box, the box as it is now, or the box gone; or nothing. */
 type Written =
@@ -205,7 +241,7 @@ type Written =
 function writtenBy(draft: TextBoxDraft, measure: Measure): Written | undefined {
   const { box, fontSize, color, upright } = draft;
   const rect = textBoxRectAt(draft.top, draftLayout(draft, measure), upright);
-  const kept = draft.text.replace(/\s+$/, '');
+  const kept = drawnText(draft.text).replace(/\s+$/, '');
   if (box === null) {
     const made = textBoxDraft(draft.place.index, rect, kept, { fontSize, color, upright });
     return made === undefined ? undefined : { kind: 'make', made };
@@ -228,49 +264,45 @@ function writtenBy(draft: TextBoxDraft, measure: Measure): Written | undefined {
   };
 }
 
-function commitNow(draft: TextBoxDraft, measure: Measure): Promise<void> {
+async function commitNow(draft: TextBoxDraft, measure: Measure): Promise<boolean> {
   const target = targetOf(draft.place);
   const written = writtenBy(draft, measure);
   if (written === undefined) {
     set({ draft: null });
     if (draft.box !== null) keepMark(draft.place, [draft.box]);
-    return Promise.resolve();
+    return true;
   }
-  set({ draft: { ...draft, settling: true } });
-  const done = (kept: boolean) => {
-    // A box that could not be written stays open, as typed.
-    if (!kept && state.draft?.settling) set({ draft: { ...draft, settling: false } });
+  // The box is as it was then: nothing changes one that is being written.
+  const stays = (failed: boolean) => {
+    if (state.draft !== null) set({ draft: { ...draft, ...fresh, failed, stuck: true } });
+    return false;
   };
+  if (lettersMissing(draft.text).length > 0) return stays(false);
+  set({ draft: { ...draft, busy: true } });
+  const kept = await serial(() => write(written)).catch(() => false);
+  if (!kept) return stays(true);
+  if (state.draft !== null) set({ draft: { ...draft, ...fresh, settling: true } });
+  return true;
+
   /** Waits for `write`, just begun: it names the text itself from here on, so it is kept once. */
-  const begun = <T>(write: Promise<T>): Promise<T> => {
+  function begun<T>(write: Promise<T>): Promise<T> {
     handOver();
     return write;
-  };
-  return serial(async () => {
-    try {
-      await write(written);
-    } catch {
-      done(false);
-    }
-  });
+  }
 
-  async function write(what: Written): Promise<void> {
+  async function write(what: Written): Promise<boolean> {
     if (what.kind === 'make') {
-      done(keepMark(draft.place, await begun(createAnnotations(target, [what.made]))));
-      return;
+      return keepMark(draft.place, await begun(createAnnotations(target, [what.made])));
     }
     if (what.kind === 'delete') {
-      const count = await begun(deleteAnnotations(target, [what.id]));
-      if ((count ?? 0) > 0) {
-        if (markStore.getState().selected?.mark.id === what.id) deselectMark();
-      }
-      done((count ?? 0) > 0);
-      return;
+      const count = (await begun(deleteAnnotations(target, [what.id]))) ?? 0;
+      if (count > 0 && markStore.getState().selected?.mark.id === what.id) deselectMark();
+      return count > 0;
     }
-    const updated = await begun(
-      updateAnnotations(target, [what.id], what.change, { action: 'text' }),
+    return keepMark(
+      draft.place,
+      await begun(updateAnnotations(target, [what.id], what.change, { action: 'text' })),
     );
-    done(keepMark(draft.place, updated));
   }
 }
 
@@ -288,6 +320,8 @@ const typed: Typed = (ws) => {
   const target = targetOf(draft.place);
   const written = writtenBy(draft, measured);
   if (written === undefined) return [];
+  // The same as the paragraph editor's: what no launch could write is not kept, and leaving asks.
+  if (draft.failed || lettersMissing(draft.text).length > 0) return 'untold';
   if (written.kind === 'make') return comingCreate(target, written.made);
   return written.kind === 'delete'
     ? comingDelete(ws, target, [written.id])
@@ -301,9 +335,20 @@ export function noteMeasure(measure: Measure): void {
   measured = measure;
 }
 
-/** Commits the open box before something else happens (another tool, the mode is left). */
-export function leaveTextBox(): Promise<void> {
-  return measured === null ? Promise.resolve() : commitBox(measured);
+/**
+ * Commits the open box before something else happens (another tool, the mode is left); true when
+ * none is left open.
+ */
+export function leaveTextBox(): Promise<boolean> {
+  return measured === null ? Promise.resolve(true) : commitBox(measured);
+}
+
+/** Closes the open box without writing: Discard. One opened again is selected as it was. */
+export function discardBox(): void {
+  const { draft } = state;
+  if (draft === null || boxLeft(draft)) return;
+  set({ draft: null });
+  if (draft.box !== null) keepMark(draft.place, [draft.box]);
 }
 
 /** The page has painted the committed box: it goes. */

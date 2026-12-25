@@ -48,6 +48,12 @@ describe('noteOfVerdict', () => {
 });
 
 describe('noteWords', () => {
+  test('names a few of many letters, so what can be pressed beside them stays in sight', () => {
+    expect(noteWords({ kind: 'refused', missing: Array.from('東京都千代田区') }).message).toBe(
+      'This font cannot write 東, 京, 都, 千, and 代.',
+    );
+  });
+
   test('a refusal is one line with no choice', () => {
     const words = noteWords({ kind: 'refused', missing: ['漢'] });
     expect(words.message).toBe(m.edit_refused_chars({ chars: '漢' }));

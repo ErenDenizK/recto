@@ -12,8 +12,14 @@ import {
   TEXT_BOX_ASCENT,
   TEXT_BOX_FACE,
   TEXT_BOX_LEADING,
+  unwritable,
 } from '@pdf-editor/app-core/annotations';
-import { bundledFace, bundledFontUrl } from '@pdf-editor/engine/fonts';
+import {
+  bundledFace,
+  bundledFontUrl,
+  charactersOfFace,
+  loadBundledFont,
+} from '@pdf-editor/engine/fonts';
 
 /** The face's name in this document's font set. */
 export const TEXT_BOX_FAMILY = 'Recto Text Box';
@@ -57,12 +63,26 @@ export function loadFace(family: string, url: string): Promise<Measure> {
   return load;
 }
 
-/** Loads the face once and resolves to its measure (rejects when the face cannot load). */
-export const loadTextBoxFace = (): Promise<Measure> =>
-  loadFace(
-    TEXT_BOX_FAMILY,
-    bundledFontUrl(bundledFace(TEXT_BOX_FACE.family, TEXT_BOX_FACE.weight)),
-  );
+/** The characters of the box's face, once it has loaded. */
+let characters: ReadonlySet<number> | null = null;
+
+/**
+ * Loads the face once and resolves to its measure (rejects when the face cannot load); what it
+ * cannot write is known from then on.
+ */
+export async function loadTextBoxFace(): Promise<Measure> {
+  const face = bundledFace(TEXT_BOX_FACE.family, TEXT_BOX_FACE.weight);
+  const [measure, bytes] = await Promise.all([
+    loadFace(TEXT_BOX_FAMILY, bundledFontUrl(face)),
+    loadBundledFont(face),
+  ]);
+  characters ??= charactersOfFace(bytes);
+  return measure;
+}
+
+/** The letters of `text` the box's face cannot write; none before it has loaded. */
+export const lettersMissing = (text: string): string[] =>
+  characters === null ? [] : unwritable(text, characters);
 
 /** Each line box's baseline, px (`lineBaseline`). */
 const baselines = new Map<string, number>();

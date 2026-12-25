@@ -32,7 +32,7 @@ import { SelectPiece } from '../select/SelectPiece';
 import { deselectMark, resetMarks } from '../select/state';
 import { ShapeLayer } from '../shapes/ShapeLayer';
 import { ShapePiece } from '../shapes/ShapePiece';
-import { leaveTextBox, resetTextBox } from '../textbox/state';
+import { boxNote, discardBox, leaveTextBox, resetTextBox, textBoxStore } from '../textbox/state';
 import { TextBoxLayer } from '../textbox/TextBoxLayer';
 import { TextBoxPiece } from '../textbox/TextBoxPiece';
 import { BandPiece } from './BandPiece';
@@ -194,7 +194,7 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
         ) : tool === 'select' ? (
           <SelectPiece pill={pill} />
         ) : tool === 'textbox' ? (
-          <TextBoxPiece pill={pill} />
+          <BoxPiece pill={pill} />
         ) : tool === 'shapes' ? (
           <ShapePiece pill={pill} />
         ) : (
@@ -254,6 +254,26 @@ function NotePiece({ pill }: { readonly pill: Rect }) {
       ]}
       anchored
       insist={stuck}
+    />
+  );
+}
+
+/**
+ * The text box tool's pill: what the open box must say, in the editor's own line and with its
+ * Discard (TXT-31), else the inks and sizes, as an open paragraph's line stands for its style.
+ */
+function BoxPiece({ pill }: { readonly pill: Rect }) {
+  const draft = useStore(textBoxStore, (state) => state.draft);
+  const note = draft === null ? null : boxNote(draft);
+  if (draft === null || note === null) return <TextBoxPiece pill={pill} />;
+  return (
+    <BandPiece
+      pill={pill}
+      label={m.edit_piece()}
+      message={noteWords(note).message}
+      actions={draft.stuck ? [{ id: 'discard', label: m.edit_discard(), run: discardBox }] : []}
+      anchored
+      insist={draft.stuck}
     />
   );
 }
