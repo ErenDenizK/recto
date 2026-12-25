@@ -52,6 +52,8 @@ export function pageFaceFor({ name, weight, italic, pitchFamily }: FaceQuestion)
   }
 }
 
+export const pageFaceUrl = (face: PageFace): string => URLS[face];
+
 /** How long a face is waited for: 0.14 MB, on a slow connection. */
 const PATIENCE_MS = 10_000;
 

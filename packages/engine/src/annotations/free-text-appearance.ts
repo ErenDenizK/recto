@@ -46,6 +46,7 @@ import type { Rotation } from '@pdf-editor/document-model';
 import { bundledFace, type BundledFace } from '../fonts/font-catalog';
 import { turnedBack } from '../images/upright-page';
 import { isWinAnsi } from '../pdfium/annotation-mapping';
+import { wrapFreeText } from './wrap-text';
 
 /**
  * The private key that says a text box asked for the bundled face (`bundledFace`, opt-in):
@@ -107,7 +108,7 @@ export interface FreeTextAppearanceInput {
   readonly daFont: string;
 }
 
-function rgbOf(color: string): [number, number, number] {
+export function rgbOf(color: string): [number, number, number] {
   const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
   if (!m) return [0, 0, 0];
   return [1, 2, 3].map((i) => Number.parseInt(m[i] as string, 16) / 255) as [
@@ -115,39 +116,6 @@ function rgbOf(color: string): [number, number, number] {
     number,
     number,
   ];
-}
-
-/** `text` broken into lines no wider than `width` (PDFium's FreeText rule, see above). */
-export function wrapFreeText(
-  text: string,
-  width: number,
-  measure: (s: string) => number,
-): string[] {
-  const lines: string[] = [];
-  for (const paragraph of text.split(/\r\n|\r|\n/)) {
-    let line = '';
-    // Words keep their trailing space, as PDFium's lines do (trimmed when measured).
-    for (const word of paragraph.split(/(?<= )/)) {
-      if (line === '' || measure((line + word).trimEnd()) <= width) {
-        line += word;
-      } else {
-        lines.push(line.trimEnd());
-        line = word;
-      }
-      // A word wider than the box breaks between characters (at least one per line).
-      while (measure(line.trimEnd()) > width && Array.from(line.trimEnd()).length > 1) {
-        const chars = Array.from(line);
-        let take = 1;
-        while (take < chars.length && measure(chars.slice(0, take + 1).join('')) <= width) {
-          take++;
-        }
-        lines.push(chars.slice(0, take).join('').trimEnd());
-        line = chars.slice(take).join('');
-      }
-    }
-    lines.push(line.trimEnd());
-  }
-  return lines;
 }
 
 /**

@@ -36,7 +36,7 @@ const PAGE_BREAK = '\n';
 
 const EDITABLE = 'input, textarea, [contenteditable]';
 /** What is pressed for itself. */
-const PRESSED = `a, button, [role="link"], [role="button"], ${EDITABLE}`;
+const PRESSED = `a, button, label, [role="listbox"], [role="link"], [role="button"], ${EDITABLE}`;
 
 interface Marks {
   readonly anchor: Mark;

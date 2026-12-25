@@ -74,12 +74,12 @@ describe('copyPages', () => {
 
   test('a filled field stays readable on the copy, which has no fields; the page keeps its own', async () => {
     const id = await open(formsUrl);
-    await adapter.setFormFieldValue(id, 'name', 'Filled by hand');
+    await adapter.setFormFieldValue(id, 'name', 'Işık Öğüş, elle');
     const copy = await open(await adapter.copyPages(id, [0]));
     expect(await differing([id, 0], [copy, 0])).toBeLessThan(5);
     expect(await adapter.listFormFields(copy)).toEqual([]);
     expect((await adapter.listFormFields(id)).find((f) => f.name === 'name')?.value).toBe(
-      'Filled by hand',
+      'Işık Öğüş, elle',
     );
   });
 
