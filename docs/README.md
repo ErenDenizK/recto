@@ -1,42 +1,36 @@
-# Documentation
+# Documents
 
-This folder has two parts: the product and engineering documents, which describe what Recto is
-and how it is built, and a section on how the project is run, which is optional reading.
+Recto was rebuilt in December 2026. The first table is about the app as it is now. The rest is the
+record of the old one, kept because decisions point to it.
 
-## The product and how it is built
+## Recto now
 
-| Document | What it gives you |
-|---|---|
-| [`README.md`](../README.md) | What Recto is, what it does not do, how to check its privacy claims |
-| [`VISION.md`](VISION.md) | Thesis, principles, non-goals |
-| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Layering, the document model, the export pipeline, the editions, the workers |
-| [`adr/README.md`](adr/README.md) | The architecture decision records |
-| [`specs/`](specs/redesign.md) | What each feature does and how it is built; `redesign.md` is the plan of the current interface |
-| [`design/redesign-2026-10/`](design/redesign-2026-10/language.md) | `language.md` is the design language (glass, light, motion, type); `quality-bar.md` is the bar every surface meets |
-| [`brand/`](brand/) | Name, mark and voice |
-| [`qa/`](qa/) | Manual checklists |
-| [`research/`](research/) | Dated research snapshots; they describe what was known on their date, not how Recto works now |
-| [`CONTRIBUTING.md`](../CONTRIBUTING.md) | Language, setup, commits, pull requests, code standards |
+| Document | What is in it |
+| --- | --- |
+| [restart/README.md](restart/README.md) | Where the work stands, what the app does, its known limits |
+| [restart/features.md](restart/features.md) | What is in, what comes later, what stays out |
+| [restart/next-release.md](restart/next-release.md) | What comes after 1.0, and why it waits |
+| [releases/](releases/) | The notes of every release |
+| [restart/pocket.md](restart/pocket.md) | The edition for the phone |
+| [process/decisions.md](process/decisions.md) | Every decision in one line, with its reason behind the link |
+| [restart/working.md](restart/working.md) | How the work runs: one person directs it, AI agents write most of the code |
+| [CONTRIBUTING.md](../CONTRIBUTING.md) | How to set it up and send a change |
 
-## How we work
+## How it is built, in short
 
-Recto is directed by one maintainer who sets the product and the large technical decisions.
-A layered team of AI agents builds it, in the open on GitHub. These documents show how that works.
-You do not need them to use or contribute to Recto.
+- `apps/recto` is the interface: React, and nothing that knows what a PDF is.
+- `packages/app-core` is its logic without an interface: documents, saving, finding, the session
+  that survives a reload.
+- `packages/document-model` holds pages, commands and the history. It points at the pages of the
+  opened files and never changes them.
+- `packages/engine` runs PDFium in a worker: it draws pages, reads and edits text and images, and
+  writes the saved file, which is always a new one.
+- There is no server part. A static host is enough.
 
-| Document | What it gives you |
-|---|---|
-| [`process/decisions.md`](process/decisions.md) | Every product and technical decision with its source (the index; full rows in `process/decisions/`). When it disagrees with an older document, the decision wins. |
-| [`process/`](process/) | The workflow, how agents are briefed and routed, lessons learned and metrics |
-| [`company/`](company/charter.md) | The charter, the roadmap and the epics: who decides what, and what comes next |
-| [`../CLAUDE.md`](../CLAUDE.md) | The working rules the agents read first |
+## The old app's record
 
-## Other folders
-
-- `plan/v1/` and `ROADMAP.md`: earlier plans, kept in place because the decisions index cites
-  them. Each opens with a "Superseded by" line.
-- `family/`: notes on the maintainer's other products.
-- `archive/`: finished and superseded documents under the paths they had before. Nothing there
-  describes how Recto works today, and nothing new is written there. To retire a document, move
-  it with `git mv` so history follows it, fix the links to it, and add a line to
-  [`archive/README.md`](archive/README.md).
+`apps/web`, the first Recto, stays online as it was. These describe it, not the app of today:
+[ARCHITECTURE.md](ARCHITECTURE.md), [VISION.md](VISION.md), [ROADMAP.md](ROADMAP.md), [adr/](adr/README.md),
+[specs/](specs/), [design/](design/), [brand/](brand/README.md), [company/](company/),
+[plan/](plan/), [qa/](qa/), [research/](research/), [family/](family/) and
+[archive/](archive/README.md).

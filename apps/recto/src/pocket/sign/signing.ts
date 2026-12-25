@@ -32,7 +32,17 @@ import {
 } from '@pdf-editor/app-core/signatures';
 import { workspaceStore } from '@pdf-editor/app-core/workspace';
 
-import { clearOf, lineIn, nearestLine, runsOf, signLines, signs, standOn } from '../../edit/line';
+import {
+  clearOf,
+  fieldsOf,
+  type Line,
+  lineIn,
+  nearestLine,
+  runsOf,
+  signLines,
+  signs,
+  standOn,
+} from '../../edit/line';
 import { viewRotation } from '../../lift/lift';
 import { whenPainted } from '../../mark/draw';
 import type { ReadHandle } from '../read/Read';
@@ -62,6 +72,8 @@ import {
 
 /** The page's text is waited for this long, then the signature comes to the middle. */
 const PATIENCE_MS = 200;
+/** A form's fields longer: they are read whole, and without them a wrong line is offered. */
+const FORM_PATIENCE_MS = 1000;
 /** A line further from the middle of what is seen than this part of its height is not meant. */
 const NEAR = 0.36;
 /** A tap this near a line, points, is on it. */
@@ -73,8 +85,15 @@ export const LEAST = 44;
 /** Room between a held signature and the bar. */
 const OVER_BAR = 10;
 
-const textOf = ({ frame, target }: Paper, patience: number) =>
-  runsOf(frame, { source: target.source, index: target.pageIndex }, patience);
+/** The places to sign on a page, its text waited for `patience` ms. */
+async function linesOf({ frame, target }: Paper, patience: number): Promise<Line[]> {
+  const page = { source: target.source, index: target.pageIndex };
+  const [runs, fields] = await Promise.all([
+    runsOf(frame, page, patience),
+    fieldsOf(frame, page, FORM_PATIENCE_MS),
+  ]);
+  return signLines(runs, fields);
+}
 
 /** A signature on its way onto a page: held, or let go and not painted by the page yet. */
 export interface Held {
@@ -225,9 +244,9 @@ export class Signing {
       return false;
     }
     const { paper, index } = page;
-    const [runs, signed] = await Promise.all([textOf(paper, PATIENCE_MS), signedOn(paper)]);
+    const [all, signed] = await Promise.all([linesOf(paper, PATIENCE_MS), signedOn(paper)]);
     // A line that has its signature is not the next one to sign.
-    const lines = signLines(runs).filter((line) => !signed.some((box) => signs(box, line)));
+    const lines = all.filter((line) => !signed.some((box) => signs(box, line)));
     if (run !== this.run) return false;
     const box = this.pageEdges(index);
     if (box === undefined) return false;
@@ -257,7 +276,7 @@ export class Signing {
 
   /** The signature `w` px wide on the line nearest to `at` (window px), if one is near. */
   private onLine(
-    lines: ReturnType<typeof signLines>,
+    lines: readonly Line[],
     at: { readonly x: number; readonly y: number },
     within: number,
     w: number,
@@ -379,7 +398,7 @@ export class Signing {
     const held = this.held;
     const index = handle.under(at).page;
     const paper = paperOf(index);
-    const lines = paper === undefined ? [] : signLines(await textOf(paper, 80));
+    const lines = paper === undefined ? [] : await linesOf(paper, 80);
     const box = this.pageEdges(index);
     if (paper === undefined || box === undefined || this.held !== held) return;
     const k = (box.right - box.left) / paper.w;

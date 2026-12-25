@@ -1,6 +1,6 @@
 name: An idea
 description: Something Recto could do, or do better.
-labels: [enhancement, triage]
+labels: [enhancement]
 body:
   - type: markdown
     attributes:
