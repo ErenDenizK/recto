@@ -210,3 +210,30 @@ test('the wheel over a field of many lines or a list moves the page', async ({ p
     }).toPass({ timeout: 10_000 });
   }
 });
+
+test('choices that read alike are named as they read, and a value no face here has is shown', async ({
+  page,
+}) => {
+  const alike = '/Opt [[(a) (Other)] [(b) (Other)]]';
+  const form = rawForm({
+    name: '/FT /Tx /V <FEFF6F225B57>',
+    city: `/FT /Ch /Ff 131072 ${alike}`,
+    job: `/FT /Ch /Ff 393216 ${alike}`,
+    days: `/FT /Ch ${alike}`,
+  });
+  await drop(page, form);
+  await expect(field(page, 'name')).toHaveValue('漢字', { timeout: 30_000 });
+  await expect(field(page, 'name')).not.toHaveCSS('color', 'rgba(0, 0, 0, 0)');
+  expect(await field(page, 'days').getByRole('option').allTextContents()).toEqual([
+    'Other',
+    'Other',
+  ]);
+  for (const name of ['city', 'job']) {
+    await field(page, name).click();
+    const second = page.locator('[role="listbox"]:not([data-stop]) [role="option"]').last();
+    expect(await second.textContent()).toBe('Other');
+    await second.click();
+  }
+  await expect(field(page, 'job')).toHaveValue('Other');
+  expect(await field(page, 'city').textContent()).toBe('Other');
+});

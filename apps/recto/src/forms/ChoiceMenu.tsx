@@ -4,6 +4,7 @@
  * (DSN-163). Under the field, or over it where there is more room.
  */
 import { Popover } from '@base-ui/react/popover';
+import { plain } from '@pdf-editor/engine/forms';
 import { useLayoutEffect, useRef, useState } from 'react';
 
 import {
@@ -165,7 +166,7 @@ export function ChoiceMenu({
                   data-active={i === active ? '' : undefined}
                   onClick={() => onChoose(i)}
                 >
-                  <span className={pieces.name}>{option}</span>
+                  <span className={pieces.name}>{plain(option)}</span>
                 </div>
               ))}
             </div>

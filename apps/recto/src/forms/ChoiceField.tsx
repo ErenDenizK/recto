@@ -3,6 +3,7 @@
  * is in the field at once. The focus stays in the field, whose keys move in the menu: the arrows,
  * Home, End, Enter, Escape, and a first letter where the field takes no other words.
  */
+import { plain } from '@pdf-editor/engine/forms';
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 
 import { useStage } from '../design';
@@ -145,7 +146,7 @@ export function ChoiceField(props: FieldProps) {
               padding: `0 ${pad}px`,
             }}
           >
-            {text}
+            {plain(text)}
           </span>
         </button>
       )}

@@ -1,4 +1,4 @@
-import { combCells, FIELD_LINE, fieldText } from '@pdf-editor/engine/forms';
+import { combCells, FIELD_LINE, fieldText, plain } from '@pdf-editor/engine/forms';
 import type { FormField, FormFieldWidget } from '@pdf-editor/engine';
 import { type CSSProperties, type RefObject, useEffect, useRef, useState } from 'react';
 
@@ -119,7 +119,7 @@ export function Words({
     ...control,
     'aria-label': label,
     'aria-required': field.required,
-    value: text,
+    value: plain(text),
     maxLength: field.maxLength,
     spellCheck: false,
     autoComplete: 'off',

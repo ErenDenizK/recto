@@ -2,7 +2,7 @@
  * A list of a form, its rows on the page (DSN-165): a press chooses one, or takes it back where the
  * field holds several. Leaving the field commits, so a choice of several is one step.
  */
-import { FIELD_LINE } from '@pdf-editor/engine/forms';
+import { FIELD_LINE, plain } from '@pdf-editor/engine/forms';
 import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { leaveField, typeField } from './drafts';
@@ -86,7 +86,7 @@ export function ListField({ stop, value, drawn, scale, style, control, label }: 
           style={{ height: row, marginInline: line, paddingInline: pad - line }}
           onClick={() => pick(i)}
         >
-          {option}
+          {plain(option)}
         </div>
       ))}
     </div>

@@ -33,6 +33,7 @@ import {
   type VirtualDocument,
   workspaceStore,
 } from '@pdf-editor/app-core/workspace';
+import { plain } from '@pdf-editor/engine/forms';
 import { type CSSProperties, type KeyboardEvent, useEffect } from 'react';
 
 import type { PageOverlayProps } from '../reader/overlay';
@@ -49,7 +50,7 @@ export interface FieldProps {
   readonly stop: FieldStop;
   /** The field as it now stands, its draft included. */
   readonly value: FieldStop['field']['value'];
-  /** Its words differ from the page's picture, or did until the page paints them. */
+  /** Its words differ from the page's picture, or did until the page paints them, or are not in it. */
   readonly drawn: boolean;
   readonly scale: number;
   /** Its box, turned as its words are. */
@@ -176,7 +177,7 @@ function Field({
   const props: FieldProps = {
     stop,
     value: shownValue(drafts, source, field),
-    drawn: drafts.has(key),
+    drawn: drafts.has(key) || field.unseen === true,
     scale: frame.scale,
     style: placed(frame, stop),
     control: {
@@ -216,7 +217,7 @@ function BoxField({ stop, value, style, control, label }: FieldProps) {
       type="button"
       role={radio ? 'radio' : 'checkbox'}
       aria-checked={on}
-      aria-label={radio && own ? `${label}: ${own}` : label}
+      aria-label={radio && own ? `${label}: ${plain(own)}` : label}
       className={styles.field}
       style={style}
       {...control}
