@@ -1,6 +1,6 @@
 {
   "name": "@pdf-editor/recto",
-  "version": "1.0.0-beta.0",
+  "version": "1.0.0",
   "private": true,
   "description": "The new web application, built beside the frozen apps/web.",
   "license": "Apache-2.0",

@@ -117,6 +117,8 @@ jobs:
           ENGINE: ${{ needs.changes.outputs.engine }}
           MODEL: ${{ needs.changes.outputs.model }}
           WEB: ${{ needs.changes.outputs.web }}
+          # Node's 4 GB are not enough when every area runs; the runner has 16.
+          NODE_OPTIONS: --max-old-space-size=8192
         run: |
           paths='apps/recto packages/app-core tooling eslint.config.js commitlint.config.js'
           if [ "$ENGINE" = true ]; then paths="$paths packages/engine"; fi
@@ -322,7 +324,7 @@ jobs:
           fail: true
           args: >-
             --config lychee.toml --no-progress
-            CONTRIBUTING.md SECURITY.md
+            README.md CONTRIBUTING.md SECURITY.md
             'docs/*.md' 'docs/adr/*.md' 'docs/specs/*.md' 'docs/design/*.md' 'docs/qa/*.md'
 
       - name: Local links in the research snapshots
