@@ -87,11 +87,25 @@ test('from the ruler into the pages, and to one of them with a tap', async ({ pa
   await expect(cells(page)).toHaveCount(8);
   await expect(cell(page, 1)).toHaveAttribute('aria-current', 'page');
   await expect(cell(page, 1)).toBeInViewport();
+  // One sheet all the way: the page itself is not seen before the paper lies on it.
+  await page.evaluate(() => {
+    const flight: number[] = [];
+    Object.assign(window, { flight });
+    const look = () => {
+      const paper = document.querySelector('[data-flying]')?.getBoundingClientRect();
+      const under = document.querySelector<HTMLElement>('[data-page-index="2"]');
+      if (paper && under?.style.visibility === 'hidden') flight.push(paper.width);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
   await cell(page, 3).tap();
   await expect(grid(page)).toHaveCount(0);
   await form(page, 'reading').waitFor();
   await onPage(page, 2);
   await rest(page);
+  const flight = await page.evaluate(() => (window as unknown as { flight: number[] }).flight);
+  expect(Math.max(...flight)).toBeGreaterThan(PHONE.width * 0.97);
   const read = await page.locator('[data-page-index="2"]').boundingBox();
   expect(read?.x).toBe(0);
   expect(read?.width).toBe(PHONE.width);

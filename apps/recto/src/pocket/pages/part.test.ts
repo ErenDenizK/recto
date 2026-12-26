@@ -46,7 +46,11 @@ async function made(id: DocumentId, pages: readonly PageId[]): Promise<File> {
 }
 
 let stop: () => void;
-beforeAll(bootEngine);
+// The engine's start is the slow part on a busy machine, and no test's own time.
+beforeAll(async () => {
+  bootEngine();
+  await open(simpleTextUrl, 'simple-text.pdf');
+}, 60_000);
 beforeEach(() => {
   stop = watchSavedMarks();
   return stop;

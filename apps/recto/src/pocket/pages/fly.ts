@@ -26,7 +26,7 @@ const FADE_MS = 200;
 /** The picture on its way has this many pixels per CSS px at most. */
 const SHARP = 2;
 /** What takes hold of the document while the paper still lies on it. */
-const THEIRS = ['pointerdown', 'wheel', 'keydown', 'popstate'] as const;
+const THEIRS = ['pointerdown', 'wheel', 'keydown'] as const;
 
 const reader = () => document.querySelector<HTMLElement>('[data-pocket-read]');
 const pageIn = (layer: HTMLElement, index: number) =>
@@ -176,12 +176,20 @@ export function flyOut(
     over = true;
     drawn();
     for (const type of THEIRS) window.removeEventListener(type, land, { capture: true });
+    window.removeEventListener('popstate', land);
     page.style.visibility = '';
     vanish(leaf);
   };
   let drawn: () => void = () => undefined;
   for (const type of THEIRS) window.addEventListener(type, land, { capture: true, passive: true });
   way.finished.then(() => {
-    if (!over) drawn = whenPainted(layer, index, HOLD_MS, land);
+    if (over) return;
+    // Gone home meanwhile. Not heard before: the shell takes the grid's own step back as it closes.
+    if (!layer.isConnected) {
+      land();
+      return;
+    }
+    window.addEventListener('popstate', land);
+    drawn = whenPainted(layer, index, HOLD_MS, land);
   }, land);
 }
