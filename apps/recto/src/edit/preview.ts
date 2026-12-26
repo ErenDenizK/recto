@@ -11,9 +11,11 @@
 import { getEngineService } from '@pdf-editor/app-core/engine';
 import {
   checkParagraph,
+  checkRun,
   type ParagraphSession,
   paragraphDraft,
   replaceRange,
+  type RunSession,
   updateParagraph,
 } from '@pdf-editor/app-core/text-edit';
 import { lineAngle, orientedPlacement, type PageFrame } from '@pdf-editor/app-core/viewer';
@@ -23,10 +25,12 @@ import { flushSync } from 'react-dom';
 
 import { drawOnPage } from './on-page';
 import { bitmapPlace, cssBox } from './on-sheet';
-import { type Editor, editStore, noteParagraphCheck, textPages } from './state';
+import { type Editor, editStore, noteCheck, noteParagraphCheck, textPages } from './state';
 
 type Rect = ParagraphBlock['box'];
 
+/** Pause after the last key before the engine checks a line (the old editor's 300 ms). */
+const CHECK_DELAY_MS = 300;
 /** Pause after the last key before the engine checks a paragraph against its whole page. */
 const PAGE_CHECK_DELAY_MS = 500;
 /** A commit waits at most this long for the preview of the text as typed. */
@@ -249,6 +253,25 @@ export function useParagraphPreview(
     /** Resolves once the preview shows the text as typed, or gives up. */
     ready,
   };
+}
+
+/** Has the engine check a line a moment after typing stops: what is said of it comes from that. */
+export function useLineCheck({ run, text }: RunSession): void {
+  useEffect(() => {
+    if (text === run.text) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      void checkRun(textPages(), { run, text })
+        .then((result) => {
+          if (live) noteCheck(text, result);
+        })
+        .catch(() => undefined);
+    }, CHECK_DELAY_MS);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [run, text]);
 }
 
 /** A CSS family close to the run's font, for the line as it is typed (the edit keeps the font). */

@@ -14,6 +14,7 @@ import { openFiles } from '../../reader/open';
 import { Pocket } from '../Pocket';
 import { fake, tools } from './fake-tools';
 
+vi.mock('../text/entry', () => ({ text: undefined }));
 vi.mock('../marks/entry', async () => (await import('./fake-tools')).marks);
 vi.mock('../pages/entry', async () => (await import('./fake-tools')).grid);
 

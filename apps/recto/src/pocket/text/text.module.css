@@ -1,0 +1,176 @@
+/* Changing text on the phone (DSN-178): the text of a page that can be pressed, the text that is
+   open on it, and the bar's two forms. */
+.layer {
+  position: absolute;
+  /* A press beside the text closes it; the fingers still move and zoom the page. */
+  touch-action: pan-x pan-y;
+}
+.layer .target {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent-mid) 7%, transparent);
+  outline: none;
+  touch-action: pan-x pan-y;
+}
+.target[data-refused] {
+  background: none;
+}
+.target:active:not([data-refused]),
+.target[data-pressed] {
+  background: color-mix(in srgb, var(--accent-mid) 14%, transparent);
+  box-shadow: 0 0 0 1.5px var(--accent-mid);
+}
+.target:focus-visible:not([data-back]) {
+  box-shadow: 0 0 0 2px var(--accent-mid);
+}
+
+.open {
+  position: absolute;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1.5px var(--accent-mid);
+}
+.open[data-settling] {
+  box-shadow: none;
+  pointer-events: none;
+}
+.preview {
+  position: absolute;
+  pointer-events: none;
+}
+/* A line is shown in a face close to its own, on paper, as the large screen's field shows it. */
+.line {
+  position: absolute;
+  box-sizing: content-box;
+  padding: 0 2px;
+  border-radius: 2px;
+  background: var(--paper);
+  box-shadow: 0 0 0 1.5px var(--accent-mid);
+  transform-origin: 0 0;
+  white-space: pre;
+}
+.line[data-settling] {
+  box-shadow: none;
+  pointer-events: none;
+}
+
+/* What to press, or why not. */
+.hint {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px 6px 14px;
+  font: 500 16px / 20px var(--font-ui);
+  text-wrap: balance;
+}
+button + .hint {
+  padding-left: 4px;
+}
+.hint + button {
+  flex: none;
+}
+
+/* The open text over its style, or over what is said of it. */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.field {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 22px;
+  background: var(--field);
+}
+.field textarea {
+  box-sizing: border-box;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  /* Four lines, then it scrolls. */
+  max-height: 116px;
+  margin: 0;
+  padding: 10px 16px;
+  border: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: none;
+  color: var(--ink);
+  caret-color: var(--accent-mid);
+  font: 500 17px / 24px var(--font-ui);
+  outline: none;
+  resize: none;
+  scrollbar-width: none;
+  touch-action: pan-y;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.note {
+  margin: 0;
+  padding: 2px 12px 4px;
+  font: 500 16px / 22px var(--font-ui);
+  overflow-wrap: anywhere;
+}
+.note:empty {
+  position: absolute;
+  padding: 0;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.row[data-note] > button {
+  padding: 0 12px;
+}
+.style {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+}
+.style + button {
+  flex: none;
+  padding: 0 20px;
+}
+.style button[aria-pressed='true']:has(> svg) {
+  background: var(--press);
+}
+.form[data-alone] {
+  flex-direction: row;
+  align-items: flex-end;
+}
+.form[data-alone] .row > button {
+  padding: 0 18px;
+}
+
+/* A short phone under its keyboard: a line less, so more of the page is seen. */
+@media (max-height: 700px) {
+  .field textarea {
+    max-height: 92px;
+  }
+}
+@media (max-width: 339px) {
+  .style {
+    gap: 0;
+  }
+  .style + button {
+    padding: 0 10px;
+  }
+}
+/* Lying down there is no room for both over a keyboard: the text in one line, and Done. */
+@media (max-height: 460px) and (min-width: 480px) {
+  .field textarea {
+    max-height: 44px;
+  }
+  .form:not(:has([data-note])) {
+    flex-direction: row;
+    align-items: flex-end;
+  }
+  .style {
+    display: none;
+  }
+}
