@@ -8,6 +8,7 @@ import { onMissing } from '../../offline/missing';
 import { fake, tools } from './fake-tools';
 import { useTools } from './use-tools';
 
+vi.mock('../text/entry', () => ({ text: undefined }));
 vi.mock('../marks/entry', async () => (await import('./fake-tools')).marks);
 vi.mock('../forms/entry', async () => (await import('./fake-tools')).fields);
 

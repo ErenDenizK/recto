@@ -38,7 +38,6 @@
 import { getEngineService } from '@pdf-editor/app-core/engine';
 import {
   type CaretLine,
-  checkRun,
   moveLineEdge,
   moveTo,
   moveVertical,
@@ -73,7 +72,7 @@ import type { PageOverlayProps } from '../reader/overlay';
 import { useStore } from '../reader/use-store';
 import styles from './edit.module.css';
 import { caretSegment, cssBox, cssToUser, openBox, selectionPolygons } from './geometry';
-import { keepLine, lineLook, useParagraphPreview } from './preview';
+import { keepLine, lineLook, useLineCheck, useParagraphPreview } from './preview';
 import {
   changeLine,
   changeParagraph,
@@ -82,7 +81,6 @@ import {
   type Editor,
   editStore,
   leaveRefused,
-  noteCheck,
   openAt,
   openParagraph,
   openRun,
@@ -91,15 +89,12 @@ import {
   refuse,
   settled,
   takeTyped,
-  textPages,
   typeWhileOpening,
 } from './state';
 import { besides, boxOf, lineKey, paragraphKey, type Target, targetText } from './targets';
 
 type Rect = ParagraphBlock['box'];
 
-/** Pause after the last key before the engine checks a line (the old editor's 300 ms). */
-const CHECK_DELAY_MS = 300;
 /** A committed editor waits at most this long for the page to paint the change. */
 const SETTLE_MAX_MS = 2000;
 /** Room around a target's box, CSS px. */
@@ -703,23 +698,7 @@ function LineEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // The engine checks the line a moment after typing stops: what the piece says comes from it.
-  const text = session.text;
-  useEffect(() => {
-    if (text === run.text) return;
-    let live = true;
-    const timer = window.setTimeout(() => {
-      void checkRun(textPages(), { run, text })
-        .then((result) => {
-          if (live) noteCheck(text, result);
-        })
-        .catch(() => undefined);
-    }, CHECK_DELAY_MS);
-    return () => {
-      live = false;
-      window.clearTimeout(timer);
-    };
-  }, [run, text]);
+  useLineCheck(session);
 
   const onInput = () => {
     const el = field.current;
