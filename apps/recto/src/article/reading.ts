@@ -57,6 +57,8 @@ export class Reading {
   private readonly stale = new Set<PageId>();
   /** The place asked for, until the person moves the text. */
   private asked: Place | undefined;
+  /** A hand is or was on the text since: the next scroll is its own. */
+  private held = false;
   private page: number;
   private marks: readonly Mark<Element>[] = [];
   private resting = true;
@@ -97,7 +99,7 @@ export class Reading {
     for (const type of ['touchstart', 'touchend', 'touchcancel'] as const) {
       view.addEventListener(type, touches, on);
     }
-    for (const type of THEIRS) view.addEventListener(type, () => (this.asked = undefined), on);
+    for (const type of THEIRS) view.addEventListener(type, () => (this.held = true), on);
     const changed = () => {
       for (const id of this.shown.pages.keys()) this.stale.add(id);
       this.want();
@@ -165,6 +167,7 @@ export class Reading {
 
   show(place: Place): void {
     this.asked = place;
+    this.held = false;
     this.go(place);
     this.follow();
   }
@@ -260,6 +263,7 @@ export class Reading {
   }
 
   private readonly scrolled = () => {
+    if (this.held) this.asked = undefined;
     this.stir();
     if (this.frame !== 0) return;
     this.frame = requestAnimationFrame(() => {
@@ -309,6 +313,7 @@ export class Reading {
       if (wanted.some((one) => one.id === id)) continue;
       job.abort();
       this.jobs.delete(id);
+      if (this.shown.pages.has(id)) this.stale.add(id);
     }
     for (const { id, index } of wanted) {
       const known = this.shown.pages.has(id) || this.arrived.has(id);
