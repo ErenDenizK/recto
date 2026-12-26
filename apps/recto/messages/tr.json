@@ -358,5 +358,6 @@
   "pocket_pages_before": "{number}. sayfadan önce",
   "pocket_pages_end": "En sona",
   "pocket_pages_moved": "{number}. sıraya taşındı",
-  "pocket_pages_share": "Bu sayfaları paylaş"
+  "pocket_pages_share": "Bu sayfaları paylaş",
+  "pocket_pages_pdf": "PDF’ten sayfalar"
 }

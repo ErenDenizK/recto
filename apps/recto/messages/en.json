@@ -358,5 +358,6 @@
   "pocket_pages_before": "Before page {number}",
   "pocket_pages_end": "At the end",
   "pocket_pages_moved": "Moved to place {number}",
-  "pocket_pages_share": "Share these pages"
+  "pocket_pages_share": "Share these pages",
+  "pocket_pages_pdf": "Pages from a PDF"
 }
