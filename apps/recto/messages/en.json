@@ -364,5 +364,13 @@
   "pen_taken": "{name}: press to change",
   "colour_own": "Another colour",
   "note_failed": "The note could not be saved. Try again.",
-  "pocket_pages_pdf": "Pages from a PDF"
+  "pocket_pages_pdf": "Pages from a PDF",
+  "text_view": "Text view",
+  "text_region": "Text of {title}",
+  "text_figure": "Picture on page {number}, show the page",
+  "text_table": "Table on page {number}, show the page",
+  "text_whole": "Page {number} as it is, show the page",
+  "text_scan": "A scan, shown as it is.",
+  "text_page_failed": "Page {number} could not be shown here.",
+  "text_show_page": "Show the page"
 }

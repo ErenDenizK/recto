@@ -1,0 +1,161 @@
+/* The text view (DSN-180): the app's own type on its own surface, one column, nothing beside it.
+   The text rules follow the piece they stand on (`h2`, `p`, `li`), all within `.view`. */
+.view {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  overflow: hidden auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  outline: none;
+  background: var(--surface);
+  color: var(--ink);
+  font: 400 1.125rem / 1.55 var(--font-ui);
+  text-align: start;
+  text-wrap: pretty;
+  overflow-wrap: break-word;
+  cursor: auto;
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
+}
+/* Laid out and in its place before it is seen. */
+.view:not([data-ready]) {
+  visibility: hidden;
+}
+.page {
+  display: flow-root;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(34em + 44px);
+  /* A blank page is a little paper; one not read yet, about a screen, until one is. */
+  min-height: 3em;
+  margin: 0 auto;
+  padding: 0 max(22px, env(safe-area-inset-right)) 0 max(22px, env(safe-area-inset-left));
+}
+.page:not([data-set]) {
+  min-height: 700px;
+}
+.page[style*='height'] {
+  min-height: 0;
+}
+.view :is(p, h2, h3, h4) {
+  margin: 0 0 0.8em;
+  white-space: pre-line;
+}
+.view :is(h2, h3, h4) {
+  margin: 1.6em 0 0.5em;
+  font-family: var(--font-brand);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.view h2 {
+  font-size: 1.6em;
+}
+.view h3 {
+  font-size: 1.3em;
+}
+.view h4 {
+  font-size: 1.1em;
+}
+.page:first-child > :is(h2, h3, h4):first-child {
+  margin-top: 0;
+}
+.view b {
+  font-weight: 600;
+}
+.view code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9em;
+}
+.view :is(sup, sub) {
+  font-size: 0.7em;
+  line-height: 0;
+}
+.view [data-small] {
+  color: var(--ink-2);
+  font-size: 0.82em;
+}
+.list {
+  margin: 0 0 0.8em;
+  padding: 0;
+  list-style: none;
+}
+.list > li {
+  display: flex;
+  gap: 0.5em;
+  margin-bottom: 0.35em;
+}
+.list > li > span:last-child {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-line;
+}
+.marker {
+  flex: none;
+  min-width: 1em;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A picture of the page: white paper by night too, as the pages are. One wider than the column
+   slides in its frame. */
+.frame {
+  overflow: auto hidden;
+  margin: 1.1em 0;
+  border-radius: 8px;
+  overscroll-behavior-x: contain;
+}
+.picture {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--paper);
+  cursor: pointer;
+  font: inherit;
+}
+.picture > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.picture:focus-visible,
+.open:focus-visible {
+  outline: 2px solid var(--accent-mid);
+  outline-offset: -2px;
+}
+/* On the paper's own white a whole page needs an edge to be seen as one. */
+.picture[data-shows='whole']::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--hair);
+  content: '';
+}
+.failed {
+  padding: 1.1em 0;
+  color: var(--ink-2);
+}
+.open {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--press);
+  color: var(--ink);
+  font: 600 16px / 20px var(--font-ui);
+  cursor: pointer;
+}
+@media (width >= 600px) {
+  .view {
+    font-size: 1.1875rem;
+    line-height: 1.6;
+  }
+}

@@ -108,6 +108,7 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PRD-46](decisions/product.md) | 1.0 fills in forms and inserts a blank page; find and replace, notes and saved pens go to 1.1 | In force; the phone edits by PRD-47 | 2026-12-24 |
 | [PRD-48](decisions/product.md) | The text view sets a page's text anew; what it cannot set truthfully is a picture of the page, in doubt all of it | In force | 2026-12-26 |
 | [PRD-47](decisions/product.md) | The phone edits: draw, highlight, text, forms and pages, in 1.1 | In force | 2026-12-26 |
+| [PRD-48](decisions/product.md) | The text view sets a page's text anew; what it cannot set truthfully is a picture of the page, in doubt all of it | In force | 2026-12-26 |
 | [PF-27](decisions/product.md) | An image's pixels ride inline in its edit, at most 8 MB per image; each session write carries them | In force | 2026-12-10 |
 | [PF-28](decisions/product.md) | A page turn, tab switch or save writes only a small view record; the manifest is rewritten only on a content change | In force | 2026-12-10 |
 | [PF-29](decisions/product.md) | An edit is refused on a page whose rewrite would drop a text clip (PDFium's writer loses them) | In force | 2026-12-11 |
@@ -314,6 +315,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-179](decisions/design.md) | On the phone the pages stand three across: hold to move or choose; turn, move, share, delete; add at the end | In force; the look is for the owner to confirm | 2026-12-26 |
 | [DSN-178](decisions/design.md) | On the phone a tapped paragraph is changed in the bar over the keyboard, and stands on its page as it is typed | In force | 2026-12-26 |
 | [DSN-177](decisions/design.md) | A form is filled on the phone: tap a field, type in the bar, Next, Done; the page goes back to where it was | In force; the look is for the owner to confirm | 2026-12-26 |
+| [DSN-180](decisions/design.md) | On the phone the text view is behind the page number; one press in the bar shows the page again; one type size | In force | 2026-12-26 |
 
 ## Motion
 

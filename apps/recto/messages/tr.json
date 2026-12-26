@@ -364,5 +364,13 @@
   "pen_taken": "{name}: değiştirmek için basın",
   "colour_own": "Başka renk",
   "note_failed": "Not kaydedilemedi. Tekrar deneyin.",
-  "pocket_pages_pdf": "PDF’ten sayfalar"
+  "pocket_pages_pdf": "PDF’ten sayfalar",
+  "text_view": "Metin görünümü",
+  "text_region": "{title} metni",
+  "text_figure": "{number}. sayfadaki resim, sayfayı göster",
+  "text_table": "{number}. sayfadaki tablo, sayfayı göster",
+  "text_whole": "{number}. sayfanın kendisi, sayfayı göster",
+  "text_scan": "Taranmış sayfa, olduğu gibi.",
+  "text_page_failed": "{number}. sayfa burada gösterilemedi.",
+  "text_show_page": "Sayfayı göster"
 }
