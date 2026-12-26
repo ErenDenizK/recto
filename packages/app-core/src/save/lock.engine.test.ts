@@ -8,8 +8,15 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { resetEditRunner, whenIdle } from '../annotations/edit-runner';
 import { getEngineService } from '../engine';
-import { deletePages, duplicatePagesInPlace, extractPages, insertPdfPages } from '../pages';
+import {
+  deletePages,
+  duplicatePagesInPlace,
+  extractPages,
+  insertBlankPage,
+  insertPdfPages,
+} from '../pages';
 import { printPages } from '../print/print-pages';
+import { wakeDocument } from '../session';
 import { openSession } from '../session/session';
 import { openSessionStorage } from '../session/storage';
 import { documentSources, resetWorkspace, workspaceStore } from '../workspace';
@@ -114,14 +121,47 @@ describe('the password of a saved file', { timeout: 40_000 }, () => {
     expect(await written(copy.documentId)).toEqual({ locked: true, pages: 1 });
   });
 
-  it('is kept after a reload, when only a copied page is left of the file', async () => {
-    const name = `lock-${String(Date.now())}`;
-    const session = async () => {
-      const opened = await openSessionStorage({ name });
-      if (!opened.ok) throw new Error(opened.reason);
-      return openSession({ storage: opened.storage, debounceMs: 0, maxWaitMs: 0 });
-    };
-    const before = await session();
+  it('stays on pages taken out, with a blank page or another file put before them', async () => {
+    const id = await open(LOCKED);
+    const [first, second] = pagesOf(id);
+    if (first === undefined || second === undefined) throw new Error('no pages');
+    const taken = extractPages([first], { title: 'taken', keep: true });
+    if (!taken.ok) throw new Error(taken.code);
+    expect((await insertBlankPage({ document: taken.documentId, index: 0 })).ok).toBe(true);
+    expect(saveLosses(taken.documentId).password).toBe(false);
+    await insertPdfPages([await fixtureFile('simple-text.pdf')], {
+      document: taken.documentId,
+      index: 0,
+    });
+    expect(saveLosses(taken.documentId).password).toBe(false);
+    expect(await written(taken.documentId)).toEqual({ locked: true, pages: 5 });
+    // A blank page that was there before them is no file's either.
+    await insertBlankPage({ document: id, index: 0 });
+    const [blank] = pagesOf(id);
+    if (blank === undefined) throw new Error('no page');
+    const both = extractPages([blank, second], { title: 'both', keep: true });
+    if (!both.ok) throw new Error(both.code);
+    expect(await written(both.documentId)).toEqual({ locked: true, pages: 2 });
+  });
+
+  it('is not put on pages taken out of an open file by locked ones before them', async () => {
+    const id = await open('simple-text.pdf');
+    const taken = extractPages(pagesOf(id).slice(0, 1), { title: 'taken', keep: true });
+    if (!taken.ok) throw new Error(taken.code);
+    await insertPdfPages([await fixtureFile(LOCKED)], { document: taken.documentId, index: 0 });
+    expect(saveLosses(taken.documentId).password).toBe(true);
+    expect((await written(taken.documentId)).locked).toBe(false);
+  });
+
+  /** A session on a database of the test's own, as a page load opens it. */
+  async function session(name: string) {
+    const opened = await openSessionStorage({ name });
+    if (!opened.ok) throw new Error(opened.reason);
+    return openSession({ storage: opened.storage, debounceMs: 0, maxWaitMs: 0 });
+  }
+  /** The locked file with only a copy of its first page left, kept; answers with its session. */
+  async function onlyCopyKept(name: string) {
+    const before = await session(name);
     const id = await open(LOCKED);
     const [first] = pagesOf(id);
     const copied = await duplicatePagesInPlace(first === undefined ? [] : [first]);
@@ -130,14 +170,55 @@ describe('the password of a saved file', { timeout: 40_000 }, () => {
     await before.flush();
     await before.stop();
     await reset();
-    const after = await session();
+    return { id, pages: copied.pages, tabId: before.tabId };
+  }
+
+  it.each([false, true])(
+    'is kept after a reload, when only a copied page is left of the file (quiet: %s)',
+    async (quiet) => {
+      const name = `lock-${String(Date.now())}`;
+      const { id, pages, tabId } = await onlyCopyKept(name);
+      const after = await session(name);
+      let asked = 0;
+      getEngineService().setPasswordPrompt(() => {
+        asked++;
+        return Promise.resolve('user');
+      });
+      try {
+        expect((await after.list()).sessions[0]?.documents[0]?.locked).toBe(true);
+        expect(await after.restore(tabId, { quiet })).toMatchObject({ ok: true });
+        // A quiet start shows no locked document by itself, so it asks for nothing (DSN-150).
+        expect(asked).toBe(quiet ? 0 : 1);
+        expect(model().workspace.activeDocument).toBe(quiet ? undefined : id);
+        expect(await wakeDocument(id)).toEqual({ ok: true });
+        expect(asked).toBe(1);
+        expect(pagesOf(id)).toEqual(pages);
+        expect(saveLosses(id).password).toBe(false);
+        expect(await written(id)).toEqual({ locked: true, pages: 1 });
+      } finally {
+        await after.stop();
+        indexedDB.deleteDatabase(name);
+      }
+    },
+  );
+
+  it('is asked for again later where it was not given: such a copy does not come back open', async () => {
+    const name = `lock-${String(Date.now())}`;
+    const { id, tabId } = await onlyCopyKept(name);
+    let last = await session(name);
     try {
-      expect(await after.restore(before.tabId)).toMatchObject({ ok: true });
-      expect(pagesOf(id)).toEqual(copied.pages);
-      expect(saveLosses(id).password).toBe(false);
+      typing(null);
+      expect(await last.restore(tabId)).toMatchObject({ ok: false, code: 'nothing-loaded' });
+      await last.stop();
+      typing('user');
+      // Beside another document that came back, what waits is written anew.
+      last = await session(name);
+      const beside = await open('simple-text.pdf');
+      expect(await last.restore(tabId, { join: true })).toMatchObject({ ok: true });
+      expect(pagesOf(beside)).toHaveLength(3);
       expect(await written(id)).toEqual({ locked: true, pages: 1 });
     } finally {
-      await after.stop();
+      await last.stop();
       indexedDB.deleteDatabase(name);
     }
   });
