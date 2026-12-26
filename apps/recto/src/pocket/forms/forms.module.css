@@ -68,7 +68,9 @@ label.line ~ button {
 textarea.area {
   box-sizing: border-box;
   height: 44px;
-  padding: 10px 0;
+  /* Room over and under the lines that does not scroll away with them. */
+  border: solid transparent;
+  border-width: 10px 0;
   overflow: auto hidden;
   resize: none;
   scrollbar-width: none;
@@ -82,14 +84,22 @@ textarea.area[data-several] {
   white-space: pre-wrap;
   touch-action: pan-y;
 }
+/* Empty, its name is one line. Chromium cuts it with dots only where the control says so. */
+textarea.area:placeholder-shown,
+.line > input {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.area::placeholder {
+  overflow: inherit;
+  text-overflow: inherit;
+  white-space: inherit;
+}
 /* Lying down the keyboard leaves room for one line. */
 @media (max-height: 460px) {
   textarea.area {
     max-height: 44px;
-  }
-  textarea.area[data-several] {
-    padding: 0;
-    line-height: 44px;
   }
 }
 
@@ -115,16 +125,19 @@ textarea.area[data-several] {
   scrollbar-width: none;
   touch-action: pan-y;
 }
+/* As many lines as the answer has: two may differ only in their last words. */
 button.row {
   flex: none;
+  box-sizing: border-box;
+  height: auto;
+  min-height: 52px;
+  padding-block: 6px;
+}
+button.row[data-quiet] {
+  outline: none;
 }
 .row > span {
-  display: -webkit-box;
-  overflow: hidden;
   overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
 }
 .end {
   padding-top: 8px;

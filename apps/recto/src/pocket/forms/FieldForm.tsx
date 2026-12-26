@@ -38,7 +38,12 @@ export function FieldForm({ own, stop }: { readonly own: Filling; readonly stop:
     const area = line.current?.querySelector('textarea');
     if (!area) return;
     area.style.height = '';
-    if (several) area.style.height = `${Math.min(TALLEST, area.scrollHeight)}px`;
+    // Empty, it is one line: its name is cut there.
+    if (!several || text === '') return;
+    const edges = area.offsetHeight - area.clientHeight;
+    area.style.height = `${Math.min(TALLEST, area.scrollHeight + edges)}px`;
+    // The browser stops as soon as the caret is in sight, a little short of the last line's foot.
+    if (area.selectionEnd === area.value.length) area.scrollTop = area.scrollHeight;
   }, [several, text]);
 
   const next = () => own.show(() => own.next());

@@ -166,6 +166,61 @@ test('words that cannot be written come back open, and nothing is left until the
   await expect(own.leave()).resolves.toBe(true);
 });
 
+test('of two that cannot be written one is said at a time, and each is written once', async () => {
+  vi.mocked(fillField).mockImplementation((_source, _name, value) =>
+    String(value).includes('漢')
+      ? Promise.reject(new Error('no such letter'))
+      : Promise.resolve(true),
+  );
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  own.open(stop('name'));
+  own.type('漢');
+  own.next();
+  own.type('漢');
+  await vi.waitFor(() => expect(own.getState()).toMatchObject({ failed: true, writing: 0 }));
+  expect(open(own)).toBe('name');
+  expect(written()).toEqual([
+    ['name', '漢'],
+    ['iban', '漢'],
+  ]);
+  await expect(own.leave()).resolves.toBe(false);
+  // Going to another document and back leaves both as they were.
+  own.follow(B, true);
+  own.follow(A, true);
+  expect(own.getState()).toMatchObject({ failed: true, writing: 0 });
+  expect(open(own)).toBe('name');
+
+  own.again();
+  own.type('Ayşe');
+  // The other one comes as this one is closed, and the document is not left without it.
+  await expect(own.leave()).resolves.toBe(false);
+  expect(own.getState()).toMatchObject({ failed: true });
+  expect(open(own)).toBe('iban');
+  own.again();
+  own.type('');
+  await expect(own.leave()).resolves.toBe(true);
+  expect(draft('iban')?.state).not.toBe('typed');
+});
+
+test('what was refused and is mended from the page is not said again', async () => {
+  vi.mocked(fillField)
+    .mockRejectedValueOnce(new Error('no such letter'))
+    .mockRejectedValueOnce(new Error('no such letter'));
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  own.open(stop('name'));
+  own.type('漢');
+  own.next();
+  own.type('漢');
+  await vi.waitFor(() => expect(own.getState()).toMatchObject({ failed: true, writing: 0 }));
+  own.again();
+  own.type('Ayşe');
+  own.next();
+  expect(own.getState()).toMatchObject({ failed: false });
+  expect(open(own)).toBe('iban');
+  own.type('TR');
+  await expect(own.leave()).resolves.toBe(true);
+});
+
 test('leaving waits, and says no when the words come back', async () => {
   vi.mocked(fillField).mockRejectedValueOnce(new Error('no such letter'));
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -187,6 +242,10 @@ test('refused after its document had gone, it is open when the document is back'
   own.follow(A, true);
   expect(own.getState()).toMatchObject({ failed: true });
   expect(open(own)).toBe('name');
+  // Read, it is brought into sight: the page was somewhere else meanwhile.
+  const brought = vi.spyOn(own.sight, 'open');
+  own.again();
+  expect(brought).toHaveBeenCalledOnce();
 });
 
 test('a row picked closes; several are one answer; another answer is typed', async () => {

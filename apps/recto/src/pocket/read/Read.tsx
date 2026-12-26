@@ -6,8 +6,8 @@
  *   unfolds on the way up, at the document's ends and at a tap.
  * - **A double tap** fills the screen with the column of text under it; another goes back. A page
  *   without text is doubled under the finger.
- * - A tap that stops a page still running, presses a link or lets selected text go (DSN-162) is
- *   only that.
+ * - A tap that stops a page still running, presses a link or a field, or lets selected text go
+ *   (DSN-162) is only that, however quickly another follows.
  */
 import { attachTaps } from '@pdf-editor/app-core/motion';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
@@ -176,13 +176,17 @@ function watchTaps(
   let moved = 0;
   /** The press was for something else: a link, a page still running, selected text. */
   let other = false;
+  /** This press, and the one before it, were on a link or a field: they answer it themselves. */
+  let answered = false;
+  let before = false;
   const scrolled = () => {
     moved = performance.now();
   };
   const down = (event: PointerEvent) => {
-    const link = event.target instanceof Element && event.target.closest('a, button') !== null;
+    before = answered;
+    answered = event.target instanceof Element && event.target.closest('a, button') !== null;
     const selected = document.getSelection()?.type === 'Range';
-    other = link || selected || held() || performance.now() - moved < RUNNING_MS;
+    other = answered || selected || held() || performance.now() - moved < RUNNING_MS;
   };
   el.addEventListener('scroll', scrolled, { passive: true });
   el.addEventListener('pointerdown', down, { capture: true, passive: true });
@@ -192,7 +196,7 @@ function watchTaps(
       if (!other) onTap({ x: clientX, y: clientY });
     },
     onDoubleTap: ({ clientX, clientY }) => {
-      if (held()) return;
+      if (answered || before || held()) return;
       const at = { x: clientX, y: clientY };
       const { page, x, y } = handle.under(at);
       if (handle.times() > NEAR) {
