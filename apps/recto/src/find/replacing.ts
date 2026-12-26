@@ -12,6 +12,16 @@ export interface Replacing {
   readonly running: 'one' | 'all' | null;
   /** The document is being written: find does not search again at each word (`useSearchAgain`). */
   readonly writing: boolean;
+  /**
+   * What find's count said as the words were written, while it searches again for what is left: it
+   * is shown until that search has ended, as the count streaming in would fall and climb back.
+   */
+  readonly counted: Counted | null;
+}
+
+export interface Counted {
+  readonly current: number;
+  readonly count: number;
 }
 
 /** What an action is given: the row's word, and how it says where it is. */
@@ -21,14 +31,14 @@ export interface Job {
   readonly writing: () => void;
 }
 
-let now: Replacing = { running: null, writing: false };
+let now: Replacing = { running: null, writing: false, counted: null };
 let controller: AbortController | undefined;
 /** The history as the last replacement left it: Mod+Z in the row's field takes that one back. */
 let made: object | undefined;
 const listeners = new Set<() => void>();
 
-function set(next: Replacing): void {
-  now = next;
+function set(next: Partial<Replacing>): void {
+  now = { ...now, ...next };
   for (const listener of listeners) listener();
 }
 
@@ -72,6 +82,35 @@ export const replaceAll = (words: string): void => void run('all', words);
 /** Ends "All" after the paragraph in hand; what is written stays. */
 export function stopReplacing(): void {
   controller?.abort();
+}
+
+/**
+ * Before the document is left: ends "All" and waits until it has said so, so what is left is a
+ * document nothing is written in and no line comes up over the next screen.
+ */
+export function leaveReplacing(): Promise<void> {
+  stopReplacing();
+  return new Promise((resolve) => {
+    if (now.running === null) {
+      resolve();
+      return;
+    }
+    const stop = replacing.subscribe(() => {
+      if (now.running !== null) return;
+      stop();
+      resolve();
+    });
+  });
+}
+
+/** Keeps find's count as it stands until `search`, which looks for what is left, has ended. */
+export function keepCount(count: Counted, search: () => Promise<void>): void {
+  // Another word written before that ends goes on from the count that is shown.
+  const counted = { ...(now.counted ?? count) };
+  set({ counted });
+  void search().finally(() => {
+    if (now.counted === counted) set({ counted: null });
+  });
 }
 
 /** The row's word was changed: Mod+Z is the field's own again. */

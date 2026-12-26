@@ -51,6 +51,10 @@
   user-select: text;
   -webkit-user-select: text;
 }
+/* With no count after it, its words end short of the capsule's round. */
+.input:last-child {
+  margin-inline-end: 16px;
+}
 .input::placeholder {
   color: var(--ink-2);
   opacity: 1;

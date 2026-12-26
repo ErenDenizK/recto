@@ -101,6 +101,7 @@ import {
   useStage,
 } from '../design';
 import { editStore, typedNow } from '../edit/store';
+import { leaveReplacing } from '../find';
 import { draftStore, fieldsTyped, leaveFields, onFieldFailed } from '../forms/drafts';
 import { m } from '../i18n';
 import { IconForget } from '../menu/icons';
@@ -387,7 +388,9 @@ export function Shell() {
   };
   // Opens files from "Open a PDF" or a drop, beside what is open.
   const openChosen = async (chosen: readonly File[]) => {
-    if (chosen.length === 0 || !(await settled())) return;
+    if (chosen.length === 0) return;
+    await leaveReplacing();
+    if (!(await settled())) return;
     if (doc !== undefined) void takeCover(doc.id);
     press('open');
     opened(await openFiles(chosen));
@@ -428,7 +431,9 @@ export function Shell() {
   };
   const lookAgain = async () => setWaiting(await waitingWork(await appSession()));
   const openWaiting = async (work: readonly WaitingFile[], control: Pending) => {
-    if (pending !== undefined || leaving !== undefined || !(await settled())) return;
+    if (pending !== undefined || leaving !== undefined) return;
+    await leaveReplacing();
+    if (!(await settled())) return;
     if (doc !== undefined) void takeCover(doc.id);
     setNotice(undefined);
     press(control);
@@ -500,6 +505,8 @@ export function Shell() {
     if (doc === undefined || leaving !== undefined || phase === 'leaving') return false;
     if (question !== undefined || request !== undefined) return false;
     const { id } = doc;
+    // Leaving ends "All": what is written stays. Save and print wait for it instead.
+    await leaveReplacing();
     if (!(await settled()) || (close && !(await mayClose(id)))) return false;
     // What was offered over the document is of no use beside its sheet.
     offers.end();

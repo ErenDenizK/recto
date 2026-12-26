@@ -7,15 +7,19 @@
  *   falls as the words are written. Stop, Escape, closing find and leaving the mode end it.
  * - **Keys.** Enter in the field is Replace; Escape stops All, else closes find; Mod+Z right after a
  *   replacement, the field unchanged since, takes the replacement back.
+ * - **Clear of the match.** The reader keeps the row's room above the pages (`keepHead`), so the
+ *   match in view stands under it, at the top of the first page too; one that the row comes over
+ *   is brought out.
  * - What it says is in the offer's line (`write.ts`).
  */
 import { Toolbar } from '@base-ui/react/toolbar';
-import { searchStore } from '@pdf-editor/app-core/search';
-import { type KeyboardEvent, type RefObject, useEffect, useState } from 'react';
+import { revealHit, searchStore } from '@pdf-editor/app-core/search';
+import { type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useState } from 'react';
 
-import { Beside, capLength, type Rect, textWidth, useStage } from '../design';
+import { Beside, capLength, EDGE, type Rect, textWidth, useStage } from '../design';
 import pieceStyles from '../design/pieces/pieces.module.css';
 import { m } from '../i18n';
+import { keepHead } from '../reader/head';
 import { useStore } from '../reader/use-store';
 import styles from './find.module.css';
 import { IconReplace } from './icons';
@@ -42,6 +46,18 @@ interface ReplaceProps {
   readonly onClose: () => void;
 }
 
+/** Brings the current match out from under the row at `row`. */
+function bringOut(stage: Element | null, row: Rect): void {
+  const box = stage?.getBoundingClientRect();
+  const mark = stage?.querySelector('[data-find-marks] [data-current]')?.getBoundingClientRect();
+  if (!box || !mark) return;
+  const [x, y] = [mark.left - box.left, mark.top - box.top];
+  const under =
+    x < row.x + row.w && x + mark.width > row.x && y < row.y + row.h && y + mark.height > row.y;
+  const { hits, current } = searchStore.getState();
+  if (under) revealHit(hits[current]);
+}
+
 export function Replace({
   finding,
   editing,
@@ -51,7 +67,7 @@ export function Replace({
   wantedRef,
   onClose,
 }: ReplaceProps) {
-  const { sys: s } = useStage();
+  const { sys: s, stage } = useStage();
   const [words, setWords] = useState('');
   // The word goes with find, as find's own does.
   if (!finding && words !== '') setWords('');
@@ -62,6 +78,14 @@ export function Replace({
   const oneCap = capLength(textWidth(m.replace_one()));
   const allCap = capLength(Math.max(textWidth(m.replace_all()), textWidth(m.replace_stop())));
   const place = replacePlace(s, under, [oneCap, allCap], railRight);
+  const { x, y, w, h } = place.rect;
+  useLayoutEffect(() => (open ? keepHead(y + h + EDGE) : undefined), [open, y, h]);
+  useEffect(() => {
+    if (!open) return;
+    // Once the pages are laid with that room.
+    const frame = requestAnimationFrame(() => bringOut(stage.current, { x, y, w, h }));
+    return () => cancelAnimationFrame(frame);
+  }, [open, stage, x, y, w, h]);
   return (
     <Beside
       name="replace"
@@ -100,9 +124,13 @@ interface RowProps extends Pick<ReplaceProps, 'fieldRef' | 'wantedRef' | 'onClos
 
 function Row({ words, onWords, caps, fieldRef, wantedRef, onClose }: RowProps) {
   const running = useStore(replacing, (r) => r.running);
-  const count = useStore(searchStore, (f) => f.hits.length);
-  const none = useStore(searchStore, (f) => f.current < 0);
-  const searching = useStore(searchStore, (f) => f.status === 'searching');
+  // While it searches again after a replacement nothing turns off and on (`counted`).
+  const counted = useStore(replacing, (r) => r.counted);
+  const found = useStore(searchStore, (f) => f.hits.length);
+  const count = counted?.count ?? found;
+  const chosen = useStore(searchStore, (f) => f.current >= 0);
+  const none = counted ? counted.count === 0 : !chosen;
+  const searching = useStore(searchStore, (f) => f.status === 'searching') && counted === null;
   useEffect(() => {
     if (!wantedRef.current) return;
     wantedRef.current = false;

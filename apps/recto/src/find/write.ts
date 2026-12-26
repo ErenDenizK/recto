@@ -34,7 +34,7 @@ import { finishEditing, step, textPages } from '../edit/state';
 import { noteWords } from '../edit/words';
 import { getLocale, m } from '../i18n';
 import { didNotLoad, sayMissing } from '../offline/missing';
-import type { Job } from './replacing';
+import { type Job, keepCount } from './replacing';
 
 interface Hit extends ReplaceHit {
   readonly of: DocumentHit;
@@ -54,22 +54,25 @@ function placed(hits: readonly DocumentHit[]): Hit[] {
   });
 }
 
-/** Resolves once the search has ended, or, for one match, once there is one. */
-function searched(one: boolean): Promise<void> {
+/** Resolves once the search has ended, or, for one match, once there is one; or once stopped. */
+function searched(one: boolean, signal: AbortSignal): Promise<void> {
   const there = () => {
     const { status, current } = searchStore.getState();
-    return status !== 'searching' || (one && current >= 0);
+    return signal.aborted || status !== 'searching' || (one && current >= 0);
   };
   return new Promise((resolve) => {
     if (there()) {
       resolve();
       return;
     }
-    const stop = searchStore.subscribe(() => {
+    const look = () => {
       if (!there()) return;
       stop();
+      signal.removeEventListener('abort', look);
       resolve();
-    });
+    };
+    const stop = searchStore.subscribe(look);
+    signal.addEventListener('abort', look);
   });
 }
 
@@ -78,7 +81,7 @@ async function ready(one: boolean, signal: AbortSignal): Promise<boolean> {
   offers.end();
   if (!(await finishEditing())) return false;
   await whenIdle();
-  await searched(one);
+  await searched(one, signal);
   if (signal.aborted) return false;
   if (!searchStore.getState().near) return true;
   say(m.replace_near());
@@ -145,9 +148,9 @@ function saidNothingDone(outcome: ReplaceOutcome<Hit>): boolean {
 
 /** Searches again for `query`, exactly, unless find has closed or asks for something else. */
 function searchAgain(query: string, from?: number): boolean {
-  const { query: asked, status } = searchStore.getState();
+  const { query: asked, status, hits, current } = searchStore.getState();
   if (asked !== query || status === 'idle') return false;
-  void runSearch(from, true);
+  keepCount({ current, count: hits.length }, () => runSearch(from, true));
   return true;
 }
 

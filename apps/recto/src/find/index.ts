@@ -4,3 +4,4 @@ export { Crossing } from './Crossing';
 export { type Find, FindControls, useFind } from './Find';
 export { FIELD_MIN, FIELD_W, findPlace } from './layout';
 export { Replace } from './Replace';
+export { leaveReplacing } from './replacing';
