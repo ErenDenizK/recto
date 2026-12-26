@@ -24,6 +24,7 @@ import {
   startEdit,
   still,
 } from './pocket-kit';
+import { rawPdf } from './raw-pdf';
 import { NATIVE_TOUCH } from './touch';
 
 test.use(ON_PHONE);
@@ -191,6 +192,37 @@ test('a finger still moves the pages over their text', async ({ page, browserNam
   await touch('touchEnd', []);
   await expect.poll(() => reader(page).evaluate((el) => el.scrollTop)).toBeGreaterThan(150);
   await expect(form(page, 'text')).toBeVisible();
+});
+
+test('the last line of the last page comes over the open bar', async ({ page }) => {
+  const words = 'BT /F1 14 Tf 60 14 Td (The very last line.) Tj ET';
+  await page.goto('./');
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    button(page, 'Open a PDF').tap(),
+  ]);
+  await chooser.setFiles({
+    name: 'foot.pdf',
+    mimeType: 'application/pdf',
+    buffer: rawPdf([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+      `<< /Length ${words.length} >>\nstream\n${words}\nendstream`,
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    ]),
+  });
+  await form(page, 'reading').waitFor({ timeout: 30_000 });
+  await still(page);
+  await startEdit(page, 'Edit text');
+  await open(page, saying(page, /The very last line/));
+  await still(page);
+  const [text, glass] = await Promise.all([
+    page.locator('[data-text-open]').boundingBox(),
+    bar(page).boundingBox(),
+  ]);
+  if (text === null || glass === null) throw new Error('nothing open');
+  expect(text.y + text.height).toBeLessThanOrEqual(glass.y);
 });
 
 test('a page without text says so', async ({ page }) => {
