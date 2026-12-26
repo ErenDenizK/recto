@@ -106,6 +106,7 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PRD-44](decisions/product.md) | New app's features per `docs/restart/features.md`; text editing is core; each behind a switch, off until approved | In force | 2026-12-10 |
 | [PRD-45](decisions/product.md) | 1.0 roadmap approved; form filling waits, image editing is in, a phone gets reading only on launch day | In force | 2026-12-10 |
 | [PRD-46](decisions/product.md) | 1.0 fills in forms and inserts a blank page; find and replace, notes and saved pens go to 1.1 | In force | 2026-12-24 |
+| [PRD-48](decisions/product.md) | The text view sets a page's text anew; what it cannot set truthfully is a picture of the page, in doubt all of it | In force | 2026-12-26 |
 | [PF-27](decisions/product.md) | An image's pixels ride inline in its edit, at most 8 MB per image; each session write carries them | In force | 2026-12-10 |
 | [PF-28](decisions/product.md) | A page turn, tab switch or save writes only a small view record; the manifest is rewritten only on a content change | In force | 2026-12-10 |
 | [PF-29](decisions/product.md) | An edit is refused on a page whose rewrite would drop a text clip (PDFium's writer loses them) | In force | 2026-12-11 |
@@ -128,6 +129,7 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PF-46](decisions/product.md) | A private window of Safari keeps work as an ordinary one does | In force | 2026-12-24 |
 | [PF-47](decisions/product.md) | A form is filled as its file has it: only the filled fields are written, in letters every reader shows | In force | 2026-12-24 |
 | [PF-48](decisions/product.md) | In a saved file the ground of a field under a mark is part of the page, so the mark shows in every reader | In force | 2026-12-25 |
+| [PF-49](decisions/product.md) | On a page, ink that no text block accounts for is a picture; it is found in the page's own pixels | In force | 2026-12-26 |
 
 ## Design
 
