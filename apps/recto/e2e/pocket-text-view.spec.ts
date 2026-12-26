@@ -286,6 +286,9 @@ test('leaving turns no page: the number stays until the pages are moved', async 
   });
   await still(page);
   await onPage(page, 3);
+  // Read on, the bar may have folded to its number.
+  const folded = page.getByRole('button', { name: 'Page 4 of 10, show the controls' });
+  if ((await folded.count()) > 0) await folded.tap();
   await shows(page).tap();
   await onPages(page, 3);
   await page.mouse.wheel(0, 40);

@@ -23,6 +23,16 @@ it (PRC-52). The slot at `/recto/preview/` shows it, with files and settings of 
 | Accessibility tags kept after pages, text, pictures or marks of the file were changed | Not begun; today they stay only when nothing but new marks was added | |
 | Microsoft Store | Needs the final address and an account of the owner's | |
 
+Known and left open:
+
+- Only Chromium has run it, with emulated touch. No real phone, no WebKit, no Firefox yet.
+- A word drag with the phone's highlighter follows the file's own order of text, as selecting does:
+  where a footer is stored before the text, sliding onto it marks nearly the whole page. The wash
+  shows it live, and one undo takes it back.
+- The phone's grid of pages has one row height, so a document of mixed page sizes has loose rows.
+- The pen's choices close without their movement when Text is chosen while they are open.
+- Another person's note that was deleted and brought back has the plain look of a note.
+
 Before it goes out: the owner tries it on his own phone (keyboard, holding against scrolling, the
 share sheet with a locked file), the browser matrix runs on it, and the 1.0 list of accepted limits
 in the [README](README.md) is gone through again.
