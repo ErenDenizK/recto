@@ -2,7 +2,7 @@
  * The four pens (DSN-187), against the built app with the engine: a tap takes a pen, a press on
  * the taken one opens its colour and width, a change reaches that pen only and is there after a
  * reload; the press on the page that closes the flyout draws at once; the keys go in and out of
- * it; and what version 1.0 kept of its one pen is carried over.
+ * it; two tabs keep one set of pens; and what version 1.0 kept of its one pen is carried over.
  *
  * The layer says what the page holds in `data-ink` (colour first, `pen.spec.ts`).
  */
@@ -184,6 +184,57 @@ test('by key: Enter opens the taken pen, Tab goes in, Escape closes and comes ba
   await page.keyboard.press('Escape');
   await expect(flyout(page)).toBeHidden();
   await expect(pen(page, 1)).toBeFocused();
+});
+
+test('with a mouse or by key, no other pen’s tooltip lies over the open flyout', async ({
+  page,
+  browserName,
+}) => {
+  await open(page);
+  await useTool(page, 'pen');
+  // The pointer goes away, so only focus brings a tooltip; it opens in the focus's own task.
+  await page.mouse.move(700, 450);
+  await pen(page, 0).focus();
+  const tip = page.locator('[data-tip]');
+  await page.keyboard.press('ArrowRight');
+  // Firefox shows no label for a focus that came after a press of the mouse (`popups.spec.ts`).
+  if (browserName !== 'firefox') await expect(tip).toHaveText('Blue, medium');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Enter');
+  await expect(flyout(page)).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(pen(page, 1)).toBeFocused();
+  await expect(pen(page, 1)).toHaveAccessibleName('Blue, medium');
+  await expect(tip).toHaveCount(0);
+  // The flyout's own controls keep theirs.
+  await flyout(page).getByRole('button', { name: 'Green' }).hover();
+  await expect(tip).toHaveText('Green');
+});
+
+test('two open tabs: a choice in one keeps the pens the other set up, and its own taken pen', async ({
+  page,
+  context,
+}) => {
+  await open(page);
+  await useTool(page, 'pen');
+  const other = await context.newPage();
+  other.on('dialog', (dialog) => void dialog.accept());
+  await open(other);
+  await useTool(other, 'pen');
+
+  await pen(page, 2).click();
+  await pen(page, 2).click();
+  await flyout(page).getByRole('button', { name: 'Thick' }).click();
+  const changed = ['#1A1A1A 2', '#1760EE 2', '#DB1C22 4', '#02853C 4'];
+  await expect.poll(() => pens(other)).toEqual(changed);
+  await expect(pen(other, 0)).toHaveAttribute('aria-pressed', 'true');
+
+  await useTool(other, 'highlighter');
+  await pill(other).getByRole('button', { name: 'Pink' }).click();
+  await page.reload();
+  await rendered(page);
+  await useTool(page, 'pen');
+  expect(await pens(page)).toEqual(changed);
 });
 
 test('what version 1.0 kept is carried over: the ink taken, its width in every pen, the shapes too', async ({

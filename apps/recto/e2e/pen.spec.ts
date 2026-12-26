@@ -6,7 +6,8 @@
  * whole strokes, the file's own ink too, as one step. On a tablet a finger draws until a stylus
  * is seen, then scrolls; two fingers never mark. The sample's cover, whose text keeps a clip
  * (PF-29), takes ink. The first stroke on a long file reaches the screen about as soon as the
- * second, and a stroke pressed while a pill turns leaves nothing running.
+ * second, and a stroke pressed while a pill turns, or over the pen's open flyout, leaves nothing
+ * running.
  *
  * The layer says what the page holds in `data-ink` (colour and rect in points of each ink) and
  * the last committed centre line in `data-last-stroke` (CSS px of the page).
@@ -811,6 +812,25 @@ test.describe('on a long file at twice the pixels', () => {
     const glassFrames = await glassFramesAfterPress(page);
     await expectInks(page, 1);
     console.log(`[mid-turn stroke] ${times.join(', ')}; glass frames ${glassFrames}\n${held}`);
+    expect(held).toContain('animations after the press 0;');
+    expect(glassFrames, held).toBeLessThanOrEqual(1);
+  });
+
+  test('the stroke that closes the pen’s flyout draws its glass once, not as it melts away', async ({
+    page,
+  }) => {
+    await open(page, 'many-pages.pdf');
+    await useTool(page, 'pen');
+    const taken = markPill(page).locator('[data-pen="0"]');
+    await taken.click();
+    await expect(taken).toHaveAttribute('aria-expanded', 'true');
+    await settled(page);
+    const cdp = await page.context().newCDPSession(page);
+    await strokeLatency(page, cdp, curve(await onPage(page, 0.2, 0.3), 40));
+    const held = await strokeEvidence(page);
+    const glassFrames = await glassFramesAfterPress(page);
+    await expectInks(page, 1);
+    await expect(taken).toHaveAttribute('aria-expanded', 'false');
     expect(held).toContain('animations after the press 0;');
     expect(glassFrames, held).toBeLessThanOrEqual(1);
   });

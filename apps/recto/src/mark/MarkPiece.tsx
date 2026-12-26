@@ -188,6 +188,7 @@ export function MarkPiece({ pill, tool }: { readonly pill: Rect; readonly tool: 
               label={taken ? m.pen_taken({ name: penName(pen) }) : penName(pen)}
               selected={taken}
               expanded={taken ? styling : undefined}
+              quiet={styling}
               aria-controls={taken ? styleId : undefined}
               data-pen={i}
               data-colour={pen.colour}

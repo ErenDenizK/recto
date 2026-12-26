@@ -10,6 +10,7 @@
  * `aria-controls` with the flyout's `id` and `aria-expanded`.
  */
 import { type ReactNode, useEffect } from 'react';
+import { flushSync } from 'react-dom';
 
 import { type Dock, flyout, type Item, type Rect } from '../system';
 import { Piece } from './Piece';
@@ -60,13 +61,15 @@ export function Flyout({
     const press = (e: PointerEvent) => {
       const t = e.target as Node;
       if (document.getElementById(id)?.contains(t) || openerEl()?.contains(t)) return;
-      onClose();
+      flushSync(onClose);
     };
     document.addEventListener('keydown', key);
-    document.addEventListener('pointerdown', press);
+    // On the window and at once, so that it is closing before the stage hears the press: one that
+    // starts a stroke ends the closing with every other motion (DSN-119).
+    window.addEventListener('pointerdown', press, { capture: true });
     return () => {
       document.removeEventListener('keydown', key);
-      document.removeEventListener('pointerdown', press);
+      window.removeEventListener('pointerdown', press, { capture: true });
     };
   }, [open, id, onClose, stage]);
 

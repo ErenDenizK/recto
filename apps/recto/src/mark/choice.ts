@@ -172,6 +172,18 @@ export function forgetMarkChoice(): void {
   notify();
 }
 
+/**
+ * Another tab wrote or removed the choice. Each tab writes the whole of it, so this one takes the
+ * pens over: its next choice would undo them. What is taken here (the pen, the tint, the shape)
+ * stays, or a colour would change under the hand that draws. A removal is Forget everything.
+ */
+function fromOtherTab({ key, newValue }: StorageEvent): void {
+  if (key !== MARK_KEY && key !== null) return;
+  current = newValue === null ? DEFAULT_CHOICE : { ...current, pens: parseChoice(newValue).pens };
+  notify();
+}
+globalThis.addEventListener?.('storage', fromOtherTab);
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);

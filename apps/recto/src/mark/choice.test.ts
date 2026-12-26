@@ -156,6 +156,35 @@ test('1.0 reads what is kept now: its pen as its default, the rest as chosen', (
   });
 });
 
+/** Another tab leaves `raw` under the key (null: removed); the browser tells this one. */
+function otherTab(raw: string | null, key: string | null = MARK_KEY): void {
+  if (raw === null) localStorage.removeItem(MARK_KEY);
+  else localStorage.setItem(MARK_KEY, raw);
+  window.dispatchEvent(new StorageEvent('storage', { key, newValue: raw }));
+}
+
+test('pens set up in another tab are taken over and outlive a choice here; the taken one stays', () => {
+  choose({ pen: 1, highlight: 1 });
+  const pens = getChoice().pens.map((pen, i) => (i === 0 ? { colour: INK.red, width: 2 } : pen));
+  otherTab(JSON.stringify({ ...DEFAULT_CHOICE, pens, pen: 0, highlight: 3 }));
+  expect(getChoice()).toEqual({ ...DEFAULT_CHOICE, pens, pen: 1, highlight: 1 });
+  choose({ highlight: 2 });
+  expect(parseChoice(localStorage.getItem(MARK_KEY)).pens).toEqual(pens);
+});
+
+test('what another tab forgets is forgotten here too; other keys change nothing', () => {
+  changePen({ colour: INK.red });
+  const mine = getChoice();
+  window.dispatchEvent(new StorageEvent('storage', { key: 'recto2:other', newValue: null }));
+  expect(getChoice()).toBe(mine);
+  otherTab(null);
+  expect(getChoice()).toEqual(DEFAULT_CHOICE);
+  changePen({ colour: INK.red });
+  // The whole storage cleared: no key.
+  otherTab(null, null);
+  expect(getChoice()).toEqual(DEFAULT_CHOICE);
+});
+
 test('the phone gets the first three pens as they are now, and three tints, each with a name', () => {
   choose({ pen: 1 });
   changePen({ colour: '#7A3B12' });
