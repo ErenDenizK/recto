@@ -362,5 +362,6 @@
   "pens_label": "Pens",
   "pen_name": "{colour}, {width}",
   "pen_taken": "{name}: press to change",
-  "colour_own": "Another colour"
+  "colour_own": "Another colour",
+  "note_failed": "The note could not be saved. Try again."
 }

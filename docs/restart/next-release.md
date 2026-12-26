@@ -12,7 +12,7 @@ fixed. Not one hotfix after another. Only a fault that loses work or stops the a
 | Find and replace | The owner, 2026-12-24 | Text editing is what sets Recto apart; one name changed in a whole contract is its best show |
 | Notes on a page | The owner, 2026-12-24 | The one kind of mark that is missing |
 | Saved pens | The owner, 2026-12-24 | People who write with a pen every day keep three or four |
-| The password stays on a saved file | Today Recto asks, and saves without it | A locked file should not come out open |
+| The password stays on a saved file | Done (PF-51); 1.0 asks, and saves without it | A locked file should not come out open |
 | Chinese, Japanese and Korean letters whose font is not in the file | 8 MB, fetched only when needed; today the app says that they are missing | Such files open almost blank |
 | Accessibility tags kept after pages, text, images or marks of the file were changed | Today they are kept only when nothing but new marks was added | A reader for the blind keeps its order |
 | Marks on the phone | The Pocket edition reads, finds, signs and shares | The most likely wish once people use it |
