@@ -22,7 +22,7 @@ import {
   type TextRange,
   updateParagraph,
 } from '@pdf-editor/app-core/text-edit';
-import type { LocatedRun, ParagraphBlock } from '@pdf-editor/engine';
+import type { LocatedRun, ParagraphBlock, ParagraphRestyle } from '@pdf-editor/engine';
 import { flushSync } from 'react-dom';
 
 import {
@@ -38,6 +38,7 @@ import {
   type Place,
   refuse,
   resetEditing,
+  styleParagraph,
 } from '../../edit/state';
 import type { Target } from '../../edit/targets';
 import type { Choice } from '../../edit/words';
@@ -106,6 +107,8 @@ export class Writing implements Tool {
   private view: View = { handle: null, top: 0, foot: 0 };
   private field: HTMLTextAreaElement | undefined;
   private composing = false;
+  /** The text is open, and waits for the word that was begun before it was. */
+  private late: (() => void) | undefined;
   /** Resolves once the page shows the open paragraph as typed. */
   private ready: (() => Promise<void>) | undefined;
   private lets: (() => void)[] = [];
@@ -162,6 +165,7 @@ export class Writing implements Tool {
   async finish(choice?: Choice): Promise<boolean> {
     const { run } = this;
     await this.opened;
+    if (this.late !== undefined) this.compose(false);
     await this.ready?.();
     // Other text was pressed meanwhile: that press writes this one.
     if (run !== this.run) return !this.open;
@@ -187,6 +191,14 @@ export class Writing implements Tool {
     return true;
   }
 
+  /** Changes the look of the paragraph in the bar, though its page may still be opening it. */
+  async style(change: ParagraphRestyle): Promise<void> {
+    const { run } = this;
+    await this.opened;
+    if (this.late !== undefined) this.compose(false);
+    if (run === this.run) await styleParagraph(change);
+  }
+
   /** Closes the open text without writing it. */
   discard(): void {
     cancelEditing();
@@ -210,6 +222,7 @@ export class Writing implements Tool {
       });
       return;
     }
+    if (this.late !== undefined) this.compose(false);
     const run = ++this.run;
     const { editor } = editStore.getState();
     const was = editor === null ? undefined : pieceOf(editor);
@@ -235,6 +248,10 @@ export class Writing implements Tool {
   private arrived(run: number, was: ParagraphBlock | LocatedRun | undefined): void {
     const { coming, field } = this;
     if (run !== this.run || coming === undefined) return;
+    if (this.composing && editStore.getState().editor !== null) {
+      this.late = () => this.arrived(run, was);
+      return;
+    }
     this.coming = undefined;
     const { editor } = editStore.getState();
     const typed = field === undefined ? undefined : changeOf(coming.text, field.value);
@@ -242,7 +259,7 @@ export class Writing implements Tool {
       const caret = rangeOf(editor).end;
       const { length } = coming.text;
       // At the field's end, where the caret waited: it was meant for where the text was pressed.
-      const there = typed.end === length && !this.composing;
+      const there = typed.end === length;
       const range =
         textOf(editor) !== coming.text
           ? { start: caret, end: caret }
@@ -292,7 +309,14 @@ export class Writing implements Tool {
 
   compose(on: boolean): void {
     this.composing = on;
-    if (!on) this.input();
+    if (on) return;
+    const { late } = this;
+    this.late = undefined;
+    if (late === undefined) this.input();
+    else {
+      this.size();
+      late();
+    }
   }
 
   /** The field's text is another. */

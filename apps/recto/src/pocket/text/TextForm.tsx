@@ -4,7 +4,7 @@ import { activeDocument, workspaceStore } from '@pdf-editor/app-core/workspace';
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 
 import { IconUndo } from '../../design/icons';
-import { clearRefusal, editStore, finishEditing, noteNow, styleParagraph } from '../../edit/state';
+import { clearRefusal, editStore, finishEditing, noteNow } from '../../edit/state';
 import { inkOf, INKS } from '../../edit/style';
 import { type Note, noteWords } from '../../edit/words';
 import { m } from '../../i18n';
@@ -83,6 +83,8 @@ export function TextForm({ writing }: { readonly writing: Writing }) {
   const { editor } = state;
   const note = coming === undefined && editor !== null ? noteNow(state) : null;
   const words = note === null ? null : noteWords(note);
+  // One about the look leaves the look's own controls: another one may do.
+  const asks = note !== null && note.kind !== 'style';
   const kind = coming?.kind ?? editor?.kind;
   const look = coming === undefined && editor?.kind === 'paragraph' ? editor.look : null;
   const page = (coming?.place ?? editor)?.pageIndex ?? 0;
@@ -109,8 +111,8 @@ export function TextForm({ writing }: { readonly writing: Writing }) {
       <p className={styles.note} role="status">
         {words?.message}
       </p>
-      <div className={styles.row} data-note={note !== null || undefined}>
-        {words !== null && note !== null ? (
+      <div className={styles.row} data-note={asks || undefined}>
+        {words !== null && note !== null && asks ? (
           <>
             {words.choices.map(({ id, label }) => (
               <Action key={id} quiet onClick={() => void writing.finish(id)}>
@@ -128,14 +130,14 @@ export function TextForm({ writing }: { readonly writing: Writing }) {
             <Control
               label={m.edit_bold()}
               aria-pressed={look?.bold === true}
-              onClick={() => void styleParagraph({ bold: look?.bold !== true })}
+              onClick={() => void writing.style({ bold: look?.bold !== true })}
             >
               <IconBold />
             </Control>
             <Control
               label={m.edit_italic()}
               aria-pressed={look?.italic === true}
-              onClick={() => void styleParagraph({ italic: look?.italic !== true })}
+              onClick={() => void writing.style({ italic: look?.italic !== true })}
             >
               <IconItalic />
             </Control>
@@ -148,7 +150,7 @@ export function TextForm({ writing }: { readonly writing: Writing }) {
                 onClick={() => {
                   const fill = INKS[i];
                   if (fill !== undefined && (look === null || inkOf(look.fill) !== i))
-                    void styleParagraph({ fill });
+                    void writing.style({ fill });
                 }}
               />
             ))}

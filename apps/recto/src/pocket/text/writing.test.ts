@@ -28,6 +28,8 @@ const edit = vi.hoisted(() => {
     /** Whether what is open can be written, and what was. */
     writable: true,
     wrote: [] as string[],
+    /** The text whose look was changed. */
+    styled: [] as (string | undefined)[],
     refused: [] as string[],
     at: { x: 0, y: 0 },
   };
@@ -70,6 +72,11 @@ vi.mock('../../edit/state', () => {
     clearRefusal: () => edit.set({ refused: null }),
     resetEditing: () => edit.set({ editor: null, refused: null }),
     refuse: (_place: unknown, run: LocatedRun) => edit.refused.push(run.text),
+    styleParagraph: () => {
+      const { editor } = edit.get();
+      edit.styled.push((editor as Paragraph | null)?.session.state.text);
+      return Promise.resolve();
+    },
     openAt: async (_place: unknown, at: { x: number; y: number }) => {
       edit.at = at;
       if (!(await finishEditing())) return;
@@ -113,7 +120,7 @@ function type(text: string, caret = text.length): void {
 beforeEach(() => {
   document.body.replaceChildren();
   edit.set({ editor: null, refused: null });
-  Object.assign(edit, { open: undefined, writable: true, wrote: [], refused: [] });
+  Object.assign(edit, { open: undefined, writable: true, wrote: [], refused: [], styled: [] });
   shown.mockClear();
   writing = new Writing({
     form: (open) => ({ name: open ? 'text-open' : 'text', label: '', content: null }),
@@ -183,6 +190,42 @@ test('what is typed before the text is open goes in where it was pressed', async
   type('Hello worl');
   await opens(paragraph('Hello world'), 5);
   expect(openText()).toBe('Hell world');
+});
+
+test('a word still composed as the text opens goes in where it was pressed too', async () => {
+  const target = paragraph('Hello world');
+  writing.press(place, target, at, at);
+  writing.compose(true);
+  type('Hello worldly');
+  const opened = opens(target, 5);
+  await vi.waitFor(() => expect(openText()).toBe('Hello world'));
+  // The keyboard is still at the word: the field is not touched under it.
+  expect(field.value).toBe('Hello worldly');
+  type('Hello worldlyn');
+  writing.compose(false);
+  await opened;
+  expect(openText()).toBe('Hellolyn world');
+  expect([field.value, field.selectionStart]).toEqual(['Hellolyn world', 8]);
+
+  // Done takes it as it stands.
+  await writing.finish();
+  writing.press(place, target, at, at);
+  writing.compose(true);
+  type('Hello world!');
+  const again = opens(target, 5);
+  await expect(writing.finish()).resolves.toBe(true);
+  await again;
+  expect(edit.wrote).toEqual(['Hellolyn world', 'Hello! world']);
+});
+
+test('a look chosen while other text is opening is that text’s', async () => {
+  writing.press(place, paragraph('One'), at, at);
+  await opens(paragraph('One'), 3);
+  writing.press(place, paragraph('Two'), at, at);
+  const styled = writing.style({ bold: true });
+  await opens(paragraph('Two'), 0);
+  await styled;
+  expect(edit.styled).toEqual(['Two']);
 });
 
 test('a letter that is composed is written back as one, once it is done', async () => {
