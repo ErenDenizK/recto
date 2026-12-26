@@ -92,6 +92,14 @@ export class Arranging implements Tool {
   /** The page that was read, and the order the pages had then. */
   private from: PageId | undefined;
   private was: readonly PageId[] = [];
+  /** The document they were of the last time. */
+  private before: DocumentId | undefined;
+  /**
+   * Opened again on one document, and no finger or key has come since. The shell then lets go of
+   * the time before (the clean-up in `edit/use-tools.ts`), after this one has begun: that `leave`
+   * is not for it. Every other one follows a press.
+   */
+  private untouched = false;
   private stops: readonly (() => void)[] = [];
   /** Bumped as it ends: what was on its way then is heard no more. */
   private run = 0;
@@ -159,10 +167,19 @@ export class Arranging implements Tool {
 
   start(): void {
     const doc = activeDocument(workspaceStore.getState().workspace);
-    if (doc === undefined || this.document !== undefined) return;
+    if (doc === undefined) return;
+    this.end();
     resetPageSelection();
     pagesUi.reset();
-    this.document = doc.id;
+    this.untouched = this.before === doc.id;
+    if (this.untouched) {
+      const touched = () => {
+        this.untouched = false;
+      };
+      window.addEventListener('pointerdown', touched, { once: true, capture: true });
+      window.addEventListener('keydown', touched, { once: true, capture: true });
+    }
+    this.document = this.before = doc.id;
     this.was = doc.pages.map(({ id }) => id);
     this.from = this.was[viewStore.getState().currentPage] ?? this.was[0];
     pageSelectionStore.getState().setFocused(this.from ?? null);
@@ -185,6 +202,10 @@ export class Arranging implements Tool {
   }
 
   async leave(): Promise<boolean> {
+    if (this.untouched) {
+      this.untouched = false;
+      return true;
+    }
     await whenIdle();
     this.end();
     return true;

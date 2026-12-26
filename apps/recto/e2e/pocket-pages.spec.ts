@@ -104,6 +104,33 @@ test('from the ruler into the pages, and to one of them with a tap', async ({ pa
   await onPage(page, 2);
 });
 
+test('from a zoomed page it goes to another at full width; turned round it stays there', async ({
+  page,
+}) => {
+  await openSample(page);
+  const width = async (index: number) =>
+    (await page.locator(`[data-page-index="${index}"]`).boundingBox())?.width ?? 0;
+  await page.touchscreen.tap(60, 330);
+  await page.touchscreen.tap(60, 330);
+  await expect.poll(() => width(0)).toBeGreaterThan(PHONE.width * 1.1);
+  await still(page);
+  await openGrid(page);
+  await cell(page, 7).tap();
+  await form(page, 'reading').waitFor();
+  await onPage(page, 6);
+  await rest(page);
+  expect(await width(6)).toBeCloseTo(PHONE.width, 0);
+
+  await openGrid(page);
+  await expect(cell(page, 7)).toBeInViewport();
+  await page.setViewportSize({ width: PHONE.height, height: PHONE.width });
+  await rest(page);
+  // Lying down there are more in a row, and what was in the middle still is.
+  const [first, sixth] = [await middle(page, 1), await middle(page, 6)];
+  expect(sixth.y).toBeCloseTo(first.y, 0);
+  await expect(cell(page, 7)).toBeInViewport();
+});
+
 test('a page held is dragged to another place, in one step to undo', async ({ page }) => {
   await openSample(page);
   await openGrid(page);

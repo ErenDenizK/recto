@@ -124,6 +124,9 @@ export function Grid({ own }: { readonly own: Arranging }) {
   useLayoutEffect(() => {
     live.current = { grid, room, held, moving, beyond, doc, focused };
   });
+  const last = useRef<Shown | undefined>(undefined);
+  /** The table's height in the middle of the screen. */
+  const middleY = useRef(0);
   const scrolled = useRef(-Infinity);
   const [scrolledAt] = useState(() => () => scrolled.current);
 
@@ -133,6 +136,7 @@ export function Grid({ own }: { readonly own: Arranging }) {
     const { grid, beyond } = live.current;
     if (!el || !grid) return;
     const next = rowsAt(grid, el.scrollTop, el.clientHeight, beyond);
+    middleY.current = el.scrollTop + el.clientHeight / 2;
     setRows((was) => (was.from === next.from && was.to === next.to ? was : next));
   });
   useLayoutEffect(() => {
@@ -166,6 +170,11 @@ export function Grid({ own }: { readonly own: Arranging }) {
     if (!placed.current) {
       placed.current = true;
       el.scrollTop = middleOf(grid, readBox.current.index, live.current.room);
+    } else if (last.current && last.current.grid.metrics.cellWidth !== grid.metrics.cellWidth) {
+      // Another size of the screen, or of the pages: what was in the middle stays there.
+      const { grid: was } = last.current;
+      const row = Math.max(0, rowsAt(was, middleY.current, 1, 0).to);
+      el.scrollTop = middleOf(grid, row * was.metrics.columns, live.current.room);
     }
     look();
   }, [grid, beyond, look]);
@@ -192,7 +201,6 @@ export function Grid({ own }: { readonly own: Arranging }) {
   );
 
   // --- The ways from the last commit to this one --------------------------------------------------
-  const last = useRef<Shown | undefined>(undefined);
   /** Pages let go, and where the hand had them, window px. */
   const thrown = useRef<{ readonly pages: readonly PageId[]; readonly from: DOMRect } | undefined>(
     undefined,
