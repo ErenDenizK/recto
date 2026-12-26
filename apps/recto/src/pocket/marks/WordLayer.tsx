@@ -12,20 +12,20 @@ import {
   pageKey,
   rectToCss,
   visibleAnnotations,
-} from "@pdf-editor/app-core/annotations";
-import { useSyncExternalStore } from "react";
+} from '@pdf-editor/app-core/annotations';
+import { useSyncExternalStore } from 'react';
 
-import { MarkLayer } from "../../mark/MarkLayer";
-import type { PageOverlayProps } from "../../reader/overlay";
-import { useStore } from "../../reader/use-store";
-import type { Marking } from "./marking";
-import styles from "./marks.module.css";
+import { MarkLayer } from '../../mark/MarkLayer';
+import type { PageOverlayProps } from '../../reader/overlay';
+import { useStore } from '../../reader/use-store';
+import type { Marking } from './marking';
+import styles from './marks.module.css';
 
 export function Marks({ own, page }: { readonly own: Marking; readonly page: PageOverlayProps }) {
   const { on, erasing, washes } = useSyncExternalStore(own.subscribe, own.look);
   return (
     <>
-      <MarkLayer {...page} tool={erasing ? "eraser" : own.kind} />
+      <MarkLayer {...page} tool={erasing ? 'eraser' : own.kind} />
       <Words
         page={page}
         ended={!on}
@@ -39,7 +39,7 @@ interface WordsProps {
   readonly page: PageOverlayProps;
   /** The layer under it hears no finger any more. */
   readonly ended: boolean;
-  readonly washes: ReturnType<Marking["look"]>["washes"];
+  readonly washes: ReturnType<Marking['look']>['washes'];
 }
 
 function Words({ page, ended, washes }: WordsProps) {
@@ -49,15 +49,15 @@ function Words({ page, ended, washes }: WordsProps) {
   );
   const points = { ...frame, scale: 1 };
   const marks = visibleAnnotations(entry).flatMap((a) =>
-    isTextMarkup(a) && a.kind === "highlight"
+    isTextMarkup(a) && a.kind === 'highlight'
       ? [
           [
-            a.color ?? "",
+            a.color ?? '',
             ...a.quads.flatMap((quad) => {
               const { left, top, width, height } = rectToCss(points, quad);
               return [left, top, width, height].map((v) => v.toFixed(1));
             }),
-          ].join(" "),
+          ].join(' '),
         ]
       : [],
   );
@@ -68,7 +68,7 @@ function Words({ page, ended, washes }: WordsProps) {
       className={styles.words}
       style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
       data-ended={ended || undefined}
-      data-word-marks={marks.join("; ")}
+      data-word-marks={marks.join('; ')}
       data-page={pageIndex}
       aria-hidden="true"
     >

@@ -1,21 +1,21 @@
 /** Draw and highlight on the phone (DSN-176): their bar and what lies over the pages. */
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
-import { IconEraser, IconUndo } from "../../design/icons";
-import { m } from "../../i18n";
-import { colourName, pocketMarks, useChoice } from "../../mark/choice";
-import type { Form } from "../bar/Bar";
-import { Action, Control, Swatch } from "../bar/controls";
-import { failedForm } from "../edit/failed";
-import { useUndo } from "../edit/steps";
-import { Marking, type Views } from "./marking";
-import styles from "./marks.module.css";
-import { Marks } from "./WordLayer";
+import { IconEraser, IconUndo } from '../../design/icons';
+import { m } from '../../i18n';
+import { colourName, pocketMarks, useChoice } from '../../mark/choice';
+import type { Form } from '../bar/Bar';
+import { Action, Control, Swatch } from '../bar/controls';
+import { failedForm } from '../edit/failed';
+import { useUndo } from '../edit/steps';
+import { Marking, type Views } from './marking';
+import styles from './marks.module.css';
+import { Marks } from './WordLayer';
 
 const NAMES = {
-  pen: { name: "draw", label: () => m.pocket_draw(), said: () => m.pocket_draw_on() },
+  pen: { name: 'draw', label: () => m.pocket_draw(), said: () => m.pocket_draw_on() },
   highlighter: {
-    name: "highlight",
+    name: 'highlight',
     label: () => m.pocket_highlight(),
     said: () => m.pocket_highlight_on(),
   },
@@ -30,15 +30,15 @@ const views: Views = {
   overlay: (own) => (page) => <Marks own={own} page={page} />,
 };
 
-export const draw = new Marking("pen", views);
-export const highlight = new Marking("highlighter", views);
+export const draw = new Marking('pen', views);
+export const highlight = new Marking('highlighter', views);
 
 function Tools({ own }: { readonly own: Marking }) {
   const { erasing } = useSyncExternalStore(own.subscribe, own.look);
   const choice = useChoice();
   const undo = useUndo();
   const { pens, tints } = pocketMarks(choice);
-  const pen = own.kind === "pen";
+  const pen = own.kind === 'pen';
   const colours = pen ? pens.map(({ colour }) => colour) : tints;
   const taken = pen ? choice.pen : choice.highlight;
   return (
@@ -74,7 +74,7 @@ function Tools({ own }: { readonly own: Marking }) {
 
 /** Said to a screen reader as the tool starts: a status is heard when it changes, not as it comes. */
 function Told({ text }: { readonly text: string }) {
-  const [said, setSaid] = useState("");
+  const [said, setSaid] = useState('');
   useEffect(() => {
     const frame = requestAnimationFrame(() => setSaid(text));
     return () => cancelAnimationFrame(frame);

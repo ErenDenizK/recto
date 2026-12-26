@@ -9,7 +9,7 @@ import {
   textNear,
   type TextRange,
   wordAt,
-} from "@pdf-editor/app-core/viewer";
+} from '@pdf-editor/app-core/viewer';
 
 export interface Point {
   readonly x: number;
@@ -61,13 +61,13 @@ function trimmed({ text }: PageText, [from, to]: TextRange): TextRange | undefin
 export function wordsBetween(
   page: PageText,
   from: Point,
-  to: Point | "start" | "end",
+  to: Point | 'start' | 'end',
 ): TextRange | undefined {
   const pressed = wordNear(page, from);
   if (pressed === undefined) return undefined;
   let end: TextRange;
-  if (to === "start") end = [0, 0];
-  else if (to === "end") end = [page.text.length, page.text.length];
+  if (to === 'start') end = [0, 0];
+  else if (to === 'end') end = [page.text.length, page.text.length];
   else {
     const near = textNear(page, to);
     if (near === undefined) return pressed;

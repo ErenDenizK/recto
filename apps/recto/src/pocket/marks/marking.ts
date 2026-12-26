@@ -23,24 +23,24 @@ import {
   rectToCss,
   visibleAnnotations,
   whenIdle,
-} from "@pdf-editor/app-core/annotations";
+} from '@pdf-editor/app-core/annotations';
 import {
   type Box,
   displayedSize,
   type PageText,
   rangeBoxes,
   type TextRange,
-} from "@pdf-editor/app-core/viewer";
-import { activeDocument, type VirtualPage, workspaceStore } from "@pdf-editor/app-core/workspace";
+} from '@pdf-editor/app-core/viewer';
+import { activeDocument, type VirtualPage, workspaceStore } from '@pdf-editor/app-core/workspace';
 
-import { choose, getChoice, highlightStyle, pocketMarks } from "../../mark/choice";
-import { SETTLE_MAX_MS, whenPainted } from "../../mark/draw";
-import { markInput } from "../../mark/marker";
-import { setPageOverlay, type PageOverlay } from "../../reader/overlay";
-import { hurryText, knownText, pointsOf, readText } from "../../reader/text/pages";
-import type { Form } from "../bar/Bar";
-import { OFF, type Tool, type ToolState, type View } from "../edit/tool";
-import { bare, type Point, wordNear, wordsBetween } from "./words";
+import { choose, getChoice, highlightStyle, pocketMarks } from '../../mark/choice';
+import { SETTLE_MAX_MS, whenPainted } from '../../mark/draw';
+import { markInput } from '../../mark/marker';
+import { setPageOverlay, type PageOverlay } from '../../reader/overlay';
+import { hurryText, knownText, pointsOf, readText } from '../../reader/text/pages';
+import type { Form } from '../bar/Bar';
+import { OFF, type Tool, type ToolState, type View } from '../edit/tool';
+import { bare, type Point, wordNear, wordsBetween } from './words';
 
 /** A stroke this near the bar sends it away, CSS px; one that begins twice as far brings it back. */
 const NEAR = 80;
@@ -82,7 +82,7 @@ interface Drag {
   readonly page: VirtualPage;
   readonly colour: string;
   readonly from: Point;
-  to: Point | "start" | "end";
+  to: Point | 'start' | 'end';
   /** Undefined while it is being read. */
   text: PageText | undefined;
   ranges: readonly TextRange[];
@@ -129,7 +129,7 @@ export class Marking implements Tool {
   private deaf: (() => void) | undefined;
 
   constructor(
-    readonly kind: "pen" | "highlighter",
+    readonly kind: 'pen' | 'highlighter',
     private readonly views: Views,
   ) {}
 
@@ -172,16 +172,16 @@ export class Marking implements Tool {
     // One of the three is always in the hand: the fourth is the large screen's.
     const { pens, tints } = pocketMarks();
     const { pen, highlight } = getChoice();
-    if (this.kind === "pen" && pen >= pens.length) choose({ pen: 0 });
-    if (this.kind === "highlighter" && highlight >= tints.length) choose({ highlight: 0 });
+    if (this.kind === 'pen' && pen >= pens.length) choose({ pen: 0 });
+    if (this.kind === 'highlighter' && highlight >= tints.length) choose({ highlight: 0 });
     this.document = workspaceStore.getState().workspace.activeDocument;
     this.failed = false;
     this.away = false;
     this.overlay ??= setPageOverlay(this.views.overlay(this));
     this.deaf ??= onEditFailure((failure) => {
-      if (failure === "action") this.fail();
+      if (failure === 'action') this.fail();
     });
-    if (this.kind === "highlighter") hurryText(true);
+    if (this.kind === 'highlighter') hurryText(true);
     this.shown = { ...this.shown, on: true, erasing: false };
     this.listen();
     this.say();
@@ -209,7 +209,7 @@ export class Marking implements Tool {
 
   /** A swatch: it is the one in the hand, and the eraser is not. */
   take(index: number): void {
-    choose(this.kind === "pen" ? { pen: index } : { highlight: index });
+    choose(this.kind === 'pen' ? { pen: index } : { highlight: index });
     if (this.shown.erasing) this.erase();
   }
   /** Takes the eraser, or gives the last colour back. */
@@ -235,7 +235,7 @@ export class Marking implements Tool {
     this.viewport = undefined;
     this.down.clear();
     this.bringBack();
-    if (this.kind === "highlighter") hurryText(false);
+    if (this.kind === 'highlighter') hurryText(false);
     this.shown = { ...this.shown, on: false };
     this.say();
     if (cut) this.gone();
@@ -257,7 +257,7 @@ export class Marking implements Tool {
     while (this.marking.size > 0) await Promise.all(this.marking);
     await whenIdle();
     if (viewport === undefined) return;
-    const shown = () => viewport.querySelector("[data-mark-settling], [data-word-wash]") === null;
+    const shown = () => viewport.querySelector('[data-mark-settling], [data-word-wash]') === null;
     if (shown()) return;
     await new Promise<void>((done) => {
       const finish = () => {
@@ -315,11 +315,14 @@ export class Marking implements Tool {
     this.viewport = viewport;
     const { signal } = this.ears;
     // Before the layer hears it. The reader's own ears are on the same element and hear it too.
-    viewport.addEventListener("pointerdown", (e) => this.pressed(e), { capture: true, signal });
-    window.addEventListener("pointermove", (e) => this.moved(e), { signal });
+    viewport.addEventListener('pointerdown', (e) => this.pressed(e), { capture: true, signal });
+    // No touch here is a scroll or a click of the browser's, and none starts a click that would take
+    // that of the next tap in the bar.
+    viewport.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false, signal });
+    window.addEventListener('pointermove', (e) => this.moved(e), { signal });
     // After the layer: its stroke is on its way by then.
-    window.addEventListener("pointerup", (e) => this.lifted(e), { signal });
-    window.addEventListener("pointercancel", (e) => this.lifted(e), { signal });
+    window.addEventListener('pointerup', (e) => this.lifted(e), { signal });
+    window.addEventListener('pointercancel', (e) => this.lifted(e), { signal });
   }
 
   private pressed(event: PointerEvent): void {
@@ -328,25 +331,25 @@ export class Marking implements Tool {
     if (this.down.size === 1) this.room(event, true);
     const { target } = event;
     const layer =
-      target instanceof Element ? target.closest<HTMLElement>("[data-mark-layer]") : null;
+      target instanceof Element ? target.closest<HTMLElement>('[data-mark-layer]') : null;
     if (layer === null) {
       // A second finger beside the pages takes them too.
-      if (event.pointerType === "touch" && this.drag?.pointerType === "touch") this.drop();
+      if (event.pointerType === 'touch' && this.drag?.pointerType === 'touch') this.drop();
       return;
     }
-    if (this.kind !== "highlighter" || this.shown.erasing) return;
+    if (this.kind !== 'highlighter' || this.shown.erasing) return;
     // A stroke of the layer's is under way: whose this one is, is the layer's to say.
     if (this.drag === undefined && this.down.size > 1) return;
     const pageIndex = Number(layer.dataset.markLayer);
     const page = pagesNow()[pageIndex];
-    if (page?.ref.kind !== "source") return;
+    if (page?.ref.kind !== 'source') return;
     const text = this.textOf(page);
     const from = pointIn(layer, page, event);
     const onText = text === undefined || wordNear(text, from) !== undefined;
     if (this.drag === undefined && !onText) return;
-    const { role, drop } = markInput.press(event, "highlighter", performance.now());
+    const { role, drop } = markInput.press(event, 'highlighter', performance.now());
     if (drop) this.drop();
-    if (role !== "draw" || !onText) return;
+    if (role !== 'draw' || !onText) return;
     event.stopPropagation();
     event.preventDefault();
     layer.setPointerCapture(event.pointerId);
@@ -383,7 +386,7 @@ export class Marking implements Tool {
     if (drag?.id !== event.pointerId || drag.lifted) return;
     const at = pointIn(drag.layer, drag.page, event);
     const { height } = displayedSize(pointsOf(drag.page));
-    drag.to = at.y < 0 ? "start" : at.y > height ? "end" : at;
+    drag.to = at.y < 0 ? 'start' : at.y > height ? 'end' : at;
     if (drag.text !== undefined) this.wash(drag, drag.text);
     else drag.events.push(touched(event));
   }
@@ -396,11 +399,11 @@ export class Marking implements Tool {
     }
     const { drag } = this;
     if (drag?.id !== event.pointerId) {
-      if (event.type === "pointerup") this.wrote();
+      if (event.type === 'pointerup') this.wrote();
       return;
     }
     markInput.release(event.pointerId, performance.now());
-    if (event.type === "pointercancel") this.drop();
+    if (event.type === 'pointercancel') this.drop();
     else if (drag.text !== undefined) this.mark(drag, drag.text);
     else {
       drag.events.push(touched(event));
@@ -442,11 +445,14 @@ export class Marking implements Tool {
     const { layer } = drag;
     this.handing = true;
     // The finger is the layer's already, or has been lifted and cannot be.
-    Object.defineProperty(layer, "setPointerCapture", { configurable: true, value: () => undefined });
+    Object.defineProperty(layer, 'setPointerCapture', {
+      configurable: true,
+      value: () => undefined,
+    });
     try {
       for (const { type, init } of drag.events) layer.dispatchEvent(new PointerEvent(type, init));
     } finally {
-      Reflect.deleteProperty(layer, "setPointerCapture");
+      Reflect.deleteProperty(layer, 'setPointerCapture');
       this.handing = false;
     }
     if (drag.lifted) this.wrote();
@@ -454,13 +460,13 @@ export class Marking implements Tool {
 
   /** The boxes of the page's highlights in `colour`, those on their way into it too. */
   private worn({ page, pageIndex, colour, key }: Drag): Box[] {
-    if (page.ref.kind !== "source") return [];
+    if (page.ref.kind !== 'source') return [];
     const frame = pointsOf(page);
     const entry = annotationStore.getState().pages[pageKey(page.ref.source, page.ref.index)];
     const same = (other: string | undefined) => other?.toUpperCase() === colour.toUpperCase();
     return [
       ...visibleAnnotations(entry).flatMap((a) =>
-        isTextMarkup(a) && a.kind === "highlight" && same(a.color)
+        isTextMarkup(a) && a.kind === 'highlight' && same(a.color)
           ? a.quads.map((quad) => rectToCss(frame, quad))
           : [],
       ),
@@ -485,7 +491,7 @@ export class Marking implements Tool {
   /** The words go into the document as one mark, one step; the wash is there until the page is. */
   private mark({ key, layer, page, pageIndex, colour, ranges }: Drag, text: PageText): void {
     this.drag = undefined;
-    if (ranges.length === 0 || page.ref.kind !== "source") {
+    if (ranges.length === 0 || page.ref.kind !== 'source') {
       this.unwash(key);
       return;
     }
@@ -498,16 +504,16 @@ export class Marking implements Tool {
     const frame = pointsOf(page);
     const sheet = layer.parentElement?.querySelector(`[data-page-index="${pageIndex}"]`) ?? null;
     const made = markText(
-      "highlight",
+      'highlight',
       ranges.map((range) => ({ target, frame, text, range })),
       colour,
     )
       .then((marked) => {
-        if (marked.length === 0) throw new Error("No mark was made");
+        if (marked.length === 0) throw new Error('No mark was made');
         whenPainted(sheet, () => this.unwash(key));
       })
       .catch((error: unknown) => {
-        console.warn("Marking the words failed", error);
+        console.warn('Marking the words failed', error);
         this.unwash(key);
         this.fail();
       })
