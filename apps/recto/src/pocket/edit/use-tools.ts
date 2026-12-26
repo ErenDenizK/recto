@@ -72,6 +72,7 @@ export function useTools({
   document,
   hasForm,
   allowed,
+  from,
   view,
 }: {
   readonly document: DocumentId | undefined;
@@ -79,6 +80,8 @@ export function useTools({
   readonly hasForm: boolean;
   /** Nothing else is on: a field can be pressed. */
   readonly allowed: boolean;
+  /** What stands in the bar's place now; a choice still loading is dropped as that closes. */
+  readonly from: string | undefined;
   readonly view: () => View;
 }): Tools {
   const [last, setLast] = useState<
@@ -101,7 +104,7 @@ export function useTools({
   const run = useRef(0);
   useEffect(() => {
     run.current += 1;
-  }, [document]);
+  }, [document, from]);
   useEffect(() => {
     if (chosen === undefined) return;
     return () => {
@@ -152,7 +155,10 @@ export function useTools({
         if (mine !== run.current) return;
         tool.see(view());
         tool.start();
-        setLast({ tool, document });
+        // The same one again is no change: a new object would end what has just begun.
+        setLast((was) =>
+          was?.tool === tool && was.document === document ? was : { tool, document },
+        );
       }, sayMissing);
     },
     back: () => active?.back(),

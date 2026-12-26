@@ -456,6 +456,7 @@ export function Pocket() {
       documentSources(doc).some((id) => ws.sources[id]?.flags.hasAcroForm === true),
     allowed:
       reading && here && panel === undefined && signing.mode === 'off' && notice === undefined,
+    from: panel,
     view,
   });
   // The tray, or the ruler, stood until what was chosen in it was there.

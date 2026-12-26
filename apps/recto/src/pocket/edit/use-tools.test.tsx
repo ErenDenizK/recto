@@ -14,12 +14,16 @@ vi.mock('../forms/entry', async () => (await import('./fake-tools')).fields);
 const A = 'a' as DocumentId;
 const B = 'b' as DocumentId;
 const VIEW = { handle: null, top: 0, foot: 60 };
+interface Props {
+  document: DocumentId;
+  hasForm: boolean;
+  allowed: boolean;
+  from?: string | undefined;
+}
 const start = (document: DocumentId = A, hasForm = false) =>
-  renderHook(
-    (props: { document: DocumentId; hasForm: boolean; allowed: boolean }) =>
-      useTools({ ...props, view: () => VIEW }),
-    { initialProps: { document, hasForm, allowed: true } },
-  );
+  renderHook(({ from, ...props }: Props) => useTools({ ...props, from, view: () => VIEW }), {
+    initialProps: { document, hasForm, allowed: true },
+  });
 
 beforeEach(() => fake.reset());
 afterEach(cleanup);
@@ -81,6 +85,32 @@ test('of two pressed one after the other the last is on', async () => {
   });
   await waitFor(() => expect(result.current.form?.name).toBe('highlight'));
   expect(tools.draw.getState().depth).toBe(0);
+});
+
+test('the same one is on again when it is chosen a second time', async () => {
+  const { result } = start();
+  for (let time = 0; time < 3; time += 1) {
+    act(() => result.current.start('draw'));
+    await waitFor(() => expect(result.current.on).toBe(true));
+    await act(() => Promise.resolve());
+    expect(result.current.form?.name).toBe('draw');
+    act(() => result.current.back());
+    expect(result.current.on).toBe(false);
+  }
+});
+
+test('one still loading as its tray closes does not come on later', async () => {
+  const { result, rerender } = start();
+  rerender({ document: A, hasForm: false, allowed: false, from: 'edit' });
+  act(() => result.current.start('draw'));
+  rerender({ document: A, hasForm: false, allowed: true, from: undefined });
+  await act(async () => {
+    await new Promise((done) => setTimeout(done, 0));
+  });
+  expect(fake.loads).toEqual(['draw']);
+  expect(result.current.on).toBe(false);
+  act(() => result.current.start('draw'));
+  await waitFor(() => expect(result.current.on).toBe(true));
 });
 
 test('one that does not load is said, and asked for again', async () => {
