@@ -6,6 +6,7 @@
 import type { SourceId } from '@pdf-editor/document-model';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
+import markdownUrl from '../../../../test/fixtures/markdown-source.pdf?url';
 import formUrl from '../../../../test/fixtures/redact-form-xobject.pdf?url';
 import fontsUrl from '../../../../test/fixtures/text-edit-fonts.pdf?url';
 import rotatedUrl from '../../../../test/fixtures/text-edit-rotated.pdf?url';
@@ -388,6 +389,72 @@ describe('rotated pages (text-edit-rotated.pdf)', () => {
       expect(diff.outside).toBe(0);
       expect(diff.inside).toBeGreaterThan(0);
     }
+    await h.adapter.close(id);
+  });
+});
+
+describe('a hyphen at the end of a line (markdown-source.pdf, TXT-37)', () => {
+  // `gener-` / `ated`: the text page reads this hyphen as U+0002.
+  const LINE = 'Test fixtures are small PDF files with known content. Each one is gener-';
+
+  test('is a hyphen in the line, and an edit elsewhere on the line writes it back in its place', async () => {
+    const id = await h.open(await fixture(markdownUrl));
+    const run = await runWith(h, id, 0, 'Test fixtures are');
+    expect(run.text).toBe(LINE);
+    expect(run.endsWithHyphen).toBe(true);
+    const query = { run, ...span(run, 'small'), replacement: 'tiny' };
+    expect(await h.editor.checkEditability(query)).toMatchObject({ tier2: { ok: true }, tier: 2 });
+    await h.editor.applyTextEdit({ ...query, tier: 2, fit: 'keep' });
+    // The rest of the line stands where it was, its hyphen drawn by the hyphen's code.
+    const rest = await runWith(h, id, 0, 'is gener-');
+    expect(LINE.endsWith(rest.text.trim())).toBe(true);
+    expect(rest.glyphs.at(-1)?.origin.x).toBeCloseTo(run.glyphs.at(-1)?.origin.x ?? 0, 3);
+    const { page } = await inflatedContent(await h.adapter.save(id), 0);
+    expect(page).toMatch(/gener-\)|67656E65722D/iu);
+    await h.adapter.close(id);
+  });
+
+  test('stays a hyphen when the paragraph is edited around it, joined or not', async () => {
+    const id = await h.open(await fixture(markdownUrl));
+    const paragraph = async () => {
+      const blocks = await h.editor.analyzeParagraphs(id, 0);
+      const block = blocks.find(({ text }) => text.startsWith('Test fixtures'));
+      if (!block) throw new Error('no paragraph');
+      return block;
+    };
+    const block = await paragraph();
+    expect(JSON.stringify(block)).not.toContain('u0002');
+    const text = block.text.replace('small', 'tiny');
+    const edit = { ref: block.ref, text, caretSpan: { start: 18, end: 23 } };
+    await h.editor.applyParagraphEdit(id, 0, edit, { commit: true });
+    const after = await paragraph();
+    expect(after.text).toBe(text);
+    expect(JSON.stringify(after)).not.toContain('u0002');
+    await h.adapter.close(id);
+  });
+
+  test('a run and a paragraph kept with U+0002, as before TXT-37, are still found', async () => {
+    const id = await h.open(await fixture(markdownUrl));
+    const old = (text: string) => text.replace(/-$/u, '\u0002');
+    const run = await runWith(h, id, 0, 'Test fixtures are');
+    const [block] = (await h.editor.analyzeParagraphs(id, 0)).filter(({ text }) =>
+      text.startsWith('Test fixtures'),
+    );
+    if (!block) throw new Error('no paragraph');
+    const runs = block.ref.runs.map((ref) => ({ ...ref, text: old(ref.text) }));
+    const check = await h.editor.checkEditability({
+      run: { ...run, text: old(run.text) },
+      ...span(run, 'small'),
+      replacement: 'tiny',
+    });
+    expect(check).toMatchObject({ tier: 2 });
+    const edit = {
+      ref: { ...block.ref, runs },
+      text: block.text.replace('small', 'tiny'),
+      caretSpan: { start: 18, end: 23 },
+    };
+    await h.editor.applyParagraphEdit(id, 0, edit, { commit: true });
+    expect((await runWith(h, id, 0, 'Test fixtures are')).text).toContain('are tiny PDF');
     await h.adapter.close(id);
   });
 });

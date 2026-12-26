@@ -374,6 +374,14 @@ function stale(ref: TextRunRef, found: string): Error {
   );
 }
 
+/**
+ * Whether a run that reads `text` is the one `ref` names: refs kept before TXT-37 name a hyphen at a
+ * line's end as PDFium does, U+0002.
+ */
+export function readsAs(ref: TextRunRef, text: string): boolean {
+  return ref.text.replaceAll('\u0002', '-') === text.replaceAll('\u0002', '-');
+}
+
 /** Finds the run `ref` names on the current page, or throws `stale-run`. */
 export function resolveRun(
   raw: RawText,
@@ -399,7 +407,7 @@ export function resolveRun(
     .slice(from, to)
     .map((c) => c.text)
     .join('');
-  if (to > info.chars.length || text !== ref.text) throw stale(ref, `"${text}"`);
+  if (to > info.chars.length || !readsAs(ref, text)) throw stale(ref, `"${text}"`);
   return {
     info,
     from,
