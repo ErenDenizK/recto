@@ -25,6 +25,8 @@ import { type Mark, moved, pieceAt, type Place, standingAt } from './place';
 
 /** Without a scroll for this long, and no finger on it, the text rests, ms. */
 const REST_MS = 150;
+/** The page being read is the one this far down the view: the end of one over it is read already. */
+const READ_AT = 0.3;
 /** Around the page in view, the nearest first. */
 const WANTED = [0, 1, 2, -1];
 /** How the person takes hold of the text. */
@@ -196,9 +198,10 @@ export class Reading {
     return (this.view?.getBoundingClientRect().top ?? 0) + this.line;
   }
 
-  private topPage(): number {
+  /** The page that stands at the top line, or `below` it, px. */
+  private topPage(below = 1): number {
     const sheets = this.sheets();
-    const line = this.lineAt() + 1;
+    const line = this.lineAt() + below;
     return standingAt(sheets.length, (i) => sheets[i]?.getBoundingClientRect().top ?? 0, line);
   }
 
@@ -290,7 +293,7 @@ export class Reading {
     const last = this.pages().length - 1;
     const atEnd = view.scrollTop > 0 && view.scrollTop + view.clientHeight >= view.scrollHeight - 2;
     // A short last page never comes up to the top line.
-    this.page = this.asked?.page ?? (atEnd ? last : this.topPage());
+    this.page = this.asked?.page ?? (atEnd ? last : this.topPage(view.clientHeight * READ_AT));
     this.say();
     this.want();
   }
