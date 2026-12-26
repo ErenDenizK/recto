@@ -1,10 +1,12 @@
 /**
  * `PdfPlumber` on qpdf compiled to WebAssembly from source (ADR-0008,
- * packages/engine/qpdf/build.sh). Runs in whatever thread constructs it: the app uses it
- * inside the compress worker (`compress.worker.ts`), never on the main thread.
+ * packages/engine/qpdf/build.sh). Runs in whatever thread constructs it: the compress worker
+ * (`compress.worker.ts`) and the assembly worker (`lock`, PF-51), never the main thread.
  *
  * - The wasm is compiled once (`WebAssembly.compileStreaming`) and a fresh instance is
- *   created per job, so no global C++ state (and no MEMFS file) leaks between jobs.
+ *   created per job, so no global C++ state (and no MEMFS file) leaks between jobs. It is asked
+ *   for before the glue: a module that failed to load, without a connection, fails for the life
+ *   of its worker, while the wasm can be asked for again (PF-51).
  * - Input and output live in MEMFS; `callMain` runs the qpdf CLI with the flags from
  *   `qpdfArgs`. stderr lines are collected as warnings, and warnings that describe a
  *   recovery (see `indicatesRepair`) set `repaired`.
@@ -15,9 +17,11 @@ import { EngineError, type PdfPlumber, type PlumberResult } from '../types';
 import {
   cleanWarning,
   indicatesRepair,
+  lockArgs,
   MAX_PLUMBER_INPUT_BYTES,
   QPDF_EXIT,
   QPDF_INPUT,
+  QPDF_LOCK,
   QPDF_OUTPUT,
   type QpdfJobOptions,
   qpdfArgs,
@@ -80,7 +84,7 @@ interface Instance {
 }
 
 function removeFiles(fs: QpdfModule['FS']): void {
-  for (const path of [QPDF_INPUT, QPDF_OUTPUT]) {
+  for (const path of [QPDF_INPUT, QPDF_OUTPUT, QPDF_LOCK]) {
     if (fs.analyzePath(path).exists) fs.unlink(path);
   }
 }
@@ -104,16 +108,17 @@ export class QpdfPlumber implements PdfPlumber {
     if (this.compiled === undefined) {
       const base = (globalThis as { location?: { href: string } }).location?.href;
       const url = base === undefined ? this.wasmUrl : new URL(this.wasmUrl, base).href;
-      const compiled = Promise.all([
-        fetch(url).then(async (response) => {
-          if (!response.ok) throw new Error(`qpdf.wasm: HTTP ${response.status}`);
+      const compiled = fetch(url).then(async (response) => {
+        if (!response.ok) throw new Error(`qpdf.wasm: HTTP ${response.status}`);
+        const [module, factory] = await Promise.all([
           // compileStreaming needs application/wasm; fall back to bytes otherwise.
-          return response.headers.get('content-type')?.includes('application/wasm')
+          response.headers.get('content-type')?.includes('application/wasm')
             ? WebAssembly.compileStreaming(response)
-            : WebAssembly.compile(await response.arrayBuffer());
-        }),
-        this.loadFactory(),
-      ]).then(([module, factory]) => ({ module, factory }));
+            : response.arrayBuffer().then((bytes) => WebAssembly.compile(bytes)),
+          this.loadFactory(),
+        ]);
+        return { module, factory };
+      });
       compiled.catch(() => {
         if (this.compiled === compiled) this.compiled = undefined;
       });
@@ -156,8 +161,15 @@ export class QpdfPlumber implements PdfPlumber {
     }
   }
 
-  /** Runs qpdf once with `input` at QPDF_INPUT (in the batch's instance, if any). */
-  private async run(input: Uint8Array, args: readonly string[]): Promise<RunOutput> {
+  /**
+   * Runs qpdf once with `input` at QPDF_INPUT, and `lock` at QPDF_LOCK (in the batch's instance,
+   * if any).
+   */
+  private async run(
+    input: Uint8Array,
+    args: readonly string[],
+    lock?: Uint8Array,
+  ): Promise<RunOutput> {
     let pending: Promise<Instance>;
     if (this.batchDepth > 0) {
       this.shared ??= this.instantiate();
@@ -170,9 +182,10 @@ export class QpdfPlumber implements PdfPlumber {
     // From here to the end the job is synchronous: no other job can interleave.
     sink.stdout = [];
     sink.stderr = [];
-    fs.writeFile(QPDF_INPUT, input);
     let status: number;
     try {
+      fs.writeFile(QPDF_INPUT, input);
+      if (lock !== undefined) fs.writeFile(QPDF_LOCK, lock);
       status = instance.callMain([...args]);
     } catch (error) {
       removeFiles(fs);
@@ -252,6 +265,14 @@ export class QpdfPlumber implements PdfPlumber {
     if (options.signal?.aborted) throw new EngineError('aborted', 'qpdf aborted');
     const result = await this.run(input, qpdfArgs(options));
     if (options.signal?.aborted) throw new EngineError('aborted', 'qpdf aborted');
+    return QpdfPlumber.rewritten(result, options);
+  }
+
+  /** What a rewrite wrote; throws the engine error of one that wrote nothing. */
+  private static rewritten(
+    result: RunOutput,
+    options: QpdfJobOptions,
+  ): { bytes: Uint8Array; repaired: boolean; warnings: string[] } {
     const warnings = result.stderr
       .map(cleanWarning)
       .filter((line) => line !== '' && !line.includes('operation succeeded with warnings'));
@@ -260,6 +281,23 @@ export class QpdfPlumber implements PdfPlumber {
       throw qpdfFailure(text, options);
     }
     return { bytes: result.output, repaired: indicatesRepair(result.stderr), warnings };
+  }
+
+  /**
+   * `bytes`, an unprotected file, with the protection of `original` (PF-51): the same passwords,
+   * permissions and algorithm. `password` opens `original`, as its reader or as its owner; empty
+   * where none is asked for.
+   */
+  async lock(
+    bytes: ArrayBuffer,
+    { original, password }: { readonly original: ArrayBuffer; readonly password: string },
+  ): Promise<ArrayBuffer> {
+    const result = await this.run(
+      QpdfPlumber.guard(bytes),
+      lockArgs(password),
+      QpdfPlumber.guard(original),
+    );
+    return QpdfPlumber.result(QpdfPlumber.rewritten(result, { password })).bytes;
   }
 
   /**

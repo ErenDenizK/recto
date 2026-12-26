@@ -536,9 +536,16 @@ async function turn(page: Page): Promise<void> {
 
 test('a file that would lose its password or its signature says so before it is written, once', async ({
   page,
+  context,
 }) => {
   const written: Download[] = [];
   page.on('download', (download) => written.push(download));
+  /** Whether the last file written has a password. */
+  const locked = async () =>
+    readFileSync((await written.at(-1)?.path()) ?? '').includes('/Encrypt');
+  // Without a connection, and not yet kept: what gives a file its password back (PF-51).
+  const LOCK = /\/qpdf-[^/]*$/;
+  await context.route(LOCK, (route) => route.abort());
   await drop(page, 'locked.pdf', fixture('encrypted-aes-256.pdf'));
   await page.getByRole('textbox', { name: 'Password' }).fill('user');
   await page.keyboard.press('Enter');
@@ -548,21 +555,32 @@ test('a file that would lose its password or its signature says so before it is 
   await saveButton(page).click();
   await expect(card).toContainText('Save locked anyway?');
   await expect(card).toContainText('The copy with your changes will open without a password.');
+  // While it is asked nothing is being saved. The card has a Save of its own.
+  await expect(saveButton(page).first()).toHaveText('Save');
   await card.getByRole('button', { name: 'Cancel' }).click();
   await expect(card).toHaveCount(0);
   await expect(saveButton(page)).toHaveText('Save');
+  await expect(page.locator('[data-notice]')).toHaveCount(0);
   expect(written).toHaveLength(0);
 
   await page.keyboard.press('Control+s');
   await card.getByRole('button', { name: 'Save' }).click();
   await expect(saveButton(page)).toHaveText('Saved');
   await expect.poll(() => written.length).toBe(1);
+  expect(await locked()).toBe(false);
   // Said and agreed to: not again for this document.
   await button(page, 'Rotate').click();
   await saveButton(page).click();
   await expect(saveButton(page)).toHaveText('Saved');
   await expect.poll(() => written.length).toBe(2);
   await expect(card).toHaveCount(0);
+  // With the connection back, the password is too.
+  await context.unroute(LOCK);
+  await button(page, 'Rotate').click();
+  await saveButton(page).click();
+  await expect(saveButton(page)).toHaveText('Saved');
+  await expect.poll(() => written.length).toBe(3);
+  expect(await locked()).toBe(true);
 
   await button(page, 'recto: Home').click();
   await open(page, 'signed-approval.pdf');

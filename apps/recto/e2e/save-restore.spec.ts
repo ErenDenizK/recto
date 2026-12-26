@@ -128,6 +128,53 @@ test('an edit comes back after a reload, and the saved file holds it', async ({ 
   await expect(heading(page)).toHaveAccessibleName('Edit text: Working with PDF Fixtures ok');
 });
 
+test('a locked file is saved with its password, and nothing is asked (PF-51)', async ({
+  page,
+  context,
+}) => {
+  // What locks a file is fetched for that alone, not for an open file and not ahead.
+  const fetched: string[] = [];
+  context.on('request', (request) => {
+    if (/\/qpdf-[^/]*\.wasm$/.test(request.url())) fetched.push(request.url());
+  });
+  const turnAndSave = async () => {
+    await page.getByRole('button', { name: 'Pages', exact: true }).click();
+    await page.locator('[role="option"][aria-posinset="1"]').click();
+    await page.getByRole('button', { name: 'Rotate', exact: true }).click();
+    const download = page.waitForEvent('download');
+    await saveButton(page).click();
+    await expect(saveButton(page)).toHaveText('Saved');
+    await expect(page.locator('[data-notice]')).toHaveCount(0);
+    const bytes = readFileSync(await (await download).path());
+    await openMenu(page);
+    await page.getByRole('menuitem', { name: 'Close document' }).click();
+    await expect(page.getByRole('button', { name: 'Open a PDF' })).toBeVisible();
+    return bytes;
+  };
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Open the sample' }).waitFor();
+  await drop(page, 'markdown-source.pdf', readFileSync(FIXTURE));
+  expect((await turnAndSave()).includes('/Encrypt')).toBe(false);
+  expect(fetched).toEqual([]);
+
+  const locked = readFileSync(new URL('encrypted-aes-256.pdf', FIXTURE));
+  const unlock = async (password: string) => {
+    await page.getByRole('textbox', { name: 'Password' }).fill(password);
+    await page.keyboard.press('Enter');
+  };
+  // `drop` waits for the page, which the password holds back.
+  const opened = drop(page, 'locked.pdf', locked);
+  await unlock('user');
+  await opened;
+  const bytes = await turnAndSave();
+  expect(fetched).toHaveLength(1);
+  expect(bytes.includes('/Encrypt')).toBe(true);
+  // The owner's password, never typed here, opens the saved file as it did the first.
+  const again = drop(page, 'saved.pdf', bytes);
+  await unlock('owner');
+  await again;
+});
+
 test('Save says what it does in one body, and only a slow save says Saving', async ({ page }) => {
   // A save picker that takes as long as the test says (`__pick()`), and a file that does
   // (`__finishSave()`); the page's clock stands still but for what the test runs.

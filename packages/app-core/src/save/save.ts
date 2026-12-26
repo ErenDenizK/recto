@@ -33,6 +33,9 @@
  * state the build read, so a change made meanwhile stays unsaved, and so does one undone before
  * the build began. A file the save picker created that the save could not fill is removed again
  * where the browser allows (`emptyFile: 'removed'`), or the outcome says it was left.
+ *
+ * **A password that cannot be kept** (PF-51) is asked about before anything is written
+ * (`confirmUnlocked`), once the place is known: a yes builds again without it, for the same place.
  */
 import type { DocumentId, Workspace } from '@pdf-editor/document-model';
 
@@ -366,6 +369,11 @@ export interface SaveQuestions {
    * writes; false writes nothing (the person may choose Save a copy instead).
    */
   readonly confirmReplace: (name: string) => Promise<boolean>;
+  /**
+   * The file could not be given its password. True writes it without; false, or no such question,
+   * writes nothing.
+   */
+  readonly confirmUnlocked?: () => Promise<boolean>;
   /** The save picker's name for the file type ("PDF document"), worded by the app. */
   readonly pickerDescription: string;
 }
@@ -469,7 +477,14 @@ async function runSave(
       name = chosen.name;
     }
   }
-  const { outcome: delivered, state } = await buildAndDeliver(id, name, target, picked, options);
+  const { outcome: delivered, state } = await buildAndDeliver(
+    id,
+    name,
+    target,
+    picked,
+    questions,
+    options,
+  );
   if (delivered.kind !== 'saved') {
     // A moved or deleted file: the next Save asks for a place again.
     if (delivered.kind === 'failed' && delivered.code === 'moved') {
@@ -495,7 +510,7 @@ async function runSave(
  */
 export async function saveCopy(
   id: DocumentId,
-  questions: Pick<SaveQuestions, 'pickerDescription'>,
+  questions: Pick<SaveQuestions, 'pickerDescription' | 'confirmUnlocked'>,
   options: SaveRunOptions & { readonly name?: string } = {},
 ): Promise<SaveOutcome> {
   const doc = workspaceStore.getState().workspace.documents[id];
@@ -504,7 +519,7 @@ export async function saveCopy(
   const chosen = await pickSaveHandle(name, questions.pickerDescription);
   if (chosen === 'cancelled') return { kind: 'cancelled' };
   if (chosen) name = chosen.name;
-  return (await buildAndDeliver(id, name, chosen, chosen, options)).outcome;
+  return (await buildAndDeliver(id, name, chosen, chosen, questions, options)).outcome;
 }
 
 /** What came of a delivery, and the state its bytes hold once they are delivered. */
@@ -519,6 +534,7 @@ async function buildAndDeliver(
   name: string,
   target: WritableFileHandle | undefined,
   picked: WritableFileHandle | undefined,
+  { confirmUnlocked }: Pick<SaveQuestions, 'confirmUnlocked'>,
   options: SaveRunOptions,
 ): Promise<Delivered> {
   const failedWith = async (
@@ -535,14 +551,24 @@ async function buildAndDeliver(
         : { emptyFile: (await removeEmptyFile(picked)) ? 'removed' : 'left' }),
     },
   });
-  const result = await prepareExport(
-    id,
-    {
-      ...(options.signal ? { signal: options.signal } : {}),
-      onProgress: (progress) => options.onProgress?.(saveProgress(progress)),
-    },
-    { ...defaultExportDependencies(), ...options.deps },
-  );
+  const build = (lock: boolean) =>
+    prepareExport(
+      id,
+      {
+        ...(options.signal ? { signal: options.signal } : {}),
+        onProgress: (progress) => options.onProgress?.(saveProgress(progress)),
+        lock,
+      },
+      { ...defaultExportDependencies(), ...options.deps },
+    );
+  let result = await build(true);
+  if (!result.ok && result.error.code === 'lock-failed' && confirmUnlocked !== undefined) {
+    if (!(await confirmUnlocked())) {
+      if (picked !== undefined) await removeEmptyFile(picked);
+      return { outcome: { kind: 'cancelled' } };
+    }
+    result = await build(false);
+  }
   if (!result.ok) return failedWith(result.error.code, result.error.problems);
   const { bytes, sourceNotes, state } = result.value;
   if (target) {
