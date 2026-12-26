@@ -358,5 +358,13 @@
   "pocket_pages_before": "Before page {number}",
   "pocket_pages_end": "At the end",
   "pocket_pages_moved": "Moved to place {number}",
-  "pocket_pages_share": "Share these pages"
+  "pocket_pages_share": "Share these pages",
+  "text_view": "Text view",
+  "text_region": "Text of {title}",
+  "text_figure": "Picture on page {number}, show the page",
+  "text_table": "Table on page {number}, show the page",
+  "text_whole": "Page {number} as it is, show the page",
+  "text_scan": "A scan, shown as it is.",
+  "text_page_failed": "Page {number} could not be shown here.",
+  "text_show_page": "Show the page"
 }

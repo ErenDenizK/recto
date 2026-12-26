@@ -358,5 +358,13 @@
   "pocket_pages_before": "{number}. sayfadan önce",
   "pocket_pages_end": "En sona",
   "pocket_pages_moved": "{number}. sıraya taşındı",
-  "pocket_pages_share": "Bu sayfaları paylaş"
+  "pocket_pages_share": "Bu sayfaları paylaş",
+  "text_view": "Metin görünümü",
+  "text_region": "{title} metni",
+  "text_figure": "{number}. sayfadaki resim, sayfayı göster",
+  "text_table": "{number}. sayfadaki tablo, sayfayı göster",
+  "text_whole": "{number}. sayfanın kendisi, sayfayı göster",
+  "text_scan": "Taranmış sayfa, olduğu gibi.",
+  "text_page_failed": "{number}. sayfa burada gösterilemedi.",
+  "text_show_page": "Sayfayı göster"
 }

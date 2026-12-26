@@ -108,6 +108,15 @@
   position: absolute;
   inset: 0;
 }
+/* The pages under their text (DSN-180): not drawn, once it has faded in over them. */
+.pages {
+  position: absolute;
+  inset: 0;
+}
+.pages[inert] {
+  visibility: hidden;
+  transition: visibility 0s 160ms;
+}
 /* A tool's own layer over the whole reader (DSN-174). */
 .screen {
   position: absolute;

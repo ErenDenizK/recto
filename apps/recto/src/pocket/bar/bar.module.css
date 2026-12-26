@@ -157,6 +157,11 @@
 .action[data-quiet]:active {
   background: var(--press);
 }
+.action[data-quiet][aria-pressed='true'] {
+  background: var(--ink);
+  box-shadow: none;
+  color: var(--ground);
+}
 
 /* The word that ends a tool, last in its row of round controls: five of them and it fit the
    narrowest phone (DSN-174). */

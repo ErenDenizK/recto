@@ -5,7 +5,7 @@
  * controls turn one page.
  *
  * The other ways to see the document stand under it, in words (DSN-174): a grid's icon beside a
- * slider is a riddle, and the reading bar is full. Then it is a tray of two rows, beside which the
+ * slider is a riddle, and the reading bar is full. So it is a tray of two rows, beside which the
  * page can still be pressed.
  */
 import type { KeyboardEvent, ReactNode } from 'react';
@@ -42,8 +42,8 @@ interface RulerProps {
   readonly slide: Slide | undefined;
   readonly handle: ReturnType<typeof useSlide>['handle'];
   readonly onClose: () => void;
-  /** The second row's controls (`Action quiet`); none, and there is no second row. */
-  readonly children?: ReactNode;
+  /** The second row's controls (`Action quiet`). */
+  readonly children: ReactNode;
 }
 
 export function Ruler({ page, count, onPage, slide, handle, onClose, children }: RulerProps) {
@@ -67,56 +67,56 @@ export function Ruler({ page, count, onPage, slide, handle, onClose, children }:
     if (next !== page) onPage(next);
   };
 
-  const ruler = (
-    <>
-      <Control label={m.pocket_page_before()} disabled={page <= 0} onClick={() => onPage(page - 1)}>
-        <IconLeft />
-      </Control>
-      <div
-        className={bar.ruler}
-        data-item=""
-        data-ruler=""
-        role="slider"
-        tabIndex={0}
-        aria-label={m.pocket_ruler()}
-        aria-valuemin={1}
-        aria-valuemax={count}
-        aria-valuenow={shown + 1}
-        aria-valuetext={m.pocket_ruler_value({ number: shown + 1, count })}
-        onKeyDown={key}
-        {...handle}
-      >
-        <span className={bar.marks} data-line={count > MARKS || undefined}>
-          {count > MARKS
-            ? null
-            : Array.from({ length: count }, (_, i) => (
-                <i key={i} style={{ left: `${(i / last) * 100}%` }} />
-              ))}
-          <span
-            className={bar.handle}
-            data-held={slide !== undefined || undefined}
-            style={{ left: `${((slide?.place ?? page) / last) * 100}%` }}
-          >
-            <PageNumber number={shown + 1} />
-          </span>
-        </span>
-      </div>
-      <Control
-        label={m.pocket_page_after()}
-        disabled={page >= count - 1}
-        onClick={() => onPage(page + 1)}
-      >
-        <IconRight />
-      </Control>
-      <Control label={m.pocket_ruler_close()} onClick={onClose}>
-        <IconClose />
-      </Control>
-    </>
-  );
-  if (children === undefined) return ruler;
   return (
     <>
-      <div className={bar.rulerRow}>{ruler}</div>
+      <div className={bar.rulerRow}>
+        <Control
+          label={m.pocket_page_before()}
+          disabled={page <= 0}
+          onClick={() => onPage(page - 1)}
+        >
+          <IconLeft />
+        </Control>
+        <div
+          className={bar.ruler}
+          data-item=""
+          data-ruler=""
+          role="slider"
+          tabIndex={0}
+          aria-label={m.pocket_ruler()}
+          aria-valuemin={1}
+          aria-valuemax={count}
+          aria-valuenow={shown + 1}
+          aria-valuetext={m.pocket_ruler_value({ number: shown + 1, count })}
+          onKeyDown={key}
+          {...handle}
+        >
+          <span className={bar.marks} data-line={count > MARKS || undefined}>
+            {count > MARKS
+              ? null
+              : Array.from({ length: count }, (_, i) => (
+                  <i key={i} style={{ left: `${(i / last) * 100}%` }} />
+                ))}
+            <span
+              className={bar.handle}
+              data-held={slide !== undefined || undefined}
+              style={{ left: `${((slide?.place ?? page) / last) * 100}%` }}
+            >
+              <PageNumber number={shown + 1} />
+            </span>
+          </span>
+        </div>
+        <Control
+          label={m.pocket_page_after()}
+          disabled={page >= count - 1}
+          onClick={() => onPage(page + 1)}
+        >
+          <IconRight />
+        </Control>
+        <Control label={m.pocket_ruler_close()} onClick={onClose}>
+          <IconClose />
+        </Control>
+      </div>
       <div className={bar.rulerRow} data-more="">
         {children}
       </div>

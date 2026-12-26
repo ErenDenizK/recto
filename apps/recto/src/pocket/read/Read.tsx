@@ -136,8 +136,8 @@ export function Read(props: ReadProps) {
   );
 }
 
-/** Says when the bar folds and unfolds, by how the person scrolls. */
-function watchFold(
+/** Says when the bar folds and unfolds, by how the person scrolls: the pages, or their text. */
+export function watchFold(
   el: HTMLElement,
   ours: () => boolean,
   onFold: (folded: boolean) => void,

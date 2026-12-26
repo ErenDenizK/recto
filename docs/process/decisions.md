@@ -308,6 +308,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-172](decisions/design.md) | What was typed stays on the screen until the page is drawn anew; on the phone a signature goes into its field | In force | 2026-12-25 |
 | [DSN-174](decisions/design.md) | On the phone one Edit button opens four choices: draw, highlight, edit text, sign; pages stand under the ruler | In force | 2026-12-26 |
 | [DSN-175](decisions/design.md) | Undo on the phone takes back this reading's steps, whatever tool made them; there is no redo | In force | 2026-12-26 |
+| [DSN-180](decisions/design.md) | On the phone the text view is behind the page number; one press in the bar shows the page again; one type size | In force | 2026-12-26 |
 
 ## Motion
 
