@@ -271,6 +271,111 @@ describe('on the real engine', () => {
     expect(steps()).toBe(0);
   });
 
+  it('grows into the space between evenly set paragraphs, and never onto the next one', async () => {
+    // Four paragraphs 60 apart, each of two full lines: the longer name needs a third.
+    const pitch = (apart: number) =>
+      [0, 1, 2, 3]
+        .map((i) =>
+          lines(
+            72,
+            720 - i * apart,
+            'The Acme works were founded in the spring of the year by two brothers',
+            'and a cousin, and the works have stood by the water of the river since.',
+          ),
+        )
+        .join('\n');
+    const long = 'Halley Holdings International';
+    const roomy = await open(handPages([pitch(60)]));
+    const all = await replaceHits(pages, await find(roomy, 'acme'), 'acme', long, ANY, { label });
+    expect(all).toMatchObject({ replaced: 4, left: [] });
+    expect((await paragraphs(roomy)).filter((p) => p.startsWith(`The ${long} works`))).toHaveLength(
+      4,
+    );
+    // Here a third line would lie on the next paragraph: only the last one has the room.
+    const tight = await open(handPages([pitch(38)]));
+    const some = await replaceHits(pages, await find(tight, 'acme'), 'acme', long, ANY, { label });
+    expect(some).toMatchObject({ replaced: 1, left: Array(3).fill({ reason: 'room' }) });
+  });
+
+  it('sets a word on a line of its own on one line, where the page is free beside it', async () => {
+    const form = await open(
+      handPages([
+        [
+          ...[line(72, 700, 'Company:'), line(200, 700, 'Acme')],
+          ...[line(72, 640, 'Address:'), line(200, 640, 'River Street 4')],
+          ...[line(72, 580, 'Signed:'), line(200, 580, 'Acme')],
+        ].join('\n'),
+      ]),
+    );
+    const words = 'Halley Holdings';
+    const filled = await replaceHits(pages, await find(form, 'acme'), 'acme', words, ANY, {
+      label,
+    });
+    expect(filled).toMatchObject({ replaced: 2, left: [] });
+    expect((await paragraphs(form)).filter((p) => p === words)).toHaveLength(2);
+    expect((await text(form)).split('\n').filter((l) => l.includes(words))).toHaveLength(2);
+
+    // Cells: three columns of three rows, a sum in the last.
+    const rows = [700, 680, 660].flatMap((y) => [
+      ...[line(72, y, 'Acme'), line(220, y, 'Acme'), line(370, y, 'Acme')],
+      line(500, y, '12'),
+    ]);
+    const table = await open(handPages([rows.join('\n')]));
+    const cells = await replaceHits(pages, await find(table, 'acme'), 'acme', words, ANY, {
+      label,
+    });
+    expect(cells).toMatchObject({ replaced: 9, left: [] });
+    expect((await text(table)).match(new RegExp(words, 'g'))).toHaveLength(9);
+  });
+
+  it('keeps a centred line in its place, and a line of prose out of the margin', async () => {
+    // 'Acme' in the middle of the lines under it (72 to 454).
+    const centred = line(248, 720, 'Acme');
+    const prose = lines(
+      72,
+      600,
+      'The house is let to a tenant for the term of one year, and the rent for it is',
+      'paid on the first day of every month of that year.',
+    );
+    const id = await open(handPages([`${centred}\n${prose}`]));
+    const { source, pageIndex } = place(id, 0);
+    const middle = async () => {
+      const [first] = await pages.pageParagraphs(source, pageIndex);
+      return first && { text: first.text, at: first.box.x + first.box.width / 2 };
+    };
+    expect((await pages.pageParagraphs(source, pageIndex))[0]?.align).toBe('center');
+    const was = await middle();
+    const titled = await replaceHits(
+      pages,
+      await find(id, 'acme'),
+      'acme',
+      'Halley Holdings',
+      ANY,
+      {
+        label,
+      },
+    );
+    expect(titled).toMatchObject({ replaced: 1, left: [] });
+    const now = await middle();
+    expect(now?.text.trim()).toBe('Halley Holdings');
+    expect(Math.abs((now?.at ?? 0) - (was?.at ?? 0))).toBeLessThan(2);
+
+    // A sentence of one line, whose longer name would end past the margin: it wraps.
+    const single = await open(
+      handPages([
+        line(
+          72,
+          700,
+          'The house is let by Acme to the tenant named here for the term of one whole year.',
+        ),
+      ]),
+    );
+    await replaceHits(pages, await find(single, 'acme'), 'acme', 'Halley Holdings Ltd', ANY, {
+      label,
+    });
+    expect((await text(single)).split('\n')).toHaveLength(2);
+  });
+
   it('counts every match Find shows, with its reason: a scan’s text, drawn letters', async () => {
     const id = await open(await fixtureFile('text-edit-fonts.pdf'));
     const hits = await find(id, 'fox');

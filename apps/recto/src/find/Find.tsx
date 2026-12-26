@@ -275,8 +275,11 @@ interface FindControlsProps {
 export function FindControls({ fieldRef, onClose }: FindControlsProps) {
   const [text, setText] = useState(() => searchStore.getState().query);
   const status = useStore(searchStore, (s) => s.status);
-  const count = useStore(searchStore, (s) => s.hits.length);
-  const current = useStore(searchStore, (s) => s.current);
+  const found = useStore(searchStore, (s) => s.hits.length);
+  const chosen = useStore(searchStore, (s) => s.current);
+  // While it searches again after a replacement the count stays as it was (`replacing.ts`).
+  const counted = useStore(replacing, (r) => r.counted);
+  const { count, current } = counted ?? { count: found, current: chosen };
   const timer = useRef<number | undefined>(undefined);
   /** Waits for a typed query's first hit, to land on it. */
   const landing = useRef<(() => void) | undefined>(undefined);
@@ -342,7 +345,7 @@ export function FindControls({ fieldRef, onClose }: FindControlsProps) {
       ? ''
       : count > 0
         ? `${current + 1} / ${count}`
-        : status === 'done'
+        : status === 'done' || counted !== null
           ? m.find_none()
           : status === 'error'
             ? m.find_failed()

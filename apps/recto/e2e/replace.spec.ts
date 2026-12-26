@@ -142,3 +142,98 @@ test('a word spelled otherwise on the page is found but not written over', async
   );
   await expect(count(page)).toHaveText(/^1 \/ \d+$/);
 });
+
+/** How many matches find says there are. */
+const found = async (page: Page) => Number((await count(page).textContent())?.split('/')[1]);
+
+test('leaving the document while All runs ends it', async ({ page }) => {
+  await openFixture(page, 'demo/demo-agreement.pdf');
+  await find(page, 'the');
+  await expect(count(page)).toHaveText(/^1 \/ \d{2,}$/, WRITTEN);
+  await expect(all(page)).toBeEnabled();
+  const total = await found(page);
+  await word(page).fill('this');
+  await all(page).click();
+  // Its first words are written, and many are left.
+  await expect.poll(() => found(page), WRITTEN).toBeLessThan(total);
+  await page.locator('[data-wordmark]').click();
+  const sheet = page.locator('[data-row="recent"]').first();
+  await sheet.waitFor(WRITTEN);
+  await expect(line(page)).toHaveCount(0);
+  await sheet.click();
+  await button(page, 'Find').click();
+  await page.keyboard.type('the');
+  await expect(count(page)).toHaveText(/^\d+ \/ \d+$/, WRITTEN);
+});
+
+test('find’s count goes from what it was to what is left, and to nothing between', async ({
+  page,
+}) => {
+  await openFixture(page, 'demo/demo-agreement.pdf');
+  await find(page, 'Club');
+  await expect(count(page)).toHaveText('1 / 29');
+  await word(page).fill('Society');
+  await expect(all(page)).toBeEnabled();
+  await page.evaluate(() => {
+    const said: string[] = [];
+    const note = () => {
+      const now = document.querySelector('[data-find-count]')?.textContent ?? '';
+      const all = document.querySelector<HTMLElement>('[data-replace="all"]');
+      const state = `${now}${all?.hasAttribute('data-disabled') ? ' off' : ''}`;
+      if (said.at(-1) !== state) said.push(state);
+    };
+    note();
+    new MutationObserver(note).observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['data-disabled'],
+    });
+    Object.assign(window, { said });
+  });
+  await one(page).click();
+  await expect(count(page)).toHaveText('1 / 28', WRITTEN);
+  await expect(all(page)).toBeEnabled();
+  // All is off while the word is written, once.
+  expect(await page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual([
+    '1 / 29',
+    '1 / 29 off',
+    '1 / 29',
+    '1 / 28',
+  ]);
+});
+
+test.describe('on a tablet held upright', () => {
+  test.use({ viewport: { width: 820, height: 1180 }, hasTouch: true });
+
+  test('the match to replace stands clear of the row, at the top of the first page too', async ({
+    page,
+  }) => {
+    await openFixture(page, 'demo/demo-agreement.pdf');
+    const sheet = page.locator('[data-page-index="0"]');
+    const top = async () => Math.round((await sheet.boundingBox())?.y ?? 0);
+    const rest = await top();
+    /** How far the ring stands below the row. */
+    const clear = () =>
+      page.evaluate(() => {
+        const row = document.querySelector('[data-piece="replace"]')?.getBoundingClientRect();
+        const ring = document.querySelector('[data-find-marks] [data-current]');
+        return row && ring ? ring.getBoundingClientRect().top - row.bottom : -1;
+      });
+    // The agreement's number, at the top right of the first page. While reading it is in sight.
+    await button(page, 'Find').tap();
+    await page.keyboard.type('2024');
+    await expect(count(page)).toHaveText('1 / 7');
+    await button(page, 'Edit').tap();
+    await expect(word(page)).toBeVisible();
+    await expect.poll(clear).toBeGreaterThan(8);
+    await word(page).fill('2025');
+    await one(page).tap();
+    await expect(count(page)).toHaveText('1 / 6', WRITTEN);
+    await expect.poll(clear).toBeGreaterThan(8);
+    // The row goes, and the page is back where it was.
+    await button(page, 'Close find').tap();
+    await expect.poll(top).toBe(rest);
+  });
+});

@@ -13,7 +13,10 @@
  *   and the outcome names them (`set`): the interface says so beside Undo. The run-by-run
  *   `replaceAll` skipped such text, which left names behind for one missing letter.
  * - **Never over what is below.** Nobody looks at the page as it is written, so a paragraph that
- *   would leave the page or run into the text below, even tightened, is left (`room`).
+ *   would leave the page or run into the text below, even tightened, is left (`room`). One that
+ *   only takes of the gap above the next is written: evenly set paragraphs have no more to give.
+ * - **A line of its own** (a form's value, a cell, a title) stays one line where the page is free
+ *   beside it (`inFreeLine`): the paragraph's own measure is the old word's width.
  * - **Never twice.** A match inside the replacement's own words ("Acme" in "Acme Ltd") is left as
  *   it is and counted `already`.
  * - **One step.** The whole is one action of the edit runner and one history entry. When the
@@ -24,15 +27,17 @@ import type { LocatedRun, ParagraphBlock } from '@pdf-editor/engine/client';
 
 import { noteExecuted, runAction } from '../annotations/edit-runner';
 import { normalizeQuery } from '../search/match';
+import { workspaceStore } from '../workspace/workspace-store';
 import { applyParagraphEdit } from './apply';
 import { type FindOptions, matchesInProse, type MatchSpan } from './matches';
 import { blockerOfRun, glyphBoundaries, singleLine, type TextVerdict } from './model';
 import type { TextEditPages } from './pages';
-import { paragraphOfRun, replaceRange } from './paragraph-model';
+import { type ParagraphState, paragraphOfRun, replaceRange } from './paragraph-model';
 import { replaceInRun } from './replace';
 import {
   openParagraphSession,
   paragraphCommitPlan,
+  type ParagraphSession,
   paragraphVerdict,
   updateParagraph,
 } from './session';
@@ -193,6 +198,56 @@ function sameParagraph(
 }
 
 /**
+ * `state` laid out on one line with the free space beside a one-line paragraph, or undefined where
+ * it does not come out so. The space ends one size short of the block or graphic beside it, and at
+ * the page's margin, taken as wide on the right as the leftmost text leaves it on the left. A line
+ * among wrapped paragraphs that start where it does has their column, and wraps in it as they do.
+ */
+function inFreeLine(
+  session: ParagraphSession,
+  blocks: readonly ParagraphBlock[],
+  state: ParagraphState,
+): ParagraphSession | undefined {
+  const { block, setup, analysis } = session;
+  const { direction: d, measure, size, align } = block;
+  const inColumn = blocks.some(
+    (b) =>
+      b.lines.length > 1 &&
+      Math.abs(b.measure.left - measure.left) <= SAME_PLACE &&
+      Math.abs(b.size - size) <= SAME_PLACE &&
+      b.direction.x === d.x &&
+      b.direction.y === d.y,
+  );
+  if (block.lines.length !== 1 || (align === 'left' && inColumn)) return undefined;
+  const page =
+    workspaceStore.getState().workspace.sources[block.ref.source]?.pages[block.ref.pageIndex]?.size;
+  if (!page) return undefined;
+  // The page's edges along the line.
+  const start = Math.min(0, d.x) * page.width + Math.min(0, d.y) * page.height;
+  const end = Math.max(0, d.x) * page.width + Math.max(0, d.y) * page.height;
+  const same = blocks.filter((b) => b.direction.x === d.x && b.direction.y === d.y);
+  const margin = Math.max(0, Math.min(...same.map((b) => b.measure.left)) - start);
+  const from = measure.left - (analysis.roomLeft ?? 0) + size;
+  const to = (block.wrapRight ?? measure.right) + (analysis.roomRight ?? 0) - size;
+  const before = Math.max(0, measure.left - Math.max(from, start + margin));
+  const after = Math.max(0, Math.min(to, end - margin) - measure.right);
+  // A centred line grows as much to either side, and stays in its place.
+  const both = Math.min(before, after);
+  const [left, right] =
+    align === 'center' ? [both, both] : align === 'right' ? [before, 0] : [0, after];
+  const own = setup.input.measure;
+  const free = {
+    left: Math.min(own.left, measure.left - left),
+    right: Math.max(own.right, measure.right + right),
+  };
+  const wide = updateParagraph(
+    { ...session, setup: { ...setup, input: { ...setup.input, measure: free } } },
+    state,
+  );
+  return wide.laid.layout.lines.length === 1 ? wide : undefined;
+}
+
+/**
  * Replaces `hits`, matches of `query` that Find found with `options`, by `replacement`, in the order
  * their pages are given. Resolves with what became of each. Never rejects for a page or a paragraph:
  * that one is left and the rest goes on.
@@ -256,7 +311,8 @@ export async function replaceHits<H extends ReplaceHit>(
     placed: readonly Placed<H>[],
   ): Promise<boolean> => {
     const revision = pages.revision(source, pageIndex);
-    const block = sameParagraph(await pages.pageParagraphs(source, pageIndex), was);
+    const blocks = await pages.pageParagraphs(source, pageIndex);
+    const block = sameParagraph(blocks, was);
     if (block === undefined) {
       leave(placed);
       return true;
@@ -267,9 +323,15 @@ export async function replaceHits<H extends ReplaceHit>(
     for (const { span } of [...placed].sort((a, b) => b.span.start - a.span.start)) {
       state = replaceRange(state, span, words, state.styles[span.start]);
     }
-    const session = updateParagraph(opened.session, state);
+    let session = updateParagraph(opened.session, state);
+    if (session.laid.layout.lines.length > 1) {
+      session = inFreeLine(opened.session, blocks, state) ?? session;
+    }
     const verdict = paragraphVerdict(session);
-    const plan = paragraphCommitPlan(session, 'tighten');
+    const { decision } = session.laid;
+    // Nothing below is touched: only the usual gap to it is not kept.
+    const clear = decision.kind === 'overflow' && decision.overlap === 0;
+    const plan = paragraphCommitPlan(session, clear ? 'overlap' : 'tighten');
     if (verdict.kind === 'refused') leave(placed, verdict.reason, verdict.missing);
     else if (plan.kind === 'unchanged') already += placed.length;
     else if (plan.kind !== 'commit') leave(placed, 'off-page');

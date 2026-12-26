@@ -22,7 +22,9 @@
  * - **Inset.** The frame floats pieces over the top and bottom edges; `insetY` keeps that much
  *   room above the first page and below the last (DSN-105), so at either end no page sits under
  *   them. Below the last page the room grows with what floats at the bottom (`floor.ts`): a
- *   second row of pieces in the edit mode. Fit page fits between the two.
+ *   second row of pieces in the edit mode. Fit page fits between the two. Above the first it grows
+ *   while Replace's row stands there (`head.ts`): the pages keep their place as it comes, and glide
+ *   back where only that room held them.
  * - **Links.** While `links` is on (the read mode) the document's links lie over the pages
  *   (`LinkLayer`, DSN-113); in the other modes they are inert.
  * - **The fields** of the document's form lie over them too, to be filled (`forms/`, DSN-165).
@@ -113,6 +115,7 @@ import {
 } from './layout';
 import { holdLast, whenPainted } from './canvases';
 import { useFloorRoom } from './floor';
+import { useHead } from './head';
 import { LinkLayer } from './LinkLayer';
 import { PageOverlayHost, type PageOverlayProps, setPageOverlay, usePageOverlay } from './overlay';
 import { PageSheet } from './PageSheet';
@@ -312,7 +315,9 @@ function DocumentColumn({
     () => (gap === undefined ? undefined : { padX: 0, gap }),
     [gap],
   );
-  const land = phone?.land ?? insetY;
+  // The room above the first page: a row that stands under the bar for a while counts (DSN-182).
+  const head = Math.max(insetY, useHead());
+  const land = phone?.land ?? head;
   const overscan = phone?.overscan;
 
   const geometry = useMemo(() => doc.pages.map((page) => pageGeometry(ws, page)), [ws, doc]);
@@ -329,8 +334,8 @@ function DocumentColumn({
   const fits = onPhone ? { width: fitted.width, page: fitted.width } : fitted;
   const shownZoom = fitMode === 'width' ? fits.width : fitMode === 'page' ? fits.page : zoom;
   const layout = useMemo(
-    () => insetColumn(layoutColumn(laidSizes, shownZoom, dpr, size.width, room), insetY, floor),
-    [laidSizes, shownZoom, dpr, size.width, room, insetY, floor],
+    () => insetColumn(layoutColumn(laidSizes, shownZoom, dpr, size.width, room), head, floor),
+    [laidSizes, shownZoom, dpr, size.width, room, head, floor],
   );
   const fingerprint = documentFingerprint(ws, doc);
   const overlaid = usePageOverlay();
@@ -344,7 +349,7 @@ function DocumentColumn({
     shownZoom,
     fits,
     room,
-    insetY,
+    head,
     land,
     floor,
     overscan,
@@ -380,8 +385,9 @@ function DocumentColumn({
   const centre = useRef<KeptPoint | null>(null);
   /** The page to come back to and the zoom it waits for, until the column has laid out at it. */
   const restore = useRef<{ page: number; fit: typeof fitMode; zoom: number } | null>(null);
-  /** The layout the scroll position was last matched to. */
+  /** The layout the scroll position was last matched to, and the room above its first page. */
   const applied = useRef<ColumnLayout | null>(null);
+  const headed = useRef(head);
   /** The smallest scale a running zoom gesture can show (1 at rest): more pages are mounted. */
   const cover = useRef(1);
   /** Writes the page and zoom now (debounced, flushed when the page goes away). */
@@ -566,13 +572,20 @@ function DocumentColumn({
     }
     const point = applied.current === null ? null : (kept.current ?? centre.current);
     const step = stepping.current;
+    const moved = headed.current !== head;
     kept.current = null;
     stepping.current = null;
     applied.current = layout;
+    headed.current = head;
     if (point !== null) show(layout, point);
     settleLayer();
     if (step !== null && point !== null && Math.abs(step.to - shownZoom) < 1e-9) {
       glideTo(layout, point, shownZoom, step.from);
+    } else if (moved && point !== null) {
+      // Where the scroll could not keep them (the first page had been brought down under a row now
+      // gone), the pages glide to their place.
+      const now = pointOf(layout, point.anchor).y - el.scrollTop;
+      if (Math.abs(now - point.at.y) > 1) glideTo(layout, point, shownZoom, shownZoom);
     }
     sync();
   });
@@ -679,7 +692,7 @@ function DocumentColumn({
           dpr: ratio,
           size: box,
           room: around,
-          insetY: top,
+          head: top,
           floor: bottom,
         } = live.current;
         const next = insetColumn(layoutColumn(pages, to, ratio, box.width, around), top, bottom);
@@ -780,7 +793,7 @@ function DocumentColumn({
         zoom: live.current.shownZoom,
         fit: viewStore.getState().fitMode,
       };
-      const { sizes: pages, dpr: ratio, room: around, insetY: head, floor: foot } = live.current;
+      const { sizes: pages, dpr: ratio, room: around, head, floor: foot } = live.current;
       const box = laid.boxes[page];
       if (box === undefined) return;
       const resting = times !== undefined && times < AT_REST;
