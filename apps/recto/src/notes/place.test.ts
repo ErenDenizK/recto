@@ -15,8 +15,9 @@ test('it goes to the left where the right has no room', () => {
   expect(placeCard(icon(1000, 200), card, inside)).toEqual({ left: 732, top: 200 });
 });
 
-test('it stands on its foot where it would run off below', () => {
-  expect(placeCard(icon(300, 640), card, inside)).toEqual({ left: 328, top: 540 });
+test('it moves up only as far as it needs where it would run off below', () => {
+  expect(placeCard(icon(300, 640), card, inside)).toEqual({ left: 328, top: 580 });
+  expect(placeCard(icon(300, 585), card, inside)).toEqual({ left: 328, top: 580 });
 });
 
 test('it never leaves the free part of the window', () => {

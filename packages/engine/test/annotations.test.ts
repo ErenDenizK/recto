@@ -730,6 +730,58 @@ describe("a mark's look outlives a change of its words or place (PF-50)", () => 
     await rawAdapter.close(id);
   });
 
+  test('formatted words (/RC) that no longer say what the comment says go; those that do stay', async () => {
+    const rich = (words: string) =>
+      PDFString.of(
+        '<?xml version="1.0"?><body xmlns="http://www.w3.org/1999/xhtml">' +
+          `<p><b>${words}</b>&#xD;</p></body>`,
+      );
+    const bytes = await makePdf([{ size: [612, 792] }], (doc) => {
+      const annot = (name: string, more: Record<string, unknown>) =>
+        doc.context.register(
+          doc.context.obj({
+            Type: 'Annot',
+            Subtype: 'Text',
+            Rect: [100, 600, 120, 620],
+            NM: PDFString.of(name),
+            ...more,
+          } as never),
+        );
+      const both = { Contents: PDFString.of('Q&A\nold'), RC: rich('Q&amp;A</b><b>&#111;ld') };
+      const streamed = doc.context.register(doc.context.stream(rich('Q&amp;A old').asString()));
+      doc
+        .getPage(0)
+        .node.set(
+          PDFName.of('Annots'),
+          doc.context.obj([
+            annot('changed', both),
+            annot('changed, a stream', { ...both, RC: streamed }),
+            annot('moved', both),
+            annot('moved, a stream', { ...both, RC: streamed }),
+            annot('moved, only formatted', { RC: both.RC }),
+          ]),
+        );
+    });
+    const id = sid(`doc-${++counter}`);
+    await rawAdapter.open(id, bytes);
+    for (const note of await rawAdapter.listAnnotations(id, 0)) {
+      await rawAdapter.updateAnnotation(
+        id,
+        note.id.startsWith('changed') ? { ...note, contents: 'new' } : { ...note, rect: noteTo },
+      );
+    }
+    const saved = await PDFDocument.load(await rawAdapter.save(id));
+    const kept = saved
+      .getPage(0)
+      .node.Annots()
+      ?.asArray()
+      .map((ref) => saved.context.lookup(ref) as PDFDict)
+      .filter((dict) => dict.has(PDFName.of('RC')))
+      .map((dict) => (dict.lookup(PDFName.of('NM')) as PDFString).decodeText());
+    expect(kept).toEqual(['moved', 'moved, a stream', 'moved, only formatted']);
+    await rawAdapter.close(id);
+  });
+
   test('a change that shows is drawn, comment or not', async () => {
     const id = sid(`doc-${++counter}`);
     await rawAdapter.open(id, await foreign());

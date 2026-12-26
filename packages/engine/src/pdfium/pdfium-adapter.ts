@@ -1389,7 +1389,10 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
           updateAnnotationInPlace(raw, next.pageIndex, annotation.id, {
             ...(next.kind === 'text' ? { rect: next.rect } : {}),
             strings: {
-              Contents: next.contents ?? '',
+              // Not on a mere move: a note may hold its words only formatted (/RC).
+              ...((next.contents ?? '') === (listed.contents ?? '')
+                ? {}
+                : { Contents: next.contents ?? '' }),
               T: next.author ?? '',
               M: pdfDate(Number.isNaN(at.getTime()) ? new Date() : at),
             },

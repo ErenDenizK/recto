@@ -77,6 +77,44 @@ async function open(page: Page): Promise<void> {
   await expect(theirs(page)).toHaveCount(1, { timeout: 30_000 });
 }
 
+/**
+ * Lets a test hold what the app asks of its workers, by a word in the message: `data-hold` keeps such
+ * messages until it goes, `data-refuses` throws. Called before the app is opened.
+ */
+async function holdWorkers(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const flags = () => window.document.documentElement.dataset;
+    for (const proto of [Worker.prototype, MessagePort.prototype]) {
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- called with its own `this`
+      const post = proto.postMessage as (this: unknown, ...args: unknown[]) => void;
+      proto.postMessage = function (this: unknown, ...args: unknown[]) {
+        const asks = (word?: string) =>
+          word !== undefined && JSON.stringify([args[0]]).includes(word);
+        if (asks(flags().refuses)) throw new Error('refused by the test');
+        if (!asks(flags().hold)) {
+          post.apply(this, args);
+          return;
+        }
+        const watch = new MutationObserver(() => {
+          if (asks(flags().hold)) return;
+          watch.disconnect();
+          post.apply(this, args);
+        });
+        watch.observe(window.document.documentElement, { attributes: true });
+      };
+    }
+  });
+}
+const setWorkers = (page: Page, how: 'hold' | 'refuses', word: string | null) =>
+  page.evaluate(
+    ([how, word]) => {
+      const root = window.document.documentElement;
+      if (word === null) root.removeAttribute(`data-${how}`);
+      else root.setAttribute(`data-${how}`, word);
+    },
+    [how, word] as const,
+  );
+
 async function noteTool(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   const tool = rail(page).locator('[data-tool="note"]');
@@ -199,6 +237,75 @@ test('a note is left with a tap, opened again, moved, and gone once it is emptie
   await ours(page).click();
   await card(page).getByRole('button', { name: 'Delete' }).click();
   await expect(ours(page)).toHaveCount(0, { timeout: 20_000 });
+});
+
+for (const [slow, word] of [
+  ['written', 'createAnnotation'],
+  ['listed by its page', 'listAnnotations'],
+] as const) {
+  test(`the next note keeps its place and its caret while the last is still to be ${slow}`, async ({
+    page,
+  }) => {
+    await holdWorkers(page);
+    await open(page);
+    await noteTool(page);
+    await tapPaper(page, 0.3, 0.4);
+    await page.keyboard.type('first');
+    await setWorkers(page, 'hold', word);
+    await page.keyboard.press('Escape');
+    await expect(card(page)).toHaveCount(0);
+    await tapPaper(page, 0.6, 0.7);
+    if (word === 'createAnnotation') await setWorkers(page, 'hold', null);
+    await expect(words(page)).toHaveValue('');
+    await expect(words(page)).toBeFocused();
+    await page.keyboard.type('second');
+    await setWorkers(page, 'hold', null);
+    await expect(ours(page)).toHaveCount(1, { timeout: 20_000 });
+    await page.keyboard.type(' note words');
+    await expect(words(page)).toHaveValue('second note words');
+    await page.keyboard.press('Escape');
+    await expect(ours(page)).toHaveCount(2, { timeout: 20_000 });
+    await expect(ours(page).nth(0)).toHaveAccessibleName('Note: first');
+    await expect(ours(page).nth(1)).toHaveAccessibleName('Note: second note words');
+    await expect(ours(page).nth(1)).toBeFocused();
+  });
+}
+
+test('a note that could not be written says so only until it is', async ({ page }) => {
+  await holdWorkers(page);
+  await open(page);
+  await noteTool(page);
+  await tapPaper(page, 0.3, 0.4);
+  await page.keyboard.type('kept');
+  const said = page.getByText('The note could not be saved. Try again.');
+  await setWorkers(page, 'refuses', 'createAnnotation');
+  await page.keyboard.press('Escape');
+  await expect(said).toBeVisible();
+  await expect(words(page)).toHaveValue('kept');
+  await setWorkers(page, 'refuses', null);
+  await page.keyboard.press('Escape');
+  await expect(ours(page)).toHaveAccessibleName('Note: kept', { timeout: 20_000 });
+  await expect(said).toHaveCount(0);
+});
+
+test('a double click opens a note, and a long one shows that it goes on', async ({ page }) => {
+  await holdWorkers(page);
+  await open(page);
+  await theirs(page).dblclick();
+  await expect(words(page)).toHaveValue(THEIRS);
+  await expect(words(page)).toBeFocused();
+  await words(page).fill(Array.from({ length: 14 }, (_, i) => `line ${i}`).join('\n'));
+  const scroll = (to: number) => words(page).evaluate((el, to) => (el.scrollTop = to), to);
+  await scroll(0);
+  await expect(words(page)).toHaveAttribute('data-more');
+  await scroll(9999);
+  await expect(words(page)).not.toHaveAttribute('data-more');
+  // Deleted, it has no focus to give back: the pages have it.
+  await setWorkers(page, 'hold', 'deleteAnnotation');
+  await card(page).getByRole('button', { name: 'Delete' }).click();
+  await setWorkers(page, 'hold', null);
+  await expect(theirs(page)).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.locator('[data-reader-viewport]')).toBeFocused();
 });
 
 test("while reading, somebody else's note is read, changed, taken back and saved", async ({

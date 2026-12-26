@@ -22,19 +22,20 @@ export function focusCard(caret: boolean): void {
   } else card?.focus({ preventScroll: true });
 }
 
-/** The note that takes the focus back once its page lists it. */
-let returning: string | undefined;
+/** The note that takes the focus back once its page lists it, and what holds the focus till then. */
+let returning: { readonly id: string; readonly from: Element | null } | undefined;
 
 /** Puts the focus on note `id`, now or once it is there. */
 export function returnTo(id: string): void {
   const button = document.querySelector<HTMLElement>(`[data-note="${CSS.escape(id)}"]`);
   if (button) button.focus({ preventScroll: true });
-  else returning = id;
+  else returning = { id, from: document.activeElement };
 }
 
-/** Whether note `id`, just listed, is the one waited for. */
+/** Whether note `id`, just listed, is the one waited for, and the focus has gone nowhere since. */
 export function takesFocus(id: string): boolean {
-  if (returning !== id) return false;
+  if (returning?.id !== id) return false;
+  const { from } = returning;
   returning = undefined;
-  return true;
+  return document.activeElement === from;
 }

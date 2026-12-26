@@ -110,13 +110,16 @@ export function NoteLayer({
     .sort((a, b) => a.icon.top - b.icon.top || a.icon.left - b.icon.left);
   const open = mine && notes.find(({ note }) => note.id === mine.id)?.icon;
 
-  const tap = (event: React.MouseEvent<HTMLDivElement>) => {
+  const tap = async (event: React.MouseEvent<HTMLDivElement>) => {
     const from = press.current;
-    if (!from || closedBy(from.at) || noteStore.getState().draft !== null) return;
+    if (!from || closedBy(from.at)) return;
     if (Math.hypot(event.clientX - from.x, event.clientY - from.y) >= DRAG_THRESHOLD_PX) return;
     const r = event.currentTarget.getBoundingClientRect();
     const k = r.width > 0 ? box.width / r.width : 1;
     const at = { x: (event.clientX - r.left) * k, y: (event.clientY - r.top) * k };
+    const { draft: last } = noteStore.getState();
+    // Escape may still be writing the last one: the tap waits for it and is not lost.
+    if (last !== null && (!last.busy || !(await leaveNote()))) return;
     flushSync(() => startNote(place, noteRect(frame, at)));
     focusCard(true);
   };
@@ -138,7 +141,7 @@ export function NoteLayer({
               ? { x: event.clientX, y: event.clientY, at: event.timeStamp }
               : null;
           }}
-          onClick={tap}
+          onClick={(event) => void tap(event)}
         />
       ) : null}
       {notes.map(({ note, icon }) => (
@@ -270,14 +273,16 @@ function NoteButton({
     if (takesFocus(id)) button.current?.focus({ preventScroll: true });
   }, [id]);
 
-  const tap = async (caret: boolean) => {
-    if (open) {
-      await leaveNote();
+  const tap = async (caret: boolean, again: boolean) => {
+    const writes = caret && note.flags?.locked !== true;
+    if (again) {
+      // The second click of a double one: what the first did stands, its caret taken back.
+      if (open) focusCard(writes);
       return;
     }
-    if (!(await leaveNote())) return;
+    if (!(await leaveNote()) || open) return;
     flushSync(() => openNote(place, note));
-    focusCard(caret && note.flags?.locked !== true);
+    focusCard(writes);
   };
 
   const onPointerDown = (event: PointerEvent<HTMLButtonElement>) => {
@@ -363,13 +368,13 @@ function NoteButton({
           if (ARROWS.has(event.key)) release();
         }}
         onBlur={release}
-        onClick={() => {
+        onClick={(event) => {
           if (dragged.current) {
             dragged.current = false;
             return;
           }
           const pointer = pressed.current?.pointer ?? 'key';
-          void tap(pointer === 'mouse' || pointer === 'key');
+          void tap(pointer === 'mouse' || pointer === 'key', event.detail > 1);
         }}
       />
     </>
