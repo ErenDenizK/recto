@@ -53,6 +53,7 @@ import {
   coversStore,
   dragHasFiles,
   filesFromDataTransfer,
+  loadCovers,
   loadRecents,
   pickPdfFiles,
   recentsStore,
@@ -155,9 +156,10 @@ const fonts = fontsReady();
 const COVER_MS = 1200;
 /** A save that is done sooner says nothing on the way (DSN-145). */
 const SAYS_SAVING_MS = 300;
-/** The cover of `id`, then of every other open document that has none (`home-files.ts`). */
-async function takeCovers(id: DocumentId): Promise<void> {
-  await takeCover(id);
+/** The cover of `id`, if given, then of every other open document that has none (`home-files.ts`). */
+async function takeCovers(id?: DocumentId): Promise<void> {
+  if (id !== undefined) await takeCover(id);
+  await loadCovers();
   const { workspace } = workspaceStore.getState();
   const { entries } = recentsStore.getState();
   for (const file of homeFiles(workspace, entries, savedStore.getState().marks)) {
@@ -683,7 +685,7 @@ export function Shell() {
   // Recents come from the device; the saved marks start before the first open (the export of
   // an unchanged file hands back its own bytes); locked files ask through the password queue.
   useEffect(() => {
-    void loadRecents();
+    const recents = loadRecents();
     const unwatch = watchSavedMarks();
     // Kept work comes back before the opening screen shows; a full device is said once a write
     // fails for it.
@@ -696,6 +698,11 @@ export function Shell() {
       if (said !== undefined && !(said.kind === 'session-failed' && said.lost.length === 0)) {
         setNotice(said);
       }
+      // Left on the opening screen: what came back and is no file in Recents (the sample) had its
+      // cover only until the reload, so it is taken again (DSN-192).
+      void recents.then(() => {
+        if (workspaceStore.getState().workspace.activeDocument === undefined) void takeCovers();
+      });
       const work = await waitingWork(await appSession());
       if (live) setWaiting(work);
     });

@@ -49,6 +49,9 @@ export interface MarkSnapshot {
 
 export type Rgba = readonly [number, number, number, number];
 
+/** What PDFium gives a hyphen that breaks a word at a line's end (`FPDFText_IsHyphen`). */
+const LINE_END_HYPHEN = 2;
+
 /** `FPDF_SEGMENT_*` values of `FPDFPathSegment_GetType`. */
 const SEGMENT_LINETO = 0;
 const SEGMENT_BEZIERTO = 1;
@@ -119,9 +122,13 @@ export class RawText {
     return this.m.FPDFText_CountChars(textPage);
   }
 
-  /** The character's text (a code point may be outside the BMP). */
+  /**
+   * The character's text (a code point may be outside the BMP). A hyphen that breaks a word at a
+   * line's end is U+0002 to PDFium; it is read as the hyphen the page draws (TXT-37).
+   */
   charText(textPage: number, index: number): string {
     const code = this.m.FPDFText_GetUnicode(textPage, index);
+    if (code === LINE_END_HYPHEN && this.isHyphen(textPage, index)) return '-';
     try {
       return String.fromCodePoint(code);
     } catch {
