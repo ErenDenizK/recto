@@ -1,0 +1,141 @@
+// The phone's shell with tools in it (DSN-174). The entries are the fakes', so the tray is proven
+// without a tool of the app and without one made for a test in any build; the shell, its bar, its
+// Back and the document are the real ones.
+import '../../main.css';
+
+import { resetWorkspace, workspaceStore } from '@pdf-editor/app-core/workspace';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
+import { page } from 'vitest/browser';
+
+import simpleTextUrl from '../../../../../test/fixtures/simple-text.pdf?url';
+import { bootEngine } from '../../engine/boot';
+import { openFiles } from '../../reader/open';
+import { Pocket } from '../Pocket';
+import { fake, tools } from './fake-tools';
+
+vi.mock('../marks/entry', async () => (await import('./fake-tools')).marks);
+vi.mock('../pages/entry', async () => (await import('./fake-tools')).grid);
+
+/** The bar's form now, by its name; the copy of one that is leaving is not it. */
+const form = () => document.querySelector<HTMLElement>('[data-form]:not([inert])');
+const bar = (name: string) => waitFor(() => expect(form()?.dataset.form).toBe(name));
+const button = (name: string) => screen.getByRole('button', { name });
+const press = (name: string) => fireEvent.click(button(name));
+const reader = () => document.querySelector<HTMLElement>('[data-pocket-read]');
+
+beforeAll(async () => {
+  bootEngine();
+  await page.viewport(390, 844);
+});
+beforeEach(async () => {
+  resetWorkspace();
+  fake.reset();
+  render(<Pocket />);
+  await bar('home');
+  const bytes = await (await fetch(simpleTextUrl)).blob();
+  await act(() => openFiles([new File([bytes], 'letter.pdf', { type: 'application/pdf' })]));
+  await bar('reading');
+});
+afterEach(cleanup);
+
+test('Edit opens the tools there are, Sign last, and the one taken takes the bar', async () => {
+  expect(screen.queryByRole('button', { name: 'Sign' })).toBeNull();
+  press('Edit');
+  await bar('edit');
+  const choices = [...(form()?.querySelectorAll('button') ?? [])];
+  expect(choices.map(({ textContent }) => textContent)).toEqual(['draw', 'highlight', 'Sign']);
+  // One row of three, each large enough for a thumb.
+  expect(new Set(choices.map((el) => el.offsetTop)).size).toBe(1);
+  for (const el of choices) expect(el.offsetHeight).toBeGreaterThanOrEqual(72);
+  expect(reader()?.inert).toBe(true);
+  expect(fake.loads).toEqual([]);
+
+  press('draw');
+  await bar('draw');
+  expect(reader()?.inert).toBe(false);
+  press('End draw');
+  // Not the tray it was taken from.
+  await bar('reading');
+});
+
+test('a tap outside, Escape and Back each close the tray and nothing else', async () => {
+  const ways = [
+    () => fireEvent.click(document.elementFromPoint(195, 200) ?? document.body),
+    () => fireEvent.keyDown(window, { key: 'Escape' }),
+    () => history.back(),
+  ];
+  for (const close of ways) {
+    press('Edit');
+    await bar('edit');
+    await waitFor(() => expect(history.state).toEqual({ 'recto2:depth': 2 }));
+    close();
+    await bar('reading');
+    await waitFor(() => expect(history.state).toEqual({ 'recto2:depth': 1 }));
+    expect(reader()).not.toBeNull();
+  }
+});
+
+test('Back closes what is open inside a tool, the tool, and then the document', async () => {
+  press('Edit');
+  await bar('edit');
+  press('highlight');
+  await bar('highlight');
+  act(() => tools.highlight.set({ depth: 2 }));
+  const depth = (n: number) => waitFor(() => expect(history.state).toEqual({ 'recto2:depth': n }));
+  await depth(3);
+  history.back();
+  await waitFor(() => expect(tools.highlight.getState().depth).toBe(1));
+  history.back();
+  await bar('reading');
+  await depth(1);
+  history.back();
+  await bar('home');
+});
+
+test('the document stays while its tool cannot end', async () => {
+  press('Edit');
+  await bar('edit');
+  press('draw');
+  await bar('draw');
+  tools.draw.ends = false;
+  await waitFor(() => expect(history.state).toEqual({ 'recto2:depth': 2 }));
+  history.go(-2);
+  await waitFor(() => expect(history.state).toEqual({ 'recto2:depth': 0 }));
+  await act(async () => Promise.resolve());
+  expect(form()?.dataset.form).toBe('draw');
+  expect(document.querySelector('[data-pocket]')).toHaveProperty('dataset.pocket', 'reading');
+});
+
+test('the pages open from under the ruler, over the reader', async () => {
+  press('Page 1 of 3, go to a page');
+  await bar('ruler');
+  expect(form()?.getAttribute('role')).toBe('toolbar');
+  expect(form()?.offsetHeight).toBe(112);
+  // The page beside it can be pressed.
+  expect(reader()?.inert).toBe(false);
+  press('All pages');
+  await bar('pages');
+  expect(screen.getByTestId('grid')).toBeTruthy();
+  expect(reader()?.inert).toBe(true);
+  press('End pages');
+  await bar('reading');
+  expect(screen.queryByTestId('grid')).toBeNull();
+  expect(reader()?.inert).toBe(false);
+});
+
+test('Undo stands in the bar while this reading has a step to take back', async () => {
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  const first = () => {
+    const { documents, activeDocument } = workspaceStore.getState().workspace;
+    const page = activeDocument && documents[activeDocument]?.pages[0];
+    if (!page) throw new Error('no page');
+    return page;
+  };
+  const was = first();
+  act(() => void workspaceStore.getState().rotatePages([was.id], 90));
+  expect(first().rotation).not.toBe(was.rotation);
+  press('Undo');
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
+  expect(first().rotation).toBe(was.rotation);
+});

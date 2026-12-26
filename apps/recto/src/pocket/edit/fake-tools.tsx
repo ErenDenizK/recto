@@ -3,6 +3,7 @@
  * the entries: each is on, off, and says what it was told. No build of the app has them.
  */
 import type { DocumentId } from '@pdf-editor/app-core/workspace';
+import type { ReactNode } from 'react';
 
 import { IconPen } from '../../design/icons';
 import { Action } from '../bar/controls';
@@ -25,7 +26,10 @@ class Fake implements Tool {
   seen: View | undefined;
   ends = true;
 
-  constructor(private readonly name: string) {}
+  constructor(
+    private readonly name: string,
+    private readonly screen?: ReactNode,
+  ) {}
 
   readonly getState = () => this.state;
   readonly subscribe = (heard: () => void) => {
@@ -34,8 +38,9 @@ class Fake implements Tool {
   };
   set(next: Partial<ToolState>): void {
     const { depth = this.state.depth } = next;
+    const { screen } = this;
     const form = { name: this.name, label: this.name, content: this.bar() };
-    this.state = depth === 0 ? OFF : { ...this.state, holds: true, form, ...next };
+    this.state = depth === 0 ? OFF : { ...this.state, holds: true, form, screen, ...next };
     for (const heard of this.heard) heard();
   }
   private bar() {
@@ -75,6 +80,7 @@ export const tools = {
   draw: new Fake('draw'),
   highlight: new Fake('highlight'),
   fields: new FakeFields('fields'),
+  pages: new Fake('pages', <div data-testid="grid" />),
 };
 
 const entry = <T extends Tool>(name: string, tool: T): Entry<T> => ({
@@ -91,3 +97,4 @@ export const marks = {
   highlight: entry('highlight', tools.highlight),
 };
 export const fields = { forms: entry('fields', tools.fields) };
+export const grid = { pages: entry('pages', tools.pages) };

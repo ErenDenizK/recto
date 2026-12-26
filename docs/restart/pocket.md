@@ -7,7 +7,8 @@ and its order of jobs stand. [user-needs.md](user-needs.md) is about every devic
 
 **What needs the owner's word.** PRD-45 says a phone reads on launch day and edits later (wave 3).
 This plan keeps that order: lanes 1 to 3 are launch day, the rest waits for him. The prototype shows
-all of it so that he can judge the whole. Share is new and is on no list yet.
+all of it so that he can judge the whole. Share is new and is on no list yet. Since 1.1 the phone
+edits (PRD-47): lanes 5, 7 and 8, and filling a form.
 
 **How it was measured.** The live preview (`e028c9f`) in Playwright's Chromium with touch at 390×844,
 360×740 and 430×932, light and night, Turkish, plus an unminified build of the same code for the
@@ -165,12 +166,12 @@ screen.
 | Home, search       | The shelf narrows as one types                                                              | field over the keyboard                         |
 | Home, a sheet held | The sheet lifts                                                                             | share, remove, cancel                           |
 | Home, more         |                                                                                             | appearance, language, forget everything         |
-| **Reading**        | The page. The name stands above page 1 and scrolls away                                     | home, find, page number, pen, share             |
+| **Reading**        | The page. The name stands above page 1 and scrolls away                                     | documents, find, page number, undo, edit, share |
 | Reading, folded    | The page                                                                                    | "3 / 5"                                         |
-| Page number        | A tap opens pages. A slide runs through the document with a small page over the thumb       |                                                 |
+| Page number        | A tap opens the ruler, and under it the pages. A slide runs through the document with a small page over the thumb       |                                                 |
 | Double tap         | The column of text fills the screen; again goes back                                        |                                                 |
 | **Find**           | The hit is brought above the keyboard                                                       | field, "2 / 7", up, down, close                 |
-| **Pen**            | Four large choices; press, slide and lift takes one in one movement                         | draw, highlight, edit text, sign                |
+| **Edit**           | Four large choices; press, slide and lift takes one in one movement                         | draw, highlight, edit text, sign                |
 | Draw               | One finger draws, two move the page                                                         | undo, three inks, eraser, done                  |
 | Highlight          | Snaps to words                                                                              | undo, three colours, eraser, done               |
 | Edit text          | A tap on a sentence brings it into the bar over the keyboard; the page changes as one types | the sentence, bold, italic, three colours, done |
