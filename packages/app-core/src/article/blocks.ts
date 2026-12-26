@@ -6,7 +6,7 @@
 import type { ParagraphBlock, ParagraphLine, ParagraphSpan } from '@pdf-editor/engine';
 
 import { displayedSize, type PageFrame, userPointToCss, userRectToCss } from '../viewer/geometry';
-import { type Edges, edges } from './box';
+import { type Edges, edges, overlapY } from './box';
 
 /** A page's text and how it stands: `frame` at one unit a point (`cssScale: 1`). */
 export interface PageText {
@@ -82,17 +82,23 @@ const HEAD_BAND = 0.15;
 /**
  * The page's running heads and feet: a line in the top or bottom band that stands at the same
  * height (2 pt) with the same words, whatever its numbers, on another of the pages around, and a
- * page number standing alone there. Nothing but other heads lies between one and the page's edge,
- * so the figures of a table that runs over many pages are not taken for page numbers.
+ * page number there with nothing but such lines beside it. Nothing but other heads lies between one
+ * and the page's edge, so the figures of a table that runs over many pages are not taken for page
+ * numbers. A heading larger than the text (`body`) must repeat to the digit: "Chapter 2" after
+ * "Chapter 1" is a title, not a head.
  */
 export function runningHeads(
   page: readonly PlacedBlock[],
   sheetBox: Edges,
   others: readonly { readonly blocks: readonly PlacedBlock[]; readonly sheet: Edges }[],
+  body: number,
 ): ReadonlySet<PlacedBlock> {
   const heads = new Set<PlacedBlock>();
   if (others.length < 2) return heads;
-  const words = (b: PlacedBlock) => b.block.text.replace(/\d+/gu, '#').trim();
+  const words = (b: PlacedBlock) => {
+    const isTitle = b.block.kind === 'heading' && b.size >= 1.15 * body;
+    return (isTitle ? b.block.text : b.block.text.replace(/\d+/gu, '#')).trim();
+  };
   const band = (b: PlacedBlock, on: Edges): 'top' | 'foot' | undefined => {
     if (b.block.kind === 'cell' || b.block.text.length >= 120) return undefined;
     if (b.box.y1 < on.y1 * HEAD_BAND) return 'top';
@@ -107,12 +113,20 @@ export function runningHeads(
       known.set(key, [...(known.get(key) ?? []), b.box.y0]);
     }
   }
-  const found = page.filter((b) => {
-    const where = band(b, sheetBox);
-    if (where === undefined) return false;
-    if (/^[\p{P}\s]*(?:\d{1,4}|[ivxl]{1,6})[\p{P}\s]*$/u.test(b.block.text)) return true;
-    return known.get(`${where}:${words(b)}`)?.some((y) => Math.abs(y - b.box.y0) <= 2) ?? false;
-  });
+  const banded = page.filter((b) => band(b, sheetBox) !== undefined);
+  const repeated = banded.filter((b) =>
+    known.get(`${band(b, sheetBox)}:${words(b)}`)?.some((y) => Math.abs(y - b.box.y0) <= 2),
+  );
+  // A number with a label beside it that is of this page alone is what the label says.
+  const isAlone = (b: PlacedBlock) =>
+    page.every(
+      (other) => other === b || repeated.includes(other) || overlapY(b.box, other.box) <= 0,
+    );
+  const found = banded.filter(
+    (b) =>
+      repeated.includes(b) ||
+      (/^[\p{P}\s]*(?:\d{1,4}|[ivxl]{1,6})[\p{P}\s]*$/u.test(b.block.text) && isAlone(b)),
+  );
   for (const b of found) {
     const outside = (other: PlacedBlock) =>
       b.box.y0 < sheetBox.y1 / 2 ? other.box.y1 <= b.box.y0 : other.box.y0 >= b.box.y1;

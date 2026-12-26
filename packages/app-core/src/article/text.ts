@@ -85,7 +85,8 @@ export function runsOf(block: ParagraphBlock, from = 0): readonly TextRun[] {
 
 export const plainText = (runs: readonly TextRun[]): string => runs.map((r) => r.text).join('');
 
-const startsLower = (runs: readonly TextRun[]): boolean => /^\p{Ll}/u.test(plainText(runs));
+/** The words start in the middle of a sentence. */
+export const startsLower = (runs: readonly TextRun[]): boolean => /^\p{Ll}/u.test(plainText(runs));
 /** The words end a sentence. */
 export const isEnded = (runs: readonly TextRun[]): boolean =>
   /[.!?:;…]["'”’»)\]\s]*$/u.test(plainText(runs));

@@ -34,6 +34,8 @@ export interface ArticleInput {
 export interface Picture {
   readonly shows: PicturePiece['shows'];
   readonly box: Edges;
+  /** Something in it is drawn: it is more than letters that could not be set. */
+  readonly drawn: boolean;
   /** The blocks whose letters stand in it. */
   readonly holds: readonly PlacedBlock[];
 }
@@ -99,7 +101,7 @@ export function settle({ page, around, pixels }: ArticleInput): Settled {
   const whole = (): Settled => ({
     ...base,
     scan,
-    pictures: [{ shows: 'whole', box: on, holds: blocks }],
+    pictures: [{ shows: 'whole', box: on, drawn: true, holds: blocks }],
     heads: new Set(),
   });
   if (blocks.length === 0 && shapes.length === 0) {
@@ -107,7 +109,7 @@ export function settle({ page, around, pixels }: ArticleInput): Settled {
   }
   if (scan || isUnreadable(blocks) || shapes.length > MANY) return whole();
 
-  const heads = new Set(runningHeads(blocks, on, others));
+  const heads = new Set(runningHeads(blocks, on, others, body));
   const rest = blocks.filter((b) => !heads.has(b));
   const sorted = sort(rest, body);
   const { solid, short } = sorted;
@@ -290,6 +292,7 @@ function findRows({ solid, short, doubt }: Sorted): void {
 interface Growing {
   shows: 'figure' | 'table' | 'code';
   box: Edges;
+  drawn: boolean;
   readonly holds: PlacedBlock[];
 }
 
@@ -305,7 +308,8 @@ class Pictures {
   ) {}
 
   add(shows: Growing['shows'], box: Edges, block?: PlacedBlock): void {
-    this.list.push({ shows, box, holds: block === undefined ? [] : [block] });
+    const holds = block === undefined ? [] : [block];
+    this.list.push({ shows, box, drawn: block === undefined, holds });
   }
 
   /** Joins, then takes in what stands around, until nothing changes. */
@@ -358,6 +362,7 @@ class Pictures {
         const kinds = [a.shows, b.shows];
         a.shows = kinds.includes('figure') ? 'figure' : kinds.includes('table') ? 'table' : 'code';
         a.box = union(a.box, b.box);
+        a.drawn ||= b.drawn;
         a.holds.push(...b.holds);
         this.list.splice(j, 1);
         joined = true;

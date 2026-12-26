@@ -34,6 +34,8 @@ export interface Article {
 
 /** The longest side of the small picture, pixels: about one a point on a page people read. */
 const LONGEST = 1400;
+/** The pages around one that say its running text and its running heads, the nearest first. */
+const AROUND = [-1, 1, -2, 2];
 /** A page that keeps changing while it is read is given up after this many tries. */
 const TRIES = 3;
 
@@ -56,15 +58,24 @@ export function createArticle(engine: ArticleEngine): Article {
   const pagesNow = (): readonly VirtualPage[] =>
     activeDocument(workspaceStore.getState().workspace)?.pages ?? [];
 
-  /** What a page's article hangs on: its content's revision and how the page is shown. */
-  const keyOf = ({ ref, rotation }: VirtualPage): string =>
-    ref.kind === 'source'
-      ? [ref.source, ref.index, engine.pageRevision(ref.source, ref.index), rotation].join(':')
-      : ref.kind;
+  /**
+   * What the article of page `index` hangs on: which page it is, and for it and the pages around
+   * it the revision of the content and how the page is shown.
+   */
+  const keyOf = (pages: readonly VirtualPage[], index: number): string =>
+    [0, ...AROUND]
+      .map((off) => {
+        const page = pages[index + off];
+        if (page?.ref.kind !== 'source') return page?.id;
+        const { source, index: at } = page.ref;
+        return [page.id, source, at, engine.pageRevision(source, at), page.rotation].join(':');
+      })
+      .join(' ');
 
-  const cached = (page: VirtualPage): ArticlePage | undefined => {
-    const entry = kept.get(page.id);
-    return entry?.key === keyOf(page) ? entry.page : undefined;
+  const cached = (pages: readonly VirtualPage[], index: number): ArticlePage | undefined => {
+    const page = pages[index];
+    const entry = page && kept.get(page.id);
+    return entry?.key === keyOf(pages, index) ? entry.page : undefined;
   };
 
   const frameOf = (page: VirtualPage) => {
@@ -119,13 +130,13 @@ export function createArticle(engine: ArticleEngine): Article {
       const pages = pagesNow();
       const page = pages[job.index];
       if (page === undefined) return fail('internal', `No page ${job.index}`);
-      const known = cached(page);
+      const known = cached(pages, job.index);
       if (known !== undefined) return ok(known);
-      const key = keyOf(page);
+      const key = keyOf(pages, job.index);
       if (page.ref.kind === 'blank') return ok({ pieces: [], body: 10, scan: false });
       const text = await textOf(page, true);
       const around: PageText[] = [];
-      for (const off of [-1, 1, -2, 2]) {
+      for (const off of AROUND) {
         if (job.signal.aborted) return aborted();
         const other = pages[job.index + off];
         if (other !== undefined) around.push(await textOf(other, false));
@@ -133,8 +144,8 @@ export function createArticle(engine: ArticleEngine): Article {
       if (job.signal.aborted) return aborted();
       const pixels = await pixelsOf(page, job);
       if (job.signal.aborted) return aborted();
-      // The page changed while it was read: once more, as it is now.
-      if (keyOf(page) !== key) continue;
+      // The page, or another in its place, changed while it was read: once more, as it is now.
+      if (keyOf(pagesNow(), job.index) !== key) continue;
       if (!pixels.ok) {
         if (pixels.error.code === 'aborted') continue;
         return pixels;
@@ -165,8 +176,7 @@ export function createArticle(engine: ArticleEngine): Article {
 
   return {
     read(index, { signal, inView = false } = {}) {
-      const page = pagesNow()[index];
-      const known = page === undefined ? undefined : cached(page);
+      const known = cached(pagesNow(), index);
       if (known !== undefined) return Promise.resolve(ok(known));
       if (signal?.aborted || life.signal.aborted) return Promise.resolve(aborted());
       return new Promise((done) => {

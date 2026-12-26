@@ -57,6 +57,10 @@ export interface PicturePiece extends Piece {
    */
   readonly shows: 'figure' | 'table' | 'code' | 'whole';
   readonly box: PageBox;
+  /**
+   * A formula: it is part of what is said around it, so the words before it never go on past it.
+   */
+  readonly formula?: true;
   /** Its smallest letters, points on the page; absent when the page holds no letters there. */
   readonly letters?: number;
 }

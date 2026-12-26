@@ -3,10 +3,10 @@
  * paragraphs and list items in the page's reading order, and the pictures of the page in their
  * places between them. Pure: the blocks and the pixels come in, the pieces go out.
  */
-import type { PlacedBlock } from './blocks';
+import { isMaths, lettersIn, type PlacedBlock } from './blocks';
 import { type Edges, grown, overlapX, pageBox, shared } from './box';
 import { type ArticleInput, isBoldLine, type Picture, type Settled, settle } from './settle';
-import { goesOn, isCut, isEnded, joinRuns, plainText, runsOf } from './text';
+import { goesOn, isCut, isEnded, joinRuns, plainText, runsOf, startsLower } from './text';
 import type { ArticlePage, ArticlePiece, ParagraphPiece, PicturePiece } from './types';
 
 export type { PageText } from './blocks';
@@ -56,16 +56,18 @@ function compose(settled: Settled): ArticlePage {
 
 /**
  * Pictures and small text stand between the parts of a cut paragraph without ending it, and so
- * does a caption set as large as the text: whole sentences right after a picture.
+ * does a caption set as large as the text: whole sentences right after a picture. A formula is no
+ * such picture: the sentence runs through it, and what follows it is running text.
  */
 function isAside(pieces: readonly ArticlePiece[], at: number): boolean {
   const piece = pieces[at];
-  if (piece === undefined || piece.kind === 'picture') return true;
+  if (piece === undefined) return true;
+  if (piece.kind === 'picture') return piece.formula !== true;
   if (piece.kind === 'heading') return false;
-  return (
-    piece.small === true ||
-    (piece.kind === 'paragraph' && pieces[at - 1]?.kind === 'picture' && isEnded(piece.runs))
-  );
+  if (piece.small || piece.kind !== 'paragraph') return piece.small === true;
+  const before = pieces[at - 1];
+  const afterPicture = before?.kind === 'picture' && !before.formula;
+  return afterPicture && !startsLower(piece.runs) && isEnded(piece.runs);
 }
 
 /** The two as one paragraph when the second goes on with the first one's sentence. */
@@ -81,15 +83,19 @@ function joined(a: ArticlePiece, b: ArticlePiece): ParagraphPiece | undefined {
  */
 export function joinPages(a: ArticlePage, b: ArticlePage): readonly [ArticlePage, ArticlePage] {
   const end = a.pieces.findLastIndex((_, i) => !isAside(a.pieces, i));
-  const start = b.pieces.findIndex((_, i) => !isAside(b.pieces, i));
   const last = a.pieces[end];
-  const first = b.pieces[start];
-  const whole = last && first && joined(last, first);
-  if (whole === undefined) return [a, b];
-  return [
-    { ...a, pieces: a.pieces.with(end, whole) },
-    { ...b, pieces: b.pieces.toSpliced(start, 1) },
-  ];
+  if (last === undefined) return [a, b];
+  for (const [start, piece] of b.pieces.entries()) {
+    const whole = joined(last, piece);
+    if (whole !== undefined) {
+      return [
+        { ...a, pieces: a.pieces.with(end, whole) },
+        { ...b, pieces: b.pieces.toSpliced(start, 1) },
+      ];
+    }
+    if (!isAside(b.pieces, start)) break;
+  }
+  return [a, b];
 }
 
 /** A bullet; a marker with a letter or a digit is the item's own number. */
@@ -128,13 +134,14 @@ function textPiece(
   /** "1. Introduction": a bold line that a paragraph follows, not one item of a bold list. */
   function isNumberedTitle(): boolean {
     if (block.kind !== 'list-item' || !isBoldLine(b)) return false;
+    if (block.marker === undefined || isBullet(block.marker)) return false;
     const inList = (other: PlacedBlock | undefined) => other?.block.kind === 'list-item';
     return size >= 1.1 * body || (size >= 0.97 * body && !inList(before) && !inList(after));
   }
 }
 
 function picturePiece(
-  { shows, box, holds }: Picture,
+  { shows, box, drawn, holds }: Picture,
   text: readonly PlacedBlock[],
   sheet: Edges,
 ): PicturePiece {
@@ -153,8 +160,16 @@ function picturePiece(
     y: cut.y0 / sheet.y1,
     shows,
     box: pageBox(cut),
+    ...(!drawn && isFormula(holds) ? { formula: true as const } : {}),
     ...(holds.length === 0 ? {} : { letters: Math.min(...holds.map((b) => b.size)) }),
   };
+}
+
+/** Most of the letters are a formula's; a table's rows with a sign or two in them are not. */
+function isFormula(holds: readonly PlacedBlock[]): boolean {
+  const letters = (blocks: readonly PlacedBlock[]) =>
+    blocks.reduce((n, { block }) => n + lettersIn(block.text), 0);
+  return letters(holds.filter(({ block }) => isMaths(block))) > 0.5 * letters(holds);
 }
 
 /**

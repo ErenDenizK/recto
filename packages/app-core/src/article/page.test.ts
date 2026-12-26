@@ -190,6 +190,33 @@ describe('what is running text', () => {
       SET,
     ]);
   });
+
+  it('keeps a number at the foot of the page that has a label beside it', () => {
+    const label = block(60, 700, 'Total to pay in pounds', { width: 120 });
+    const others = [page(prose(60), prose(201)), page(prose(60), prose(202))];
+    const total = [prose(60), prose(200), label, block(400, 700, '1250', { width: 30 })];
+    expect(shorts(read(total, paint(), others))).toEqual([SET, SET, 'picture table']);
+  });
+
+  it('leaves out a page number beside a running foot', () => {
+    const lines = (n: number) => [
+      prose(60),
+      block(60, 760, 'Annual report', { width: 80 }),
+      block(500, 760, `${n}`, { width: 10 }),
+    ];
+    const around = [page(...lines(1)), page(...lines(3))];
+    expect(shorts(read(lines(2), paint(), around))).toEqual([SET]);
+  });
+
+  it('keeps large headings that differ only by their number, not one that repeats', () => {
+    const chapter = (title: string) => [
+      block(60, 60, title, { kind: 'heading', size: 22 }),
+      prose(200),
+    ];
+    const around = [page(...chapter('Chapter 1')), page(...chapter('Chapter 3'))];
+    expect(shorts(read(chapter('Chapter 2'), paint(), around))).toEqual(['h1 Chapter 2', SET]);
+    expect(shorts(read(chapter('Chapter 3'), paint(), around))).toEqual([SET]);
+  });
 });
 
 describe('what becomes a picture', () => {
@@ -407,6 +434,11 @@ describe('the pieces of text', () => {
     ]);
   });
 
+  it('keeps a bold line with a bullet an item, however alone it stands', () => {
+    const line = block(60, 100, '• Boat fees', { kind: 'list-item', marker: '•', bold: true });
+    expect(shorts(read([prose(60), line, prose(140)]))).toEqual([SET, 'li Boat fees', SET]);
+  });
+
   it('says raised, lowered and bold where they stand, and never drops a word for them', () => {
     const styled = block(60, 60, '', {
       width: 480,
@@ -458,6 +490,99 @@ describe('a paragraph cut in two', () => {
     const formula = block(60, 90, 'a = b', { lines: [[['a = b', { font: 'CMMI10' }]]] });
     const article = read([block(60, 60, open), formula, block(60, 120, rest)]);
     expect(shorts(article)).toEqual([SET, 'picture figure', 'p sort the pears that the ']);
+  });
+
+  const column = { width: 220 };
+  const formula = (x: number, top: number) =>
+    block(x, top, 'a = b', { width: 60, lines: [[['a = b', { font: 'CMMI10' }]]] });
+
+  it.each([
+    'where a is the mean weight of a pear in the shed, and we note:',
+    'The mean weight of a pear in the shed is a, as we found before.',
+  ])('is not taken up again in the next column past a formula and "%s"', (after) => {
+    const next = 'if the sum is larger than the harvest itself, the count is wrong.';
+    const article = read([
+      block(60, 60, PROSE, column),
+      block(60, 300, open, column),
+      formula(60, 340),
+      block(60, 380, after, column),
+      block(320, 60, next, column),
+      block(320, 300, PROSE, column),
+    ]);
+    expect(shorts(article)).toEqual([
+      SET,
+      SET,
+      'picture figure',
+      `p ${after.slice(0, 24)}`,
+      'p if the sum is larger tha',
+      SET,
+    ]);
+  });
+
+  it('does not run past a formula at the head of the next column or page', () => {
+    const where = 'where a is the mean weight of a pear in the shed.';
+    const left = [block(60, 60, PROSE, column), block(60, 700, open, column)];
+    const right = [
+      formula(320, 60),
+      block(320, 100, where, column),
+      block(320, 300, PROSE, column),
+    ];
+    const set = ['picture figure', 'p where a is the mean weig', SET];
+    expect(shorts(read([...left, ...right]))).toEqual([SET, SET, ...set]);
+    const [first, second] = [read(left), read(right)];
+    expect(joinPages(first, second)).toEqual([first, second]);
+  });
+
+  it('goes on in the text below a picture when that starts in the middle of a sentence', () => {
+    const article = read(
+      [
+        block(60, 90, open, column),
+        block(60, 300, rest, column),
+        block(320, 60, 'if the bell rings, they go home at once.', column),
+        block(320, 300, PROSE, column),
+      ],
+      paint(...drawing(60, 120, 280, 280)),
+    );
+    expect(shorts(article)).toEqual([
+      SET,
+      'picture figure',
+      'p sort the pears that the ',
+      'p if the bell rings, they ',
+      SET,
+    ]);
+  });
+
+  it('goes on over the page below the table at the head of it, past its caption', () => {
+    const cells = [60, 80, 100].flatMap((top) =>
+      [60, 200, 340].map((x) => block(x, top, 'Day 06:12', { kind: 'cell', width: 60 })),
+    );
+    const row = (top: number) =>
+      block(60, top, '', {
+        width: 400,
+        lines: [
+          [
+            ['The hire of the room for one evening', { at: 60 }],
+            ['three hundred', { at: 320 }],
+          ],
+        ],
+      });
+    const first = read([prose(60), block(60, 700, open)]);
+    const caption = block(60, 130, 'Table 1. The tides at the shed in the month of May.');
+    for (const [table, between] of [
+      [cells, []],
+      [cells, [caption]],
+      [[row(90), row(110)], []],
+    ] as const) {
+      const second = read([...table, ...between, block(60, 160, rest), prose(300)]);
+      const [a, b] = joinPages(first, second);
+      const last = a.pieces.at(-1);
+      expect(last?.kind === 'paragraph' && plainText(last.runs)).toBe(`${open} ${rest}`);
+      expect(shorts(b)).toEqual([
+        table === cells ? 'picture table' : 'picture figure',
+        ...between.map(() => 'p Table 1. The tides at th'),
+        SET,
+      ]);
+    }
   });
 
   it('goes on over the page, a word cut by a hyphen too', () => {

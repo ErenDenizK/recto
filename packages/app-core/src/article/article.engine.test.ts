@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import sampleUrl from '../../../../apps/recto/public/sample/recto-sample-en.pdf?url';
 import { getEngineService } from '../engine';
-import { rotatePages } from '../pages';
+import { deletePages, rotatePages } from '../pages';
 import { TextEditPages } from '../text-edit/pages';
 import { pageFrame, setDocumentReader } from '../viewer';
 import {
@@ -193,6 +193,35 @@ describe('the article of real files', () => {
       .sort()
       .join('');
 
+  const everyPage = (from: number, to: number, ...lines: readonly string[]): string[] =>
+    Array.from({ length: to - from + 1 }, (_, i) =>
+      lines.map((line) => `${from + i} ${line}`),
+    ).flat();
+
+  /** The running heads and page numbers left out of each file, by page; no other line may be. */
+  const HEADS: Readonly<Record<string, readonly string[]>> = {
+    'demo/demo-report-v1': [
+      ...everyPage(1, 10, 'Demo document, fictional data'),
+      ...everyPage(2, 10, 'Harbourlight Rowing Club', 'Annual Report 2024'),
+      '2 ii',
+      ...Array.from({ length: 8 }, (_, i) => [
+        `${i + 3} SECTION ${i + 1}`,
+        `${i + 3} ${i + 1}`,
+      ]).flat(),
+    ],
+    'demo/demo-agreement': [
+      ...everyPage(1, 4, 'Demo document, fictional data'),
+      ...everyPage(2, 4, 'Harbourlight Rowing Club', 'Room hire agreement HRC-RH-2024-031'),
+      ...Array.from({ length: 4 }, (_, i) => `${i + 1} Page ${i + 1} of 4`),
+    ],
+    sample: [
+      ...everyPage(2, 5, 'Erratum'),
+      ...['2 Errata', '4 Errata', '5 Errata'],
+      ...['2 1610', '4 1934', '5 1869'],
+      ...['2 2', '3 3', '4 5', '5 4', '7 112', '8 7'],
+    ],
+  };
+
   it.each([
     ...[
       'two-column',
@@ -231,11 +260,12 @@ describe('the article of real files', () => {
       }),
     );
     texts.dispose();
+    const left: string[] = [];
     for (const [i, { blocks, sheet: on }] of pages.entries()) {
       const { pieces, body } = await read(i);
       const around = pages.filter((_, j) => j !== i && Math.abs(j - i) <= 2);
       expect(body).toBe(bodySize([blocks, ...around.map((p) => p.blocks)]));
-      const heads = runningHeads(blocks, on, around);
+      const heads = runningHeads(blocks, on, around, body);
       const boxes = pieces.flatMap((p) => (p.kind === 'picture' ? [edges(p.box)] : []));
       const outside = blocks.filter((b) => {
         const over = boxes.filter((box) => covered(box, b.box) > 0.5).length;
@@ -246,7 +276,9 @@ describe('the article of real files', () => {
         p.kind === 'picture' ? [] : [p.kind === 'item' ? (p.marker ?? '') : '', plainText(p.runs)],
       );
       expect(stock(set), `page ${i + 1}`).toBe(stock(outside.map((b) => b.block.text)));
+      left.push(...[...heads].map((head) => `${i + 1} ${head.block.text}`));
     }
+    expect(left.sort()).toEqual([...(HEADS[name] ?? [])].sort());
   });
 });
 
@@ -263,6 +295,24 @@ describe('reading', () => {
     expect(again).toEqual(once);
 
     expect(await article.read(99)).toMatchObject({ ok: false, error: { code: 'internal' } });
+  });
+
+  it('reads a page again that is turned while it is read', async () => {
+    await open('rotated-pages');
+    const [page] = pagesNow();
+    if (page === undefined) throw new Error('no page 1');
+    const reading = read(0);
+    rotatePages([page.id], 90);
+    expect((await reading).pieces.map(short)).toEqual(['picture whole']);
+  });
+
+  it('reads a page again when the pages around it have changed', async () => {
+    await open('demo/demo-report-v1');
+    const before = (await read(3)).pieces.map(short);
+    deletePages(pagesNow().flatMap((page, i) => (i === 3 || i === 4 ? [] : [page.id])));
+    // Two pages are too few to tell a running head by.
+    const heads = (await read(0)).pieces.map(short).filter((piece) => !before.includes(piece));
+    expect(heads).toEqual(['picture table', 'small SECTION 2', 'picture table']);
   });
 
   it('gives up at once when asked to, and reads the page in view before the ones ahead', async () => {
