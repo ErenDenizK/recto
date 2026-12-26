@@ -298,7 +298,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-162](decisions/design.md) | Reading has the document's text over its pages: selected, copied in the file's order, and heard | In force; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-163](decisions/design.md) | The page pill takes a page number to go to, and opens the document's outline when it has one | In force; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-164](decisions/design.md) | Selected text is highlighted, underlined, struck through or copied from a pill that stands by it | In force; the look is for the owner to confirm | 2026-12-24 |
-| [DSN-165](decisions/design.md) | A form is filled where it is read: no mode, no panel, no button | In force; the look is for the owner to confirm | 2026-12-24 |
+| [DSN-165](decisions/design.md) | A form is filled where it is read: no mode, no panel, no button | In force; on the phone by DSN-177; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-166](decisions/design.md) | Insert is a menu: a blank page, as large as the page before it, or pages from a PDF | In force; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-167](decisions/design.md) | More menu: Install only where it can be done (one sentence on iPhone and iPad); Licences, also offline | In force; the sentence is for the owner to confirm | 2026-12-24 |
 | [DSN-168](decisions/design.md) | A copy of a page is a page of its own: neither shows what is done to the other | In force; under review | 2026-12-25 |
@@ -313,6 +313,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-187](decisions/design.md) | Four pens, each a colour and a width; a tap takes one, a press on the taken one opens it; shapes keep their own ink | In force; the look is for the owner to confirm; amends DSN-115, DSN-117 | 2026-12-26 |
 | [DSN-179](decisions/design.md) | On the phone the pages stand three across: hold to move or choose; turn, move, share, delete; add at the end | In force; the look is for the owner to confirm | 2026-12-26 |
 | [DSN-178](decisions/design.md) | On the phone a tapped paragraph is changed in the bar over the keyboard, and stands on its page as it is typed | In force | 2026-12-26 |
+| [DSN-177](decisions/design.md) | A form is filled on the phone: tap a field, type in the bar, Next, Done; the page goes back to where it was | In force; the look is for the owner to confirm | 2026-12-26 |
 
 ## Motion
 

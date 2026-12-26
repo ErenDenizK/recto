@@ -246,7 +246,7 @@ export function Reader({ insetY = PAD_Y, links = false, onLaid, phone }: ReaderP
     setDocumentReader(workspaceDocumentReader());
   }, []);
   useEffect(() => (links ? setPageOverlay((page) => <LinkLayer {...page} />) : undefined), [links]);
-  // A phone reads a form and does not fill it.
+  // A phone fills it in its own way (`pocket/forms`).
   const fills = links && phone === undefined;
   useEffect(() => (fills ? setPageOverlay((page) => <Fields {...page} />) : undefined), [fills]);
   const doc = activeDocument(ws);

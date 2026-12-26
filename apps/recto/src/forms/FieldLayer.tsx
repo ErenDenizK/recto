@@ -21,13 +21,7 @@ import {
   pageStops,
   sameValue,
 } from '@pdf-editor/app-core/forms';
-import {
-  orientedPlacement,
-  type PageFrame,
-  turnedBy,
-  userRectToCss,
-  viewStore,
-} from '@pdf-editor/app-core/viewer';
+import { type PageFrame, viewStore } from '@pdf-editor/app-core/viewer';
 import {
   activeDocument,
   type SourceId,
@@ -44,6 +38,7 @@ import { draftStore, fieldKey, leaveField, setField, shownValue } from './drafts
 import { useFieldFaces } from './face';
 import styles from './forms.module.css';
 import { ListField } from './ListField';
+import { isOn, placed, pressed, stopKey } from './place';
 import { TextField } from './TextField';
 
 /** What every kind of field is given. */
@@ -64,9 +59,6 @@ export interface FieldProps {
 /** A field Tab went to on a page not laid yet. */
 let wanted: string | undefined;
 
-const stopKey = ({ pageId, field, widget }: Pick<FieldStop, 'pageId' | 'field' | 'widget'>) =>
-  `${pageId} ${widget} ${field.name}`;
-
 /** Puts the caret in the field of `key`, its words selected as a Tab does. */
 function enter(key: string): boolean {
   const el = document.querySelector<HTMLElement>(`[data-stop="${CSS.escape(key)}"]`);
@@ -82,22 +74,6 @@ function goTo(stop: FieldStop): void {
   viewStore.getState().scrollToPage(stop.pageId, reveal ? { reveal } : undefined);
   const key = stopKey(stop);
   wanted = enter(key) ? undefined : key;
-}
-
-/** How a widget lies on the page as it is shown: `turned` clockwise. */
-function placed(frame: PageFrame, { field, widget }: FieldStop): CSSProperties {
-  const at = field.widgets?.[widget];
-  if (at === undefined) return {};
-  // Its words are turned anticlockwise on the page.
-  const turned = turnedBy(frame, at.look?.turn ?? 0);
-  const { left, top, length, thickness } = orientedPlacement(userRectToCss(frame, at.rect), turned);
-  return {
-    left,
-    top,
-    width: length,
-    height: thickness,
-    ...(turned === 0 ? {} : { transform: `rotate(${turned}deg)`, transformOrigin: '0 0' }),
-  };
 }
 
 export function FieldLayer(props: PageOverlayProps) {
@@ -212,19 +188,16 @@ function Field({
 function BoxField({ stop, value, style, control, label }: FieldProps) {
   const { source, field, widget } = stop;
   const own = field.widgets?.[widget]?.exportValue;
-  const on = typeof value === 'string' ? value === own : value === true;
   const radio = field.kind === 'radio';
-  // The boxes of one checkbox may stand for different things: then the one pressed is named.
-  const several = new Set(field.widgets?.map((w) => w.exportValue)).size > 1;
   const press = () => {
-    if (radio && on) return;
-    void setField(source, field.name, on ? false : (radio || several) && own ? own : true);
+    const next = pressed(field, widget, value);
+    if (next !== undefined) void setField(source, field.name, next);
   };
   return (
     <button
       type="button"
       role={radio ? 'radio' : 'checkbox'}
-      aria-checked={on}
+      aria-checked={isOn(field, widget, value)}
       aria-label={radio && own ? `${label}: ${plain(own)}` : label}
       className={styles.field}
       style={style}
