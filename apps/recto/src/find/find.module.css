@@ -76,6 +76,16 @@
   white-space: nowrap;
 }
 
+/* Replace's two actions (DSN-182): quiet capsules, their ink a control's when they are off. */
+.act[data-disabled] {
+  background: none;
+  color: var(--ink-off);
+  cursor: default;
+}
+.input:read-only {
+  color: var(--ink-2);
+}
+
 /*
  * The two rows of the top right piece as they cross (Crossing.tsx, DSN-144): `.body` lies on the
  * piece's body as large as it is in this frame, and each row stands at its right end, which the

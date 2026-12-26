@@ -20,6 +20,7 @@ import { resetWorkspace, workspaceStore } from '../workspace/workspace-store';
 import {
   clearSearch,
   type DocumentHit,
+  dropHits,
   firstHitFrom,
   hitBounds,
   runSearch,
@@ -55,6 +56,25 @@ describe('stepping', () => {
     ];
     expect(hitBounds({ rects })).toEqual({ x: 72, y: 686, width: 308, height: 26 });
     expect(hitBounds({ rects: [] })).toBeUndefined();
+  });
+});
+
+describe('taking hits out, as their words are written over', () => {
+  const hit = (pageIndex: number) => ({ pageIndex, pageId: `p${pageIndex}`, rects: [] }) as never;
+  const hits: DocumentHit[] = [hit(0), hit(1), hit(1), hit(4)];
+  const drop = (current: number, ...gone: number[]) => {
+    searchStore.setState({ hits, current });
+    dropHits(gone.map((i) => hits[i] as DocumentHit));
+    const after = searchStore.getState();
+    clearSearch();
+    return { left: after.hits.map((h) => hits.indexOf(h)), current: after.current };
+  };
+
+  it('keeps the current hit, else takes the one now in its place', () => {
+    expect(drop(3, 0, 1)).toEqual({ left: [2, 3], current: 1 });
+    expect(drop(1, 1)).toEqual({ left: [0, 2, 3], current: 1 });
+    expect(drop(3, 3)).toEqual({ left: [0, 1, 2], current: 2 });
+    expect(drop(0, 0, 1, 2, 3)).toEqual({ left: [], current: -1 });
   });
 });
 
@@ -242,7 +262,13 @@ describe('searching documents on the engine', () => {
     expect(documentOf(pages).pages.length).toBeGreaterThan(1);
     const exact = await search(pages, 'kış');
     expect(exact.hits.map((hit) => hit.pageIndex)).toEqual([1]);
-    expect((await search(pages, 'kis')).hits.map((hit) => hit.pageIndex)).toEqual([0, 1]);
+    expect(exact.near).toBe(false);
+    const near = await search(pages, 'kis');
+    expect(near.hits.map((hit) => hit.pageIndex)).toEqual([0, 1]);
+    // They are told apart, and a search after a replacement does not give them.
+    expect(near.near).toBe(true);
+    await runSearch(0, true);
+    expect(searchStore.getState()).toMatchObject({ hits: [], near: false, status: 'done' });
   });
 
   it('finds words across a line break, as the old engine search did, but not a hyphenated word', async () => {
