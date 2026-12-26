@@ -17,7 +17,7 @@ it (PRC-52). The slot at `/recto/preview/` shows it, with files and settings of 
 | Four pens, each with a colour and a width of its own | Built; free colours later | DSN-187 |
 | A file keeps its password when it is saved | Built | PF-51 |
 | Find and replace | Built | TXT-34, DSN-182 |
-| Notes on a page | The core; see the [state](README.md) | PF-50, DSN-184 |
+| Notes on a page, on the desk and the tablet | Built; the phone shows them on the page and does not open them yet | PF-50, DSN-184 |
 | Pictures become pages | Designed | DSN-189, 190 |
 | Letters of Chinese, Japanese and Korean whose font is not in the file | Not begun: 8 MB, fetched only when needed; today the app says that they are missing | |
 | Accessibility tags kept after pages, text, pictures or marks of the file were changed | Not begun; today they stay only when nothing but new marks was added | |

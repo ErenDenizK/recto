@@ -338,6 +338,7 @@
   "pocket_sign_smaller": "Smaller",
   "pocket_sign_larger": "Larger",
   "pocket_sign_failed": "The signature could not be put on the page. The document is as it was.",
+  "note_failed": "The note could not be saved. Try again.",
   "pocket_edit": "Edit",
   "pocket_done": "Done",
   "pocket_draw": "Draw",
@@ -394,5 +395,10 @@
   "replace_why_failed": "could not be written",
   "replace_same": "It already says so.",
   "replace_near": "Spelled differently here. Type it as on the page.",
-  "replace_interrupted": "Nothing was replaced, because a step was undone."
+  "replace_interrupted": "Nothing was replaced, because a step was undone.",
+  "tool_note": "Note",
+  "note_hint": "Tap the page to leave a note.",
+  "note_write": "Write a note",
+  "note_delete": "Delete",
+  "note_named": "Note: {text}"
 }

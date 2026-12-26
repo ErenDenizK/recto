@@ -26,7 +26,7 @@ import {
 } from '../design';
 import { m } from '../i18n';
 import { useStore } from '../reader/use-store';
-import { IconEditText, IconImage, IconSign } from './icons';
+import { IconEditText, IconImage, IconNote, IconSign } from './icons';
 import type * as EditActions from './state';
 import { editStore } from './store';
 import {
@@ -43,6 +43,7 @@ const TOOL: Record<ToolId, { readonly label: () => string; readonly icon: ReactN
   pen: { label: () => m.tool_pen(), icon: <IconPen /> },
   highlighter: { label: () => m.tool_highlighter(), icon: <IconHighlighter /> },
   textbox: { label: () => m.tool_text(), icon: <IconText /> },
+  note: { label: () => m.tool_note(), icon: <IconNote /> },
   shapes: { label: () => m.tool_shapes(), icon: <IconShapes /> },
   eraser: { label: () => m.tool_eraser(), icon: <IconEraser /> },
   select: { label: () => m.tool_select(), icon: <IconSelect /> },

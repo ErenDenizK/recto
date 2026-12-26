@@ -42,7 +42,7 @@ They go into the release notes, in plain words.
   a form filled. A file keeps its password (PF-51); locked pages put into an open file are saved
   without one, and it asks.
 - **Forms:** nothing is calculated and no format is checked; forms made only in XFA are not filled;
-  Find does not look inside fields; the phone reads a form and does not fill it.
+  Find does not look inside fields.
 - **A duplicated page** loses its links to other pages and the fields of its form become plain page,
   and each single Duplicate adds the page's fonts and images to the file again (DSN-168).
 - **A mark over a filled field** does not hide the field's words in every reader: they lie on top in

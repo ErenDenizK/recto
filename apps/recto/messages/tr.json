@@ -338,6 +338,7 @@
   "pocket_sign_smaller": "Küçült",
   "pocket_sign_larger": "Büyüt",
   "pocket_sign_failed": "İmza sayfaya eklenemedi. Belge olduğu gibi duruyor.",
+  "note_failed": "Not kaydedilemedi. Tekrar deneyin.",
   "pocket_edit": "Düzenle",
   "pocket_done": "Bitti",
   "pocket_draw": "Çiz",
@@ -394,5 +395,10 @@
   "replace_why_failed": "yazılamadı",
   "replace_same": "Zaten öyle yazıyor.",
   "replace_near": "Belgede farklı yazılmış; oradaki gibi yazın.",
-  "replace_interrupted": "Bir adım geri alındığı için hiçbir şey değiştirilmedi."
+  "replace_interrupted": "Bir adım geri alındığı için hiçbir şey değiştirilmedi.",
+  "tool_note": "Not",
+  "note_hint": "Not bırakmak için sayfaya dokunun.",
+  "note_write": "Bir not yazın",
+  "note_delete": "Sil",
+  "note_named": "Not: {text}"
 }
