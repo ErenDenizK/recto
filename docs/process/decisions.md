@@ -108,7 +108,6 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PRD-46](decisions/product.md) | 1.0 fills in forms and inserts a blank page; find and replace, notes and saved pens go to 1.1 | In force; the phone edits by PRD-47 | 2026-12-24 |
 | [PRD-48](decisions/product.md) | The text view sets a page's text anew; what it cannot set truthfully is a picture of the page, in doubt all of it | In force | 2026-12-26 |
 | [PRD-47](decisions/product.md) | The phone edits: draw, highlight, text, forms and pages, in 1.1 | In force | 2026-12-26 |
-| [PRD-48](decisions/product.md) | The text view sets a page's text anew; what it cannot set truthfully is a picture of the page, in doubt all of it | In force | 2026-12-26 |
 | [PF-27](decisions/product.md) | An image's pixels ride inline in its edit, at most 8 MB per image; each session write carries them | In force | 2026-12-10 |
 | [PF-28](decisions/product.md) | A page turn, tab switch or save writes only a small view record; the manifest is rewritten only on a content change | In force | 2026-12-10 |
 | [PF-29](decisions/product.md) | An edit is refused on a page whose rewrite would drop a text clip (PDFium's writer loses them) | In force | 2026-12-11 |
