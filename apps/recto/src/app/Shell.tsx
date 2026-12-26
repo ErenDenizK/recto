@@ -110,6 +110,7 @@ import { useAppearance } from '../menu/preferences';
 import { useInstall } from '../menu/install';
 import { moreRows } from '../menu/rows';
 import { onMissing, reload, sayMissing, useCanReload } from '../offline/missing';
+import { leaveNote, noteStore, noteTyped, onNoteFailed } from '../notes/state';
 import { PagesLayer } from '../pages';
 import { board, type Arrival as Landing, land, layDown, pickUp } from '../pages/flight';
 import { PrintLine } from '../print/PrintLine';
@@ -248,7 +249,8 @@ export function Shell() {
   const removed = useStore(removedStore, (state) => state);
   const offer = useSyncExternalStore(offers.subscribe, offers.get);
   const inFields = useStore(draftStore, fieldsTyped);
-  const typed = useStore(editStore, typedNow) || inFields;
+  const inNote = useStore(noteStore, noteTyped);
+  const typed = useStore(editStore, typedNow) || inFields || inNote;
   const dock = useDock();
   // Changed work kept here that is not open: said at each start, and on its sheet until the person
   // brings it back or throws it away (DSN-150).
@@ -384,7 +386,7 @@ export function Shell() {
       const edit = await import('../edit').catch(() => undefined);
       if (edit !== undefined && !(await edit.finishEditing())) return false;
     }
-    if (!(await leaveFields())) return false;
+    if (!(await leaveFields()) || !(await leaveNote())) return false;
     await whenIdle();
     return true;
   };
@@ -757,6 +759,8 @@ export function Shell() {
   useEffect(() => onTextFailed((kind) => setNotice({ kind })), []);
   // What was typed in a field could not be written (DSN-165).
   useEffect(() => onFieldFailed(() => setNotice({ kind: 'field' })), []);
+  // A note's words, its move or its delete could not be written (DSN-184).
+  useEffect(() => onNoteFailed(() => setNotice({ kind: 'note' })), []);
 
   // A drop anywhere on the window opens what was dropped; Mod+O opens the picker, Mod+P prints;
   // Escape dismisses a state line.

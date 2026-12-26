@@ -359,5 +359,10 @@
   "pocket_pages_before": "{number}. sayfadan önce",
   "pocket_pages_end": "En sona",
   "pocket_pages_moved": "{number}. sıraya taşındı",
-  "pocket_pages_share": "Bu sayfaları paylaş"
+  "pocket_pages_share": "Bu sayfaları paylaş",
+  "tool_note": "Not",
+  "note_hint": "Not bırakmak için sayfaya dokunun.",
+  "note_write": "Bir not yazın",
+  "note_delete": "Sil",
+  "note_named": "Not: {text}"
 }
