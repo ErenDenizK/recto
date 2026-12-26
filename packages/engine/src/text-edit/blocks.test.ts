@@ -65,7 +65,7 @@ function checkInvariants(blocks: readonly ParagraphBlock[], runs: readonly Locat
         expect(s.glyphEnd).toBeLessThanOrEqual(run?.glyphs.length ?? 0);
         const raw = (run?.glyphs ?? [])
           .slice(s.glyphStart, s.glyphEnd)
-          .map((g) => (g.text === '\u0002' ? '-' : g.text))
+          .map((g) => g.text)
           .join('');
         // A space glyph may carry the spaces the text page folded into it.
         expect(s.text.replace(/ +/g, ' ')).toBe(raw.replace(/ +/g, ' '));

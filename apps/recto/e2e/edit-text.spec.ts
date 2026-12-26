@@ -308,6 +308,38 @@ test('a heading takes Turkish letters, commits, undoes, redoes and stays', async
   await expect(heading(page)).toHaveAccessibleName('Edit text: Working with PDF Fixtures ğşıİ');
 });
 
+test('a line that ends in a hyphen opens with it, and takes a word (TXT-37)', async ({ page }) => {
+  await openFixture(page);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const box = await heading(page).boundingBox({ timeout: 30_000 });
+  if (!box) throw new Error('The heading has no box');
+  await page.mouse.click(box.x + box.width - 3, box.y + box.height / 2);
+  await expect(page.locator('[data-edit-field]')).toBeFocused();
+  await page.keyboard.type(' NOW');
+  await page.keyboard.press('Escape');
+  await committed(page);
+
+  // The heading now runs into the paragraph, which opens line by line.
+  const paragraph = page.getByRole('button', { name: /^Edit text: Test fixtures are/ });
+  const at = await paragraph.boundingBox();
+  if (!at) throw new Error('The paragraph has no box');
+  await page.mouse.click(at.x + 250, at.y + 24);
+  await expect(editor(page)).toBeFocused();
+  const words = 'Test fixtures are small PDF files with known content. Each one is gener-';
+  await expect(editor(page)).toHaveValue(words);
+  const from = words.indexOf('small');
+  await editor(page).evaluate(
+    (el, [start, end]) => (el as HTMLInputElement).setSelectionRange(start, end),
+    [from, from + 'small'.length] as const,
+  );
+  await page.keyboard.type('tiny');
+  await page.keyboard.press('Escape');
+  // Written, not refused; what follows the word stands as it was, hyphen and all.
+  await committed(page);
+  await page.mouse.click(at.x + 400, at.y + 24);
+  await expect(editor(page)).toHaveValue(/PDF files with known content\. Each one is gener-$/);
+});
+
 /** A frame of typing: the preview over the page, in device px, and the right edge of what is open. */
 interface TypedFrame {
   /** The preview's bitmap less the room it is laid in, and its place on the page. */

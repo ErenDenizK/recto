@@ -265,8 +265,6 @@ const MAX_HEADING_LINES = 3;
 const MAX_BOLD_HEADING_CHARS = 80;
 
 const SOFT_HYPHENS = new Set(['­', '￾', '']);
-/** PDFium reads a line-end hyphen as U+0002 (`FPDFText_IsHyphen` is true for it). */
-const PDFIUM_HYPHEN = '\u0002';
 
 interface Vec {
   readonly x: number;
@@ -996,9 +994,9 @@ function mergeScripts(rows: Row[]): Row[] {
   return out;
 }
 
-/** A glyph's text with PDFium's line-end hyphen and soft-hyphen markers read as `-`. */
+/** A glyph's text with its soft-hyphen markers read as `-`. */
 function glyphText(text: string): string {
-  return text === PDFIUM_HYPHEN || SOFT_HYPHENS.has(text) ? '-' : text;
+  return SOFT_HYPHENS.has(text) ? '-' : text;
 }
 
 /**

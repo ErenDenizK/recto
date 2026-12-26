@@ -105,6 +105,7 @@ import {
   lineRanges,
   objectInfo,
   objectTree,
+  readsAs,
   type ResolvedRun,
   resolveRun,
   toLocatedRun,
@@ -391,7 +392,7 @@ function sameRef(a: TextRunRef, b: TextRunRef): boolean {
   return (
     a.charStart === b.charStart &&
     a.charCount === b.charCount &&
-    a.text === b.text &&
+    readsAs(a, b.text) &&
     a.objectPath.length === b.objectPath.length &&
     a.objectPath.every((v, i) => v === b.objectPath[i])
   );
@@ -556,7 +557,7 @@ function buildModel(
       objectStyle.set(object, objectStyle.get(object) ?? style.id);
       const lastSpan = si === line.spans.length - 1;
       glyphs.forEach((g, gi) => {
-        const text = g.text === '\u0002' ? '-' : g.text;
+        const { text } = g;
         // The spaces detection found between glyphs are in the line's text and in no glyph, and
         // those around the line in no text: every glyph is counted from the text itself. A space
         // glyph may stand for several (detection's `spaceCounts`: the text page folds a double

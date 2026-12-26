@@ -492,6 +492,7 @@ Full rows: [`decisions/text-editing.md`](decisions/text-editing.md).
 | [TXT-31](decisions/text-editing.md) | A text box that cannot be written stays open as typed; only its Discard drops it | In force | 2026-12-25 |
 | [TXT-32](decisions/text-editing.md) | A paragraph opens only when setting it again leaves its letters in place | In force | 2026-12-25 |
 | [TXT-33](decisions/text-editing.md) | Prose set narrower than its box flows in its own measure | In force | 2026-12-25 |
+| [TXT-37](decisions/text-editing.md) | A hyphen at a line's end is read as a hyphen everywhere, so its line can be edited | In force | 2026-12-26 |
 
 ## Redaction
 
