@@ -4,7 +4,7 @@
  * undo, what the shared file holds, and words that cannot be written. The form is written here
  * (`raw-form.ts`).
  */
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import {
   bar,
@@ -125,7 +125,6 @@ test('a box is ticked, a choice is picked from rows, and the shared file has the
   await agree.tap();
   await expect(agree).toBeChecked();
   await expect(form(page, 'reading')).toBeVisible();
-  // Never twice at one place: two quick taps are the reader's double tap.
   const two = field(page, 'way', 1);
   await two.tap();
   await expect(two).toBeChecked();
@@ -228,6 +227,9 @@ test('the open field stands whole over the bar and the keyboard, near enough to 
   await input(page).fill('1\n2\n3\n4\n5\n6');
   await above('notes');
   expect((await input(page).boundingBox())?.height).toBe(116);
+  // Four whole lines, the last of them the sixth: 24 px each, and room round them that stays.
+  const lines = await input(page).evaluate((el) => [el.clientHeight, el.scrollTop]);
+  expect(lines).toEqual([96, 48]);
   // A finger has moved the page since: it stays where the finger left it.
   const { touch } = await finger(page);
   await touch('touchStart', [[200, 300]]);
@@ -241,6 +243,59 @@ test('the open field stands whole over the bar and the keyboard, near enough to 
   await still(page);
   const after = await field(page, 'notes').boundingBox();
   expect(after?.height).toBeCloseTo(own.height, 0);
+});
+
+test('two quick taps on boxes are two answers, and the page stays where it is', async ({
+  page,
+}) => {
+  await choose(page, rawForm());
+  const size = () => reader(page).evaluate((el) => [el.scrollHeight, el.scrollTop]);
+  const before = await size();
+  const agree = field(page, 'agree');
+  const at = async (box: Locator) => {
+    const own = await box.boundingBox();
+    if (!own) throw new Error('no box');
+    return [own.x + own.width / 2, own.y + own.height / 2] as const;
+  };
+  const [first, second] = [await at(agree), await at(field(page, 'way', 0))];
+  await page.touchscreen.tap(...first);
+  await page.touchscreen.tap(...first);
+  await expect(agree).not.toBeChecked();
+  await page.touchscreen.tap(...first);
+  await page.touchscreen.tap(...second);
+  await expect(agree).toBeChecked();
+  await expect(field(page, 'way', 0)).toBeChecked();
+  // Beside the fields it is still the reader's: the page comes nearer, and by then an earlier
+  // pair would have been answered too.
+  await still(page);
+  expect(await size()).toEqual(before);
+  await page.touchscreen.tap(300, 120);
+  await page.touchscreen.tap(300, 120);
+  await expect.poll(async () => (await size())[0]).toBeGreaterThan(before[0] ?? Infinity);
+});
+
+test('two fields that cannot be written are said one after the other', async ({ page }) => {
+  await choose(page, rawForm());
+  await type(page, 'name', '漢');
+  await button(page, 'Next field').tap();
+  await input(page).fill('漢');
+  const said = form(page, 'field-failed');
+  const ok = said.getByRole('button', { name: 'OK' });
+  await expect(said).toBeVisible();
+  // It can be pressed: the bar has come to rest.
+  await ok.tap();
+  const first = await input(page).getAttribute('aria-label');
+  await input(page).fill('A');
+  await done(page);
+  await ok.tap();
+  await expect(input(page)).not.toHaveAccessibleName(first ?? '');
+  await expect(input(page)).toHaveValue('漢');
+  await input(page).fill('B');
+  await done(page);
+  await expect(form(page, 'reading')).toBeVisible();
+  await settled(page);
+  await expect(field(page, 'name')).toHaveAccessibleName(/^Your name: [AB]$/);
+  await expect(field(page, 'iban')).toHaveAccessibleName(/^iban: [AB]$/);
 });
 
 test('a letter no face here has: the bar says so, and nothing is left without its words', async ({
@@ -286,6 +341,27 @@ test('while something else is on no field can be pressed', async ({ page }) => {
   expect(await over()).toBe(false);
 });
 
+test.describe('lying down', () => {
+  test.use({ viewport: { width: 844, height: 390 } });
+
+  test('the line typed in stands in the middle of the bar, and a long name begins at its beginning', async ({
+    page,
+  }) => {
+    const long = 'Street, number, floor and district, all of it in one line or in several';
+    await choose(page, rawForm({ notes: `/FT /Tx /Ff 4096 /TU (${long})` }));
+    await field(page, 'notes').tap();
+    await expect(input(page)).toHaveAttribute('placeholder', long);
+    const at = () => input(page).evaluate((el) => [el.scrollTop, el.scrollHeight, el.clientHeight]);
+    expect(await at()).toEqual([0, 24, 24]);
+    await page.keyboard.type('one');
+    for (const more of ['two', 'three']) {
+      await page.keyboard.press('Enter');
+      await page.keyboard.type(more);
+    }
+    expect(await at()).toEqual([48, 72, 24]);
+  });
+});
+
 for (const { width, height, locale } of [
   { width: 360, height: 740, locale: 'tr-TR' },
   { width: 402, height: 874, locale: 'en-US' },
@@ -302,6 +378,11 @@ for (const { width, height, locale } of [
       // What is typed stands on the page as large as the document says, under 14 px here.
       const wrong = (await broken(page)).filter((one) => one !== '"Ayşe" under 14 px');
       expect(wrong).toEqual([]);
+      // What the page calls it, 128 pt to its left, is in sight beside it.
+      const own = await field(page, 'name').boundingBox();
+      if (!own) throw new Error('no field');
+      expect(own.x - (128 / 240) * own.width).toBeGreaterThanOrEqual(0);
+      expect(own.x + own.width).toBeLessThanOrEqual(width);
       const room = await input(page).evaluate((el) => el.closest('label')?.offsetWidth);
       expect(room).toBeGreaterThanOrEqual(180);
       await done(page);

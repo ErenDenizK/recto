@@ -4,7 +4,8 @@
  *
  * - **Leaving** a field closes it at once and writes it behind the closed bar. One that cannot be
  *   written (no face here has a letter of it) comes back open, and the bar says so: its words are
- *   never lost. A document gone meanwhile has it open when it is on screen again.
+ *   never lost. A document gone meanwhile has it open when it is on screen again. Of several the
+ *   bar says one, and the next once nothing is open: each is written only when it was left anew.
  * - **Next** goes where one types, in the document's order, over its pages. Boxes and choices are
  *   passed over: they are answered with a tap on the page, and the keyboard stays from the first
  *   field to Done.
@@ -77,8 +78,8 @@ export class Filling {
   private readonly heard = new Set<() => void>();
   private readonly writes = new Set<Promise<void>>();
   private document: DocumentId | undefined;
-  /** Refused after its document had gone. */
-  private readonly refused = new Map<DocumentId, Open>();
+  /** Refused and not said yet: its document had gone, or another one is being said. */
+  private readonly refused = new Map<DocumentId, Open[]>();
   /** What has the focus while a field is open: the bar's field, or the row that is chosen. */
   private control: HTMLElement | null = null;
   /** The last field was opened by a finger: no ring says where the keyboard is. */
@@ -101,11 +102,10 @@ export class Filling {
       const was = this.document;
       this.sight.close(false);
       this.document = document;
-      const back = document === undefined ? undefined : this.refused.get(document);
-      if (document !== undefined) this.refused.delete(document);
+      const back = this.waiting();
       this.set({ open: back, failed: back !== undefined, allowed });
       if (open !== undefined && was !== undefined) {
-        if (failed) this.refused.set(was, open);
+        if (failed) this.refused.set(was, [open, ...(this.refused.get(was) ?? [])]);
         else void this.write(open, was);
       }
     } else if (allowed !== this.state.allowed) this.set({ allowed });
@@ -124,12 +124,23 @@ export class Filling {
     flushSync(open);
     const el = this.control;
     if (el === null) return;
-    el.focus({ preventScroll: true });
+    this.focus(el);
     if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
       el.setSelectionRange(el.value.length, el.value.length);
-      el.scrollTo(el.scrollWidth, el.scrollHeight);
+      // An empty one shows its name, from the beginning.
+      if (el.value !== '') el.scrollTo(el.scrollWidth, el.scrollHeight);
     }
   };
+
+  /** Focuses `el`; no ring is drawn round what a finger opened, until a key is pressed there. */
+  focus(el: HTMLElement): void {
+    if (this.byHand) {
+      el.dataset.quiet = '';
+      const loud = () => delete el.dataset.quiet;
+      for (const type of ['keydown', 'blur']) el.addEventListener(type, loud, { once: true });
+    }
+    el.focus({ preventScroll: true });
+  }
 
   open(stop: FieldStop, byHand = true, typed = typedIn(stop.field)): void {
     const { open } = this.state;
@@ -197,7 +208,7 @@ export class Filling {
     this.focusOnPage(open.stop);
     this.set({ open: undefined, failed: false });
     this.sight.close(back);
-    void this.write(open);
+    void this.write(open).then(() => this.sayNext());
   }
 
   /** What was refused was read: its words are there to be changed. */
@@ -205,6 +216,8 @@ export class Filling {
     const { open } = this.state;
     if (open?.typed) {
       this.set({ failed: false });
+      // The page may have been elsewhere since, or another document's.
+      this.sight.open(open.stop, true);
       return;
     }
     // Nothing of it can be changed here: the box is as it was.
@@ -217,6 +230,7 @@ export class Filling {
     }
     this.set({ open: undefined, failed: false });
     this.sight.close(true);
+    this.sayNext();
   }
 
   /** Whether everything typed is in the document. */
@@ -224,6 +238,7 @@ export class Filling {
     if (this.state.failed) return false;
     this.close(false);
     while (this.writes.size > 0) await Promise.all(this.writes);
+    this.sayNext();
     return this.state.open === undefined;
   }
 
@@ -232,13 +247,7 @@ export class Filling {
     const el = document.querySelector<HTMLElement>(
       `[data-fields] [data-stop="${CSS.escape(stopKey(stop))}"]`,
     );
-    if (el === null) return;
-    if (this.byHand) {
-      el.dataset.quiet = '';
-      const loud = () => delete el.dataset.quiet;
-      for (const type of ['keydown', 'blur']) el.addEventListener(type, loud, { once: true });
-    }
-    el.focus({ preventScroll: true });
+    if (el !== null) this.focus(el);
   }
 
   private write(open: Open, document = this.document): Promise<void> {
@@ -263,14 +272,31 @@ export class Filling {
     return write;
   }
 
+  /** Says that `open` was refused: now, or later while another one is said. */
   private refuse(open: Open, document: DocumentId): void {
-    if (document !== this.document) {
-      this.refused.set(document, open);
+    if (document !== this.document || this.state.failed) {
+      this.refused.set(document, [...(this.refused.get(document) ?? []), open]);
       return;
     }
     const { open: other } = this.state;
     this.set({ open, failed: true });
     this.sight.open(open.stop, open.typed);
     if (other !== undefined && stopKey(other.stop) !== stopKey(open.stop)) void this.write(other);
+  }
+
+  /** The next of this document's refused fields; one mended meanwhile is none any more. */
+  private waiting(): Open | undefined {
+    const all = (this.document && this.refused.get(this.document)) ?? [];
+    for (let next = all.shift(); next; next = all.shift()) {
+      const { source, field } = next.stop;
+      if (draftStore.getState().get(fieldKey(source, field.name))?.state === 'typed') return next;
+    }
+    return undefined;
+  }
+
+  /** Once nothing is open, the bar says the next refused field. */
+  private sayNext(): void {
+    const next = this.state.open === undefined ? this.waiting() : undefined;
+    if (next !== undefined && this.document !== undefined) this.refuse(next, this.document);
   }
 }

@@ -1,7 +1,8 @@
 /**
  * The bar as the rows of a choice (DSN-177): a tap picks one and closes, or turns one of several on
  * and off until Done. A field that takes other words too has them behind its last row. The page
- * can be pressed beside it: a tap there closes it, and nothing is chosen.
+ * can be pressed beside it: a tap there closes it, and nothing is chosen; of a list of several,
+ * what was turned on is kept, as with Done.
  */
 import { formStore } from '@pdf-editor/app-core/forms';
 import type { FieldStop } from '@pdf-editor/app-core/forms';
@@ -40,7 +41,7 @@ export function ChoiceForm({ own, stop }: { readonly own: Filling; readonly stop
     own.hold(row ?? el.querySelector<HTMLElement>('button'));
     if (row) {
       el.scrollTop = row.offsetTop - (el.clientHeight - row.offsetHeight) / 2;
-      if (el.contains(document.activeElement)) row.focus({ preventScroll: true });
+      if (el.contains(document.activeElement)) own.focus(row);
     }
     return () => own.hold(null);
   }, [own, at]);

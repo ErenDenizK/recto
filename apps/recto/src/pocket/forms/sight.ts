@@ -1,8 +1,9 @@
 /**
  * The page under an open field (DSN-177): it is moved so that the field stands over the bar and
- * the keyboard, and brought nearer where its letters are too small to read. What the app moved it
- * puts back: once the last field is left the page glides to the place and the nearness it had
- * before the first, unless a finger has moved it since.
+ * the keyboard, and brought nearer where its letters are too small to read, only as far as what
+ * the page calls it stays in sight (`label.ts`). What the app moved it puts back: once the last
+ * field is left the page glides to the place and the nearness it had before the first, unless a
+ * finger has moved it since.
  */
 import type { FieldStop } from '@pdf-editor/app-core/forms';
 import { userRectToCss } from '@pdf-editor/app-core/viewer';
@@ -13,10 +14,9 @@ import type { ReaderPlace } from '../../reader';
 import { BAR } from '../bar/Bar';
 import type { View } from '../edit/tool';
 import { pointsOf } from '../read/column';
+import { labelOf } from './label';
 
-/** Letters smaller than this on screen are brought nearer, until they are as large as that, px. No
- * nearer: the words are read in the bar, and what the page prints beside the field stays in sight. */
-const SMALL = 10;
+/** Letters smaller than this on screen are brought nearer until they are as large, px. */
 const READ = 11;
 /** The page is never brought nearer than this many screen widths. */
 const NEAREST = 2.4;
@@ -29,9 +29,19 @@ const GLIDE_MS = 700;
 /** A finger that went this far has moved the page, CSS px. */
 const MOVED = 10;
 
-/** How near a field wants the page whose letters are `px` high at rest, `now` being how near it is. */
-export const nearFor = (px: number, now: number): number =>
-  px * now >= SMALL ? now : Math.max(now, Math.min(NEAREST, READ / px));
+interface Nearness {
+  /** How near the page is, and how near it was before the app came nearer. */
+  readonly now: number;
+  readonly rest: number;
+  /** How near the field and what it is called still fit the screen. */
+  readonly fit: number;
+}
+
+/** How near a field wants the page whose letters are `px` high at rest. */
+export function nearFor(px: number, { now, rest, fit }: Nearness): number {
+  const near = Math.max(now, Math.min(NEAREST, READ / px));
+  return Math.max(rest, Math.min(near, fit));
+}
 
 export class Sight {
   private view: View = { handle: null, top: 0, foot: 0 };
@@ -47,6 +57,8 @@ export class Sight {
   private watched: (() => void) | undefined;
   private stop: FieldStop | undefined;
   private typed = false;
+  /** Where the words on the left of the field begin, in points. */
+  private label: number | undefined;
 
   /** The screen may have changed: the keyboard came or went. */
   see(view: View): void {
@@ -65,10 +77,35 @@ export class Sight {
 
   /** A field opens; `typed`: its letters are to be read as they are typed. */
   open(stop: FieldStop, typed: boolean): void {
+    if (stop !== this.stop) this.label = undefined;
     this.stop = stop;
     this.typed = typed;
     this.watched ??= this.watch();
     this.bring();
+    if (typed) void this.findLabel(stop);
+  }
+
+  /** Reads what the page calls the field, and makes room for it. */
+  private async findLabel(stop: FieldStop): Promise<void> {
+    const on = this.placeOf(stop);
+    if (this.view.handle === null || on === undefined) return;
+    const label = await labelOf(stop.source, on.index, on.points.frame, on.box);
+    if (label === undefined || label === this.label || this.stop !== stop) return;
+    this.label = label;
+    // The hand has been quicker than the page's text.
+    if (!this.theirs) this.bring();
+  }
+
+  /** The page a field is on, and where on it. */
+  private placeOf({ pageId, field, widget: which }: FieldStop) {
+    const widget = field.widgets?.[which];
+    const pages = activeDocument(workspaceStore.getState().workspace)?.pages;
+    const page = pages?.findIndex(({ id }) => id === pageId) ?? -1;
+    const points = pointsOf(page);
+    const ref = pages?.[page]?.ref;
+    if (widget === undefined || points === undefined || ref?.kind !== 'source') return undefined;
+    const box = userRectToCss(points.frame, widget.rect);
+    return { page, index: ref.index, widget, points, box };
   }
 
   /** No field is open any more; `back`: the page goes back to where it was. */
@@ -115,18 +152,29 @@ export class Sight {
   private bring(): void {
     const { stop, view, more } = this;
     const { handle } = view;
-    const widget = stop?.field.widgets?.[stop.widget];
-    if (handle === null || stop === undefined || widget === undefined) return;
-    const pages = activeDocument(workspaceStore.getState().workspace)?.pages;
-    const page = pages?.findIndex(({ id }) => id === stop.pageId) ?? -1;
-    const points = pointsOf(page);
-    if (points === undefined) return;
+    const on = stop && this.placeOf(stop);
+    if (handle === null || stop === undefined || on === undefined) return;
+    const { page, widget, points, box } = on;
     const { frame, w, h } = points;
-    const box = userRectToCss(frame, widget.rect);
     const screen = handle.viewport.clientWidth;
+    const room = screen - 2 * AIR;
     const now = handle.times();
-    const { size } = layoutField(stop.field, widget, (text) => text.length / 2);
-    const times = this.typed ? nearFor((size * frame.scale * screen) / w, now) : now;
+    const right = box.left + box.width;
+    const label = this.label ?? box.left;
+    const wanted = () => {
+      const { size } = layoutField(stop.field, widget, (text) => text.length / 2);
+      const near = nearFor((size * frame.scale * screen) / w, {
+        now,
+        rest: this.theirs ? now : (this.before?.times ?? now),
+        fit: this.label === undefined ? Infinity : (room * w) / ((right - label) * screen),
+      });
+      // What the reader answers is not to the last digit what it was asked.
+      return Math.abs(near - now) < 0.01 ? now : near;
+    };
+    const times = this.typed ? wanted() : now;
+    const k = (screen * times) / w;
+    const left = (right - label) * k <= room + 1 ? label : box.left;
+    const wide = box.width * k > room + 1;
     const top = view.top + AIR;
     const bottom = window.innerHeight - view.foot - more - AIR;
 
@@ -134,11 +182,9 @@ export class Sight {
     const sheet = handle.viewport.querySelector(`[data-page-index="${page}"]`);
     if (!moving && times === now && sheet !== null) {
       const at = sheet.getBoundingClientRect();
-      const k = at.width / w;
       const y = at.top + box.top * k;
-      const x = at.left + box.left * k;
-      const wide = box.width * k > screen;
-      const inside = wide ? x < screen / 2 && x > -AIR : x >= 0 && x + box.width * k <= screen;
+      const x = at.left + left * k;
+      const inside = wide ? x < screen / 2 && x > -AIR : x >= 0 && at.left + right * k <= screen;
       if (inside && y >= top && y + box.height * k <= bottom) return;
     }
     if (this.before === undefined && !this.theirs) {
@@ -148,18 +194,16 @@ export class Sight {
           ? this.back.to
           : { ...handle.under(at), at, times: now };
     }
-    const k = (screen * times) / w;
     const half = (box.height * k) / 2;
-    const wide = box.width * k > screen - 3 * AIR;
     this.asked = performance.now();
     handle.show({
       page,
       // To the right: what the page calls it stands on its left, or over it.
-      x: (wide ? box.left : box.left + box.width) / w,
+      x: (wide ? box.left : right) / w,
       y: (box.top + box.height / 2) / h,
       times,
       at: {
-        x: wide ? AIR : screen - 2 * AIR,
+        x: wide ? AIR : screen - AIR,
         // One taller than the room begins at its top.
         y: Math.max(top + half, Math.min(top + (bottom - top) * DOWN, bottom - half)),
       },
