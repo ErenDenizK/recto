@@ -493,17 +493,21 @@ function Card({ name, title, icon, text, onSubmit, onEscape, onOutside, children
       });
     };
   }, []);
-  // Escape takes the quiet way out, wherever the focus is.
+  // Escape takes the quiet way out, wherever the focus is, and is the card's alone: the screen
+  // behind it, inert to a press, hears the window's keys too. From the moment it is seen, so not in a passive effect.
   const way = useRef(onEscape);
-  useEffect(() => {
+  useLayoutEffect(() => {
     way.current = onEscape;
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') way.current();
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      way.current();
     };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
   }, []);
   return (
     <>

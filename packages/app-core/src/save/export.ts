@@ -44,7 +44,6 @@
 import type {
   DocumentId,
   EngineEdit,
-  SourceFlags,
   SourceId,
   VirtualDocument,
   Workspace,
@@ -60,9 +59,9 @@ import type {
 import { appliedEdits, EditsNotAppliedError, runExclusive } from '../annotations/edit-runner';
 import { type EngineService, getAssembler, getEngineService, toFailure } from '../engine';
 import { optionalFactory } from '../engine/engine-config';
-import { copiedFlags, originalOf, type SourceRef } from '../pages/copied-from';
 import { documentSources, workspaceStore } from '../workspace/workspace-store';
-import { asOpenedSource, captureState, originOf, type WorkspaceState } from './saved-marks';
+import { asksPassword, fileOf, flagsOf, lockOf } from './lock';
+import { asOpenedSource, captureState, type WorkspaceState } from './saved-marks';
 
 export type ExportPhase = 'reading' | 'assembling' | 'verifying';
 
@@ -212,35 +211,6 @@ export function needsEngineSave(
     source?.flags.repaired === true ||
     hasEngineEdits(ws, sourceId, dirty)
   );
-}
-
-/** The file a page began in: through copies (DSN-168) and an extract's own sources (DSN-137). */
-function fileOf(ref: SourceRef): SourceId {
-  const from = originalOf(ref);
-  const bytes = workspaceStore.getState().files[from.source]?.bytes;
-  if (bytes === undefined) return from.source;
-  const taken = originalOf({ ...from, source: bytes });
-  return taken.source === bytes ? from.source : fileOf(taken);
-}
-
-const flagsOf = (ws: Workspace, source: SourceId): SourceFlags | undefined =>
-  ws.sources[source]?.flags ?? copiedFlags(source);
-
-/** Whether a source asked for a password; one that only restricts what may be done did not. */
-function asksPassword(ws: Workspace, source: SourceId): boolean {
-  const flags = flagsOf(ws, source);
-  return flags?.encrypted === true && flags.passwordProtected !== false;
-}
-
-/**
- * The file whose protection a save of document `id` carries, if it has one (PF-51): the file the
- * document is, else the one its first page came from. So a locked file stays locked whatever is
- * added to it, and an open one is never locked by what is.
- */
-export function lockOf(ws: Workspace, id: DocumentId): SourceId | undefined {
-  const first = ws.documents[id]?.pages[0]?.ref;
-  const file = originOf(ws, id) ?? (first?.kind === 'source' ? fileOf(first) : undefined);
-  return file !== undefined && flagsOf(ws, file)?.encrypted === true ? file : undefined;
 }
 
 /**
