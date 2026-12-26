@@ -18,6 +18,8 @@
  *   (`replace:<matches>`, worded by the app): one undo takes every run back, and a closed
  *   document brought back or a restored session replays them all. When the history moves while
  *   it runs (an undo meanwhile), every run it wrote is taken back and reported as `failed`.
+ * - **Whose button.** Find's own Replace is `replace-hits.ts`: from Find's matches, by paragraph,
+ *   another face allowed and said (TXT-34). This one goes run by run and flows nothing.
  * - **Limits.** A match across two runs (a word drawn by two text objects, or across a line
  *   break) is not found. Text that cannot be edited (Type3, invisible, vertical…) is skipped
  *   with its reason.
@@ -33,7 +35,14 @@ import {
 import { noteExecuted, runAction } from '../annotations/edit-runner';
 import { applyRunEdit } from './apply';
 import { type FindOptions, matchesIn, type MatchSpan } from './matches';
-import { blockerOfRun, editRange, fitStateOf, type TextRefusal, verdictOf } from './model';
+import {
+  blockerOfRun,
+  editRange,
+  fitStateOf,
+  type TextRefusal,
+  type TextVerdict,
+  verdictOf,
+} from './model';
 import type { TextEditPages } from './pages';
 
 // The fold lives in the core's shared module; text-edit keeps exporting it for its callers.
@@ -95,6 +104,63 @@ export interface ReplaceReport {
   readonly skippedMatches: Readonly<Partial<Record<ReplaceSkipReason, number>>>;
 }
 
+/** What replacing in one run gave: the edit as applied, or why nothing was written. */
+export type RunReplaced =
+  | {
+      readonly ok: true;
+      readonly edit: EngineEdit;
+      readonly result: TextEditResult;
+      readonly verdict: TextVerdict;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: ReplaceSkipReason;
+      readonly missing: readonly string[];
+      readonly error?: unknown;
+    };
+
+/**
+ * Replaces the `matches` of one located run by `replacement` in one edit, where the run can be
+ * edited, its new text fits its line and, without `allowFallback`, its own font takes it; undefined
+ * when that changes nothing. Inside a running action only: its caller notes the edit
+ * (`noteExecuted`).
+ */
+export async function replaceInRun(
+  pages: TextEditPages,
+  run: LocatedRun,
+  matches: readonly MatchSpan[],
+  replacement: string,
+  allowFallback: boolean,
+): Promise<RunReplaced | undefined> {
+  const no = (reason: ReplaceSkipReason, missing: readonly string[] = [], error?: unknown) =>
+    ({ ok: false, reason, missing, error }) as const;
+  const blocker = blockerOfRun(run);
+  if (blocker) return no(blocker);
+  let next = '';
+  let at = 0;
+  for (const m of matches) {
+    next += run.text.slice(at, m.start) + replacement;
+    at = m.end;
+  }
+  next += run.text.slice(at);
+  const range = editRange(run, next);
+  if (!range) return undefined;
+  let check;
+  try {
+    check = await (await pages.engine.textEditor()).checkEditability({ run, ...range });
+  } catch (error) {
+    return no(textEditFailureReason(error) ?? 'failed', [], error);
+  }
+  const verdict = verdictOf(check);
+  if (verdict.kind === 'refused') return no(verdict.reason, verdict.missing);
+  if (verdict.kind === 'fallback' && !allowFallback) return no('fallback');
+  if (!fitStateOf(check)?.fits) return no('does-not-fit');
+  const tier = allowFallback ? 'auto' : 2;
+  const applied = await applyRunEdit(pages.engine, run, range, 'keep', tier);
+  if (!applied.ok) return no(applied.reason ?? 'failed', [], applied.error);
+  return { ok: true, edit: applied.edit, result: applied.result, verdict };
+}
+
 /**
  * Replaces every match of `query` on the given pages by `replacement`. A match already equal
  * to the replacement is not a change: a run with no other match is left alone and recorded
@@ -116,7 +182,6 @@ export async function replaceAll(
   const skippedMatches: Partial<Record<ReplaceSkipReason, number>> = {};
   const written: Omit<ReplaceSkip, 'reason'>[] = [];
   const committed = await runAction(async () => {
-    const editor = await pages.engine.textEditor();
     pages: for (const { source, pageIndex } of targets) {
       const runs = await pages.pageRuns(source, pageIndex);
       const planned = runs
@@ -135,44 +200,16 @@ export async function replaceAll(
           skipped.push({ source, pageIndex, run, runIndex, matches, reason });
           skippedMatches[reason] = (skippedMatches[reason] ?? 0) + matches.length;
         };
-        const blocker = blockerOfRun(run);
-        if (blocker) {
-          skip(blocker);
-          continue;
-        }
-        let next = '';
-        let at = 0;
-        for (const m of matches) {
-          next += run.text.slice(at, m.start) + replacement;
-          at = m.end;
-        }
-        next += run.text.slice(at);
-        const range = editRange(run, next);
-        if (!range) continue;
-        let check;
-        try {
-          check = await editor.checkEditability({ run, ...range });
-        } catch (error) {
-          skip(textEditFailureReason(error) ?? 'failed');
-          continue;
-        }
-        const verdict = verdictOf(check);
-        if (verdict.kind === 'refused') {
-          skip(verdict.reason);
-          continue;
-        }
-        if (verdict.kind === 'fallback' && !options.allowFallback) {
-          skip('fallback');
-          continue;
-        }
-        if (!fitStateOf(check)?.fits) {
-          skip('does-not-fit');
-          continue;
-        }
-        const tier = options.allowFallback ? 'auto' : 2;
-        const applied = await applyRunEdit(pages.engine, run, range, 'keep', tier);
+        const applied = await replaceInRun(
+          pages,
+          run,
+          matches,
+          replacement,
+          options.allowFallback === true,
+        );
+        if (applied === undefined) continue;
         if (!applied.ok) {
-          skip(applied.reason ?? 'failed');
+          skip(applied.reason);
           continue;
         }
         noteExecuted(applied.edit);

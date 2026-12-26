@@ -8,6 +8,7 @@
  * and closing the document, leave no mark at all.
  */
 import {
+  isNoteStep,
   isTextMarkStep,
   markText,
   type PageTarget,
@@ -19,6 +20,7 @@ import { workspaceStore } from '@pdf-editor/app-core/workspace';
 
 import { highlightStyle, penStyle } from '../../mark/choice';
 import { whenPainted } from '../../mark/draw';
+import { leaveNote, noteStore } from '../../notes/state';
 import { createProgress } from '../../print/progress';
 import { textFailed } from './failed';
 import { knownText, pointsOf } from './pages';
@@ -130,7 +132,7 @@ export async function markSelection(
 
 /**
  * Mod+Z, Shift+Mod+Z and Ctrl+Y while reading: the text marks made and the fields filled here
- * (DSN-165), and no other change, which the edit mode's and the pages mode's own keys take back.
+ * (DSN-165), notes (DSN-184), and no other change, which the edit mode's and the pages mode's own keys take back.
  * Pressed while a mark is still being made, Mod+Z cancels it; in a field, the browser takes back
  * the typing first. Until the returned function.
  *
@@ -142,6 +144,16 @@ export async function markSelection(
  * value, there is nothing more to take back. Emptied by hand, it still has.
  */
 export function watchMarkKeys(): () => void {
+  const take = (back: boolean) => {
+    const { history, undo, redo } = workspaceStore.getState();
+    const { past, present, future } = history;
+    const [before, after] = back ? [past.at(-1), present] : [present, future[0]];
+    if (!before || !after) return;
+    const step = [before.workspace, after.workspace] as const;
+    if (!isTextMarkStep(...step) && !isFillStep(...step) && !isNoteStep(...step)) return;
+    if (back) undo();
+    else redo();
+  };
   const onKey = (event: KeyboardEvent) => {
     if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey) return;
     const key = event.key.toLowerCase();
@@ -158,14 +170,9 @@ export function watchMarkKeys(): () => void {
       running.abort();
       return;
     }
-    const { history, undo, redo } = workspaceStore.getState();
-    const { past, present, future } = history;
-    const [before, after] = back ? [past.at(-1), present] : [present, future[0]];
-    if (!before || !after) return;
-    const step = [before.workspace, after.workspace] as const;
-    if (!isTextMarkStep(...step) && !isFillStep(...step)) return;
-    if (back) undo();
-    else redo();
+    // A note open with the caret elsewhere is left first: the step is then its own.
+    if (noteStore.getState().draft === null) take(back);
+    else void leaveNote().then((left) => left && take(back));
   };
   const onHistory = (event: InputEvent) => {
     const back = event.inputType === 'historyUndo';

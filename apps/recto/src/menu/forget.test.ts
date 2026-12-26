@@ -2,13 +2,14 @@
 import type { Session } from '@pdf-editor/app-core/session';
 import { afterEach, expect, test } from 'vitest';
 
-import { choose, DEFAULT_CHOICE, getChoice, MARK_KEY } from '../mark/choice';
+import { changePen, choose, DEFAULT_CHOICE, getChoice, MARK_KEY } from '../mark/choice';
 import { forgetAll } from './forget';
 
 afterEach(() => localStorage.clear());
 
-test('forgetting everything removes the pen’s ink and width', async () => {
-  choose({ penColour: 2, penWidth: 0, highlight: 3 });
+test('forgetting everything removes the pens’ inks and widths', async () => {
+  choose({ pen: 2, highlight: 3 });
+  changePen({ colour: '#7A3B12', width: 2 });
   expect(localStorage.getItem(MARK_KEY)).not.toBeNull();
   const session = {
     flush: () => Promise.resolve(),

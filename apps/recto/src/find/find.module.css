@@ -51,6 +51,10 @@
   user-select: text;
   -webkit-user-select: text;
 }
+/* With no count after it, its words end short of the capsule's round. */
+.input:last-child {
+  margin-inline-end: 16px;
+}
 .input::placeholder {
   color: var(--ink-2);
   opacity: 1;
@@ -74,6 +78,16 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* Replace's two actions (DSN-182): quiet capsules, their ink a control's when they are off. */
+.act[data-disabled] {
+  background: none;
+  color: var(--ink-off);
+  cursor: default;
+}
+.input:read-only {
+  color: var(--ink-2);
 }
 
 /*

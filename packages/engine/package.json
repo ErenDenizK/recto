@@ -40,6 +40,10 @@
       "types": "./src/pdflib/overlay-public.ts",
       "import": "./src/pdflib/overlay-public.ts"
     },
+    "./note-appearance": {
+      "types": "./src/annotations/note-appearance.ts",
+      "import": "./src/annotations/note-appearance.ts"
+    },
     "./ink-outline": {
       "types": "./src/annotations/ink-outline.ts",
       "import": "./src/annotations/ink-outline.ts"

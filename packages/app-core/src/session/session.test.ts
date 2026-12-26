@@ -1019,7 +1019,11 @@ describe('the session', { timeout: 40_000 }, () => {
         [{ fileName: 'locked.pdf', incorrect: false }],
         [{ fileName: 'locked.pdf', incorrect: true }],
       ]);
+      // What is handed over has its password (PF-51), and opens with it.
+      prompt.mockClear();
+      prompt.mockResolvedValue('user');
       expect(await handedOut(locked)).toEqual(['behind the lock']);
+      expect(prompt).toHaveBeenCalledTimes(1);
     } finally {
       service.setPasswordPrompt(undefined);
     }

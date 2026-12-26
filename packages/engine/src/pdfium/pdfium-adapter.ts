@@ -51,6 +51,7 @@ import {
   parseInkWidths,
   storedInkWidths,
 } from '../annotations/ink-appearance';
+import { NOTE_ID_PREFIX, noteAppearance } from '../annotations/note-appearance';
 import { namedStampAppearance } from '../annotations/stamp-appearance';
 import {
   type Annotation,
@@ -115,7 +116,10 @@ import {
   followRect,
   fromEmbedPdf,
   isWinAnsi,
+  keepsLook,
+  NOTE_COLOR,
   roundOpacity,
+  sameComment,
   STAMP_NAMES,
   sniffStampData,
   toEmbedPdf,
@@ -1285,6 +1289,17 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
         this.logger?.warn(LOG_SOURCE, 'Annotations', 'variable-width ink not written', error);
       }
     }
+    if (annotation.kind === 'text' && newId.startsWith(NOTE_ID_PREFIX)) {
+      try {
+        const look = noteAppearance(annotation.rect, annotation.color ?? NOTE_COLOR);
+        await this.rawTask?.(id, (raw) =>
+          setAnnotationAppearance(raw, annotation.pageIndex, newId, { content: look }),
+        );
+      } catch (error) {
+        // PDFium's own icon stays: the note exists.
+        this.logger?.warn(LOG_SOURCE, 'Annotations', 'note not drawn in our look', error);
+      }
+    }
     await this.alignTextMark(id, newId, annotation);
     const { id: _requested, ...rest } = annotation;
     return this.reread(id, annotation.pageIndex, newId, { ...rest, id: newId }, options);
@@ -1295,7 +1310,9 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
    * For quad, path and vertex kinds the geometry is authoritative; when only `rect`
    * changed, the geometry is moved and scaled with it (a move or resize of the box).
    * A stamp keeps its appearance: with raw access only its /Rect, strings and flags are
-   * written (`updateAnnotationInPlace`). Changes EmbedPDF cannot apply in place (fewer quads,
+   * written (`updateAnnotationInPlace`). So does any mark whose comment alone changes, and a note
+   * that moves (PF-50): EmbedPDF would redraw them, and one from another app would lose its look.
+   * Changes EmbedPDF cannot apply in place (fewer quads,
    * a new stamp image or name, a stamp without raw access) delete and recreate the annotation
    * with the same /NM (it moves to the top of the z-order).
    */
@@ -1358,6 +1375,32 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
         'updateAnnotation',
       );
       next = { ...next, imageBlob: new Blob([appearance], { type: 'application/pdf' }) };
+    }
+    // `before` has no ink widths yet, and an ink that loses them is to be drawn again.
+    const [listed] =
+      before && (before.kind === 'text' || !sameComment(before, next))
+        ? await this.withInkWidths(id, annotation.pageIndex, [before], options)
+        : [];
+    if (this.rawTask && listed && keepsLook(listed, next)) {
+      const at = new Date(next.modified ?? Date.now());
+      await this.rawTask(
+        id,
+        (raw) =>
+          updateAnnotationInPlace(raw, next.pageIndex, annotation.id, {
+            ...(next.kind === 'text' ? { rect: next.rect } : {}),
+            strings: {
+              // Not on a mere move: a note may hold its words only formatted (/RC).
+              ...((next.contents ?? '') === (listed.contents ?? '')
+                ? {}
+                : { Contents: next.contents ?? '' }),
+              T: next.author ?? '',
+              M: pdfDate(Number.isNaN(at.getTime()) ? new Date() : at),
+            },
+          }),
+        options.signal ? { signal: options.signal } : {},
+      );
+      this.remember(id, next, annotation.id);
+      return this.reread(id, annotation.pageIndex, annotation.id, next, options);
     }
     const recreate =
       next.kind === 'stamp' ||
@@ -1928,6 +1971,16 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
     try {
       if (opened.pageCount !== expectation.pageCount) {
         problems.push(`Page count is ${opened.pageCount}, expected ${expectation.pageCount}`);
+      }
+      if (expectation.protection) {
+        const facts = (of: NonNullable<VerificationExpectation['protection']>) =>
+          `${of.securityHandler} ${JSON.stringify(Object.entries(of.permissions ?? {}).sort())}`;
+        const actual = facts(opened.flags);
+        const expected = facts(expectation.protection);
+        if (!opened.flags.encrypted) problems.push('Output is not encrypted');
+        else if (actual !== expected) {
+          problems.push(`Protection is ${actual}, expected ${expected}`);
+        }
       }
       const tolerance = 0.5;
       expectation.pageSizes.forEach((expected, index) => {

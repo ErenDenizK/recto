@@ -7,7 +7,7 @@
  * - **Tools.** Edit text (on at first), images (DSN-112: `ImageLayer`, `ImagePiece`), signing
  *   (DSN-114: `SignLayer`, `SignPiece`, `SignCard`), the pen, the highlighter and the eraser
  *   (DSN-115: `mark/`), the text box and select (DSN-116: `textbox/`, `select/`) and shapes
- *   (DSN-117: `shapes/`) work.
+ *   (DSN-117: `shapes/`) and notes (DSN-184: `notes/`) work.
  * - **Undo and redo** (the rail's, Mod+Z, Shift+Mod+Z, Ctrl+Y) leave an open editor or text box
  *   first (its text is committed, so undo then takes it back as one step) and walk content edits
  *   only.
@@ -25,6 +25,8 @@ import { useEffect } from 'react';
 import { type Arrival, ArrivalContext, offStage, type Rect, useStage } from '../design';
 import { m } from '../i18n';
 import { isMarkTool, MarkLayer, MarkPiece } from '../mark';
+import { NoteLayer } from '../notes/NoteLayer';
+import { noteStore } from '../notes/state';
 import { setPageOverlay } from '../reader/overlay';
 import { useStore } from '../reader/use-store';
 import { SelectLayer } from '../select/SelectLayer';
@@ -100,6 +102,8 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
         <SelectLayer {...page} />
       ) : tool === 'textbox' ? (
         <TextBoxLayer {...page} />
+      ) : tool === 'note' ? (
+        <NoteLayer {...page} moves />
       ) : tool === 'shapes' ? (
         <ShapeLayer {...page} />
       ) : (
@@ -195,6 +199,8 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
           <SelectPiece pill={pill} />
         ) : tool === 'textbox' ? (
           <BoxPiece pill={pill} />
+        ) : tool === 'note' ? (
+          <NoteHint pill={pill} />
         ) : tool === 'shapes' ? (
           <ShapePiece pill={pill} />
         ) : (
@@ -203,6 +209,20 @@ export function EditMode({ pill }: { readonly pill: Rect }) {
       </ArrivalContext>
       {tool === 'sign' ? <SignCard /> : null}
     </>
+  );
+}
+
+/** The note tool's one line, while no card is open: it has nothing to choose. */
+function NoteHint({ pill }: { readonly pill: Rect }) {
+  const open = useStore(noteStore, (state) => state.draft !== null);
+  return (
+    <BandPiece
+      pill={pill}
+      label={m.tool_note()}
+      message={open ? null : m.note_hint()}
+      actions={[]}
+      anchored={false}
+    />
   );
 }
 

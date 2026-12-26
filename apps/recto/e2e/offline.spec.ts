@@ -15,7 +15,7 @@ import { join } from 'node:path';
 
 import { type BrowserContext, expect, type Page, test } from '@playwright/test';
 
-import { button, form, noPicker, ON_PHONE, still } from './pocket-kit';
+import { form, noPicker, ON_PHONE, startEdit, still } from './pocket-kit';
 
 const DIST = new URL('../dist/', import.meta.url).pathname;
 const FIXTURE = new URL('../../../test/fixtures/markdown-source.pdf', import.meta.url);
@@ -643,7 +643,7 @@ test.describe('on a phone', () => {
     await page.locator('[data-sheet="sample"]').tap();
     await form(page, 'reading').waitFor({ timeout: 30_000 });
     await still(page);
-    await button(page, 'Sign').tap();
+    await startEdit(page, 'Sign');
     await expect(page.getByRole('alert')).toHaveCount(0);
     await expect(form(page, 'reading')).toHaveCount(0);
   });
@@ -654,14 +654,14 @@ test.describe('on a phone', () => {
     await page.locator('[data-sheet="sample"]').tap();
     await form(page, 'reading').waitFor({ timeout: 30_000 });
     await still(page);
-    await button(page, 'Sign').tap();
+    await startEdit(page, 'Sign');
     const said = form(page, 'notice-part');
     await expect(said).toContainText('This part of Recto did not load.');
     own.lost.length = 1;
     await said.getByRole('button', { name: 'Reload' }).tap();
     await form(page, 'reading').waitFor({ timeout: 30_000 });
     await still(page);
-    await button(page, 'Sign').tap();
+    await startEdit(page, 'Sign');
     await expect(form(page, 'reading')).toHaveCount(0);
     await expect(page.getByRole('alert')).toHaveCount(0);
   });

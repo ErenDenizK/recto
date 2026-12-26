@@ -97,6 +97,8 @@ export class Arrival {
         { opacity: 0, transform: `translate(${x}px, ${y}px) scale(.94)` },
         SOFT,
         delay + i * EACH_MS,
+        // One that is off arrives as pale as it stays.
+        item.el.matches(':disabled') ? Number(getComputedStyle(item.el).opacity) : 1,
       );
       i += 1;
       return false;

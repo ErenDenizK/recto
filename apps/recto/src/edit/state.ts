@@ -55,11 +55,12 @@ import type {
 import { offers } from '../app/offer';
 import { m } from '../i18n';
 import { didNotLoad, sayMissing } from '../offline/missing';
+import { leaveNote } from '../notes/state';
 import { leaveTextBox } from '../textbox/state';
+import { canRedoEdit, canUndoEdit } from './history';
 import { editStore, type EditState, type EditTool, type Place, set, state } from './store';
 import { lookOfAfter, lookOfRuns } from './style';
 import { type Target, targetsOf } from './targets';
-import { canRedoEdit, canUndoEdit } from './tools';
 import { type Choice, type Note, noteOfRefusal, noteOfVerdict, noteWords } from './words';
 
 export { editStore } from './store';
@@ -252,11 +253,11 @@ export function commitOf(text: ParagraphBlock | LocatedRun): Promise<boolean> {
 
 /**
  * Leaves before something else happens (another mode, another tool); true when nothing is left
- * open. An open text box is committed first (DSN-116: nothing typed is lost), and stays when it
- * cannot be written (TXT-31).
+ * open. An open text box or note is committed first (DSN-116: nothing typed is lost), and stays
+ * when it cannot be written (TXT-31).
  */
 export async function finishEditing(): Promise<boolean> {
-  return (await leaveTextBox()) && commit();
+  return (await leaveTextBox()) && (await leaveNote()) && commit();
 }
 
 /**

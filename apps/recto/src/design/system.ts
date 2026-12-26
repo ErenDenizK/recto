@@ -198,11 +198,14 @@ export function frame(
   };
 }
 
-/** The rail at its dock: centred on its edge, 16 from it. */
+/**
+ * The rail at its dock: centred on its edge, 16 from it. In a window too low for that a side rail
+ * begins 8 under the top bar, and in one lower still it ends 16 over the window's foot.
+ */
 export function rail(s: Sys, dock: Dock, items: readonly Item[]): Rect {
   const len = runLength(s, items);
   if (dock === 'bottom') return { x: snap((s.W - len) / 2), y: s.H - EDGE - s.T, w: len, h: s.T };
-  const y = snap((s.H - len) / 2);
+  const y = snap(Math.min(Math.max((s.H - len) / 2, EDGE + s.T + GAP_OUT), s.H - EDGE - len));
   return dock === 'left'
     ? { x: EDGE, y, w: s.T, h: len }
     : { x: s.W - EDGE - s.T, y, w: s.T, h: len };

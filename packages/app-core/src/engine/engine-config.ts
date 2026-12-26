@@ -22,6 +22,11 @@ export interface EngineConfig {
    * open with no inspector, and `getAssembler` fails.
    */
   readonly assemblerWorker?: () => Worker;
+  /**
+   * The self-hosted `qpdf.wasm` (`@pdf-editor/engine/qpdf.wasm`), which gives a saved file the
+   * password of its original (PF-51). Fetched by the first such save.
+   */
+  readonly qpdfWasmUrl?: string;
   /** A new signature worker (`@pdf-editor/engine/signature.worker`, ADR-0013). */
   readonly signatureWorker?: () => Worker;
   /** A new analysis worker (`@pdf-editor/engine/analysis.worker`): compare and convert. */
@@ -35,6 +40,7 @@ export interface EngineConfig {
 /** The parts of `EngineConfig` a feature may need but the app may leave out. */
 export type OptionalEngineFactory =
   | 'assemblerWorker'
+  | 'qpdfWasmUrl'
   | 'signatureWorker'
   | 'analysisWorker'
   | 'ocrBaseUrl';

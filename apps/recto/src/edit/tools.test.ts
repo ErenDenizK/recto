@@ -28,6 +28,7 @@ describe('the rail', () => {
       'pen',
       'highlighter',
       'textbox',
+      'note',
       'shapes',
       'eraser',
       'select',
@@ -40,6 +41,7 @@ describe('the rail', () => {
 
   test('divides the groups and ends with undo and redo', () => {
     expect(RAIL_ITEMS).toEqual([
+      CTL,
       CTL,
       CTL,
       CTL,
@@ -59,10 +61,10 @@ describe('the rail', () => {
 
   test('places each tool at its item, dividers counted', () => {
     expect(toolItem('pen')).toBe(0);
-    expect(toolItem('select')).toBe(5);
-    expect(toolItem('text')).toBe(7);
-    expect(toolItem('image')).toBe(8);
-    expect(toolItem('sign')).toBe(10);
+    expect(toolItem('select')).toBe(6);
+    expect(toolItem('text')).toBe(8);
+    expect(toolItem('image')).toBe(9);
+    expect(toolItem('sign')).toBe(11);
     for (const tool of TOOLS) expect(RAIL_ITEMS[toolItem(tool)]).toBe(CTL);
   });
 });

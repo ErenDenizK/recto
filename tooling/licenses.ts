@@ -44,6 +44,24 @@ function packagePart(folder: string): Part {
   return { title: `${name} ${version} (${license ?? 'see below'})`, name, files };
 }
 
+/** qpdf, compiled by us (`packages/engine/qpdf`): its licences and those of what is in it. */
+const QPDF = 'qpdf@12.4.2';
+function qpdfPart(dist: string): Part {
+  const [name = '', version = ''] = QPDF.split('@');
+  if (!read(join(dist, 'BUILD-INFO.txt')).startsWith(`qpdf v${version},`))
+    throw new Error(`licenses: ${dist} is no longer ${version}: see to its folder in ${kept}`);
+  const files = readdirSync(join(kept, QPDF)).sort();
+  // Its own two first.
+  const own = files.filter((file) => /^(license|notice)/i.test(file));
+  return {
+    title: `${name} ${version} (Apache-2.0)`,
+    name,
+    files: [...own, ...files.filter((file) => !own.includes(file))].map((file) =>
+      join(kept, QPDF, file),
+    ),
+  };
+}
+
 /** What the module or file at `id` belongs to besides Recto, if anything. */
 function partOf(id: string): Part | undefined {
   // The bundler's own helpers have no file.
@@ -58,6 +76,7 @@ function partOf(id: string): Part | undefined {
   // Paraglide's runtime is written among our files by its compiler.
   if (path.includes('/src/i18n/paraglide/'))
     return packagePart(join(app, 'node_modules/@inlang/paraglide-js'));
+  if (dirname(path) === join(repo, 'packages/engine/qpdf/dist')) return qpdfPart(dirname(path));
   if (/\.(woff2?|ttf|otf|wasm)$/.test(path)) {
     const text = join(dirname(path), 'OFL.txt');
     if (!existsSync(text)) throw new Error(`licenses: ${id} has no OFL.txt beside it`);

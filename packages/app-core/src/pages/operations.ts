@@ -43,7 +43,6 @@ import {
   type OutlineNode,
   pageDisplaySize,
   type PageId,
-  type PageRef,
   type PageTarget,
   restrictOutline,
   setActiveDocument,
@@ -66,6 +65,7 @@ import {
   workspaceStore,
 } from '../workspace';
 import { blankFile } from './blank-file';
+import { keyOf, noteCopy, type SourceRef } from './copied-from';
 import { inDocumentOrder, pageSelectionStore } from './selection';
 
 export type PageRefusalCode =
@@ -400,20 +400,6 @@ export function deletePages(pageIds: readonly PageId[]): PageResult {
   return { ok: true, pages };
 }
 
-/** A page of a source, as a page's `ref` names it. */
-type SourceRef = Extract<PageRef, { kind: 'source' }>;
-
-const keyOf = ({ source, index }: SourceRef) => `${source}:${index}`;
-
-/** What each copied page was taken from, while the app is open: the grid's motion asks. */
-const copiedFrom = new Map<string, SourceRef>();
-
-/** The page `ref` was first copied from (`ref` itself for a page that is no copy). */
-export function originalOf(ref: SourceRef): SourceRef {
-  const from = copiedFrom.get(keyOf(ref));
-  return from === undefined ? ref : originalOf(from);
-}
-
 /** Copies of source pages in files of their own, opened, not yet in the model. */
 interface TakenPages {
   readonly files: readonly OpenedSource[];
@@ -469,7 +455,7 @@ async function takePages(
     indices.forEach((index, at) => {
       const original: SourceRef = { kind: 'source', source: from, index };
       const copy: SourceRef = { kind: 'source', source, index: at };
-      copiedFrom.set(keyOf(copy), original);
+      noteCopy(copy, original, store.workspace.sources[from]?.flags);
       copies.set(keyOf(original), [...(copies.get(keyOf(original)) ?? []), copy]);
     });
   });
@@ -610,13 +596,24 @@ function placeSource(
   };
 }
 
+export interface InsertOptions {
+  /**
+   * Aborted when the person gave the insert up while its files opened: nothing is inserted, what
+   * was read is let go again, and the document on screen stays (`none-opened`).
+   */
+  readonly signal?: AbortSignal | undefined;
+}
+
 /**
  * Inserts one blank page at the gap `target`, as large as the page before it is shown (so as wide
  * or as tall, whoever turned it), else the one after it, else A4. It is a page of a small file of
  * its own (`blankFile`, DSN-166), opened first as an inserted file is, and one undo step. The new
  * page is selected.
  */
-export async function insertBlankPage(target: PageTarget): Promise<PageResult> {
+export async function insertBlankPage(
+  target: PageTarget,
+  options: InsertOptions = {},
+): Promise<PageResult> {
   const store = model();
   const doc = store.workspace.documents[target.document];
   if (doc === undefined) return refuse('unknown-document');
@@ -626,7 +623,10 @@ export async function insertBlankPage(target: PageTarget): Promise<PageResult> {
   let placed: readonly PageId[] = [];
   let position = 0;
   const committed = await store.applyComposed(
-    async (lease) => (await store.loadSources([blankFile(size)], lease)).loaded[0]?.source,
+    async (lease) => {
+      const { loaded } = await store.loadSources([blankFile(size)], lease, options);
+      return options.signal?.aborted === true ? undefined : loaded[0]?.source;
+    },
     (ws, ids, source) => {
       // Pages may have gone while the file opened.
       const at = Math.min(index, ws.documents[doc.id]?.pages.length ?? 0);
@@ -669,6 +669,7 @@ export interface InsertedFiles {
 export async function insertPdfPages(
   files: readonly File[],
   target: PageTarget,
+  options: InsertOptions = {},
 ): Promise<PageResult<InsertedFiles>> {
   if (files.length === 0) return refuse('no-files');
   const store = model();
@@ -679,9 +680,9 @@ export async function insertPdfPages(
   let asTabs = false;
   const committed = await store.applyComposed(
     async (lease) => {
-      const loaded = await store.loadSources(files, lease);
+      const loaded = await store.loadSources(files, lease, options);
       skipped = loaded.skipped;
-      return loaded.loaded.length > 0 ? loaded : undefined;
+      return loaded.loaded.length > 0 && options.signal?.aborted !== true ? loaded : undefined;
     },
     (ws, ids, loaded: LoadedSources) => {
       from = loaded.loaded.map(({ source }) => source.name);
