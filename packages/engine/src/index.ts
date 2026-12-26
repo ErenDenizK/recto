@@ -67,6 +67,7 @@ export {
   describeProblems as describeConformanceProblems,
 } from './annotations/conformance';
 export { finalizeAnnotations } from './annotations/finalize';
+export { NOTE_ID_PREFIX } from './annotations/note-appearance';
 export { stampLabel } from './annotations/stamp-appearance';
 export { NOTE_ICONS, STAMP_NAMES } from './pdfium/annotation-mapping';
 export * from './edits';
