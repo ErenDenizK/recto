@@ -10,6 +10,7 @@ import { useTools } from './use-tools';
 
 vi.mock('../marks/entry', async () => (await import('./fake-tools')).marks);
 vi.mock('../forms/entry', async () => (await import('./fake-tools')).fields);
+vi.mock('../pages/entry', () => ({ pages: undefined }));
 
 const A = 'a' as DocumentId;
 const B = 'b' as DocumentId;
