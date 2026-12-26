@@ -14,7 +14,8 @@ export const OFFER_MS = 5000;
 export interface Offer {
   /** What was done: "3 pages deleted". */
   readonly text: string;
-  readonly undo: () => void;
+  /** The way back, where there is one: without it the line only says what was done. */
+  readonly undo?: () => void;
   /** It ended without its undo. */
   readonly end: () => void;
 }
@@ -67,7 +68,8 @@ export const offers = {
     run();
     for (const listener of listeners) listener();
   },
-  undo: (): void => take()?.undo(),
+  /** One without a way back stays until it ends. */
+  undo: (): void => (current?.undo === undefined ? undefined : take()?.undo?.()),
   end: (): void => take()?.end(),
   hold(why: Hold): void {
     if (current === undefined) return;

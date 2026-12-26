@@ -55,6 +55,7 @@ export {
   sectionAtY,
   showsAllDocuments,
 } from './grid';
+export { originalOf } from './copied-from';
 export {
   deletePages,
   deletesEveryPage,
@@ -70,7 +71,6 @@ export {
   movePagesBy,
   movePagesTo,
   movePagesToEdge,
-  originalOf,
   type PageDone,
   type PageMovePlan,
   type PageRefusal,

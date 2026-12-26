@@ -1929,6 +1929,16 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
       if (opened.pageCount !== expectation.pageCount) {
         problems.push(`Page count is ${opened.pageCount}, expected ${expectation.pageCount}`);
       }
+      if (expectation.protection) {
+        const facts = (of: NonNullable<VerificationExpectation['protection']>) =>
+          `${of.securityHandler} ${JSON.stringify(Object.entries(of.permissions ?? {}).sort())}`;
+        const actual = facts(opened.flags);
+        const expected = facts(expectation.protection);
+        if (!opened.flags.encrypted) problems.push('Output is not encrypted');
+        else if (actual !== expected) {
+          problems.push(`Protection is ${actual}, expected ${expected}`);
+        }
+      }
       const tolerance = 0.5;
       expectation.pageSizes.forEach((expected, index) => {
         const actual = opened.pages[index]?.size;

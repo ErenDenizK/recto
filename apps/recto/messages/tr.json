@@ -337,5 +337,6 @@
   "pocket_sign_done": "Bitti",
   "pocket_sign_smaller": "Küçült",
   "pocket_sign_larger": "Büyüt",
-  "pocket_sign_failed": "İmza sayfaya eklenemedi. Belge olduğu gibi duruyor."
+  "pocket_sign_failed": "İmza sayfaya eklenemedi. Belge olduğu gibi duruyor.",
+  "note_failed": "Not kaydedilemedi. Tekrar deneyin."
 }

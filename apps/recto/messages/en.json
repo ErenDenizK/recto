@@ -337,5 +337,6 @@
   "pocket_sign_done": "Done",
   "pocket_sign_smaller": "Smaller",
   "pocket_sign_larger": "Larger",
-  "pocket_sign_failed": "The signature could not be put on the page. The document is as it was."
+  "pocket_sign_failed": "The signature could not be put on the page. The document is as it was.",
+  "note_failed": "The note could not be saved. Try again."
 }

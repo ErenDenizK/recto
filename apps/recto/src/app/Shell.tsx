@@ -67,6 +67,7 @@ import {
   isInFile,
   saveCopy,
   saveLosses,
+  type SaveLosses,
   saveDocument,
   savedStore,
   watchSavedMarks,
@@ -574,9 +575,10 @@ export function Shell() {
   // Before a file is written: the words being typed are taken, which waits only while there are
   // some, and what the file will not have is said, until it has been agreed to (DSN-157).
   const [agreed, setAgreed] = useState<readonly string[]>([]);
-  const mayWrite = async (id: DocumentId): Promise<boolean> => {
-    if (typed && !(await settled())) return false;
-    const { password, signature } = saveLosses(id);
+  const mayLose = (
+    id: DocumentId,
+    { password, signature }: SaveLosses,
+  ): Promise<boolean> | boolean => {
     const key = `${id} ${password} ${signature}`;
     if ((!password && !signature) || agreed.includes(key)) return true;
     return new Promise((resolve) =>
@@ -595,12 +597,20 @@ export function Shell() {
       }),
     );
   };
+  const mayWrite = async (id: DocumentId): Promise<boolean> =>
+    (!typed || (await settled())) && (await mayLose(id, saveLosses(id)));
+  // The file could not be given its password (PF-51): the same is asked, before it is written.
+  const confirmUnlocked = async (id: DocumentId): Promise<boolean> =>
+    mayLose(id, { password: true, signature: false });
   // Both straight from the press: the question, the write prompt and the picker need it.
   const copy = async () => {
     if (doc === undefined) return;
     setNotice(undefined);
     if (!(await mayWrite(doc.id))) return;
-    const outcome = await saveCopy(doc.id, { pickerDescription: m.reader_file_type() });
+    const outcome = await saveCopy(doc.id, {
+      pickerDescription: m.reader_file_type(),
+      confirmUnlocked: () => confirmUnlocked(doc.id),
+    });
     if (outcome.kind === 'failed') setNotice({ kind: 'save', name: outcome.name });
   };
   const inFile = doc !== undefined && !typed && isInFile(ws, doc.id, marks);
@@ -626,6 +636,13 @@ export function Shell() {
           }),
         ),
       pickerDescription: m.reader_file_type(),
+      confirmUnlocked: () => {
+        // It comes after a first build, which may have been slow.
+        clearTimeout(clock);
+        clock = undefined;
+        setSaving('saving');
+        return confirmUnlocked(doc.id);
+      },
     };
     const outcome = await saveDocument(doc.id, questions, {
       // The first word of it comes once every question is answered: what was asked is no wait.

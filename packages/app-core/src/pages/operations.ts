@@ -43,7 +43,6 @@ import {
   type OutlineNode,
   pageDisplaySize,
   type PageId,
-  type PageRef,
   type PageTarget,
   restrictOutline,
   setActiveDocument,
@@ -66,6 +65,7 @@ import {
   workspaceStore,
 } from '../workspace';
 import { blankFile } from './blank-file';
+import { keyOf, noteCopy, type SourceRef } from './copied-from';
 import { inDocumentOrder, pageSelectionStore } from './selection';
 
 export type PageRefusalCode =
@@ -400,20 +400,6 @@ export function deletePages(pageIds: readonly PageId[]): PageResult {
   return { ok: true, pages };
 }
 
-/** A page of a source, as a page's `ref` names it. */
-type SourceRef = Extract<PageRef, { kind: 'source' }>;
-
-const keyOf = ({ source, index }: SourceRef) => `${source}:${index}`;
-
-/** What each copied page was taken from, while the app is open: the grid's motion asks. */
-const copiedFrom = new Map<string, SourceRef>();
-
-/** The page `ref` was first copied from (`ref` itself for a page that is no copy). */
-export function originalOf(ref: SourceRef): SourceRef {
-  const from = copiedFrom.get(keyOf(ref));
-  return from === undefined ? ref : originalOf(from);
-}
-
 /** Copies of source pages in files of their own, opened, not yet in the model. */
 interface TakenPages {
   readonly files: readonly OpenedSource[];
@@ -469,7 +455,7 @@ async function takePages(
     indices.forEach((index, at) => {
       const original: SourceRef = { kind: 'source', source: from, index };
       const copy: SourceRef = { kind: 'source', source, index: at };
-      copiedFrom.set(keyOf(copy), original);
+      noteCopy(copy, original, store.workspace.sources[from]?.flags);
       copies.set(keyOf(original), [...(copies.get(keyOf(original)) ?? []), copy]);
     });
   });

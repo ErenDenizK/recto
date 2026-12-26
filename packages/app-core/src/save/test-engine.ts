@@ -6,17 +6,28 @@
 import wasmUrl from '@embedpdf/pdfium/pdfium.wasm?url';
 import AssemblerWorker from '@pdf-editor/engine/assembler.worker?worker';
 import PdfiumWorker from '@pdf-editor/engine/pdfium.worker?worker';
+import qpdfWasmUrl from '@pdf-editor/engine/qpdf.wasm?url';
 
 import { configureEngine } from '../engine';
 
 let booted = false;
 
 export function bootSaveTestEngine(): void {
+  boot(qpdfWasmUrl);
+}
+
+/** The same where qpdf cannot be had: no saved file gets a password. */
+export function bootSaveTestEngineWithoutLock(): void {
+  boot(new URL('missing/qpdf.wasm', location.href).href);
+}
+
+function boot(qpdf: string): void {
   if (booted) return;
   booted = true;
   configureEngine({
     pdfiumWorker: () => new PdfiumWorker({ name: 'test pdfium' }),
     assemblerWorker: () => new AssemblerWorker({ name: 'test assembler' }),
     pdfiumWasmUrl: wasmUrl,
+    qpdfWasmUrl: qpdf,
   });
 }
