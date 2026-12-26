@@ -28,7 +28,7 @@ export class Handing implements Share {
   constructor(
     /** The pages to hand over now, or none. */
     private readonly pages: {
-      readonly make: (signal: AbortSignal) => Promise<ReadyResult>;
+      readonly make: (signal: AbortSignal, lock: boolean) => Promise<ReadyResult>;
       readonly losesPassword: () => boolean;
     },
     private readonly onChange: () => void,
@@ -52,12 +52,12 @@ export class Handing implements Share {
   readonly begin = () => undefined;
   readonly press = (): void => {
     if (this.now?.kind === 'preparing') return;
-    if (this.pages.losesPassword()) this.set({ kind: 'password' });
+    if (this.pages.losesPassword()) this.set({ kind: 'password', failed: false });
     else void this.make();
   };
   readonly go = (): void => {
     if (this.now?.kind === 'ready') void this.send(this.now.ready, true);
-    else void this.make();
+    else void this.make(!(this.now?.kind === 'password' && this.now.failed));
   };
   readonly save = (): void => {
     if (this.now?.kind === 'refused') this.keep(this.now.ready);
@@ -67,13 +67,14 @@ export class Handing implements Share {
     if (this.now !== undefined) this.set(undefined);
   };
 
-  private async make(): Promise<void> {
+  private async make(lock = true): Promise<void> {
     this.making.abort();
     const { signal } = (this.making = new AbortController());
     this.set({ kind: 'preparing' });
-    const made = await this.pages.make(signal);
+    const made = await this.pages.make(signal, lock);
     if (signal.aborted) return;
     if (made.ok) await this.send(made.ready, false);
+    else if (made.code === 'lock-failed') this.set({ kind: 'password', failed: true });
     else this.set({ kind: 'failed' });
   }
 

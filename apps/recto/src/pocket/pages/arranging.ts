@@ -110,10 +110,10 @@ export class Arranging implements Tool {
     const chosen = () => pageSelectionStore.getState().selected;
     this.handing = new Handing(
       {
-        make: (signal) =>
+        make: (signal, lock) =>
           this.document === undefined
             ? Promise.resolve({ ok: false, code: 'closed' })
-            : partFile(this.document, new Set(chosen()), signal),
+            : partFile(this.document, new Set(chosen()), signal, lock),
         losesPassword: () =>
           this.document !== undefined && losesPassword(this.document, new Set(chosen())),
       },

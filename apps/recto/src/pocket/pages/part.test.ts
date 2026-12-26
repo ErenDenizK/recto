@@ -102,12 +102,14 @@ test('given up it answers so', async () => {
   expect(await making).toEqual({ ok: false, code: 'aborted' });
 });
 
-test('some pages of a locked file lose its password, the untouched whole does not', async () => {
+test('some pages of a locked file are locked as it is', async () => {
   getEngineService().setPasswordPrompt(() => Promise.resolve('user'));
   const id = await open(lockedUrl, 'encrypted-aes-256.pdf');
   getEngineService().setPasswordPrompt(undefined);
   const pages = pagesOf(id);
   expect(losesPassword(id, new Set(pages))).toBe(false);
-  if (pages.length > 1) expect(losesPassword(id, new Set(pages.slice(0, 1)))).toBe(true);
-  else throw new Error('a file of more than one page');
+  expect(pages.length).toBeGreaterThan(1);
+  expect(losesPassword(id, new Set(pages.slice(0, 1)))).toBe(false);
+  const file = await made(id, pages.slice(0, 1));
+  expect(await file.text()).toContain('/Encrypt');
 });
