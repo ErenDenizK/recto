@@ -38,8 +38,8 @@ for them is prepared.
 They go into the release notes, in plain words.
 
 - **Saving** drops the password (it asks) and a file's restrictions, ends a signature's validity (it
-  says so), and drops accessibility tags once pages were removed, moved or added, a paragraph was
-  edited or a form filled.
+  says so), and drops accessibility tags once pages were removed, moved or added, text, an image or
+  a mark that was in the file was changed or removed, or a form filled.
 - **Forms:** nothing is calculated and no format is checked; forms made only in XFA are not filled;
   Find does not look inside fields; the phone reads a form and does not fill it.
 - **A duplicated page** loses its links to other pages and the fields of its form become plain page,
