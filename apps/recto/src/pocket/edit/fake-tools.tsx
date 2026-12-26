@@ -13,9 +13,12 @@ import { OFF } from './tool';
 export const fake = {
   loads: [] as string[],
   missing: false,
+  /** What the code of a tool waits for before it is there. */
+  slow: undefined as Promise<void> | undefined,
   reset(): void {
     fake.loads.length = 0;
     fake.missing = false;
+    fake.slow = undefined;
     for (const tool of Object.values(tools)) tool.reset();
   },
 };
@@ -86,9 +89,11 @@ export const tools = {
 const entry = <T extends Tool>(name: string, tool: T): Entry<T> => ({
   label: () => name,
   Icon: () => <IconPen />,
-  load: () => {
+  load: async () => {
     fake.loads.push(name);
-    return fake.missing ? Promise.reject(new TypeError('not here')) : Promise.resolve(tool);
+    if (fake.missing) throw new TypeError('not here');
+    await fake.slow;
+    return tool;
   },
 });
 

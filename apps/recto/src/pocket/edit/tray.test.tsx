@@ -6,7 +6,7 @@ import '../../main.css';
 import { resetWorkspace, workspaceStore } from '@pdf-editor/app-core/workspace';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 
 import simpleTextUrl from '../../../../../test/fixtures/simple-text.pdf?url';
 import { bootEngine } from '../../engine/boot';
@@ -23,6 +23,8 @@ const form = () => document.querySelector<HTMLElement>('[data-form]:not([inert])
 const bar = (name: string) => waitFor(() => expect(form()?.dataset.form).toBe(name));
 const button = (name: string) => screen.getByRole('button', { name });
 const press = (name: string) => fireEvent.click(button(name));
+/** What was asked for before now has come and was answered. */
+const settled = () => act(() => new Promise((done) => setTimeout(done, 0)));
 const reader = () => document.querySelector<HTMLElement>('[data-pocket-read]');
 
 beforeAll(async () => {
@@ -60,6 +62,79 @@ test('Edit opens the tools there are, Sign last, and the one taken takes the bar
   await bar('reading');
 });
 
+test('one tool is on as often as it is chosen, one time after the other', async () => {
+  for (let time = 0; time < 3; time += 1) {
+    press('Edit');
+    await bar('edit');
+    press('draw');
+    await bar('draw');
+    await settled();
+    expect(form()?.dataset.form).toBe('draw');
+    press('End draw');
+    await bar('reading');
+  }
+});
+
+test('a tool that comes after its tray was closed does not come on', async () => {
+  let come: () => void = () => undefined;
+  fake.slow = new Promise((done) => (come = done));
+  press('Edit');
+  await bar('edit');
+  press('draw');
+  fireEvent.keyDown(window, { key: 'Escape' });
+  await bar('reading');
+  press('Edit');
+  await bar('edit');
+  press('Sign');
+  await bar('pad');
+  come();
+  await settled();
+  expect(form()?.dataset.form).toBe('pad');
+  expect(tools.draw.getState().depth).toBe(0);
+});
+
+test('nor does Sign, over the tool chosen after it', async () => {
+  press('Edit');
+  await bar('edit');
+  press('Sign');
+  fireEvent.keyDown(window, { key: 'Escape' });
+  await bar('reading');
+  press('Edit');
+  await bar('edit');
+  press('draw');
+  await bar('draw');
+  await act(() => import('../sign'));
+  await settled();
+  expect(form()?.dataset.form).toBe('draw');
+});
+
+test('a double tap on Edit opens the tray and chooses nothing', async () => {
+  const time = vi.spyOn(Event.prototype, 'timeStamp', 'get').mockReturnValue(1000);
+  let [x, y] = [0, 0];
+  const down = (event: PointerEvent) => ([x, y] = [event.clientX, event.clientY]);
+  window.addEventListener('pointerdown', down, { capture: true, once: true });
+  // Pressed by the browser itself: only its own clicks fall on what lies there by then.
+  await userEvent.click(button('Edit'));
+  await bar('edit');
+  // In a row of three the middle one arrives under the finger.
+  const there = button('highlight');
+  await waitFor(() => expect(document.elementFromPoint(x, y)?.closest('button')).toBe(there));
+  const tap = () => {
+    const { left, top } = there.getBoundingClientRect();
+    return userEvent.click(there, { position: { x: x - left, y: y - top } });
+  };
+  time.mockReturnValue(1300);
+  await tap();
+  await settled();
+  expect(there.dataset.taken).toBeUndefined();
+  expect(form()?.dataset.form).toBe('edit');
+  // Once the tray was read it is a choice.
+  time.mockReturnValue(2000);
+  await tap();
+  await bar('highlight');
+  time.mockRestore();
+});
+
 test('one movement: pressed, slid and lifted', async () => {
   const at = (el: Element) => {
     const { left, top, width, height } = el.getBoundingClientRect();
@@ -90,8 +165,20 @@ test('one movement: pressed, slid and lifted', async () => {
   fireEvent.keyDown(window, { key: 'Escape' });
   await bar('reading');
 
-  // Lifted beside the choices.
+  // An untidy tap: lifted before the tray can be read, though it went far enough to be a slide.
+  const from = await down();
+  const near = { ...from, clientY: from.clientY - 20 };
+  fireEvent.pointerMove(window, near);
+  fireEvent.pointerUp(window, near);
+  await settled();
+  expect(form()?.dataset.form).toBe('edit');
+  fireEvent.keyDown(window, { key: 'Escape' });
+  await bar('reading');
+
+  // Lifted beside the choices, after one was under it.
   await down();
+  fireEvent.pointerMove(window, at(await chosen('highlight')));
+  await waitFor(() => expect(button('highlight').dataset.under).toBe(''));
   fireEvent.pointerMove(window, { clientX: 100, clientY: 200, pointerId: 7 });
   fireEvent.pointerUp(window, { clientX: 100, clientY: 200, pointerId: 7 });
   await bar('reading');
@@ -100,7 +187,7 @@ test('one movement: pressed, slid and lifted', async () => {
   const draw = await chosen('draw');
   const other = at(await chosen('highlight'));
   fireEvent.pointerMove(window, other);
-  expect(button('highlight').dataset.under).toBe('');
+  await waitFor(() => expect(button('highlight').dataset.under).toBe(''));
   fireEvent.pointerMove(window, at(draw));
   expect(button('highlight').dataset.under).toBeUndefined();
   fireEvent.pointerUp(window, at(draw));

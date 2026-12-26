@@ -50,6 +50,8 @@
   .choices[data-count='4'] {
     grid-template: auto / none;
     grid-auto-flow: column;
+    /* As wide as its word asks: the longest stands on one line like the others. */
+    grid-auto-columns: auto;
   }
 }
 @media (prefers-reduced-motion: reduce) {
