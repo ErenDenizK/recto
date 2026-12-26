@@ -14,7 +14,7 @@ fixed. Not one hotfix after another. Only a fault that loses work or stops the a
 | Saved pens | The owner, 2026-12-24 | People who write with a pen every day keep three or four |
 | The password stays on a saved file | Today Recto asks, and saves without it | A locked file should not come out open |
 | Chinese, Japanese and Korean letters whose font is not in the file | 8 MB, fetched only when needed; today the app says that they are missing | Such files open almost blank |
-| Accessibility tags kept after pages were moved or removed | Today they are kept only when nothing was taken out | A reader for the blind keeps its order |
+| Accessibility tags kept after pages, text, images or marks of the file were changed | Today they are kept only when nothing but new marks was added | A reader for the blind keeps its order |
 | Marks on the phone | The Pocket edition reads, finds, signs and shares | The most likely wish once people use it |
 | Microsoft Store | Needs the final address and an account of the owner's | One more place to be found; it updates itself with the site |
 

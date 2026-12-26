@@ -2028,10 +2028,7 @@ export class ParagraphWriter {
       for (const index of objects) keptObjects.set(ptr(index), index);
     });
     const objects = new Set<number>([...written.map((w) => w.obj), ...keptObjects.keys()]);
-    // The text page reads a line-end hyphen as U+0002.
-    const chars = raw
-      .withTextPage(pagePtr, (textPage) => readChars(raw, textPage, objects))
-      .map((c) => (c.text === '\u0002' ? { ...c, text: '-' } : c));
+    const chars = raw.withTextPage(pagePtr, (textPage) => readChars(raw, textPage, objects));
     const byObject = new Map<number, ReadChar[]>();
     for (const c of chars) {
       const list = byObject.get(c.obj);

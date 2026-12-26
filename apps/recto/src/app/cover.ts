@@ -3,7 +3,8 @@
  * kept with its Recents entry, for the sheet the opening screen shows. Taken once the document is
  * open and again as it is closed, so the sheet carries what was drawn on it. A file that asks for
  * a password leaves no cover: its first page must not lie open on the device. A document that is
- * no file in Recents has its cover for as long as the tab is open (DSN-137).
+ * no file in Recents has its cover for as long as the tab is open (DSN-137), and has it taken again
+ * when it comes back at a start (DSN-192).
  */
 import { getEngineService, RENDER_PRIORITY } from '@pdf-editor/app-core/engine';
 import { loadCovers, putCover, recentOf, showCover } from '@pdf-editor/app-core/files';

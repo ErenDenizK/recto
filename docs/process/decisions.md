@@ -303,6 +303,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-170](decisions/design.md) | A mark put on a form field lies over it, and the field is filled as before; undo and redo never type | In force | 2026-12-25 |
 | [DSN-171](decisions/design.md) | A photographed signature is read against the paper around it: shadows, dim light and a table do not matter | In force; changes DSN-114's cleaning | 2026-12-25 |
 | [DSN-172](decisions/design.md) | What was typed stays on the screen until the page is drawn anew; on the phone a signature goes into its field | In force | 2026-12-25 |
+| [DSN-192](decisions/design.md) | A document that came back at a start has its cover on the opening screen, file in Recents or not | In force | 2026-12-26 |
 
 ## Motion
 
@@ -492,6 +493,7 @@ Full rows: [`decisions/text-editing.md`](decisions/text-editing.md).
 | [TXT-31](decisions/text-editing.md) | A text box that cannot be written stays open as typed; only its Discard drops it | In force | 2026-12-25 |
 | [TXT-32](decisions/text-editing.md) | A paragraph opens only when setting it again leaves its letters in place | In force | 2026-12-25 |
 | [TXT-33](decisions/text-editing.md) | Prose set narrower than its box flows in its own measure | In force | 2026-12-25 |
+| [TXT-37](decisions/text-editing.md) | A hyphen at a line's end is read as a hyphen everywhere, so its line can be edited | In force | 2026-12-26 |
 
 ## Redaction
 
