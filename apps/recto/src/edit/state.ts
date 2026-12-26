@@ -56,10 +56,10 @@ import { offers } from '../app/offer';
 import { m } from '../i18n';
 import { didNotLoad, sayMissing } from '../offline/missing';
 import { leaveTextBox } from '../textbox/state';
+import { canRedoEdit, canUndoEdit } from './history';
 import { editStore, type EditState, type EditTool, type Place, set, state } from './store';
 import { lookOfAfter, lookOfRuns } from './style';
 import { type Target, targetsOf } from './targets';
-import { canRedoEdit, canUndoEdit } from './tools';
 import { type Choice, type Note, noteOfRefusal, noteOfVerdict, noteWords } from './words';
 
 export { editStore } from './store';
