@@ -13,13 +13,13 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   gap: 8px;
   box-sizing: border-box;
   min-width: 0;
   min-height: 80px;
   margin: 0;
-  padding: 10px 4px;
+  /* From the top: the icons stand in a line, though one word takes two. */
+  padding: 14px 4px;
   border: 0;
   border-radius: 22px;
   background: none;

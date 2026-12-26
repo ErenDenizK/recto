@@ -121,7 +121,7 @@
   height: 24px;
   border-radius: 12px;
   /* A pale one is still a dot on pale glass, a black one on the night's. */
-  box-shadow: 0 0 0 1px var(--hair);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 32%, transparent);
 }
 .control[aria-pressed='true'] > .swatch::after {
   position: absolute;
