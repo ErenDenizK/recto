@@ -86,7 +86,15 @@ export async function startEdit(
     return;
   }
   await edit.tap();
-  await form(page, 'edit').getByRole('button', { name: choice, exact: true }).tap();
+  // Sign lies where Edit was, and a second tap there at once is the first one again: pressed until
+  // it is taken.
+  const tray = form(page, 'edit');
+  await expect(async () => {
+    if ((await tray.count()) > 0) {
+      await tray.getByRole('button', { name: choice, exact: true }).tap({ timeout: 1000 });
+    }
+    await expect(tray).toHaveCount(0, { timeout: 500 });
+  }).toPass();
 }
 
 export async function openFixture(page: Page, name: string): Promise<void> {
