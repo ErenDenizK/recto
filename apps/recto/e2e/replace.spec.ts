@@ -20,6 +20,8 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 const one = (page: Page) => page.locator('[data-replace="one"]');
 const all = (page: Page) => page.locator('[data-replace="all"]');
 const line = (page: Page) => page.locator('[data-offer]');
+/** A write opens and closes its page in the engine, for each paragraph: seconds on a busy machine. */
+const WRITTEN = { timeout: 30_000 };
 
 /** Opens a fixture by a drop, as a drag from the desktop would. */
 async function openFixture(page: Page, name: string): Promise<void> {
@@ -86,22 +88,22 @@ test('Replace writes the match in view and shows the next; Ctrl+Z in its field t
   await expect(word(page)).toBeFocused();
   await page.keyboard.type('sample');
   await page.keyboard.press('Enter');
-  await expect(count(page)).toHaveText('1 / 5');
+  await expect(count(page)).toHaveText('1 / 5', WRITTEN);
   await expect(line(page)).toHaveCount(0);
   await expect(word(page)).toBeFocused();
   // Taken back: the word is there again, and the ring stays on the match it had gone to.
   await page.keyboard.press('Control+z');
-  await expect(count(page)).toHaveText('2 / 6');
+  await expect(count(page)).toHaveText('2 / 6', WRITTEN);
   await expect(word(page)).toHaveValue('sample');
 
   // Replaced by words that hold it: the ring passes them.
   await word(page).fill('fixture set');
   await one(page).click();
-  await expect(count(page)).toHaveText('3 / 6');
+  await expect(count(page)).toHaveText('3 / 6', WRITTEN);
   await button(page, 'Previous match').click();
   await expect(count(page)).toHaveText('2 / 6');
   await one(page).click();
-  await expect(line(page)).toContainText('It already says so.');
+  await expect(line(page)).toContainText('It already says so.', WRITTEN);
   await expect(line(page).getByRole('button', { name: 'Undo' })).toHaveCount(0);
 });
 
@@ -112,19 +114,19 @@ test('All replaces every match as one step, and says so once', async ({ page }) 
   await word(page).fill('sample');
   await expect(all(page)).toHaveAccessibleName('Replace all 6');
   await all(page).click();
-  await expect(line(page)).toContainText('6 replaced.');
+  await expect(line(page)).toContainText('6 replaced.', WRITTEN);
   await expect(count(page)).toHaveText('No matches');
   await line(page).getByRole('button', { name: 'Undo' }).click();
-  await expect(count(page)).toHaveText('1 / 6');
+  await expect(count(page)).toHaveText('1 / 6', WRITTEN);
   await expect(line(page)).toHaveCount(0);
 
   // Never twice: the words it wrote hold the word it looks for.
   await word(page).fill('fixture set');
   await all(page).click();
-  await expect(line(page)).toContainText('6 replaced.');
+  await expect(line(page)).toContainText('6 replaced.', WRITTEN);
   await expect(count(page)).toHaveText('1 / 6');
   await all(page).click();
-  await expect(line(page)).toContainText('It already says so.');
+  await expect(line(page)).toContainText('It already says so.', WRITTEN);
   await expect(count(page)).toHaveText('1 / 6');
 });
 
@@ -134,6 +136,9 @@ test('a word spelled otherwise on the page is found but not written over', async
   await expect(count(page)).toHaveText(/^1 \/ \d+$/);
   await word(page).fill('Kedi');
   await one(page).click();
-  await expect(line(page)).toContainText('Spelled differently here. Type it as on the page.');
+  await expect(line(page)).toContainText(
+    'Spelled differently here. Type it as on the page.',
+    WRITTEN,
+  );
   await expect(count(page)).toHaveText(/^1 \/ \d+$/);
 });
