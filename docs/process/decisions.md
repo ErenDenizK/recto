@@ -494,6 +494,7 @@ Full rows: [`decisions/text-editing.md`](decisions/text-editing.md).
 | [TXT-32](decisions/text-editing.md) | A paragraph opens only when setting it again leaves its letters in place | In force | 2026-12-25 |
 | [TXT-33](decisions/text-editing.md) | Prose set narrower than its box flows in its own measure | In force | 2026-12-25 |
 | [TXT-34](decisions/text-editing.md) | Replace writes Find's matches by paragraph; letters a font lacks come in another face, and it says so | In force | 2026-12-26 |
+| [TXT-35](decisions/text-editing.md) | Find sees a word cut at a line's end, whole and with its hyphen as printed | In force | 2026-12-26 |
 
 ## Redaction
 

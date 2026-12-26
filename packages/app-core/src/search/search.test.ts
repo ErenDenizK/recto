@@ -271,7 +271,7 @@ describe('searching documents on the engine', () => {
     expect(searchStore.getState()).toMatchObject({ hits: [], near: false, status: 'done' });
   });
 
-  it('finds words across a line break, as the old engine search did, but not a hyphenated word', async () => {
+  it('finds words across a line break, as the old engine search did, and a word cut there', async () => {
     const doc = documentOf(markdown);
     const { source } = sourceOf(doc, 0);
     // "…documented and can" ends one line, "be checked by tests…" begins the next.
@@ -282,11 +282,11 @@ describe('searching documents on the engine', () => {
     expect(folded(await textUnder(doc, hit))).toBe('canbechecked');
     const old = await getEngineService().search(source, 'can be checked', ANY);
     expect(old.ok && old.value.map((h) => [h.pageIndex, h.rects.length])).toEqual([[0, 2]]);
-    // "gener-" ends a line and "ated" begins the next: neither finds "generated" there, only
-    // the "regenerated" further down.
+    // "gener-" ends a line and "ated" begins the next: the old search found only the
+    // "regenerated" further down (TXT-35).
     const generated = await search(markdown, 'generated');
     const oldGenerated = await getEngineService().search(source, 'generated', ANY);
-    expect(generated.hits).toHaveLength(1);
+    expect(generated.hits.map((h) => h.rects.length)).toEqual([2, 1]);
     expect(oldGenerated.ok && oldGenerated.value).toHaveLength(1);
     expect(folded(await textUnder(doc, generated.hits[0] as DocumentHit))).toBe('generated');
   });

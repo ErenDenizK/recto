@@ -89,17 +89,17 @@ test('Replace writes the match in view and shows the next; Ctrl+Z in its field t
   await expect(count(page)).toHaveText('1 / 5');
   await expect(line(page)).toHaveCount(0);
   await expect(word(page)).toBeFocused();
+  // Taken back: the word is there again, and the ring stays on the match it had gone to.
   await page.keyboard.press('Control+z');
-  await expect(count(page)).toHaveText('1 / 6');
-  // The word's own undo again, once it has been changed.
+  await expect(count(page)).toHaveText('2 / 6');
   await expect(word(page)).toHaveValue('sample');
 
   // Replaced by words that hold it: the ring passes them.
   await word(page).fill('fixture set');
   await one(page).click();
-  await expect(count(page)).toHaveText('2 / 6');
+  await expect(count(page)).toHaveText('3 / 6');
   await button(page, 'Previous match').click();
-  await expect(count(page)).toHaveText('1 / 6');
+  await expect(count(page)).toHaveText('2 / 6');
   await one(page).click();
   await expect(line(page)).toContainText('It already says so.');
   await expect(line(page).getByRole('button', { name: 'Undo' })).toHaveCount(0);

@@ -190,6 +190,27 @@ describe('on the real engine', () => {
     expect(await text(id)).toBe(after);
   });
 
+  it('replaces a word cut at a line’s end, whole or as it is printed (TXT-35)', async () => {
+    const page = lines(
+      72,
+      700,
+      'The boats of the company lay in the winter in a wide and very quiet harbour-',
+      'light bay, where the men mended their nets and waited for the first well-',
+      'known signs of the spring, which came early in the year of our story.',
+    );
+    for (const [query, words, reads] of [
+      ['harbourlight', 'northern', 'very quiet northern bay, where'],
+      ['well-known', 'sure', 'for the first sure signs of'],
+    ] as const) {
+      const id = await open(handPages([page]));
+      const hits = await find(id, query);
+      expect(hits.map((hit) => hit.rects.length)).toEqual([2]);
+      const outcome = await replaceHits(pages, hits, query, words, ANY, { label });
+      expect(outcome).toMatchObject({ replaced: 1, left: [] });
+      expect((await paragraphs(id))[0]).toContain(reads);
+    }
+  });
+
   it('keeps the match’s own look: a bold name after a plain space stays bold', async () => {
     const id = await open(
       handPages([
