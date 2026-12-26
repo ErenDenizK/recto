@@ -448,7 +448,7 @@ export function Pocket() {
   const page = Math.min(aim ?? currentPage, Math.max(0, count - 1));
   const barHeight = barRest(edges) + BAR;
   const view = () => ({ handle: handle.current, top: edges.top, foot: barHeight });
-  const signing = useSign(view);
+  const signing = useSign(view, panel);
   const tools = useTools({
     document: doc?.id,
     hasForm:

@@ -3,7 +3,7 @@
  * takes back. All that signs is in `sign/`, loaded as the finger lands on Sign and not before.
  */
 import { workspaceStore } from '@pdf-editor/app-core/workspace';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { sayMissing } from '../offline/missing';
 import { useStore } from '../reader/use-store';
@@ -32,7 +32,8 @@ export interface Sign {
   readonly grab: (at: { readonly x: number; readonly y: number }) => Promise<boolean>;
 }
 
-export function useSign(view: () => View): Sign {
+/** `from`: what stands in the bar's place now; a start not there yet is dropped as that closes. */
+export function useSign(view: () => View, from: string | undefined): Sign {
   const [ready, setReady] = useState<
     { readonly own: Signing; readonly form: typeof signForm } | undefined
   >(undefined);
@@ -40,6 +41,13 @@ export function useSign(view: () => View): Sign {
   const state = useSyncExternalStore(own?.subscribe ?? never, own?.getState ?? (() => OFF));
   const present = useStore(workspaceStore, ({ history }) => history.present);
   useEffect(() => own?.see(view()));
+  const begun = useRef<Signing | undefined>(undefined);
+  /** Bumped by whatever makes an unfinished start stale. */
+  const run = useRef(0);
+  useEffect(() => {
+    run.current += 1;
+    begun.current?.giveUp();
+  }, [from]);
   const { mode, writing } = state;
   return {
     mode,
@@ -48,8 +56,11 @@ export function useSign(view: () => View): Sign {
     undo: own?.isMine(present) === true && !writing ? () => void own.undo() : undefined,
     load: () => void load().catch(() => undefined),
     start: () => {
+      const mine = ++run.current;
       load().then(({ sign, signForm }) => {
+        if (mine !== run.current) return;
         const next = sign();
+        begun.current = next;
         next.see(view());
         setReady({ own: next, form: signForm });
         void next.start();
@@ -57,7 +68,10 @@ export function useSign(view: () => View): Sign {
     },
     form: (mode) => (own === undefined ? undefined : ready?.form(own, mode)),
     close: () => own?.close(),
-    leave: () => own?.leave(),
+    leave: () => {
+      run.current += 1;
+      own?.leave();
+    },
     grab: (at) => (own === undefined ? Promise.resolve(false) : own.grab(at)),
   };
 }
