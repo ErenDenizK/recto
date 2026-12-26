@@ -72,6 +72,23 @@ export async function openSample(page: Page): Promise<void> {
   await still(page);
 }
 
+/** Takes a tool from Edit's tray (DSN-174). */
+export async function startEdit(
+  page: Page,
+  choice: 'Draw' | 'Highlight' | 'Edit text' | 'Sign',
+): Promise<void> {
+  const reading = form(page, 'reading');
+  await reading.waitFor();
+  const edit = reading.getByRole('button', { name: 'Edit', exact: true });
+  // As long as no tool is built, Sign itself stands in Edit's place.
+  if (choice === 'Sign' && (await edit.count()) === 0) {
+    await button(page, 'Sign').tap();
+    return;
+  }
+  await edit.tap();
+  await form(page, 'edit').getByRole('button', { name: choice, exact: true }).tap();
+}
+
 export async function openFixture(page: Page, name: string): Promise<void> {
   const chooser = page.waitForEvent('filechooser');
   await button(page, 'Open a PDF').tap();
@@ -193,8 +210,15 @@ export function broken(page: Page): Promise<string[]> {
     const all = [...document.querySelectorAll<HTMLElement>('body *')].filter(seen);
     const glass = all.filter((el) => getComputedStyle(el).backdropFilter !== 'none');
     if (glass.length > 1) wrong.push(`${glass.length} pieces of glass`);
-    const controls = all.filter((el) => el.matches('button, input, [role="slider"]'));
-    const inBar = controls.filter((el) => el.closest('[data-pocket-bar]'));
+    // What lies on the pages (a form's fields, a paragraph to edit) is the document's own.
+    const controls = all.filter(
+      (el) =>
+        el.matches('button, input, textarea, [role="slider"]') &&
+        el.closest('[data-reader-viewport]') === null,
+    );
+    const inBar = controls.filter(
+      (el) => el.closest('[data-pocket-bar]') && !el.matches('textarea'),
+    );
     const bar = all.find((el) => el.matches('[data-pocket-bar] > [data-form]'));
     if (bar?.dataset.form === 'more') {
       // The menu is rows, as many as fit (DSN-167): whole, none over another, nothing to scroll.
@@ -226,8 +250,9 @@ export function broken(page: Page): Promise<string[]> {
       if (box.left < 0 || box.right > window.innerWidth || box.top < 0 || box.bottom > below) {
         wrong.push(`${name} is off the screen`);
       }
-      if (el.scrollWidth > el.clientWidth + 1 && !el.matches('input')) wrong.push(`${name} is cut`);
-      if (el.matches('input') && Number.parseFloat(getComputedStyle(el).fontSize) < 16) {
+      if (el.scrollWidth > el.clientWidth + 1 && !el.matches('input, textarea'))
+        wrong.push(`${name} is cut`);
+      if (el.matches('input, textarea') && Number.parseFloat(getComputedStyle(el).fontSize) < 16) {
         wrong.push(`${name}: a field under 16 px`);
       }
     }
@@ -245,7 +270,7 @@ export function broken(page: Page): Promise<string[]> {
 
 /**
  * A changed document in Pocket: the sample, a page of it taken out in the large shell in the same
- * browser profile, then the phone's shell over it. Pocket itself changes nothing yet (PRD-45).
+ * browser profile, then the phone's shell over it.
  */
 export async function openChangedSample(page: Page): Promise<void> {
   await sampleIsIssueSeven(page);
@@ -287,7 +312,7 @@ export async function openChangedSample(page: Page): Promise<void> {
   await expect(form(page, 'reading')).toBeVisible();
 }
 
-/** The large shell with `bytes` open in it as `name`: where a document is changed (PRD-45). */
+/** The large shell with `bytes` open in it as `name`, for a change the phone has no tool for. */
 export async function openLarge(
   page: Page,
   name: string,

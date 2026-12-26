@@ -105,8 +105,9 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PRD-43](decisions/product.md) | The restart: full redesign, simpler product; earlier visual and brand rows void for the new app; old app not developed | In force | 2026-12-10 |
 | [PRD-44](decisions/product.md) | New app's features per `docs/restart/features.md`; text editing is core; each behind a switch, off until approved | In force | 2026-12-10 |
 | [PRD-45](decisions/product.md) | 1.0 roadmap approved; form filling waits, image editing is in, a phone gets reading only on launch day | In force | 2026-12-10 |
-| [PRD-46](decisions/product.md) | 1.0 fills in forms and inserts a blank page; find and replace, notes and saved pens go to 1.1 | In force | 2026-12-24 |
+| [PRD-46](decisions/product.md) | 1.0 fills in forms and inserts a blank page; find and replace, notes and saved pens go to 1.1 | In force; the phone edits by PRD-47 | 2026-12-24 |
 | [PRD-48](decisions/product.md) | The text view sets a page's text anew; what it cannot set truthfully is a picture of the page, in doubt all of it | In force | 2026-12-26 |
+| [PRD-47](decisions/product.md) | The phone edits: draw, highlight, text, forms and pages, in 1.1 | In force | 2026-12-26 |
 | [PF-27](decisions/product.md) | An image's pixels ride inline in its edit, at most 8 MB per image; each session write carries them | In force | 2026-12-10 |
 | [PF-28](decisions/product.md) | A page turn, tab switch or save writes only a small view record; the manifest is rewritten only on a content change | In force | 2026-12-10 |
 | [PF-29](decisions/product.md) | An edit is refused on a page whose rewrite would drop a text clip (PDFium's writer loses them) | In force | 2026-12-11 |
@@ -288,7 +289,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-153](decisions/design.md) | Reading to pages and back, the pages above and below follow one rule and pass the screen's edges together | In force; the look is for the owner to confirm | 2026-12-23 |
 | [DSN-154](decisions/design.md) | A tap glides the flat fill to its choice in 0.2 s; the glass drop opens only when held for 200 ms or slid | In force; the feel is for the owner to confirm; amends DSN-143 | 2026-12-22 |
 | [DSN-155](decisions/design.md) | On the phone a sheet grows into its page and back; held it offers share and remove; search past two screens | In force; the look is for the owner to confirm | 2026-12-23 |
-| [DSN-156](decisions/design.md) | On the phone the bar grows into the signature pad; the signature lands on its line, is dragged and sized, and Done writes it | In force; the look is for the owner to confirm | 2026-12-23 |
+| [DSN-156](decisions/design.md) | On the phone the bar grows into the signature pad; the signature lands on its line, is dragged and sized, and Done writes it | In force; Sign's place by DSN-174; the look is for the owner to confirm | 2026-12-23 |
 | [DSN-157](decisions/design.md) | Leaving typed text always works, over what is below too; Save is never Saved meanwhile, and says what a file loses | In force; the look is for the owner to confirm | 2026-12-23 |
 | [DSN-158](decisions/design.md) | By the keyboard a signature comes to its line at once, held; arrows, + and −, Enter, Delete and Escape do the rest | In force; amends DSN-114 | 2026-12-23 |
 | [DSN-159](decisions/design.md) | What is put on a page stands upright at the turn it is shown at, by file or app, and turns with the page after | In force; extends DSN-81, DSN-116 | 2026-12-23 |
@@ -306,6 +307,8 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-171](decisions/design.md) | A photographed signature is read against the paper around it: shadows, dim light and a table do not matter | In force; changes DSN-114's cleaning | 2026-12-25 |
 | [DSN-172](decisions/design.md) | What was typed stays on the screen until the page is drawn anew; on the phone a signature goes into its field | In force | 2026-12-25 |
 | [DSN-192](decisions/design.md) | A document that came back at a start has its cover on the opening screen, file in Recents or not | In force | 2026-12-26 |
+| [DSN-174](decisions/design.md) | On the phone one Edit button opens four choices: draw, highlight, edit text, sign; pages stand under the ruler | In force | 2026-12-26 |
+| [DSN-175](decisions/design.md) | Undo on the phone takes back this reading's steps, whatever tool made them; there is no redo | In force | 2026-12-26 |
 
 ## Motion
 

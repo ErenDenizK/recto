@@ -108,6 +108,11 @@
   position: absolute;
   inset: 0;
 }
+/* A tool's own layer over the whole reader (DSN-174). */
+.screen {
+  position: absolute;
+  inset: 0;
+}
 /* The paper between the home page and a document (DSN-155), placed in the window. */
 .air {
   position: absolute;
@@ -147,7 +152,7 @@
   width: 100%;
   height: 100%;
 }
-/* What lies behind an open menu takes the press that closes it. */
+/* What lies behind an open menu or tray takes the press that closes it. */
 .away {
   position: absolute;
   z-index: 2;

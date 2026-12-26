@@ -4,12 +4,10 @@
  * images, signing (DSN-109, DSN-112, DSN-114), the pen, the highlighter and the eraser
  * (DSN-115), the text box and select (DSN-116) and shapes (DSN-117) are built. A tool not built
  * would be shown disabled, never faked (DSN-105).
- * And which history steps the rail's undo and redo walk: content edits only, so they never
- * close or reopen the document an open was.
  */
-import type { WorkspaceState } from '@pdf-editor/app-core/workspace';
-
 import { CTL, ctls, DIV, type Item } from '../design';
+
+export { canRedoEdit, canUndoEdit } from './history';
 
 export type ToolId =
   | 'pen'
@@ -65,29 +63,4 @@ export function toolItem(tool: ToolId): number {
     at += group.length;
   }
   return -1;
-}
-
-type History = WorkspaceState['history'];
-type Entry = History['present'];
-
-/** Whether the step from `a` to `b` changed content and nothing else of the documents' set. */
-function contentStep(a: Entry, b: Entry): boolean {
-  const before = a.workspace;
-  const after = b.workspace;
-  const docs = (w: typeof before) => Object.keys(w.documents).sort().join('\n');
-  if (docs(before) !== docs(after)) return false;
-  const ids = (w: typeof before) => w.engineEdits.map((edit) => edit.id).join('\n');
-  return ids(before) !== ids(after);
-}
-
-/** Undo can take back the present step: a content edit (never the open of a document). */
-export function canUndoEdit(history: History): boolean {
-  const previous = history.past[history.past.length - 1];
-  return previous !== undefined && contentStep(previous, history.present);
-}
-
-/** Redo can bring back the next step: a content edit. */
-export function canRedoEdit(history: History): boolean {
-  const next = history.future[0];
-  return next !== undefined && contentStep(history.present, next);
 }

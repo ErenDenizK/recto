@@ -22,6 +22,7 @@ import {
   PHONE,
   putSheet,
   reader,
+  startEdit,
   still,
 } from './pocket-kit';
 import { rawPdf } from './raw-pdf';
@@ -103,7 +104,7 @@ async function write(page: Page, strokes = STROKES): Promise<void> {
 }
 /** The first signature of a device, held on its page. */
 async function signFirst(page: Page): Promise<void> {
-  await button(page, 'Sign').tap();
+  await startEdit(page, 'Sign');
   await form(page, 'pad').waitFor();
   await still(page);
   await write(page);
@@ -144,7 +145,9 @@ test.beforeEach(async ({ page }) => {
   await page.goto('./');
 });
 
-test('a contract is signed on its line and sent: four taps', async ({ page }) => {
+test('a contract is signed on its line and sent: five taps with the tray of Edit', async ({
+  page,
+}) => {
   await open(page);
   const signs = () =>
     page.evaluate(
@@ -153,7 +156,7 @@ test('a contract is signed on its line and sent: four taps', async ({ page }) =>
           .length,
     );
   expect(await signs(), 'nothing that signs is loaded').toBe(0);
-  await button(page, 'Sign').tap();
+  await startEdit(page, 'Sign');
   await form(page, 'pad').waitFor();
   expect(await signs()).toBe(1);
   await still(page);
@@ -207,7 +210,9 @@ test('a form is signed in its signature field, not in the one over the word (DSN
   expect(Math.abs(box.y + box.height - (sheet.y + (841.89 - 371.5) * k))).toBeLessThan(8);
 });
 
-test('the next document takes two taps, and forgetting everything forgets it', async ({ page }) => {
+test('the next document takes three taps with it, and forgetting everything forgets it', async ({
+  page,
+}) => {
   await open(page);
   await signFirst(page);
   await done(page, 1);
@@ -215,13 +220,13 @@ test('the next document takes two taps, and forgetting everything forgets it', a
   await form(page, 'home').waitFor();
   await still(page);
   await open(page, 'second.pdf');
-  await button(page, 'Sign').tap();
+  await startEdit(page, 'Sign');
   await held(page).waitFor();
   await done(page, 2);
   // It is there after a new start too.
   await page.reload();
   await form(page, 'reading').waitFor();
-  await button(page, 'Sign').tap();
+  await startEdit(page, 'Sign');
   await held(page).waitFor();
   await rest(page);
   await button(page, 'Delete').tap();
@@ -237,7 +242,7 @@ test('the next document takes two taps, and forgetting everything forgets it', a
   await form(page, 'forget').getByRole('button').last().tap();
   await gone;
   await open(page);
-  await button(page, 'Sign').tap();
+  await startEdit(page, 'Sign');
   await expect(form(page, 'pad')).toBeVisible();
 });
 
@@ -324,7 +329,7 @@ test('a second finger does not spoil the writing, and turning the phone keeps it
   page,
 }) => {
   await open(page);
-  await button(page, 'Sign').tap();
+  await startEdit(page, 'Sign');
   await form(page, 'pad').waitFor();
   await still(page);
   const { touch } = await finger(page);
@@ -345,7 +350,7 @@ test('a second finger does not spoil the writing, and turning the phone keeps it
   await form(page, 'reading').waitFor();
   await page.setViewportSize(PHONE);
   await still(page);
-  await button(page, 'Sign').tap();
+  await startEdit(page, 'Sign');
   await expect(button(page, 'Place it')).toBeEnabled();
   await still(page);
   await button(page, 'Place it').tap();
