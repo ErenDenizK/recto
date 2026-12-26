@@ -106,7 +106,7 @@ import { Flight } from './flight';
 import { Ground } from './Ground';
 import { Home, type Pending } from './home/Home';
 import { Search } from './home/Search';
-import { IconBlankPage, IconDocuments, IconKeep, IconShare, IconSign } from './icons';
+import { IconDocuments, IconKeep, IconShare, IconSign, IconWrittenPage } from './icons';
 import { useClockTap, useEdges, useStanding } from './keyboard';
 import styles from './pocket.module.css';
 import { Find } from './read/Find';
@@ -895,7 +895,7 @@ export function Pocket() {
             onPage={goTo}
             slide={ruled}
             handle={ruling}
-            onClose={() => setPanel(undefined)}
+            onClose={() => close('panel')}
           >
             {tools.hasPages ? (
               <Action
@@ -972,7 +972,7 @@ export function Pocket() {
           )}
           {text.on ? (
             <Control label={m.text_show_page()} onClick={text.leave}>
-              <IconBlankPage />
+              <IconWrittenPage />
             </Control>
           ) : tools.choices.length === 0 ? (
             <Control label={m.pocket_sign()} onPointerDown={signing.load} onClick={signing.start}>

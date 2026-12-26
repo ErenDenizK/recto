@@ -24,6 +24,8 @@
   visibility: hidden;
 }
 .page {
+  --side-end: max(22px, env(safe-area-inset-right));
+  --side: max(22px, env(safe-area-inset-left));
   display: flow-root;
   box-sizing: border-box;
   width: 100%;
@@ -31,7 +33,7 @@
   /* A blank page is a little paper; one not read yet, about a screen, until one is. */
   min-height: 3em;
   margin: 0 auto;
-  padding: 0 max(22px, env(safe-area-inset-right)) 0 max(22px, env(safe-area-inset-left));
+  padding: 0 var(--side-end) 0 var(--side);
 }
 .page:not([data-set]) {
   min-height: 700px;
@@ -61,6 +63,14 @@
   font-size: 1.1em;
 }
 .page:first-child > :is(h2, h3, h4):first-child {
+  margin-top: 0;
+}
+/* "Section 2" at the head of a page belongs to the title under it. */
+.page > [data-small]:first-child:has(+ :is(h2, h3, h4)) {
+  margin: 3em 0 0.4em;
+}
+.page > [data-small]:first-child + :is(h2, h3, h4),
+.page:first-child > [data-small]:first-child {
   margin-top: 0;
 }
 .view b {
@@ -101,11 +111,11 @@
 }
 
 /* A picture of the page: white paper by night too, as the pages are. One wider than the column
-   slides in its frame. */
+   slides in its frame, which goes to both edges of the screen: what runs out of it goes on. */
 .frame {
   overflow: auto hidden;
-  margin: 1.1em 0;
-  border-radius: 8px;
+  margin: 1.1em calc(-1 * var(--side-end)) 1.1em calc(-1 * var(--side));
+  padding: 0 var(--side-end) 0 var(--side);
   overscroll-behavior-x: contain;
 }
 .picture {

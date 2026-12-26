@@ -170,6 +170,155 @@ test('the line being read stands still while a page over it is set', async ({ pa
   expect(Math.abs(await by)).toBeLessThan(1);
 });
 
+test('words under a page not set yet stand still when the hand stops on them', async ({ page }) => {
+  await open(page);
+  await openText(page, 6);
+  await page.mouse.move(200, 400);
+  await page.mouse.wheel(0, -60);
+  // Up without a rest until the end of an unread page is in view over the page being read.
+  const by = await text(page).evaluate(
+    (view) =>
+      new Promise<number>((done, fail) => {
+        const sheets = [...view.querySelectorAll<HTMLElement>('[data-text-page]')];
+        const topOf = (el: HTMLElement) => el.getBoundingClientRect().top;
+        const up = () => {
+          const at = sheets.findLastIndex((el) => topOf(el) <= 14);
+          const over = sheets[at];
+          const below = sheets[at + 1];
+          const isUnread = over !== undefined && over.dataset.set === undefined;
+          if (isUnread && below && topOf(below) > 120 && topOf(below) < 500) {
+            const words = below.querySelector('h2');
+            if (!words) {
+              fail(new Error('nothing to read'));
+              return;
+            }
+            const was = words.getBoundingClientRect().top;
+            new MutationObserver((_, observer) => {
+              observer.disconnect();
+              done(Math.abs(words.getBoundingClientRect().top - was));
+            }).observe(over, { attributeFilter: ['data-set'] });
+          } else if (view.scrollTop === 0) fail(new Error('every page was set'));
+          else {
+            view.scrollTop -= 60;
+            requestAnimationFrame(up);
+          }
+        };
+        requestAnimationFrame(up);
+      }),
+  );
+  expect(by).toBeLessThan(1);
+});
+
+test('every page in view is set, however short the pages are', async ({ page }) => {
+  await open(page, 'page-labels.pdf');
+  await button(page, /^Page 1 of 8, go to a page$/).tap();
+  await button(page, 'Text view').tap();
+  // Eight pages of one line: the text is no longer than the screen, nothing can be scrolled.
+  await expect(text(page).locator('[data-text-page][data-set]')).toHaveCount(8);
+  await expect(text(page).getByText('PHYSICAL PAGE 8 LABEL A-2')).toBeInViewport();
+});
+
+/** Holds back the text view's code until it is let go. */
+async function heldBack(page: Page): Promise<() => void> {
+  const held: (() => void)[] = [];
+  let holding = true;
+  await page.route('**/assets/article-*.js', (route) => {
+    if (holding) held.push(() => void route.continue());
+    else void route.continue();
+  });
+  return () => {
+    holding = false;
+    for (const go of held.splice(0)) go();
+  };
+}
+
+test('the pages can be read on while the text is on its way: it comes where they are', async ({
+  page,
+}) => {
+  const letGo = await heldBack(page);
+  await open(page);
+  await turnTo(page, 3);
+  await button(page, 'Text view').tap();
+  await page.mouse.move(200, 400);
+  await expect(async () => {
+    await page.mouse.wheel(0, 300);
+    await expect(reader(page)).toHaveAttribute('data-current-page', '5', { timeout: 100 });
+  }).toPass();
+  await still(page);
+  letGo();
+  await expect(text(page)).toBeVisible();
+  // The line at the top may still be the end of the page before the one that fills the screen.
+  await expect(reader(page)).toHaveAttribute('data-current-page', /^[45]$/);
+  await expect(text(page).getByRole('heading', { name: 'Chair’s foreword' })).not.toBeInViewport();
+});
+
+test('Done in the ruler takes back a text that is on its way', async ({ page }) => {
+  const letGo = await heldBack(page);
+  await open(page);
+  await turnTo(page, 3);
+  // Both in one task, as the bar shows its sign soon after the first.
+  await form(page, 'ruler').evaluate((ruler) => {
+    const press = (name: string) =>
+      [...ruler.querySelectorAll('button')]
+        .find((el) => [el.textContent, el.ariaLabel].includes(name))
+        ?.click();
+    press('Text view');
+    requestAnimationFrame(() => press('Done'));
+  });
+  await expect(form(page, 'ruler')).toHaveCount(0);
+  const came = page.waitForResponse('**/assets/article-*.js');
+  letGo();
+  await (await came).finished();
+  await still(page);
+  await onPages(page, 2);
+  await expect(form(page, 'reading')).toBeVisible();
+});
+
+test('leaving turns no page: the number stays until the pages are moved', async ({ page }) => {
+  await open(page);
+  await openText(page, 4);
+  await page.mouse.move(200, 400);
+  await page.mouse.wheel(0, 10);
+  // The end of page 4 at the top, page 5 over most of the screen.
+  await text(page).evaluate((view) => {
+    const next = view.querySelector('[data-text-page="4"]')?.getBoundingClientRect().top ?? 0;
+    view.scrollTop += next - 0.33 * view.clientHeight;
+  });
+  await still(page);
+  await onPage(page, 3);
+  await shows(page).tap();
+  await onPages(page, 3);
+  await page.mouse.wheel(0, 40);
+  await onPage(page, 4);
+});
+
+test('a table wider than the column runs off the edge of the screen, and slides', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await open(page);
+  await openText(page, 7);
+  const table = text(page).getByRole('button', { name: 'Table on page 7, show the page' });
+  const at = () =>
+    table.evaluate((el) => {
+      const frame = el.parentElement ?? el;
+      const { left, right } = frame.getBoundingClientRect();
+      return { left, right, start: el.getBoundingClientRect().left };
+    });
+  expect(await at()).toEqual({ left: 0, right: 360, start: 22 });
+  await table.evaluate((el) => (el.parentElement ?? el).scrollBy({ left: 9999 }));
+  // At its end it stands where the column ends.
+  expect(await table.evaluate((el) => Math.round(el.getBoundingClientRect().right))).toBe(338);
+});
+
+test('a picture far from the view gives its memory back', async ({ page }) => {
+  await open(page);
+  await openText(page, 4);
+  const canvas = await text(page).locator('[data-text-page="3"] canvas').first().elementHandle();
+  await turnTo(page, 10);
+  await expect.poll(() => canvas?.evaluate((el) => (el as HTMLCanvasElement).width)).toBe(0);
+});
+
 test('find leaves the text and searches the pages', async ({ page }) => {
   await open(page);
   await openText(page, 3);

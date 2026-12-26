@@ -7,7 +7,12 @@
  * text fades as soon as that page has something to show.
  */
 import { displayRectToUser, viewStore } from '@pdf-editor/app-core/viewer';
-import type { DocumentId, VirtualDocument } from '@pdf-editor/app-core/workspace';
+import {
+  activeDocument,
+  type DocumentId,
+  type VirtualDocument,
+  workspaceStore,
+} from '@pdf-editor/app-core/workspace';
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 
 import type { ArticleHandle, Place } from '../article';
@@ -82,9 +87,18 @@ export function useTextView({
     live.current = { onFold, onTap };
   });
   const unwatch = useRef<(() => void) | undefined>(undefined);
+  const letGo = useRef<(() => void) | undefined>(undefined);
   const stage = open?.stage;
+  // The pages may be read on while the text is on its way: it comes where they are then.
+  useEffect(() => {
+    const reader = pages.current;
+    if (stage !== 'coming' || reader === null) return;
+    const moved = () => handle.current?.show(standing(reader, top));
+    reader.viewport.addEventListener('scroll', moved, { passive: true });
+    return () => reader.viewport.removeEventListener('scroll', moved);
+  }, [stage, pages, top]);
 
-  const show = ({ page, y }: Place) => {
+  const show = ({ page, y }: Place, number: number) => {
     const id = document?.pages[page]?.id;
     const reader = pages.current;
     if (id === undefined || reader === null) return;
@@ -98,6 +112,7 @@ export function useTextView({
         height: 0,
       });
     viewStore.getState().scrollToPage(id, { motion: 'instant', ...(at ? { at } : {}) });
+    letGo.current = holdNumber(reader.viewport, number);
     whenPainted(reader.viewport, page, PATIENCE_MS, () =>
       setOpen((was) => (was?.stage === 'left' ? { ...was, stage: 'going' } : was)),
     );
@@ -105,9 +120,10 @@ export function useTextView({
   const leave = (to?: Place) => {
     if (stage === 'coming') setOpen(undefined);
     if (stage !== 'on' || handle.current === null) return;
+    const { currentPage } = viewStore.getState();
     const stood = handle.current.leave();
     setOpen((was) => was && { ...was, stage: 'left' });
-    show(to ?? stood);
+    show(to ?? stood, to?.page ?? currentPage);
   };
   const press = () => {
     if (stage === 'coming' || stage === 'on') {
@@ -116,17 +132,19 @@ export function useTextView({
     }
     const reader = pages.current;
     if (document === undefined || reader === null) return;
-    const line = Math.max(LAND, top) + BREATH;
-    const { page, y } = reader.under({ x: window.innerWidth / 2, y: line });
+    letGo.current?.();
     const mine: Open = {
       key: ++openings,
       document: document.id,
-      start: { page, y: Math.min(1, Math.max(0, y)) },
+      start: standing(reader, top),
       stage: 'coming',
     };
     setOpen(mine);
     load().then(
-      ({ ArticleView }) => setOpen((was) => (was === mine ? { ...mine, View: ArticleView } : was)),
+      ({ ArticleView }) => {
+        const start = standing(pages.current ?? reader, top);
+        setOpen((was) => (was === mine ? { ...mine, start, View: ArticleView } : was));
+      },
       (error: unknown) => {
         setOpen((was) => (was === mine ? undefined : was));
         sayMissing(error);
@@ -169,6 +187,31 @@ export function useTextView({
         />
       ),
   };
+}
+
+/** The place of the pages at the text's top line, under a safe area `top` px high. */
+function standing(reader: ReadHandle, top: number): Place {
+  const line = Math.max(LAND, top) + BREATH;
+  const { page, y } = reader.under({ x: window.innerWidth / 2, y: line });
+  return { page, y: Math.min(1, Math.max(0, y)) };
+}
+
+/**
+ * The text and the pages do not count the page in view alike: at one place the text is still on the
+ * end of a page when most of the screen shows the next. Leaving turns no page, so the pages say the
+ * text's `number` until they are moved, or are not the same pages. Answers how to let go of it.
+ */
+function holdNumber(viewport: HTMLElement, number: number): () => void {
+  const pagesNow = () => activeDocument(workspaceStore.getState().workspace)?.pages;
+  const pages = pagesNow();
+  const from = viewport.scrollTop;
+  viewStore.getState().setCurrentPage(number);
+  const stop = viewStore.subscribe(({ currentPage }) => {
+    if (currentPage === number) return;
+    if (pagesNow() !== pages || Math.abs(viewport.scrollTop - from) >= 1) stop();
+    else viewStore.getState().setCurrentPage(number);
+  });
+  return stop;
 }
 
 /** The bar folds as the text is read, and a tap on the text is for the bar, as over the pages. */

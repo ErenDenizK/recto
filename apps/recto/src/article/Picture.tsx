@@ -35,16 +35,8 @@ interface PictureProps {
 
 export function Picture({ page, number, piece, body, onShow }: PictureProps) {
   const button = useRef<HTMLButtonElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
   const width = useNearWidth(button);
   const { box, shows } = piece;
-  useEffect(() => {
-    const el = canvas.current;
-    if (!el || width === 0) return;
-    const job = new AbortController();
-    void draw(el, page, piece, width, job.signal);
-    return () => job.abort();
-  }, [page, piece, width]);
   const { size } = pageGeometry(workspaceStore.getState().workspace, page);
   const label =
     shows === 'whole'
@@ -66,10 +58,35 @@ export function Picture({ page, number, piece, body, onShow }: PictureProps) {
         }}
         onClick={onShow}
       >
-        {width === 0 ? null : <canvas ref={canvas} aria-hidden="true" />}
+        {width === 0 ? null : <Drawing page={page} piece={piece} width={width} />}
       </button>
     </div>
   );
+}
+
+function Drawing({
+  page,
+  piece,
+  width,
+}: Pick<PictureProps, 'page' | 'piece'> & { readonly width: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const job = new AbortController();
+    void draw(canvas, page, piece, width, job.signal);
+    return () => job.abort();
+  }, [page, piece, width]);
+  useEffect(() => {
+    const canvas = ref.current;
+    return () => {
+      if (!canvas) return;
+      // Give the backing store back now rather than at garbage collection.
+      canvas.width = 0;
+      canvas.height = 0;
+    };
+  }, []);
+  return <canvas ref={ref} aria-hidden="true" />;
 }
 
 /** The picture's width while it is near enough to be drawn; else 0. */
