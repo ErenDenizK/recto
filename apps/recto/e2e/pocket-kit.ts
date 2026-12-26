@@ -210,11 +210,12 @@ export function broken(page: Page): Promise<string[]> {
     const all = [...document.querySelectorAll<HTMLElement>('body *')].filter(seen);
     const glass = all.filter((el) => getComputedStyle(el).backdropFilter !== 'none');
     if (glass.length > 1) wrong.push(`${glass.length} pieces of glass`);
-    // What lies on the pages (a form's fields, a paragraph to edit) is the document's own.
+    // What lies on the pages (a form's fields, a paragraph to edit), or in their text (a picture
+    // of a table), is the document's own.
     const controls = all.filter(
       (el) =>
         el.matches('button, input, textarea, [role="slider"]') &&
-        el.closest('[data-reader-viewport]') === null,
+        el.closest('[data-reader-viewport], [data-text-view]') === null,
     );
     const inBar = controls.filter(
       (el) => el.closest('[data-pocket-bar]') && !el.matches('textarea'),

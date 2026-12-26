@@ -22,6 +22,8 @@ import {
 test.use(ON_PHONE);
 test.beforeEach(({ page }) => noPicker(page));
 
+/** The bar's way back to the pages; a picture's own name ends in the same words. */
+const shows = (page: Page) => page.getByRole('button', { name: 'Show the page', exact: true });
 const text = (page: Page) => page.locator('[data-text-view][data-ready]');
 
 async function open(page: Page, name = 'demo/demo-report-v1.pdf'): Promise<void> {
@@ -96,9 +98,9 @@ test('in at the page that was read, one column at every width, and nothing is st
 test('the control, Back and Escape lead out to the same page', async ({ page }) => {
   await open(page);
   await openText(page, 3);
-  await button(page, 'Show the page').tap();
+  await shows(page).tap();
   await onPages(page, 2);
-  await expect(button(page, 'Show the page')).toHaveCount(0);
+  await expect(shows(page)).toHaveCount(0);
 
   await openText(page, 4);
   await page.goBack();
@@ -130,25 +132,45 @@ test('the number goes with the text, and the ruler goes to a page of it', async 
   await onPages(page, 5);
 });
 
-test('the line being read stands still while pages over it are set', async ({ page }) => {
+test('the line being read stands still while a page over it is set', async ({ page }) => {
   await open(page);
-  await openText(page, 5);
+  await openText(page, 6);
+  // How far page 4 moves in the frame in which page 3, over it, is set.
+  const by = page.evaluate(
+    () =>
+      new Promise<number>((done, fail) => {
+        const sheet = (n: number) =>
+          document.querySelector<HTMLElement>(`[data-text-page="${n - 1}"]`);
+        const over = sheet(3);
+        const line = sheet(4);
+        if (!over || !line || over.dataset.set !== undefined) {
+          fail(new Error('page 3 is set already'));
+          return;
+        }
+        let was = 0;
+        const look = () => {
+          was = line.getBoundingClientRect().top;
+          frame = requestAnimationFrame(look);
+        };
+        let frame = requestAnimationFrame(look);
+        const high = over.offsetHeight;
+        new MutationObserver((_, observer) => {
+          observer.disconnect();
+          cancelAnimationFrame(frame);
+          if (over.offsetHeight === high) fail(new Error('page 3 did not change its height'));
+          else done(line.getBoundingClientRect().top - was);
+        }).observe(over, { attributeFilter: ['data-set'] });
+      }),
+  );
   await page.mouse.move(200, 400);
-  await page.mouse.wheel(0, 200);
-  const line = text(page).locator('[data-text-page="4"] [data-piece]').last();
-  await expect(line).toBeVisible();
-  // One page over it is set as the view rests; its height is its own from then on.
-  await expect(page.locator('[data-text-page="3"][data-set]')).toHaveCount(1);
-  const at = () => line.evaluate((el) => Math.round(el.getBoundingClientRect().top));
-  const was = await at();
-  await button(page, /^Page 5 of 8/).waitFor();
-  await page.setViewportSize({ width: 402, height: 873 });
-  await expect.poll(at).toBe(was);
+  await expect(async () => {
+    await page.mouse.wheel(0, -300);
+    await expect(reader(page)).toHaveAttribute('data-current-page', '3', { timeout: 100 });
+  }).toPass();
+  expect(Math.abs(await by)).toBeLessThan(1);
 });
 
-test('find leaves the text and searches the pages; signing does after it is left', async ({
-  page,
-}) => {
+test('find leaves the text and searches the pages', async ({ page }) => {
   await open(page);
   await openText(page, 3);
   await form(page, 'reading').getByRole('button', { name: 'Find' }).tap();
