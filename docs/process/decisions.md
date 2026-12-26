@@ -246,9 +246,9 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-112](decisions/design.md) | Image tool: outlined images, a box with eight handles, one bottom-band pill (Add image; Replace, Delete) | In force | 2026-12-11 |
 | [DSN-113](decisions/design.md) | Links in read mode only, invisible, Tab and Enter; Print one more-menu row and Mod+P; browser's dialog only | In force; Print's line while preparing by DSN-127, where a link lands by DSN-148 | 2026-12-11 |
 | [DSN-114](decisions/design.md) | Sign tool: a card to make a signature once, a tap to place the default, a corner-only box, one pill (Signatures; Delete) | In force; its row of ways changed by DSN-123; its keyboard by DSN-158 | 2026-12-11 |
-| [DSN-115](decisions/design.md) | Pen, highlighter, eraser: four inks and three widths or four tints in one pill; stylus draws, finger until one | In force | 2026-12-12 |
+| [DSN-115](decisions/design.md) | Pen, highlighter, eraser: four inks and three widths or four tints in one pill; stylus draws, finger until one | In force; the pen's pill by DSN-187 | 2026-12-12 |
 | [DSN-116](decisions/design.md) | Select and text box: one marks layer, shared box, one pill each; boxes typed as the engine draws them; signatures marked | In force; its pill stands beside the selection (DSN-128) | 2026-12-12 |
-| [DSN-117](decisions/design.md) | Shapes: drag draws rectangle, ellipse, line, arrow in the pen's ink, live as the engine draws; select moves them | In force | 2026-12-12 |
+| [DSN-117](decisions/design.md) | Shapes: drag draws rectangle, ellipse, line, arrow in the pen's ink, live as the engine draws; select moves them | In force; the shapes' own ink by DSN-187 | 2026-12-12 |
 | [DSN-118](decisions/design.md) | An open paragraph's pill: the pen's four inks, B and I; a press restyles the whole paragraph, caret kept | In force | 2026-12-12 |
 | [DSN-119](decisions/design.md) | Modes move: rail slides in and out from its edge, pills hand over, pages fly to their cells; no scroll bars | In force; reading ⇄ pages by DSN-132 | 2026-12-12 |
 | [DSN-120](decisions/design.md) | Everything moves alone, old place shows the page without it; a picture first at 150 dpi, ≤ ½ wide, ⅓ high | In force | 2026-12-12 |
@@ -303,6 +303,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-170](decisions/design.md) | A mark put on a form field lies over it, and the field is filled as before; undo and redo never type | In force | 2026-12-25 |
 | [DSN-171](decisions/design.md) | A photographed signature is read against the paper around it: shadows, dim light and a table do not matter | In force; changes DSN-114's cleaning | 2026-12-25 |
 | [DSN-172](decisions/design.md) | What was typed stays on the screen until the page is drawn anew; on the phone a signature goes into its field | In force | 2026-12-25 |
+| [DSN-187](decisions/design.md) | Four pens, each a colour and a width; a tap takes one, a press on the taken one opens it; shapes keep their own ink | In force; the look is for the owner to confirm; amends DSN-115, DSN-117 | 2026-12-26 |
 
 ## Motion
 

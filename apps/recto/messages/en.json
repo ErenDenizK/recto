@@ -337,5 +337,9 @@
   "pocket_sign_done": "Done",
   "pocket_sign_smaller": "Smaller",
   "pocket_sign_larger": "Larger",
-  "pocket_sign_failed": "The signature could not be put on the page. The document is as it was."
+  "pocket_sign_failed": "The signature could not be put on the page. The document is as it was.",
+  "pens_label": "Pens",
+  "pen_name": "{colour}, {width}",
+  "pen_taken": "{name}: press to change",
+  "colour_own": "Another colour"
 }

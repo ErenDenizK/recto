@@ -21,9 +21,12 @@ interface FlyoutProps {
   label: string;
   open: boolean;
   onClose: () => void;
+  /** The piece it buds out of. */
   rail: Rect;
   opener: Rect;
   dock: Dock;
+  /** That piece's glass group, whose body it melts out of; the rail's without one. */
+  group?: string;
   items: readonly Item[];
   selected?: readonly (number | null)[] | undefined;
   children: ReactNode;
@@ -37,6 +40,7 @@ export function Flyout({
   rail,
   opener,
   dock,
+  group = 'rail',
   items,
   selected,
   children,
@@ -70,7 +74,7 @@ export function Flyout({
     <Piece
       id={id}
       name="flyout"
-      group="rail"
+      group={group}
       layer={1}
       label={label}
       rect={rect}

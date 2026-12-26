@@ -241,28 +241,25 @@ async function zoomTo(page: Page, zoom: number): Promise<void> {
   expect(Number(await viewport(page).getAttribute('data-zoom'))).toBe(zoom);
 }
 
-test('the pen’s pill holds four inks and three widths, the choice marked', async ({ page }) => {
+test('the pen’s pill holds four pens and the taken one’s inks and widths over it, the choice marked', async ({
+  page,
+}) => {
   await open(page);
   await useTool(page, 'pen');
-  const buttons = markPill(page).getByRole('button');
-  await expect(buttons).toHaveCount(7);
-  await expect(markPill(page).getByRole('button', { name: 'Black' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await expect(markPill(page).getByRole('button', { name: 'Medium' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await markPill(page).getByRole('button', { name: 'Red' }).click();
-  await expect(markPill(page).getByRole('button', { name: 'Red' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await expect(markPill(page).getByRole('button', { name: 'Black' })).toHaveAttribute(
-    'aria-pressed',
-    'false',
-  );
+  const pens = markPill(page).getByRole('button');
+  await expect(pens).toHaveCount(4);
+  await expect(pens.nth(0)).toHaveAttribute('aria-pressed', 'true');
+  await expect(pens.nth(0)).toHaveAttribute('data-colour', '#1A1A1A');
+  await expect(pens.nth(0)).toHaveAttribute('data-width', '2');
+  await pens.nth(2).click();
+  await expect(pens.nth(2)).toHaveAttribute('aria-pressed', 'true');
+  await expect(pens.nth(0)).toHaveAttribute('aria-pressed', 'false');
+  // The taken one again: its four inks and three widths (DSN-187).
+  await pens.nth(2).click();
+  const style = page.locator('[data-piece="flyout"]');
+  await expect(style.getByRole('button')).toHaveCount(7);
+  await expect(style.getByRole('button', { name: 'Red' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(style.getByRole('button', { name: 'Thin' })).toHaveAttribute('aria-pressed', 'true');
 
   await useTool(page, 'highlighter');
   await expect(markPill(page).getByRole('button')).toHaveCount(4);
@@ -452,7 +449,8 @@ test('strokes come back after a reload and are ink in the saved file', async ({ 
   await open(page);
   await useTool(page, 'pen');
   await markPill(page).getByRole('button', { name: 'Blue' }).click();
-  await markPill(page).getByRole('button', { name: 'Thick' }).click();
+  await markPill(page).getByRole('button', { name: 'Blue' }).click();
+  await page.locator('[data-piece="flyout"]').getByRole('button', { name: 'Thick' }).click();
   await mouseStroke(page, curve(await onPage(page, 0.3, 0.4)));
   await expectInks(page, 1);
   await useTool(page, 'highlighter');
@@ -472,9 +470,9 @@ test('strokes come back after a reload and are ink in the saved file', async ({ 
     'aria-pressed',
     'true',
   );
-  await expect(markPill(page).getByRole('button', { name: 'Thick' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
+  await expect(markPill(page).getByRole('button', { name: 'Blue' })).toHaveAttribute(
+    'data-width',
+    '4',
   );
   await page.getByRole('button', { name: 'Read', exact: true }).click();
 
