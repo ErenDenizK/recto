@@ -112,7 +112,6 @@ import {
   startFit,
 } from './layout';
 import { holdLast, whenPainted } from './canvases';
-import { NoteLayer } from '../notes/NoteLayer';
 import { useFloorRoom } from './floor';
 import { LinkLayer } from './LinkLayer';
 import { PageOverlayHost, type PageOverlayProps, setPageOverlay, usePageOverlay } from './overlay';
@@ -247,12 +246,8 @@ export function Reader({ insetY = PAD_Y, links = false, onLaid, phone }: ReaderP
     setDocumentReader(workspaceDocumentReader());
   }, []);
   useEffect(() => (links ? setPageOverlay((page) => <LinkLayer {...page} />) : undefined), [links]);
-  // A phone fills it in its own way (`pocket/forms`), and does not open a note yet.
+  // A phone fills it in its own way (`pocket/forms`).
   const fills = links && phone === undefined;
-  useEffect(
-    () => (fills ? setPageOverlay((page) => <NoteLayer {...page} moves={false} />) : undefined),
-    [fills],
-  );
   useEffect(() => (fills ? setPageOverlay((page) => <Fields {...page} />) : undefined), [fills]);
   const doc = activeDocument(ws);
   if (doc === undefined) return null;

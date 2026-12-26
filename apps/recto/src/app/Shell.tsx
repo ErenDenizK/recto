@@ -110,12 +110,14 @@ import { useAppearance } from '../menu/preferences';
 import { useInstall } from '../menu/install';
 import { moreRows } from '../menu/rows';
 import { onMissing, reload, sayMissing, useCanReload } from '../offline/missing';
+import { NoteLayer } from '../notes/NoteLayer';
 import { leaveNote, noteStore, noteTyped, onNoteFailed } from '../notes/state';
 import { PagesLayer } from '../pages';
 import { board, type Arrival as Landing, land, layDown, pickUp } from '../pages/flight';
 import { PrintLine } from '../print/PrintLine';
 import { Reader, readerCanvases } from '../reader';
 import { type OpenFailure, openFiles, openTheSample } from '../reader/open';
+import { setPageOverlay } from '../reader/overlay';
 import { onTextFailed } from '../reader/text/failed';
 import { MarkingLine } from '../reader/text/MarkingLine';
 import { useStore } from '../reader/use-store';
@@ -1170,6 +1172,11 @@ function ReaderLayer({ insetY, links }: { readonly insetY: number; readonly link
     if (layDown(current?.sheet ?? null, flightLayer(), wake)) return;
     land('read', stage.current?.querySelector('[data-flight]') ?? null, pages, wake);
   };
+  // Here and not in the reader, which a phone loads too.
+  useEffect(
+    () => (links ? setPageOverlay((page) => <NoteLayer {...page} moves={false} />) : undefined),
+    [links],
+  );
   return (
     <div ref={ref} className={styles.reader}>
       <Reader insetY={insetY} links={links} onLaid={laid} />

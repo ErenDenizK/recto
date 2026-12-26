@@ -139,7 +139,7 @@ test('the edit mode shows every tool, and every one is enabled', async ({ page }
   await expect(rail(page)).toBeVisible();
 
   const tools = rail(page).locator('[data-tool]');
-  await expect(tools).toHaveCount(9);
+  await expect(tools).toHaveCount(10);
   const text = rail(page).locator('[data-tool="text"]');
   await expect(text).toHaveAttribute('aria-pressed', 'true');
   await expect(text).toBeEnabled();
