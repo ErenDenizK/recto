@@ -143,6 +143,10 @@ async function takeCovers(id: DocumentId): Promise<void> {
   }
 }
 
+/** How much taller the bar grows at most while something is typed in it: the last lines of the last
+ * page still come above it (DSN-178). */
+const OPEN_TOOL = 128;
+
 export function Pocket() {
   const theme = useTheme();
   const edges = useEdges();
@@ -1063,7 +1067,7 @@ export function Pocket() {
               changed={changed}
               top={edges.top}
               over={edges.over}
-              foot={barHeight + edges.under}
+              foot={barHeight + edges.under + (tools.depth > 1 ? OPEN_TOOL : 0)}
               held={signing.mode === 'held' || tools.holds}
               onHandle={(next) => {
                 handle.current = next;
