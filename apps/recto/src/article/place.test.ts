@@ -4,11 +4,45 @@ import { expect, test } from 'vitest';
 import { moved, pictureWidth, pieceAt, standingAt } from './place';
 
 test('from the pages: the nearest piece that starts at or before the line', () => {
-  expect(pieceAt([0.1, 0.3, 0.6], 0.5)).toBe(1);
-  expect(pieceAt([0.1, 0.3, 0.6], 0.3)).toBe(1);
-  expect(pieceAt([0.1, 0.3], 0.05)).toBe(-1);
+  const text = (...starts: number[]) => starts.map((start) => ({ start, tall: 0 }));
+  expect(pieceAt(text(0.1, 0.3, 0.6), 0.5)).toBe(1);
+  expect(pieceAt(text(0.1, 0.3, 0.6), 0.3)).toBe(1);
+  expect(pieceAt(text(0.1, 0.3), 0.05)).toBe(-1);
   // Two columns: the second begins at the top again.
-  expect(pieceAt([0.1, 0.5, 0.12, 0.4], 0.45)).toBe(3);
+  expect(pieceAt(text(0.1, 0.5, 0.12, 0.4), 0.45)).toBe(3);
+});
+
+test('from the pages: a drawing at the head of the page, read last, is not the page’s top', () => {
+  const pieces = [0.057, 0.12, 0.35, 0.95, 0].map((start) => ({
+    start,
+    tall: start === 0 ? 0.13 : 0,
+  }));
+  for (const y of [0, 0.01, 0.05]) expect(pieceAt(pieces, y)).toBe(-1);
+  expect(pieceAt(pieces, 0.06)).toBe(0);
+  expect(pieceAt(pieces, 0.96)).toBe(3);
+  // A picture beside the text is meant by a place on it, and not by one below it.
+  const beside = [
+    { start: 0.1, tall: 0 },
+    { start: 0.2, tall: 0 },
+    { start: 0.15, tall: 0.2 },
+  ];
+  expect(pieceAt(beside, 0.18)).toBe(2);
+  expect(
+    pieceAt(
+      [beside[0], beside[2]].flatMap((one) => one ?? []),
+      0.4,
+    ),
+  ).toBe(1);
+  expect(pieceAt([{ start: 0.16, tall: 0 }, ...beside.slice(2)], 0.155)).toBe(-1);
+  expect(
+    pieceAt(
+      [
+        { start: 0.3, tall: 0 },
+        { start: 0.32, tall: 0.05 },
+      ],
+      0.5,
+    ),
+  ).toBe(1);
 });
 
 test('back to the pages: the last page that starts at or over the line', () => {

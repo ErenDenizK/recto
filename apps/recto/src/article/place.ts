@@ -14,14 +14,25 @@ export interface Place {
 /** Letters that are read one by one, in a table or code, are never drawn smaller, px. */
 const LEAST_LETTERS = 11;
 
+/** Where on its page a piece starts, and how much of the page's height a picture is of. */
+export interface Extent {
+  readonly start: number;
+  /** 0 for text, which is not measured. */
+  readonly tall: number;
+}
+
 /**
  * Which of a page's pieces stands at `y`: the nearest one that starts at or before it. Pieces are
- * in reading order, which in two columns is not from top to bottom; -1 when `y` is over them all.
+ * in reading order, which in two columns is not from top to bottom. -1, the page's top, when `y`
+ * is over the first of them, whatever else is up there; and a picture that stands higher than what
+ * is read before it (a drawing beside the text) is meant only by a place on it.
  */
-export function pieceAt(starts: readonly number[], y: number): number {
+export function pieceAt(pieces: readonly Extent[], y: number): number {
+  if (y < (pieces[0]?.start ?? 0)) return -1;
   let best = -1;
-  for (const [i, start] of starts.entries()) {
-    if (start <= y && start > (starts[best] ?? -Infinity)) best = i;
+  for (const [i, { start, tall }] of pieces.entries()) {
+    const aside = tall > 0 && start < (pieces[i - 1]?.start ?? 0) && y > start + tall;
+    if (start <= y && !aside && start > (pieces[best]?.start ?? -Infinity)) best = i;
   }
   return best;
 }

@@ -129,9 +129,11 @@ export const IconAdd = () => (
   </Svg>
 );
 
-export const IconBlankPage = () => (
+/** The page as it is, with its lines on it: two plain sheets stand beside it in the bar. */
+export const IconWrittenPage = () => (
   <Svg>
     <path d="M14.5 2.5h-8a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-12z" />
     <path d="M14 2.5v4A1.5 1.5 0 0 0 15.5 8h4" />
+    <path d="M8.5 12.5h7M8.5 16.5h4.5" />
   </Svg>
 );

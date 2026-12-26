@@ -1,8 +1,9 @@
 /**
  * The text view at work (DSN-180): which pages are set, and that the line being read never moves.
  *
- * - **A page at a time.** The page at the top of the view is read first, then the two after it and
- *   the one before; what the reading has left behind is given up. A page that was set stays set.
+ * - **A page at a time.** The page being read is read first, then the others in view and the two
+ *   after them, then the one before; what the reading has left behind is given up. A page that was
+ *   set stays set.
  * - **The line holds.** A page over the view takes its height only while the view rests, and the
  *   scroll position is put right in the same frame. A page not read yet is as high as those read
  *   are on average, so the scroll bar is about right.
@@ -21,14 +22,14 @@ import {
 } from '@pdf-editor/app-core/workspace';
 import { flushSync } from 'react-dom';
 
-import { type Mark, moved, pieceAt, type Place, standingAt } from './place';
+import { type Extent, type Mark, moved, pieceAt, type Place, standingAt } from './place';
 
 /** Without a scroll for this long, and no finger on it, the text rests, ms. */
 const REST_MS = 150;
 /** The page being read is the one this far down the view: the end of one over it is read already. */
 const READ_AT = 0.3;
-/** Around the page in view, the nearest first. */
-const WANTED = [0, 1, 2, -1];
+/** So many pages are read ahead of those in view. */
+const AHEAD = 2;
 /** How the person takes hold of the text. */
 const THEIRS = ['pointerdown', 'wheel', 'keydown'] as const;
 
@@ -43,9 +44,10 @@ export interface Shown {
   readonly scan: PageId | undefined;
 }
 
-/** Where on its page a piece starts, and how much of the page's height a picture is of. */
-const startOf = (el: HTMLElement) => Number(el.dataset.piece);
-const tallOf = (el: HTMLElement) => Number(el.dataset.tall ?? 0);
+const extentOf = (el: HTMLElement): Extent => ({
+  start: Number(el.dataset.piece),
+  tall: Number(el.dataset.tall ?? 0),
+});
 
 export class Reading {
   private shown: Shown = { pages: new Map(), height: undefined, scan: undefined };
@@ -156,7 +158,7 @@ export class Reading {
   place(): Place {
     const { view } = this;
     if (this.asked !== undefined || !view) return this.asked ?? { page: this.page, y: 0 };
-    const page = this.topPage();
+    const page = this.readFrom();
     const pieces = this.piecesOf(page);
     const line = this.lineAt() + 1;
     // Down one page the pieces stand in reading order.
@@ -164,7 +166,8 @@ export class Reading {
     if (last === undefined) return { page, y: 0 };
     const { top, height } = last.getBoundingClientRect();
     const within = Math.min(1, Math.max(0, (line - top) / Math.max(1, height)));
-    return { page, y: startOf(last) + within * tallOf(last) };
+    const { start, tall } = extentOf(last);
+    return { page, y: start + within * tall };
   }
 
   show(place: Place): void {
@@ -205,12 +208,29 @@ export class Reading {
     return standingAt(sheets.length, (i) => sheets[i]?.getBoundingClientRect().top ?? 0, line);
   }
 
+  /** The first of the page's pieces that is not over the top line whole; -1 when all are. */
+  private firstPiece(pieces: readonly HTMLElement[]): number {
+    const line = this.lineAt();
+    return pieces.findIndex((el) => el.getBoundingClientRect().bottom > line);
+  }
+
+  /**
+   * The page whose words are the first to be seen: the one at the top line, or the next while of
+   * that one there is only empty paper, as its end is when it is not read yet.
+   */
+  private readFrom(): number {
+    const page = this.topPage();
+    const next = this.sheets()[page + 1];
+    if (this.asked !== undefined || !this.view || !next) return page;
+    const isSeen = next.getBoundingClientRect().top < this.view.getBoundingClientRect().bottom;
+    return isSeen && this.firstPiece(this.piecesOf(page)) < 0 ? page + 1 : page;
+  }
+
   /** What stands at the top line and what follows it, for the line to hold by. */
   private look(): readonly Mark<Element>[] {
-    const page = this.topPage();
-    const line = this.lineAt();
+    const page = this.readFrom();
     const pieces = this.piecesOf(page);
-    const first = pieces.findIndex((el) => el.getBoundingClientRect().bottom > line);
+    const first = this.firstPiece(pieces);
     const sheet = this.sheets()[page];
     const kept = first < 0 ? [] : pieces.slice(first, first + 2);
     return [...kept, ...(sheet ? [sheet] : [])].map((el) => ({
@@ -238,10 +258,11 @@ export class Reading {
     const { view } = this;
     if (!view) return;
     const pieces = this.piecesOf(page);
-    const at = pieceAt(pieces.map(startOf), y);
+    const extents = pieces.map(extentOf);
+    const at = pieceAt(extents, y);
     const piece = pieces[at];
-    const within =
-      piece && tallOf(piece) > 0 ? Math.min(1, (y - startOf(piece)) / tallOf(piece)) : 0;
+    const { start = 0, tall = 0 } = extents[at] ?? {};
+    const within = tall > 0 ? Math.min(1, (y - start) / tall) : 0;
     // At its first piece it is the page itself, and on the first page the document's top.
     const isTop = at <= 0 && within === 0;
     const el = isTop ? this.sheets()[page] : piece;
@@ -303,12 +324,21 @@ export class Reading {
   }
 
   // --- Reading ---------------------------------------------------------------------------------
+  /** The pages to read, the nearest first: until the one asked for is set, only that one. */
+  private near(): readonly number[] {
+    const { page, view } = this;
+    if (!this.ready || !view) return [page];
+    const first = this.topPage(-this.line);
+    const last = Math.max(page, this.topPage(view.clientHeight - this.line)) + AHEAD;
+    const inView = Array.from({ length: last - first + 1 }, (_, i) => first + i);
+    return [...new Set([page, ...inView.filter((one) => one > page), ...inView, page - 1])];
+  }
+
   private want(): void {
     const { article } = this;
     if (!article) return;
     const pages = this.pages();
-    const near = (this.ready ? WANTED : [0]).map((by) => this.page + by);
-    const wanted = near.flatMap((index) => {
+    const wanted = this.near().flatMap((index) => {
       const id = pages[index]?.id;
       return id === undefined ? [] : [{ id, index }];
     });
@@ -341,7 +371,7 @@ export class Reading {
   private settle(): void {
     if (!this.view) return;
     const pages = this.pages();
-    const top = this.topPage();
+    const top = this.readFrom();
     const next = new Map(this.shown.pages);
     let scan = this.shown.scan;
     for (const [id, page] of this.arrived) {
@@ -358,7 +388,9 @@ export class Reading {
       [...next].some(([id, page]) => this.shown.pages.get(id) !== page);
     if (isNew) this.put({ ...this.shown, pages: next, scan });
     if (this.resting) this.measure();
-    if (this.ready || next.size === 0) return;
+    // The place may have been asked for anew, on another page, while the first was read.
+    const asked = pages[this.page];
+    if (this.ready || asked === undefined || !next.has(asked.id)) return;
     this.ready = true;
     this.say();
     this.onReady();
