@@ -569,6 +569,7 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PRC-49](decisions/process.md) | `develop` is the one branch and is live; a release is a tag made by hand; every build carries its licences | In force; branches and deploy superseded by PRC-50 | 2026-12-24 |
 | [PRC-50](decisions/process.md) | `main` is the released app at the root; `develop` at `next/` with its own storage; the old app at `old/` | In force | 2026-12-24 |
 | [PRC-51](decisions/process.md) | A maker's context is kept for an hour; at most two makers at once; reviews before the polish | In force | 2026-12-25 |
+| [PRC-52](decisions/process.md) | The next release is built on a branch of its own while `develop` waits for the release; a preview always has its own storage | In force | 2026-12-26 |
 
 ## Foundations (ADR titles)
 

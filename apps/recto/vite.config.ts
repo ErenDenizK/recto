@@ -16,14 +16,16 @@ import { licenses } from '../../tooling/licenses.ts';
 // (ADR-0004). Every path-dependent setting must derive from `base`.
 const base = process.env.VITE_BASE_PATH ?? '/';
 
-/**
- * What the names of the app's storage start with (`STORAGE_PREFIX` of app-core). The deploy gives
- * `next/` and `preview/` one of their own once there is a released app beside them (PRC-50).
- */
-const storagePrefix = process.env.RECTO_STORAGE_PREFIX ?? 'recto2:';
-
 /** The build of `develop` or of a branch under trial, by its folder; none is the released app's. */
 const slot = /\/(next|preview)\/$/.exec(base)?.[1];
+
+/**
+ * What the names of the app's storage start with (`STORAGE_PREFIX` of app-core). The deploy gives
+ * `next/` one of its own once there is a released app beside it (PRC-50). A branch under trial
+ * always has its own: it may write what the released app cannot read (PRC-52).
+ */
+const storagePrefix =
+  slot === 'preview' ? 'recto2-preview:' : (process.env.RECTO_STORAGE_PREFIX ?? 'recto2:');
 
 /** The app's name on a home screen: a build beside the released app says which one it is. */
 const appName = slot === undefined || storagePrefix === 'recto2:' ? 'Recto' : `Recto ${slot}`;
