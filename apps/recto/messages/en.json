@@ -363,5 +363,6 @@
   "pen_name": "{colour}, {width}",
   "pen_taken": "{name}: press to change",
   "colour_own": "Another colour",
-  "note_failed": "The note could not be saved. Try again."
+  "note_failed": "The note could not be saved. Try again.",
+  "pocket_pages_pdf": "Pages from a PDF"
 }

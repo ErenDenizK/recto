@@ -363,5 +363,6 @@
   "pen_name": "{colour}, {width}",
   "pen_taken": "{name}: değiştirmek için basın",
   "colour_own": "Başka renk",
-  "note_failed": "Not kaydedilemedi. Tekrar deneyin."
+  "note_failed": "Not kaydedilemedi. Tekrar deneyin.",
+  "pocket_pages_pdf": "PDF’ten sayfalar"
 }

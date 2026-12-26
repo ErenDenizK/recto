@@ -111,3 +111,5 @@ export {
   toggleSelection,
 } from './selection';
 export { type ThumbnailRender, thumbnailRenders, thumbnailRequest } from './thumbnails';
+/** A workspace without some pages, its bookmarks and page labels along with them: nothing is done. */
+export { deletePages as withoutPages } from '@pdf-editor/document-model';

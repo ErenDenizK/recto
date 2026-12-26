@@ -1,0 +1,205 @@
+/* The document's pages on the phone (DSN-179): paper on the sky, as the home page's shelf. */
+.pages,
+.scroller {
+  position: absolute;
+  inset: 0;
+}
+.scroller {
+  overflow: hidden auto;
+  outline: none;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+/* The finger carries the pages to their place, and the grid goes along at its ends. */
+.scroller[data-moving] {
+  touch-action: none;
+}
+.table {
+  position: relative;
+}
+.cell {
+  position: absolute;
+  color: var(--ink);
+  cursor: pointer;
+  outline: none;
+  -webkit-touch-callout: none;
+}
+.cell[data-landing],
+.cell[data-held] {
+  z-index: 1;
+}
+/* Every sheet of a row stands on one line, whatever its shape. */
+.stand {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  transition: translate 180ms var(--ease);
+}
+.sheet {
+  position: relative;
+  border-radius: 2px;
+  background: var(--paper);
+  box-shadow: var(--paper-shadow);
+  transition:
+    scale 180ms var(--ease),
+    opacity 120ms,
+    box-shadow 180ms;
+}
+.cell[data-landing] .sheet {
+  transform-origin: 0 0;
+}
+.cell:active .sheet {
+  scale: 0.97;
+}
+.scroller[data-moving] .cell:active .sheet {
+  scale: none;
+}
+.cell[data-held] .sheet {
+  box-shadow: var(--paper-lifted);
+  scale: 1.06;
+}
+/* It is in the hand; its place shows where it came from. */
+.cell[data-gone] .sheet {
+  opacity: 0.3;
+}
+.cell:focus-visible .sheet {
+  outline: 2px solid var(--accent-mid);
+  outline-offset: 5px;
+}
+.picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+}
+.number {
+  display: block;
+  height: 26px;
+  font: 500 14px / 26px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.cell[aria-current] .number {
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+
+.cell[data-chosen] .sheet::after {
+  position: absolute;
+  inset: -3px;
+  border: 3px solid var(--accent);
+  border-radius: 5px;
+  content: '';
+}
+.check {
+  position: absolute;
+  z-index: 1;
+  right: 6px;
+  bottom: 6px;
+  display: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.cell[data-chosen] .check {
+  display: grid;
+}
+.check svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2.6;
+}
+
+/* Where the pages would land. */
+.line {
+  position: absolute;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--accent-mid);
+  pointer-events: none;
+}
+/* The pages in the hand: the one that was pressed, on those that come with it. */
+.pile {
+  position: absolute;
+  background: var(--paper);
+  border-radius: 2px;
+  box-shadow: var(--paper-lifted);
+  pointer-events: none;
+}
+.pile[data-many]::before,
+.pile[data-many]::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: 2px;
+  background: var(--paper);
+  box-shadow: var(--paper-shadow);
+  content: '';
+  rotate: 3deg;
+}
+.pile[data-many]::after {
+  rotate: -2.5deg;
+}
+.pile[data-many] {
+  isolation: isolate;
+}
+.count {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  box-sizing: border-box;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 14px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: 600 15px / 28px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* The page on its way between the reader and its place. */
+.leaf {
+  position: absolute;
+  overflow: hidden;
+  background: var(--paper);
+  box-shadow: var(--paper-shadow);
+  pointer-events: none;
+  transform-origin: 0 0;
+}
+.leaf > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* The last place of all: under the last row, where a finger's press means it too. */
+.end {
+  position: absolute;
+  right: 16px;
+  left: 16px;
+  border-radius: 16px;
+  outline: none;
+}
+.end:focus-visible {
+  outline: 2px solid var(--accent-mid);
+}
+.said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .stand,
+  .sheet {
+    transition-duration: 0s;
+  }
+}
