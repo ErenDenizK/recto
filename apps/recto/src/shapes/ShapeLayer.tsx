@@ -5,10 +5,10 @@
  * - **Who draws** is the pen's rule (`mark/input.ts`, unchanged): a stylus and a mouse draw, a
  *   finger draws until a stylus has been seen and scrolls the pages from then on, two fingers
  *   never draw. A stylus's eraser end does nothing here: the eraser takes ink only.
- * - **A drag** draws the chosen shape from the press to the pointer, in the pen's ink and width
- *   (`choice.ts`). Shift makes a square or a circle, or lays a line at 0, 45 or 90 degrees. The
- *   live shape is the draft the release commits, drawn as the engine draws it (`outline.ts`). A
- *   press that does not travel makes nothing.
+ * - **A drag** draws the chosen shape from the press to the pointer, in the shapes' ink and
+ *   width (`choice.ts`). Shift makes a square or a circle, or lays a line at 0, 45 or 90 degrees.
+ *   The live shape is the draft the release commits, drawn as the engine draws it (`outline.ts`).
+ *   A press that does not travel makes nothing.
  * - **The release** commits the shape as one annotation (`createAnnotations`, one undo step) and
  *   keeps it drawn until the page has painted it (`whenPainted`), so nothing jumps or flashes.
  *   The tool stays on for the next shape, as the pen does.
@@ -37,7 +37,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import edit from '../edit/edit.module.css';
 import type { Grab } from '../edit/SelectionBox';
-import { penStyle, shapeOf } from '../mark/choice';
+import { shapeOf, shapeStyle } from '../mark/choice';
 import { whenPainted } from '../mark/draw';
 import { markInput, watchPointers } from '../mark/marker';
 import type { PageOverlayProps } from '../reader/overlay';
@@ -111,7 +111,7 @@ export function ShapeLayer(props: PageOverlayProps) {
     });
     const draft = (start: Point, e: PointerEvent): NewAnnotation | undefined => {
       const page = latest.current;
-      const { color, width } = penStyle();
+      const { color, width } = shapeStyle();
       return dragShapeDraft(
         shapeOf(),
         page.frame,

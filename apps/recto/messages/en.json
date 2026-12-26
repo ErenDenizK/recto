@@ -358,5 +358,9 @@
   "pocket_pages_before": "Before page {number}",
   "pocket_pages_end": "At the end",
   "pocket_pages_moved": "Moved to place {number}",
-  "pocket_pages_share": "Share these pages"
+  "pocket_pages_share": "Share these pages",
+  "pens_label": "Pens",
+  "pen_name": "{colour}, {width}",
+  "pen_taken": "{name}: press to change",
+  "colour_own": "Another colour"
 }

@@ -358,5 +358,9 @@
   "pocket_pages_before": "{number}. sayfadan önce",
   "pocket_pages_end": "En sona",
   "pocket_pages_moved": "{number}. sıraya taşındı",
-  "pocket_pages_share": "Bu sayfaları paylaş"
+  "pocket_pages_share": "Bu sayfaları paylaş",
+  "pens_label": "Kalemler",
+  "pen_name": "{colour}, {width}",
+  "pen_taken": "{name}: değiştirmek için basın",
+  "colour_own": "Başka renk"
 }
