@@ -312,6 +312,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-176](decisions/design.md) | On the phone a finger draws in three inks or marks whole words in three tints, and it always leaves colour | In force; the look is for the owner to confirm | 2026-12-26 |
 | [DSN-187](decisions/design.md) | Four pens, each a colour and a width; a tap takes one, a press on the taken one opens it; shapes keep their own ink | In force; the look is for the owner to confirm; amends DSN-115, DSN-117 | 2026-12-26 |
 | [DSN-179](decisions/design.md) | On the phone the pages stand three across: hold to move or choose; turn, move, share, delete; add at the end | In force; the look is for the owner to confirm | 2026-12-26 |
+| [DSN-178](decisions/design.md) | On the phone a tapped paragraph is changed in the bar over the keyboard, and stands on its page as it is typed | In force | 2026-12-26 |
 
 ## Motion
 
