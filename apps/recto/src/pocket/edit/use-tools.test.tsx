@@ -20,10 +20,12 @@ interface Props {
   allowed: boolean;
   from?: string | undefined;
 }
-const start = (document: DocumentId = A, hasForm = false) =>
-  renderHook(({ from, ...props }: Props) => useTools({ ...props, from, view: () => VIEW }), {
-    initialProps: { document, hasForm, allowed: true },
+const start = (document: DocumentId = A, hasForm = false) => {
+  const initialProps: Props = { document, hasForm, allowed: true };
+  return renderHook((props: Props) => useTools({ from: undefined, ...props, view: () => VIEW }), {
+    initialProps,
   });
+};
 
 beforeEach(() => fake.reset());
 afterEach(cleanup);
