@@ -177,30 +177,25 @@
   height: 100%;
 }
 
-/* The last place of all, for whoever does not see the gap. */
-.end:not(:focus-visible),
+/* The last place of all: under the last row, where a finger's press means it too. */
+.end {
+  position: absolute;
+  right: 16px;
+  left: 16px;
+  border-radius: 16px;
+  outline: none;
+}
+.end:focus-visible {
+  outline: 2px solid var(--accent-mid);
+}
 .said {
   position: absolute;
   width: 1px;
   height: 1px;
   margin: 0;
-  padding: 0;
   overflow: hidden;
-  border: 0;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-.end:focus-visible {
-  position: absolute;
-  left: 50%;
-  height: 44px;
-  padding: 0 20px;
-  border: 0;
-  border-radius: 22px;
-  background: var(--accent);
-  color: var(--on-accent);
-  font: 600 16px / 20px var(--font-ui);
-  translate: -50% -100%;
 }
 @media (prefers-reduced-motion: reduce) {
   .stand,

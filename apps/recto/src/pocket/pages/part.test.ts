@@ -6,6 +6,7 @@ import { isInFile, watchSavedMarks } from '@pdf-editor/app-core/save';
 import { type DocumentId, type PageId, workspaceStore } from '@pdf-editor/app-core/workspace';
 import { beforeAll, beforeEach, expect, test } from 'vitest';
 
+import bookmarksUrl from '../../../../../test/fixtures/outline-named-dests.pdf?url';
 import lockedUrl from '../../../../../test/fixtures/encrypted-aes-256.pdf?url';
 import simpleTextUrl from '../../../../../test/fixtures/simple-text.pdf?url';
 import { bootEngine } from '../../engine/boot';
@@ -76,6 +77,17 @@ test('one page is a file of one; all of them are the document', async () => {
   if (!one) throw new Error('no page');
   expect((await read(await made(id, [one]))).texts).toHaveLength(1);
   expect((await made(id, [one, ...rest])).name).toBe('simple-text.pdf');
+});
+
+test('of the bookmarks those of the pages go along', async () => {
+  const id = await open(bookmarksUrl, 'outline-named-dests.pdf');
+  const file = await made(id, pagesOf(id).slice(0, 1));
+  const again = await getEngineService().open(file);
+  if (!again.ok) throw new Error(again.error.code);
+  const count = (id: DocumentId) => model().workspace.documents[id]?.outline.length ?? 0;
+  expect(again.value.document.outline.length).toBeGreaterThan(0);
+  expect(again.value.document.outline.length).toBeLessThanOrEqual(count(id));
+  await getEngineService().close(again.value.id);
 });
 
 test('given up it answers so', async () => {

@@ -3,6 +3,7 @@
  * is not in a file for it (never `markShared`). It is written and checked as any save is, from the
  * document cut to those pages, in the document's order.
  */
+import { withoutPages } from '@pdf-editor/app-core/pages';
 import {
   defaultExportDependencies,
   exportFileName,
@@ -22,12 +23,13 @@ import {
 
 import { m } from '../../i18n';
 
-/** The workspace with document `id` cut to `pages`. */
+/** The workspace with document `id` cut to `pages`, and its bookmarks with them. */
 function cut(ws: Workspace, id: DocumentId, pages: ReadonlySet<PageId>): Workspace {
-  const doc = ws.documents[id];
-  if (doc === undefined) return ws;
-  const part = { ...doc, pages: doc.pages.filter((page) => pages.has(page.id)) };
-  return { ...ws, documents: { ...ws.documents, [id]: part } };
+  const others = ws.documents[id]?.pages.filter((page) => !pages.has(page.id)) ?? [];
+  return withoutPages(
+    ws,
+    others.map((page) => page.id),
+  );
 }
 
 const now = () => workspaceStore.getState().workspace;

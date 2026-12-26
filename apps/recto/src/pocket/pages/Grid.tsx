@@ -502,14 +502,17 @@ export function Grid({ own }: { readonly own: Arranging }) {
             />
           )}
           {moving && grid ? (
-            <button
-              type="button"
+            <div
+              role="button"
+              aria-label={m.pocket_pages_end()}
+              tabIndex={0}
               className={styles.end}
-              style={{ top: grid.layout.totalHeight - foot }}
+              style={{ top: grid.layout.totalHeight - foot, height: foot }}
               onClick={() => own.place(count)}
-            >
-              {m.pocket_pages_end()}
-            </button>
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') own.place(count);
+              }}
+            />
           ) : null}
         </div>
       </div>

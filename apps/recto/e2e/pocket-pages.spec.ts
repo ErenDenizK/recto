@@ -83,7 +83,6 @@ const chosen = (page: Page) => grid(page).locator('[aria-selected="true"]');
 
 test('from the ruler into the pages, and to one of them with a tap', async ({ page }) => {
   await openSample(page);
-  await button(page, 'Find in the document').waitFor();
   await openGrid(page);
   await expect(cells(page)).toHaveCount(8);
   await expect(cell(page, 1)).toHaveAttribute('aria-current', 'page');
