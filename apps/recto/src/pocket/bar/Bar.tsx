@@ -10,6 +10,8 @@
  *   scaled layer's would not; it is the one contained element that lays out each frame.
  * - **Its place.** The body rests over the home indicator, over Safari's own bar, or 8 over the
  *   keyboard.
+ * - **Away.** While a stroke comes near it, it goes under the screen's edge on the same spring and
+ *   comes back; it stays what it is meanwhile (DSN-174).
  * - **Focus** goes with it: when the form that had it leaves, the next one takes it, except a
  *   field, which is focused by the press that asked for it (the phone's keyboard comes only so).
  */
@@ -28,6 +30,8 @@ const REST = 12;
  * to it: 4 past the edge leaves 12 between the two. */
 const PAST_THE_EDGE = -4;
 const OVER_KEYBOARD = 8;
+/** What its shadow reaches over its upper edge. */
+const SHADOW = 12;
 /** A corner never rounder than this, however tall the bar grows. */
 const RADIUS = 30;
 
@@ -52,6 +56,10 @@ export interface Form {
   readonly tray?: boolean;
   /** As wide as the screen lets it be. */
   readonly wide?: boolean;
+  /** A tray beside which the page can still be pressed. */
+  readonly live?: boolean;
+  /** Under the screen's edge for now: what the hand does comes near it. */
+  readonly away?: boolean;
   readonly content: ReactNode;
 }
 
@@ -110,14 +118,18 @@ class Body {
 }
 
 export function Bar({ form }: { readonly form: Form }) {
-  const rest = -barRest(useEdges());
+  const edges = useEdges();
+  const rest = -barRest(edges);
+  const away = form.away === true;
+  /** How far past its own height it goes to be out of sight, shadow and all. */
+  const past = Math.abs(rest) + edges.under + SHADOW;
   const ref = useRef<HTMLDivElement>(null);
   const body = useRef<Body | null>(null);
   const arrival = useRef<Arrival | null>(null);
-  const place = useRef({ w: 0, h: BAR, rest });
+  const place = useRef({ w: 0, h: BAR, rest, away, past });
   const head = useCallback((same = false) => {
-    const { w, h, rest } = place.current;
-    body.current?.head([w, h, rest], same);
+    const { w, h, rest, away, past } = place.current;
+    body.current?.head([w, h, away ? h + past : rest], same);
   }, []);
   const onSize = useCallback(
     (w: number, h: number, same: boolean) => {
@@ -141,9 +153,9 @@ export function Bar({ form }: { readonly form: Form }) {
   }, []);
   // The form inside has been measured by now: children are laid out before their parent.
   useLayoutEffect(() => {
-    place.current = { ...place.current, rest };
+    place.current = { ...place.current, rest, away, past };
     head();
-  }, [rest, head]);
+  }, [rest, away, past, head]);
 
   return (
     <div className={styles.host}>
@@ -152,6 +164,7 @@ export function Bar({ form }: { readonly form: Form }) {
         className={styles.glass}
         data-pocket-bar={form.name}
         data-tray={form.tray === true ? '' : undefined}
+        inert={away}
         onClickCapture={(event) => arrival.current?.pressed(event.target)}
       >
         <FormBody key={form.name} form={form} arrival={arrival} onSize={onSize} />
@@ -193,7 +206,7 @@ function FormBody({ form, arrival, onSize }: FormBodyProps) {
       data-form={form.name}
       data-tray={form.tray === true ? '' : undefined}
       data-wide={form.wide === true ? '' : undefined}
-      role={form.tray ? 'dialog' : 'toolbar'}
+      role={form.tray && !form.live ? 'dialog' : 'toolbar'}
       aria-label={form.label}
       tabIndex={-1}
     >
@@ -225,6 +238,10 @@ function enter(el: HTMLElement, arrival: RefObject<Arrival | null>): (() => void
     el.querySelectorAll('input').forEach((input, i) => {
       // Never a password in the page's markup.
       if (input.type !== 'password') inputs[i]?.setAttribute('value', input.value);
+    });
+    const texts = copy.querySelectorAll('textarea');
+    el.querySelectorAll('textarea').forEach((area, i) => {
+      if (texts[i]) texts[i].value = area.value;
     });
     glass.append(copy);
     arrival.current?.go(copy);

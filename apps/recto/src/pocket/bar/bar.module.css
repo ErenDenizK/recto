@@ -115,6 +115,21 @@
   width: 22px;
   height: 22px;
 }
+.swatch {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
+  /* A pale one is still a dot on pale glass, a black one on the night's. */
+  box-shadow: 0 0 0 1px var(--hair);
+}
+.control[aria-pressed='true'] > .swatch::after {
+  position: absolute;
+  inset: -4px;
+  border: 2px solid var(--ink);
+  border-radius: 16px;
+  content: '';
+}
 .action {
   flex: 1;
   height: 44px;
@@ -141,6 +156,20 @@
 }
 .action[data-quiet]:active {
   background: var(--press);
+}
+
+/* The word that ends a tool, last in its row of round controls: five of them and it fit the
+   narrowest phone (DSN-174). */
+.form:not([data-tray]) > .action:last-child {
+  padding: 0 16px;
+}
+@media (max-width: 339px) {
+  .form:not([data-tray]):has(> .action:last-child) {
+    gap: 0;
+  }
+  .form:not([data-tray]) > .action:last-child {
+    padding: 0 12px;
+  }
 }
 
 /* The page's number, set in a page. */
