@@ -3,20 +3,20 @@
  * and off until Done. A field that takes other words too has them behind its last row. The page
  * can be pressed beside it: a tap there closes it, and nothing is chosen.
  */
-import { formStore } from "@pdf-editor/app-core/forms";
-import type { FieldStop } from "@pdf-editor/app-core/forms";
-import { plain } from "@pdf-editor/engine/forms";
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { formStore } from '@pdf-editor/app-core/forms';
+import type { FieldStop } from '@pdf-editor/app-core/forms';
+import { plain } from '@pdf-editor/engine/forms';
+import { type ReactNode, useLayoutEffect, useRef } from 'react';
 
-import { draftStore, shownValue } from "../../forms/drafts";
-import { m } from "../../i18n";
-import { useStore } from "../../reader/use-store";
-import bar from "../bar/bar.module.css";
-import { Action } from "../bar/controls";
-import { IconDone } from "../icons";
-import { fieldNow, type Filling, nameOf } from "./filling";
-import styles from "./forms.module.css";
-import { useTall } from "./tall";
+import { draftStore, shownValue } from '../../forms/drafts';
+import { m } from '../../i18n';
+import { useStore } from '../../reader/use-store';
+import bar from '../bar/bar.module.css';
+import { Action } from '../bar/controls';
+import { IconDone } from '../icons';
+import { fieldNow, type Filling, nameOf } from './filling';
+import styles from './forms.module.css';
+import { useTall } from './tall';
 
 export function ChoiceForm({ own, stop }: { readonly own: Filling; readonly stop: FieldStop }) {
   const sources = useStore(formStore, (s) => s.sources);
@@ -24,8 +24,8 @@ export function ChoiceForm({ own, stop }: { readonly own: Filling; readonly stop
   const field = fieldNow(sources, stop);
   const value = shownValue(drafts, stop.source, field);
   const options = field.options ?? [];
-  const chosen = new Set(typeof value === "object" ? value : [value]);
-  const other = typeof value === "string" && value !== "" && !options.includes(value);
+  const chosen = new Set(typeof value === 'object' ? value : [value]);
+  const other = typeof value === 'string' && value !== '' && !options.includes(value);
   const name = nameOf(field);
   const list = useRef<HTMLDivElement>(null);
   useTall(list, own);
@@ -35,7 +35,7 @@ export function ChoiceForm({ own, stop }: { readonly own: Filling; readonly stop
     const el = list.current;
     if (!el) return;
     const row = el.querySelector<HTMLElement>('[aria-selected="true"]');
-    own.hold(row ?? el.querySelector<HTMLElement>("button"));
+    own.hold(row ?? el.querySelector<HTMLElement>('button'));
     if (row) el.scrollTop = row.offsetTop - (el.clientHeight - row.offsetHeight) / 2;
     return () => own.hold(null);
   }, [own]);

@@ -1,8 +1,8 @@
-import { expect, test } from "vitest";
+import { expect, test } from 'vitest';
 
-import { nearFor } from "./sight";
+import { nearFor } from './sight';
 
-test("letters too small to read bring the page nearer, and no others do", () => {
+test('letters too small to read bring the page nearer, and no others do', () => {
   expect(nearFor(12, 1)).toBe(1);
   expect(nearFor(7, 1)).toBe(2);
   // Near enough already.

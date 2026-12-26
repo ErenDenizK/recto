@@ -1,27 +1,27 @@
 /** Filling a form on the phone (DSN-177), loaded with the first document that has fields. */
-import { stopKey } from "../../forms/place";
-import { m } from "../../i18n";
-import { setPageOverlay } from "../../reader/overlay";
-import type { Form } from "../bar/Bar";
-import { failedForm } from "../edit/failed";
-import { OFF, type Resident, type ToolState } from "../edit/tool";
-import { ChoiceForm } from "./ChoiceForm";
-import { FieldForm } from "./FieldForm";
-import { Fields } from "./Fields";
-import { type FillState, Filling } from "./filling";
+import { stopKey } from '../../forms/place';
+import { m } from '../../i18n';
+import { setPageOverlay } from '../../reader/overlay';
+import type { Form } from '../bar/Bar';
+import { failedForm } from '../edit/failed';
+import { OFF, type Resident, type ToolState } from '../edit/tool';
+import { ChoiceForm } from './ChoiceForm';
+import { FieldForm } from './FieldForm';
+import { Fields } from './Fields';
+import { type FillState, Filling } from './filling';
 
 function formOf(own: Filling, { open, failed }: FillState): Form | undefined {
   if (open === undefined) return undefined;
   if (failed) {
     const read = () => own.show(() => own.again());
-    return { ...failedForm(m.field_failed(), read), name: "field-failed" };
+    return { ...failedForm(m.field_failed(), read), name: 'field-failed' };
   }
   const { stop, typed } = open;
   const label = stop.field.tooltip ?? stop.field.name;
   return typed
-    ? { name: "field", label, wide: true, content: <FieldForm own={own} stop={stop} /> }
+    ? { name: 'field', label, wide: true, content: <FieldForm own={own} stop={stop} /> }
     : {
-        name: "field-choice",
+        name: 'field-choice',
         label,
         tray: true,
         wide: true,

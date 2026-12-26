@@ -9,11 +9,11 @@
  *   passed over: they are answered with a tap on the page, and the keyboard stays from the first
  *   field to Done.
  */
-import { ensureForm, type FieldStop, formStore, pageStops } from "@pdf-editor/app-core/forms";
-import { type DocumentId, documentSources, workspaceStore } from "@pdf-editor/app-core/workspace";
-import type { FormField } from "@pdf-editor/engine";
-import { fieldText } from "@pdf-editor/engine/forms";
-import { flushSync } from "react-dom";
+import { ensureForm, type FieldStop, formStore, pageStops } from '@pdf-editor/app-core/forms';
+import { type DocumentId, documentSources, workspaceStore } from '@pdf-editor/app-core/workspace';
+import type { FormField } from '@pdf-editor/engine';
+import { fieldText } from '@pdf-editor/engine/forms';
+import { flushSync } from 'react-dom';
 
 import {
   draftStore,
@@ -22,9 +22,9 @@ import {
   leaveField,
   onFieldFailed,
   typeField,
-} from "../../forms/drafts";
-import { pressed, stopKey } from "../../forms/place";
-import { Sight } from "./sight";
+} from '../../forms/drafts';
+import { pressed, stopKey } from '../../forms/place';
+import { Sight } from './sight';
 
 export interface Open {
   readonly stop: FieldStop;
@@ -43,10 +43,10 @@ export interface FillState {
 }
 
 /** Whether Next goes to `field`: one that is typed in, and has no rows to pick from. */
-const typedIn = (field: FormField) => field.kind === "text";
+const typedIn = (field: FormField) => field.kind === 'text';
 
 /** What to call a field: its tooltip, or its name where that is a word and not a path in a file. */
-export function nameOf({ tooltip, name }: Pick<FormField, "tooltip" | "name">): string | undefined {
+export function nameOf({ tooltip, name }: Pick<FormField, 'tooltip' | 'name'>): string | undefined {
   const said = tooltip?.trim();
   if (said) return said;
   return /[[._]/.test(name) ? undefined : name;
@@ -68,7 +68,7 @@ export function nextTyped(document: DocumentId, from: FieldStop): FieldStop | un
 
 /** A field as the document now has it: a stop is what it was as the page was drawn. */
 export const fieldNow = (
-  sources: ReturnType<typeof formStore.getState>["sources"],
+  sources: ReturnType<typeof formStore.getState>['sources'],
   { source, field }: FieldStop,
 ): FormField => sources[source]?.find(({ name }) => name === field.name) ?? field;
 
@@ -157,7 +157,7 @@ export class Filling {
       return;
     }
     const value = draftStore.getState().get(fieldKey(source, field.name))?.value ?? field.value;
-    const chosen = new Set(typeof value === "object" ? value : [value]);
+    const chosen = new Set(typeof value === 'object' ? value : [value]);
     if (!chosen.delete(option)) chosen.add(option);
     typeField(
       source,
@@ -211,7 +211,7 @@ export class Filling {
     if (open !== undefined) {
       const { source } = open.stop;
       const field = fieldNow(formStore.getState().sources, open.stop);
-      const empty: FieldValue = field.multiSelect ? [] : field.kind === "checkbox" ? false : "";
+      const empty: FieldValue = field.multiSelect ? [] : field.kind === 'checkbox' ? false : '';
       typeField(source, field.name, field.value ?? empty);
       void leaveField(source, field.name);
     }
@@ -234,9 +234,9 @@ export class Filling {
     );
     if (el === null) return;
     if (this.byHand) {
-      el.dataset.quiet = "";
+      el.dataset.quiet = '';
       const loud = () => delete el.dataset.quiet;
-      for (const type of ["keydown", "blur"]) el.addEventListener(type, loud, { once: true });
+      for (const type of ['keydown', 'blur']) el.addEventListener(type, loud, { once: true });
     }
     el.focus({ preventScroll: true });
   }
@@ -250,7 +250,7 @@ export class Filling {
     const deaf = onFieldFailed(() => {
       const draft = draftStore.getState().get(key);
       // Typed in again meanwhile, it is not the one that failed.
-      if (draft?.state === "typed" && draft.value === left.value) refused = true;
+      if (draft?.state === 'typed' && draft.value === left.value) refused = true;
     });
     const write = leaveField(source, field.name).then(() => {
       deaf();

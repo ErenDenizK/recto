@@ -4,15 +4,15 @@
  * puts back: once the last field is left the page glides to the place and the nearness it had
  * before the first, unless a finger has moved it since.
  */
-import type { FieldStop } from "@pdf-editor/app-core/forms";
-import { userRectToCss } from "@pdf-editor/app-core/viewer";
-import { activeDocument, workspaceStore } from "@pdf-editor/app-core/workspace";
-import { layoutField } from "@pdf-editor/engine/forms";
+import type { FieldStop } from '@pdf-editor/app-core/forms';
+import { userRectToCss } from '@pdf-editor/app-core/viewer';
+import { activeDocument, workspaceStore } from '@pdf-editor/app-core/workspace';
+import { layoutField } from '@pdf-editor/engine/forms';
 
-import type { ReaderPlace } from "../../reader";
-import { BAR } from "../bar/Bar";
-import type { View } from "../edit/tool";
-import { pointsOf } from "../read/column";
+import type { ReaderPlace } from '../../reader';
+import { BAR } from '../bar/Bar';
+import type { View } from '../edit/tool';
+import { pointsOf } from '../read/column';
 
 /** Letters smaller than this on screen are brought nearer, until they are as large as that, px. */
 const SMALL = 11;
@@ -104,9 +104,9 @@ export class Sight {
     };
     const own = new AbortController();
     const how = { passive: true, signal: own.signal };
-    el.addEventListener("touchstart", down, how);
-    el.addEventListener("touchmove", move, how);
-    el.addEventListener("wheel", mine, how);
+    el.addEventListener('touchstart', down, how);
+    el.addEventListener('touchmove', move, how);
+    el.addEventListener('wheel', mine, how);
     return () => own.abort();
   }
 

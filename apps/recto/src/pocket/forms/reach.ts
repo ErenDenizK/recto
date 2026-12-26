@@ -3,7 +3,7 @@
  * and a finger wants 44. The press area has to be the field's own, not worked out from a tap
  * beside it: the reader waits out a double tap first, and by then an iPhone brings no keyboard.
  */
-import type { Box } from "../../reader/layout";
+import type { Box } from '../../reader/layout';
 
 /** What a press area has beyond its field on each side, CSS px. */
 export interface Beyond {

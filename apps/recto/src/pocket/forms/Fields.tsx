@@ -6,23 +6,23 @@
  *
  * What cannot be filled has nothing over it, and while something else is on none can be pressed.
  */
-import { ensureForm, type FieldStop, formStore, pageStops } from "@pdf-editor/app-core/forms";
-import { type PageFrame, userRectToCss } from "@pdf-editor/app-core/viewer";
-import { activeDocument, workspaceStore } from "@pdf-editor/app-core/workspace";
-import { plain } from "@pdf-editor/engine/forms";
-import type { FormField } from "@pdf-editor/engine";
-import { useEffect } from "react";
+import { ensureForm, type FieldStop, formStore, pageStops } from '@pdf-editor/app-core/forms';
+import { type PageFrame, userRectToCss } from '@pdf-editor/app-core/viewer';
+import { activeDocument, workspaceStore } from '@pdf-editor/app-core/workspace';
+import { plain } from '@pdf-editor/engine/forms';
+import type { FormField } from '@pdf-editor/engine';
+import { useEffect } from 'react';
 
-import { type Drafts, draftStore, fieldKey, shownValue } from "../../forms/drafts";
-import { useFieldFaces } from "../../forms/face";
-import { isOn, placed, stopKey } from "../../forms/place";
-import { coverOf, useTextStyle } from "../../forms/TextField";
-import type { PageOverlayProps } from "../../reader/overlay";
-import { useStore } from "../../reader/use-store";
-import { tick } from "../motion";
-import type { Filling } from "./filling";
-import styles from "./forms.module.css";
-import { type Beyond, reach } from "./reach";
+import { type Drafts, draftStore, fieldKey, shownValue } from '../../forms/drafts';
+import { useFieldFaces } from '../../forms/face';
+import { isOn, placed, stopKey } from '../../forms/place';
+import { coverOf, useTextStyle } from '../../forms/TextField';
+import type { PageOverlayProps } from '../../reader/overlay';
+import { useStore } from '../../reader/use-store';
+import { tick } from '../motion';
+import type { Filling } from './filling';
+import styles from './forms.module.css';
+import { type Beyond, reach } from './reach';
 
 interface FieldsProps {
   readonly own: Filling;
@@ -90,7 +90,7 @@ function Field({
   const { source, field, widget } = stop;
   const key = fieldKey(source, field.name);
   const value = shownValue(drafts, source, field);
-  const box = field.kind === "checkbox" || field.kind === "radio";
+  const box = field.kind === 'checkbox' || field.kind === 'radio';
   const drawn = !box && (drafts.has(key) || field.unseen === true);
   return (
     <>
@@ -129,20 +129,20 @@ function Field({
 }
 
 /** What a screen reader says of a field. */
-function said({ field, widget }: FieldStop, value: FormField["value"]) {
+function said({ field, widget }: FieldStop, value: FormField['value']) {
   const name = field.tooltip ?? field.name;
-  if (field.kind === "checkbox" || field.kind === "radio") {
+  if (field.kind === 'checkbox' || field.kind === 'radio') {
     const meaning = field.widgets?.[widget]?.exportValue;
     return {
       role: field.kind,
-      "aria-checked": isOn(field, widget, value),
-      "aria-label": field.kind === "radio" && meaning ? `${name}: ${plain(meaning)}` : name,
+      'aria-checked': isOn(field, widget, value),
+      'aria-label': field.kind === 'radio' && meaning ? `${name}: ${plain(meaning)}` : name,
     };
   }
   const words =
-    typeof value === "object" ? value.map(plain).join(", ") : plain(String(value ?? ""));
+    typeof value === 'object' ? value.map(plain).join(', ') : plain(String(value ?? ''));
   // Never a password out loud.
-  return { "aria-label": words === "" || field.password ? name : `${name}: ${words}` };
+  return { 'aria-label': words === '' || field.password ? name : `${name}: ${words}` };
 }
 
 /** The words of a field as they are written, over what the page shows of it. */
@@ -155,14 +155,14 @@ function Words({
 }: {
   readonly field: FormField;
   readonly widget: number;
-  readonly value: FormField["value"];
+  readonly value: FormField['value'];
   readonly frame: PageFrame;
   readonly stop: FieldStop;
 }) {
   const { scale } = frame;
   const widget = field.widgets?.[which] ?? { pageIndex: field.pageIndex, rect: field.rect };
   const { layout, type, topOf } = useTextStyle(field, widget, value, scale);
-  const was = field.kind === "listbox" || (typeof field.value === "string" && field.value !== "");
+  const was = field.kind === 'listbox' || (typeof field.value === 'string' && field.value !== '');
   const { textAlign: _, ...letters } = type;
   return (
     <span
@@ -175,11 +175,11 @@ function Words({
         <span
           // A line, a row, or a comb's letter, in its place.
           key={i}
-          data-chosen={line.chosen === true ? "" : undefined}
+          data-chosen={line.chosen === true ? '' : undefined}
           style={{
             ...letters,
             top: topOf(line.y),
-            ...(field.kind === "listbox"
+            ...(field.kind === 'listbox'
               ? { left: 0, right: 0, paddingLeft: line.x * scale }
               : { left: line.x * scale }),
           }}

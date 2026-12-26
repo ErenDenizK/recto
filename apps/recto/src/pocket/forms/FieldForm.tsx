@@ -3,20 +3,20 @@
  * time. One control for all of them, so the keyboard stays from one to the next; only a password
  * has one of its own, which the phone does not learn words from.
  */
-import { formStore } from "@pdf-editor/app-core/forms";
-import type { FieldStop } from "@pdf-editor/app-core/forms";
-import { plain } from "@pdf-editor/engine/forms";
-import { type KeyboardEvent, type MouseEvent, useLayoutEffect, useRef } from "react";
+import { formStore } from '@pdf-editor/app-core/forms';
+import type { FieldStop } from '@pdf-editor/app-core/forms';
+import { plain } from '@pdf-editor/engine/forms';
+import { type KeyboardEvent, type MouseEvent, useLayoutEffect, useRef } from 'react';
 
-import { draftStore, shownValue } from "../../forms/drafts";
-import { m } from "../../i18n";
-import { useStore } from "../../reader/use-store";
-import bar from "../bar/bar.module.css";
-import { Action, Control } from "../bar/controls";
-import { IconRight } from "../icons";
-import { fieldNow, type Filling, nameOf } from "./filling";
-import styles from "./forms.module.css";
-import { useTall } from "./tall";
+import { draftStore, shownValue } from '../../forms/drafts';
+import { m } from '../../i18n';
+import { useStore } from '../../reader/use-store';
+import bar from '../bar/bar.module.css';
+import { Action, Control } from '../bar/controls';
+import { IconRight } from '../icons';
+import { fieldNow, type Filling, nameOf } from './filling';
+import styles from './forms.module.css';
+import { useTall } from './tall';
 
 /** A field of several lines grows to four of them. */
 const TALLEST = 4 * 24 + 20;
@@ -29,15 +29,15 @@ export function FieldForm({ own, stop }: { readonly own: Filling; readonly stop:
   const drafts = useStore(draftStore, (s) => s);
   const field = fieldNow(sources, stop);
   const value = shownValue(drafts, stop.source, field);
-  const text = plain(typeof value === "string" ? value : "");
+  const text = plain(typeof value === 'string' ? value : '');
   const several = field.multiline === true;
   const last = own.after(stop) === undefined;
   const line = useRef<HTMLLabelElement>(null);
   useTall(line, own);
   useLayoutEffect(() => {
-    const area = line.current?.querySelector("textarea");
+    const area = line.current?.querySelector('textarea');
     if (!area) return;
-    area.style.height = "";
+    area.style.height = '';
     if (several) area.style.height = `${Math.min(TALLEST, area.scrollHeight)}px`;
   }, [several, text]);
 
@@ -45,19 +45,19 @@ export function FieldForm({ own, stop }: { readonly own: Filling; readonly stop:
   const shared = {
     ref: own.hold,
     value: text,
-    "aria-label": field.tooltip ?? field.name,
-    "aria-required": field.required,
+    'aria-label': field.tooltip ?? field.name,
+    'aria-required': field.required,
     placeholder: nameOf(field),
     maxLength: field.maxLength,
-    autoComplete: "off",
-    autoCorrect: "off",
-    autoCapitalize: "sentences",
+    autoComplete: 'off',
+    autoCorrect: 'off',
+    autoCapitalize: 'sentences',
     spellCheck: false,
-    enterKeyHint: several ? undefined : last ? ("done" as const) : ("next" as const),
+    enterKeyHint: several ? undefined : last ? ('done' as const) : ('next' as const),
     onChange: (event: { readonly currentTarget: { readonly value: string } }) =>
       own.type(event.currentTarget.value),
     onKeyDown: (event: KeyboardEvent) => {
-      if (event.key !== "Enter" || several || event.nativeEvent.isComposing) return;
+      if (event.key !== 'Enter' || several || event.nativeEvent.isComposing) return;
       event.preventDefault();
       if (last) own.close();
       else next();

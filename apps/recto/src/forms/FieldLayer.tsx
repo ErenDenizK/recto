@@ -20,32 +20,32 @@ import {
   nextStop,
   pageStops,
   sameValue,
-} from "@pdf-editor/app-core/forms";
-import { type PageFrame, viewStore } from "@pdf-editor/app-core/viewer";
+} from '@pdf-editor/app-core/forms';
+import { type PageFrame, viewStore } from '@pdf-editor/app-core/viewer';
 import {
   activeDocument,
   type SourceId,
   type VirtualDocument,
   workspaceStore,
-} from "@pdf-editor/app-core/workspace";
-import { plain } from "@pdf-editor/engine/forms";
-import { type CSSProperties, type KeyboardEvent, useEffect } from "react";
+} from '@pdf-editor/app-core/workspace';
+import { plain } from '@pdf-editor/engine/forms';
+import { type CSSProperties, type KeyboardEvent, useEffect } from 'react';
 
-import type { PageOverlayProps } from "../reader/overlay";
-import { useStore } from "../reader/use-store";
-import { ChoiceField } from "./ChoiceField";
-import { draftStore, fieldKey, leaveField, setField, shownValue } from "./drafts";
-import { useFieldFaces } from "./face";
-import styles from "./forms.module.css";
-import { ListField } from "./ListField";
-import { isOn, placed, pressed, stopKey } from "./place";
-import { TextField } from "./TextField";
+import type { PageOverlayProps } from '../reader/overlay';
+import { useStore } from '../reader/use-store';
+import { ChoiceField } from './ChoiceField';
+import { draftStore, fieldKey, leaveField, setField, shownValue } from './drafts';
+import { useFieldFaces } from './face';
+import styles from './forms.module.css';
+import { ListField } from './ListField';
+import { isOn, placed, pressed, stopKey } from './place';
+import { TextField } from './TextField';
 
 /** What every kind of field is given. */
 export interface FieldProps {
   readonly stop: FieldStop;
   /** The field as it now stands, its draft included. */
-  readonly value: FieldStop["field"]["value"];
+  readonly value: FieldStop['field']['value'];
   /** Its words differ from the page's picture, or did until the page paints them, or are not in it. */
   readonly drawn: boolean;
   readonly scale: number;
@@ -100,19 +100,19 @@ function PageFields({
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-    const at = (event.target as HTMLElement).closest<HTMLElement>("[data-stop]")?.dataset.stop;
+    const at = (event.target as HTMLElement).closest<HTMLElement>('[data-stop]')?.dataset.stop;
     const stop = stops.find((s) => stopKey(s) === at);
     if (stop === undefined) return;
-    if (event.key === "Tab") {
+    if (event.key === 'Tab') {
       const next = nextStop(doc, stop, event.shiftKey ? -1 : 1);
       if (next === undefined) return;
       event.preventDefault();
       goTo(next);
-    } else if (event.key === "Escape") {
+    } else if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
       event.currentTarget
-        .closest<HTMLElement>("[data-reader-viewport]")
+        .closest<HTMLElement>('[data-reader-viewport]')
         ?.focus({ preventScroll: true });
     }
   };
@@ -159,25 +159,25 @@ function Field({
     scale: frame.scale,
     style: placed(frame, stop),
     control: {
-      "data-field": key,
-      "data-stop": id,
+      'data-field': key,
+      'data-stop': id,
       // `back`: typed, and undone to what the document holds (`watchMarkKeys`).
-      "data-typed":
-        draft?.state !== "typed"
+      'data-typed':
+        draft?.state !== 'typed'
           ? undefined
-          : draft.undone && sameValue(draft.value, field.value ?? "")
-            ? "back"
-            : "",
+          : draft.undone && sameValue(draft.value, field.value ?? '')
+            ? 'back'
+            : '',
     },
     label: field.tooltip ?? name,
   };
   switch (field.kind) {
-    case "checkbox":
-    case "radio":
+    case 'checkbox':
+    case 'radio':
       return <BoxField {...props} />;
-    case "combobox":
+    case 'combobox':
       return <ChoiceField {...props} />;
-    case "listbox":
+    case 'listbox':
       return <ListField {...props} />;
     default:
       return <TextField {...props} />;
@@ -188,7 +188,7 @@ function Field({
 function BoxField({ stop, value, style, control, label }: FieldProps) {
   const { source, field, widget } = stop;
   const own = field.widgets?.[widget]?.exportValue;
-  const radio = field.kind === "radio";
+  const radio = field.kind === 'radio';
   const press = () => {
     const next = pressed(field, widget, value);
     if (next !== undefined) void setField(source, field.name, next);
@@ -196,7 +196,7 @@ function BoxField({ stop, value, style, control, label }: FieldProps) {
   return (
     <button
       type="button"
-      role={radio ? "radio" : "checkbox"}
+      role={radio ? 'radio' : 'checkbox'}
       aria-checked={isOn(field, widget, value)}
       aria-label={radio && own ? `${label}: ${plain(own)}` : label}
       className={styles.field}
