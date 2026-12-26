@@ -11,7 +11,7 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { choose, forgetMarkChoice, getChoice } from '../../mark/choice';
-import { watchPointers } from '../../mark/marker';
+import { markInput, watchPointers } from '../../mark/marker';
 import type { ReadHandle } from '../read/Read';
 import { Marking, near } from './marking';
 
@@ -216,6 +216,32 @@ test('while the text is being read the finger is kept: for its words, or for the
   send('pointerup', 5);
 });
 
+test('a finger lifted before the text is read is not lost to what is done next', async () => {
+  known = undefined;
+  const texts: ((text: PageText) => void)[] = [];
+  const next = () => {
+    texts.push(read);
+  };
+  start();
+  send('pointerdown', 1);
+  send('pointerup', 1);
+  next();
+  expect(own.getState().writing).toBe(true);
+  // Another word, the eraser, and Done, all before the text is there.
+  send('pointerdown', 5);
+  send('pointerup', 5);
+  next();
+  own.erase();
+  let left: boolean | undefined;
+  void own.leave().then((ended) => (left = ended));
+  await tick();
+  expect(left).toBeUndefined();
+  for (const give of texts) give(WORDS);
+  await vi.waitFor(() => expect(left).toBe(true));
+  expect(marked).toEqual([['one'], ['two']]);
+  await vi.waitFor(() => expect(own.getState().writing).toBe(false));
+});
+
 test('leaving waits for a mark on its way, and stays when it cannot be made', async () => {
   let made: (targets: readonly PageTarget[]) => void = () => undefined;
   marks = () => new Promise((done) => (made = done));
@@ -241,4 +267,25 @@ test('leaving waits for a mark on its way, and stays when it cannot be made', as
   expect(own.getState()).toMatchObject({ depth: 2, form: { name: 'failed' } });
   own.back();
   expect(own.getState()).toMatchObject({ depth: 1, form: { name: 'tool' } });
+});
+
+// Last: a pen seen once is seen for good, and a finger scrolls from then on.
+test('a pen marks words beside the hand that rests on the page', async () => {
+  start();
+  const stopped: number[] = [];
+  layer.addEventListener('pointercancel', ({ pointerId }) => stopped.push(pointerId));
+  const palm = { clientX: 300, clientY: 600 };
+  layer.dispatchEvent(point('pointerdown', 1, palm));
+  // As the layer does with a finger.
+  markInput.press(point('pointerdown', 1, palm), 'highlighter', performance.now());
+  const pen = (type: string, i: number) =>
+    layer.dispatchEvent(
+      new PointerEvent(type, { ...letter(i), pointerId: 7, pointerType: 'pen', bubbles: true }),
+    );
+  pen('pointerdown', 1);
+  expect(own.look().washes).toHaveLength(1);
+  expect(stopped).toEqual([1]);
+  pen('pointerup', 1);
+  layer.dispatchEvent(point('pointerup', 1, palm));
+  await vi.waitFor(() => expect(marked).toEqual([['one']]));
 });

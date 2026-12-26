@@ -7,7 +7,8 @@
  * - **Words** are taken from it: a press near a word, with the highlighter in the hand, is heard
  *   here before the layer hears it. Any other press is the layer's, so a finger always leaves
  *   colour: on a picture, in a margin, on a scan. While a page's text is still being read, what the
- *   finger did is kept, and is done once it is known whose it was.
+ *   finger did is kept, and is done once it is known whose it was; nothing done meanwhile, Done
+ *   included, takes that back.
  * - **A pass over marked words** adds nothing in the same colour (`words.ts`).
  * - **The bar** goes under the screen's edge as a stroke comes near it, and is back a while after
  *   the last lift, so that it does not bob between two words written there.
@@ -32,6 +33,8 @@ import {
   type TextRange,
 } from '@pdf-editor/app-core/viewer';
 import { activeDocument, type VirtualPage, workspaceStore } from '@pdf-editor/app-core/workspace';
+
+import { flushSync } from 'react-dom';
 
 import { choose, getChoice, highlightStyle, pocketMarks } from '../../mark/choice';
 import { SETTLE_MAX_MS, whenPainted } from '../../mark/draw';
@@ -87,7 +90,8 @@ interface Drag {
   text: PageText | undefined;
   ranges: readonly TextRange[];
   readonly events: Touched[];
-  lifted: boolean;
+  /** Lifted before its page's text was read: says that it is done, one way or the other. */
+  kept: (() => void) | undefined;
 }
 
 export interface Views {
@@ -115,9 +119,12 @@ export class Marking implements Tool {
 
   private viewport: HTMLElement | undefined;
   private ears = new AbortController();
-  /** The pointers that are down on the pages. */
-  private readonly down = new Set<number>();
+  /** The pointers that are down on the pages, and the layer each is on. */
+  private readonly down = new Map<number, HTMLElement | null>();
+  /** The words under the finger that is down. */
   private drag: Drag | undefined;
+  /** Of strokes kept until nothing is down: a layer draws one at a time. */
+  private readonly waiting: Drag[] = [];
   /** A kept stroke is handed to the layer. */
   private handing = false;
   private key = 0;
@@ -229,11 +236,12 @@ export class Marking implements Tool {
   private end(): void {
     if (!this.shown.on) return;
     // A stroke still under the finger goes with its layer; one that was lifted is waited for.
-    const cut = this.down.size > 0;
+    const cut = this.down.size > 0 && this.marking.size === 0;
     this.drop();
     this.ears.abort();
     this.viewport = undefined;
     this.down.clear();
+    for (const one of this.waiting.splice(0)) this.hand(one);
     this.bringBack();
     if (this.kind === 'highlighter') hurryText(false);
     this.shown = { ...this.shown, on: false };
@@ -327,19 +335,22 @@ export class Marking implements Tool {
 
   private pressed(event: PointerEvent): void {
     if (this.handing) return;
-    this.down.add(event.pointerId);
-    if (this.down.size === 1) this.room(event, true);
     const { target } = event;
     const layer =
       target instanceof Element ? target.closest<HTMLElement>('[data-mark-layer]') : null;
+    this.down.set(event.pointerId, layer);
+    const pen = event.pointerType === 'pen';
+    if (pen || this.down.size === 1) this.room(event, true);
     if (layer === null) {
       // A second finger beside the pages takes them too.
       if (event.pointerType === 'touch' && this.drag?.pointerType === 'touch') this.drop();
       return;
     }
     if (this.kind !== 'highlighter' || this.shown.erasing) return;
-    // A stroke of the layer's is under way: whose this one is, is the layer's to say.
-    if (this.drag === undefined && this.down.size > 1) return;
+    // A stroke of the layer's is under way: whose this one is, is the layer's to say. A pen is
+    // heard beside the hand that rests on the page.
+    const active = [...this.down].find(([id]) => id !== event.pointerId && markInput.owns(id));
+    if (this.drag === undefined && active !== undefined && !pen) return;
     const pageIndex = Number(layer.dataset.markLayer);
     const page = pagesNow()[pageIndex];
     if (page?.ref.kind !== 'source') return;
@@ -348,7 +359,8 @@ export class Marking implements Tool {
     const onText = text === undefined || wordNear(text, from) !== undefined;
     if (this.drag === undefined && !onText) return;
     const { role, drop } = markInput.press(event, 'highlighter', performance.now());
-    if (drop) this.drop();
+    if (drop && this.drag !== undefined) this.drop();
+    else if (drop && active !== undefined) this.cancel(active);
     if (role !== 'draw' || !onText) return;
     event.stopPropagation();
     event.preventDefault();
@@ -367,7 +379,7 @@ export class Marking implements Tool {
       text,
       ranges: [],
       events: [touched(event)],
-      lifted: false,
+      kept: undefined,
     };
     this.drag = drag;
     if (text !== undefined) this.wash(drag, text);
@@ -381,9 +393,9 @@ export class Marking implements Tool {
 
   private moved(event: PointerEvent): void {
     if (this.handing || !this.down.has(event.pointerId)) return;
-    if (this.down.size === 1) this.room(event, false);
+    if (event.pointerType === 'pen' || this.down.size === 1) this.room(event, false);
     const { drag } = this;
-    if (drag?.id !== event.pointerId || drag.lifted) return;
+    if (drag?.id !== event.pointerId) return;
     const at = pointIn(drag.layer, drag.page, event);
     const { height } = displayedSize(pointsOf(drag.page));
     drag.to = at.y < 0 ? 'start' : at.y > height ? 'end' : at;
@@ -397,6 +409,7 @@ export class Marking implements Tool {
       clearTimeout(this.timer);
       this.timer = setTimeout(() => this.bringBack(), BACK_MS);
     }
+    if (this.down.size === 0) for (const one of this.waiting.splice(0)) this.hand(one);
     const { drag } = this;
     if (drag?.id !== event.pointerId) {
       if (event.type === 'pointerup') this.wrote();
@@ -407,8 +420,20 @@ export class Marking implements Tool {
     else if (drag.text !== undefined) this.mark(drag, drag.text);
     else {
       drag.events.push(touched(event));
-      drag.lifted = true;
+      this.drag = undefined;
+      const done = new Promise<void>((resolve) => (drag.kept = resolve)).finally(() =>
+        this.marking.delete(done),
+      );
+      this.marking.add(done);
+      this.wrote(done);
     }
+  }
+
+  /** The layer's own stroke ends as if the browser had taken its pointer. */
+  private cancel([pointerId, layer]: [number, HTMLElement | null]): void {
+    this.handing = true;
+    layer?.dispatchEvent(new PointerEvent('pointercancel', { pointerId, pointerType: 'touch' }));
+    this.handing = false;
   }
 
   /** Nothing is kept of the words under the finger. */
@@ -429,20 +454,25 @@ export class Marking implements Tool {
 
   /** The text of the page under the finger has come; one that could not be read is a picture. */
   private known(drag: Drag, text: PageText | undefined): void {
-    if (this.drag !== drag) return;
+    if (this.drag !== drag && drag.kept === undefined) return;
     if (text !== undefined) this.texts.set(drag.page, text);
-    if (text === undefined || wordNear(text, drag.from) === undefined) this.hand(drag);
-    else {
+    if (text === undefined || wordNear(text, drag.from) === undefined) {
+      if (drag.kept !== undefined && this.down.size > 0) this.waiting.push(drag);
+      else this.hand(drag);
+    } else {
       drag.text = text;
       this.wash(drag, text);
-      if (drag.lifted) this.mark(drag, text);
+      if (drag.kept !== undefined) this.mark(drag, text);
     }
   }
 
   /** What the finger did was on no text: the layer draws it, from where it began. */
   private hand(drag: Drag): void {
-    this.drag = undefined;
+    if (this.drag === drag) this.drag = undefined;
     const { layer } = drag;
+    // It was made with the highlighter, whatever is in the hand by now.
+    const { erasing } = this.shown;
+    if (erasing) flushSync(() => this.show({ erasing: false }));
     this.handing = true;
     // The finger is the layer's already, or has been lifted and cannot be.
     Object.defineProperty(layer, 'setPointerCapture', {
@@ -454,8 +484,9 @@ export class Marking implements Tool {
     } finally {
       Reflect.deleteProperty(layer, 'setPointerCapture');
       this.handing = false;
+      if (erasing) flushSync(() => this.show({ erasing: true }));
+      drag.kept?.();
     }
-    if (drag.lifted) this.wrote();
   }
 
   /** The boxes of the page's highlights in `colour`, those on their way into it too. */
@@ -489,8 +520,11 @@ export class Marking implements Tool {
   }
 
   /** The words go into the document as one mark, one step; the wash is there until the page is. */
-  private mark({ key, layer, page, pageIndex, colour, ranges }: Drag, text: PageText): void {
-    this.drag = undefined;
+  private mark(drag: Drag, text: PageText): void {
+    const { key, layer, page, pageIndex, colour, ranges } = drag;
+    if (this.drag === drag) this.drag = undefined;
+    // What is made of it is waited for in its place.
+    queueMicrotask(() => drag.kept?.());
     if (ranges.length === 0 || page.ref.kind !== 'source') {
       this.unwash(key);
       return;
