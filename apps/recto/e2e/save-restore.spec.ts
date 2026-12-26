@@ -258,28 +258,53 @@ test('a document closed just before a reload stays closed', async ({ page }) => 
   await expect(firstPage(page)).toHaveCount(0);
 });
 
+/** Turns the first page of the document on screen. */
+async function turn(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Pages', exact: true }).click();
+  await page.locator('[role="option"][aria-posinset="1"]').click();
+  await page.getByRole('button', { name: 'Rotate', exact: true }).click();
+  await expect(saveButton(page)).toHaveText('Save');
+}
+
+test('the sample left open at home shows its cover again after a reload, as changed (DSN-192)', async ({
+  page,
+}) => {
+  const cover = page.locator('[data-row="recent"] img');
+  /** Wider than high: its first page as it was turned. */
+  const turned = () =>
+    cover.evaluateAll((all) =>
+      (all as HTMLImageElement[]).some((img) => img.naturalWidth > img.naturalHeight),
+    );
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Open the sample' }).click();
+  await expect(firstPage(page)).toHaveAttribute('data-state', 'rendered', { timeout: 30_000 });
+  await turn(page);
+  await page.getByRole('button', { name: 'recto: Home' }).click();
+  await expect.poll(turned, { timeout: 15_000 }).toBe(true);
+
+  await page.reload();
+  await expect(page.locator('[data-row="recent"]')).toHaveAccessibleName(
+    'Recto sample, Not saved · 8 pages',
+    { timeout: 30_000 },
+  );
+  await expect.poll(turned, { timeout: 15_000 }).toBe(true);
+});
+
 test('documents left open at home come back there after a reload, each with its own changes', async ({
   page,
 }) => {
   const title = page.locator('[data-title]');
   const sheets = page.locator('[data-row="recent"]');
   const home = page.getByRole('button', { name: 'recto: Home' });
-  /** Turns the first page of the document on screen. */
-  const turn = async () => {
-    await page.getByRole('button', { name: 'Pages', exact: true }).click();
-    await page.locator('[role="option"][aria-posinset="1"]').click();
-    await page.getByRole('button', { name: 'Rotate', exact: true }).click();
-    await expect(saveButton(page)).toHaveText('Save');
-  };
   await page.goto('./');
   await page.getByRole('button', { name: 'Open the sample' }).waitFor();
   await drop(page, 'first.pdf', readFileSync(FIXTURE));
-  await turn();
+  await turn(page);
   await home.click();
   await expect(sheets).toHaveAccessibleName('first, Not saved · 2 pages');
   await drop(page, 'second.pdf', readFileSync(FIXTURE));
   await expect(title).toHaveText('second');
-  await turn();
+  await turn(page);
   await home.click();
   await expect(sheets).toHaveCount(2);
 

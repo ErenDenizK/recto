@@ -303,6 +303,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-170](decisions/design.md) | A mark put on a form field lies over it, and the field is filled as before; undo and redo never type | In force | 2026-12-25 |
 | [DSN-171](decisions/design.md) | A photographed signature is read against the paper around it: shadows, dim light and a table do not matter | In force; changes DSN-114's cleaning | 2026-12-25 |
 | [DSN-172](decisions/design.md) | What was typed stays on the screen until the page is drawn anew; on the phone a signature goes into its field | In force | 2026-12-25 |
+| [DSN-192](decisions/design.md) | A document that came back at a start has its cover on the opening screen, file in Recents or not | In force | 2026-12-26 |
 
 ## Motion
 
