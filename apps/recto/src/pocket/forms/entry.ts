@@ -5,7 +5,7 @@ import type { Entry, Resident } from '../edit/tool';
 import { IconEditText } from '../icons';
 
 export const forms: Entry<Resident> | undefined = {
-  label: m.pocket_form_other,
+  label: m.pocket_edit,
   Icon: IconEditText,
   load: () => import('./index').then(({ filler }) => filler()),
 };
