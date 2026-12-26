@@ -51,6 +51,36 @@ describe('pageMatches', () => {
     ]);
   });
 
+  it('finds a word cut at a line’s end, whole and as it is printed (TXT-35)', () => {
+    /** The line as PDFium gives a broken word's: the hyphen a glyph without a text. */
+    const cut = (text: string, y: number): PageRun => {
+      const line = run(text, y);
+      const mark = { text: '', rect: { x: text.length * 10, y, width: 6, height: 12 } };
+      return { ...line, glyphs: [...line.glyphs, mark] };
+    };
+    const both = [
+      { x: 40, y: 100, width: 40, height: 12 },
+      { x: 0, y: 80, width: 50, height: 12 },
+    ];
+    for (const first of [cut('the well', 100), run('the well-', 100)]) {
+      const page = [first, run('known harbour', 80)];
+      expect(pageMatches(page, 'wellknown', ANY)).toEqual([both]);
+      expect(pageMatches(page, 'well-known', ANY).map((rects) => rects.length)).toEqual([2]);
+      // A word whole in its line is found once, in its place among them.
+      const places = pageMatches([...page, run('a wellknown one', 60)], 'wellknown', ANY);
+      expect(places.map(([rect]) => rect?.y)).toEqual([100, 60]);
+      expect(pageMatches(page, 'harbour', ANY)).toHaveLength(1);
+      expect(pageMatches(page, 'known', { ...ANY, wholeWord: true })).toHaveLength(1);
+    }
+    // A name keeps its hyphen before a capital: only as it is printed.
+    const name = [cut('from Jean', 100), run('Paul', 80)];
+    expect(pageMatches(name, 'jean-paul', ANY)).toHaveLength(1);
+    expect(pageMatches(name, 'jeanpaul', ANY)).toEqual([]);
+    // Nothing is closed where no hyphen stands, nor after a figure.
+    expect(pageMatches([run('well', 100), run('known', 80)], 'wellknown', ANY)).toEqual([]);
+    expect(pageMatches([run('19-', 100), run('known', 80)], '19known', ANY)).toEqual([]);
+  });
+
   it('joins the pieces of one printed line drawn as two runs into one rectangle', () => {
     // Two runs on the same baseline (two text objects the engine did not join).
     const page = [run('total', 500), run('sum', 500, 60)];

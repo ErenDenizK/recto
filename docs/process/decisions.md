@@ -316,6 +316,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-178](decisions/design.md) | On the phone a tapped paragraph is changed in the bar over the keyboard, and stands on its page as it is typed | In force | 2026-12-26 |
 | [DSN-177](decisions/design.md) | A form is filled on the phone: tap a field, type in the bar, Next, Done; the page goes back to where it was | In force; the look is for the owner to confirm | 2026-12-26 |
 | [DSN-180](decisions/design.md) | On the phone the text view is behind the page number; one press in the bar shows the page again; one type size | In force | 2026-12-26 |
+| [DSN-182](decisions/design.md) | In the edit mode find has a second row: Replace the match in view, or All, with one short line and Undo | In force; the look is for the owner to confirm | 2026-12-26 |
 
 ## Motion
 
@@ -506,6 +507,8 @@ Full rows: [`decisions/text-editing.md`](decisions/text-editing.md).
 | [TXT-32](decisions/text-editing.md) | A paragraph opens only when setting it again leaves its letters in place | In force | 2026-12-25 |
 | [TXT-33](decisions/text-editing.md) | Prose set narrower than its box flows in its own measure | In force | 2026-12-25 |
 | [TXT-37](decisions/text-editing.md) | A hyphen at a line's end is read as a hyphen everywhere, so its line can be edited | In force | 2026-12-26 |
+| [TXT-34](decisions/text-editing.md) | Replace writes Find's matches by paragraph; letters a font lacks come in another face, and it says so | In force | 2026-12-26 |
+| [TXT-35](decisions/text-editing.md) | Find sees a word cut at a line's end, whole and with its hyphen as printed | In force | 2026-12-26 |
 
 ## Redaction
 

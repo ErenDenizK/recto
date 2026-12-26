@@ -14,6 +14,8 @@
  *   found, which makes it the chosen one (DSN-123), so the first step goes on to the next.
  * - **Stepping.** Enter and Shift+Enter in the field, the two controls, F3 and Shift+F3, Mod+G
  *   and Shift+Mod+G. The reader lands on each hit with the core's jump (`reader/Reader.tsx`).
+ * - **Replacing.** In the edit mode a second row stands under this one (`Replace.tsx`, DSN-182);
+ *   Mod+H, the browser's own history (Shift+Cmd+H on a Mac, where Cmd+H hides the app), goes there.
  * - **Closing.** Escape anywhere in the piece, or its close control: the piece shrinks back as its
  *   controls and find's row cross (`Crossing.tsx`, DSN-144), the search is cleared, the marks go
  *   and focus goes back to where it was (the search control, when that opened it).
@@ -49,6 +51,7 @@ import { useStore } from '../reader/use-store';
 import styles from './find.module.css';
 import { hitsOnPage } from './hits';
 import { IconNext, IconPrevious } from './icons';
+import { replacing, stopReplacing } from './replacing';
 
 /** Pause after typing before the query is searched. */
 const TYPING_DELAY_MS = 150;
@@ -57,10 +60,22 @@ const TYPING_DELAY_MS = 150;
 const mod = (event: KeyboardEvent, key: string) =>
   (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === key;
 
+const MAC = /^(Mac|iP)/.test(navigator.platform);
+/** The keys of Replace. Ctrl+H deletes a letter in a Mac's own fields, and Cmd+H hides the app. */
+const replaceKeys = (event: KeyboardEvent) =>
+  event.key.toLowerCase() === 'h' &&
+  !event.altKey &&
+  (MAC
+    ? event.metaKey && event.shiftKey && !event.ctrlKey
+    : event.ctrlKey && !event.shiftKey && !event.metaKey);
+
 interface FindOptions {
   /** The pages mode is on: find is not open there, and opening it goes back to reading. */
   readonly inPages: boolean;
   readonly toReading: () => void;
+  /** The edit mode is on, where Replace stands under find; and the way there. */
+  readonly editing: boolean;
+  readonly toEdit: () => void;
   /** Called as find opens (the frame drops the more menu's fill: the piece becomes find). */
   readonly onShow?: () => void;
 }
@@ -70,13 +85,18 @@ export interface Find {
   readonly show: () => void;
   readonly close: () => void;
   readonly field: RefObject<HTMLInputElement | null>;
+  /** Replace's field, and whether it takes the focus as its row comes. */
+  readonly replaceField: RefObject<HTMLInputElement | null>;
+  readonly replaceWantedRef: RefObject<boolean>;
 }
 
 /** Whether find is open, the ways to open and close it, and its keys while a document is open. */
-export function useFind({ inPages, toReading, onShow }: FindOptions): Find {
+export function useFind({ inPages, toReading, editing, toEdit, onShow }: FindOptions): Find {
   const { stage } = useStage();
   const [open, setOpen] = useState(false);
   const field = useRef<HTMLInputElement>(null);
+  const replaceField = useRef<HTMLInputElement>(null);
+  const replaceWantedRef = useRef(false);
   /** Where focus was before find opened, and whether it goes back there as find closes. */
   const back = useRef<HTMLElement | null>(null);
   const returning = useRef(false);
@@ -92,6 +112,14 @@ export function useFind({ inPages, toReading, onShow }: FindOptions): Find {
       field.current?.focus();
       field.current?.select();
     }
+  };
+  /** To the edit mode with find open: the word to write is next where a query stands. */
+  const replace = () => {
+    const asked = open && searchStore.getState().query !== '';
+    if (!asked) show();
+    else if (editing) replaceField.current?.focus();
+    else replaceWantedRef.current = true;
+    if (!editing) toEdit();
   };
   const close = () => {
     returning.current = true;
@@ -110,9 +138,9 @@ export function useFind({ inPages, toReading, onShow }: FindOptions): Find {
     to?.focus({ preventScroll: true });
   }, [open, stage]);
 
-  const live = useRef({ open, show });
+  const live = useRef({ open, show, replace });
   useEffect(() => {
-    live.current = { open, show };
+    live.current = { open, show, replace };
   });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -120,6 +148,9 @@ export function useFind({ inPages, toReading, onShow }: FindOptions): Find {
       if (mod(event, 'f') && !event.shiftKey) {
         event.preventDefault();
         live.current.show();
+      } else if (replaceKeys(event)) {
+        event.preventDefault();
+        live.current.replace();
       } else if (f3 || mod(event, 'g')) {
         event.preventDefault();
         if (live.current.open) searchStep(event.shiftKey ? -1 : 1);
@@ -130,7 +161,7 @@ export function useFind({ inPages, toReading, onShow }: FindOptions): Find {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  return { open, show, close, field };
+  return { open, show, close, field, replaceField, replaceWantedRef };
 }
 
 /** The marks over one page's matches, laid at the page's box; the current one apart. */
@@ -178,7 +209,8 @@ const apart = (a: Rect | undefined, b: Rect | undefined) =>
  * bumped once the engine holds the change and its text is read anew) or the active document's
  * pages (page operations, which never reach the engine). The search starts from the current
  * match's page, so the core makes a match there current; a match the person chose becomes the
- * one on that page nearest to where it was.
+ * one on that page nearest to where it was. Not while Replace writes: each word is such a change,
+ * and it searches once itself when it is done (`write.ts`).
  */
 function useSearchAgain(): void {
   useEffect(() => {
@@ -216,7 +248,7 @@ function useSearchAgain(): void {
       });
     };
     const soon = () => {
-      if (queued) return;
+      if (queued || replacing.getState().writing) return;
       queued = true;
       queueMicrotask(again);
     };
@@ -248,6 +280,7 @@ export function FindControls({ fieldRef, onClose }: FindControlsProps) {
   const timer = useRef<number | undefined>(undefined);
   /** Waits for a typed query's first hit, to land on it. */
   const landing = useRef<(() => void) | undefined>(undefined);
+  const busy = useStore(replacing, (r) => r.running !== null);
   useSearchAgain();
 
   // The marks lie over the pages while find is open; closing clears the search.
@@ -295,7 +328,8 @@ export function FindControls({ fieldRef, onClose }: FindControlsProps) {
       // Find closes first: nothing behind it hears this Escape.
       event.preventDefault();
       event.stopPropagation();
-      onClose();
+      if (replacing.getState().running === 'all') stopReplacing();
+      else onClose();
     } else if (event.key === 'Enter' && event.target === fieldRef.current) {
       event.preventDefault();
       if (timer.current !== undefined || text !== searchStore.getState().query) search(text);
@@ -338,7 +372,12 @@ export function FindControls({ fieldRef, onClose }: FindControlsProps) {
           autoComplete="off"
           spellCheck={false}
           enterKeyHint="search"
+          readOnly={busy}
           onChange={(event) => type(event.target.value)}
+          // Replace, a press away, is of the word that stands here.
+          onBlur={() => {
+            if (timer.current !== undefined) search(text);
+          }}
           onKeyDown={onKeyDown}
         />
         <span className={styles.count} data-find-count="" aria-hidden="true">
