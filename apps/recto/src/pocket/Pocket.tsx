@@ -97,6 +97,7 @@ import {
   waitingForm,
 } from './bar/trays';
 import { editForm } from './edit/Choices';
+import { slideIn } from './edit/slide-in';
 import { beginSteps, useUndo } from './edit/steps';
 import { useTools } from './edit/use-tools';
 import { Flight } from './flight';
@@ -922,8 +923,13 @@ export function Pocket() {
           ) : (
             <Control
               label={m.pocket_edit()}
-              onPointerDown={signing.load}
-              onClick={() => setPanel('edit')}
+              {...slideIn(
+                () => {
+                  signing.load();
+                  setPanel('edit');
+                },
+                () => setPanel(undefined),
+              )}
             >
               <IconMark />
             </Control>

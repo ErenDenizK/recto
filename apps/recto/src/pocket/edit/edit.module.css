@@ -32,6 +32,7 @@
   transition: background 120ms;
 }
 .choice:active,
+.choice[data-under],
 .choice[data-taken] {
   background: var(--press);
 }

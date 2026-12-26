@@ -165,6 +165,8 @@ export function Bar({ form }: { readonly form: Form }) {
         data-pocket-bar={form.name}
         data-tray={form.tray === true ? '' : undefined}
         inert={away}
+        // One control answers as the finger lands (`edit/slide-in.ts`), the others as it lifts.
+        onPointerDownCapture={(event) => arrival.current?.pressed(event.target)}
         onClickCapture={(event) => arrival.current?.pressed(event.target)}
       >
         <FormBody key={form.name} form={form} arrival={arrival} onSize={onSize} />

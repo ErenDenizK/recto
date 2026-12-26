@@ -59,6 +59,54 @@ test('Edit opens the tools there are, Sign last, and the one taken takes the bar
   await bar('reading');
 });
 
+test('one movement: pressed, slid and lifted', async () => {
+  const at = (el: Element) => {
+    const { left, top, width, height } = el.getBoundingClientRect();
+    return { clientX: left + width / 2, clientY: top + height / 2, pointerId: 7, isPrimary: true };
+  };
+  const down = async () => {
+    const edit = button('Edit');
+    const from = at(edit);
+    fireEvent.pointerDown(edit, from);
+    await bar('edit');
+    return from;
+  };
+  const chosen = async (name: string) => {
+    const choice = button(name);
+    // It has come to rest in the bar.
+    await waitFor(() =>
+      expect(
+        document.elementFromPoint(at(choice).clientX, at(choice).clientY)?.closest('button'),
+      ).toBe(choice),
+    );
+    return choice;
+  };
+
+  // A tap: the tray stays, though a choice lies where the finger lifts.
+  fireEvent.pointerUp(window, await down());
+  await chosen('draw');
+  expect(form()?.dataset.form).toBe('edit');
+  fireEvent.keyDown(window, { key: 'Escape' });
+  await bar('reading');
+
+  // Lifted beside the choices.
+  await down();
+  fireEvent.pointerMove(window, { clientX: 100, clientY: 200, pointerId: 7 });
+  fireEvent.pointerUp(window, { clientX: 100, clientY: 200, pointerId: 7 });
+  await bar('reading');
+
+  await down();
+  const draw = await chosen('draw');
+  const other = at(await chosen('highlight'));
+  fireEvent.pointerMove(window, other);
+  expect(button('highlight').dataset.under).toBe('');
+  fireEvent.pointerMove(window, at(draw));
+  expect(button('highlight').dataset.under).toBeUndefined();
+  fireEvent.pointerUp(window, at(draw));
+  await bar('draw');
+  expect(fake.loads).toEqual(['draw']);
+});
+
 test('a tap outside, Escape and Back each close the tray and nothing else', async () => {
   const ways = [
     () => fireEvent.click(document.elementFromPoint(195, 200) ?? document.body),
