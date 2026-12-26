@@ -176,13 +176,15 @@ function watchTaps(
   let moved = 0;
   /** The press was for something else: a link, a page still running, selected text. */
   let other = false;
+  /** It was on a link, a field or a box: two quick ones there are two presses of its own. */
+  let control = false;
   const scrolled = () => {
     moved = performance.now();
   };
   const down = (event: PointerEvent) => {
-    const link = event.target instanceof Element && event.target.closest('a, button') !== null;
+    control = event.target instanceof Element && event.target.closest('a, button') !== null;
     const selected = document.getSelection()?.type === 'Range';
-    other = link || selected || held() || performance.now() - moved < RUNNING_MS;
+    other = control || selected || held() || performance.now() - moved < RUNNING_MS;
   };
   el.addEventListener('scroll', scrolled, { passive: true });
   el.addEventListener('pointerdown', down, { capture: true, passive: true });
@@ -192,7 +194,7 @@ function watchTaps(
       if (!other) onTap({ x: clientX, y: clientY });
     },
     onDoubleTap: ({ clientX, clientY }) => {
-      if (held()) return;
+      if (held() || control) return;
       const at = { x: clientX, y: clientY };
       const { page, x, y } = handle.under(at);
       if (handle.times() > NEAR) {

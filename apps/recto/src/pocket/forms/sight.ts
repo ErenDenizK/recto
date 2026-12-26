@@ -14,9 +14,10 @@ import { BAR } from '../bar/Bar';
 import type { View } from '../edit/tool';
 import { pointsOf } from '../read/column';
 
-/** Letters smaller than this on screen are brought nearer, until they are as large as that, px. */
-const SMALL = 11;
-const READ = 14;
+/** Letters smaller than this on screen are brought nearer, until they are as large as that, px. No
+ * nearer: the words are read in the bar, and what the page prints beside the field stays in sight. */
+const SMALL = 10;
+const READ = 11;
 /** The page is never brought nearer than this many screen widths. */
 const NEAREST = 2.4;
 /** Where a field stands: this far down what is left of the screen over the bar. */

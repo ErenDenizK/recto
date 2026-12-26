@@ -223,8 +223,8 @@ test('the open field stands whole over the bar and the keyboard, near enough to 
   await done(page);
   await field(page, 'notes').tap();
   const own = await above('notes');
-  // 12 pt letters that were 8 px high are 14 now.
-  expect(own.height / 60).toBeCloseTo(14 / 12, 1);
+  // 12 pt letters that were 8 px high are 11 now.
+  expect(own.height / 60).toBeCloseTo(11 / 12, 1);
   await input(page).fill('1\n2\n3\n4\n5\n6');
   await above('notes');
   expect((await input(page).boundingBox())?.height).toBe(116);
@@ -299,7 +299,7 @@ for (const { width, height, locale } of [
       await type(page, 'name', 'Ayşe');
       await keyboard(page, KEYS);
       await still(page);
-      // What is typed stands on the page as large as the document says, a hair under 14 px here.
+      // What is typed stands on the page as large as the document says, under 14 px here.
       const wrong = (await broken(page)).filter((one) => one !== '"Ayşe" under 14 px');
       expect(wrong).toEqual([]);
       const room = await input(page).evaluate((el) => el.closest('label')?.offsetWidth);
