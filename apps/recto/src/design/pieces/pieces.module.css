@@ -15,7 +15,8 @@
   left: 0;
   top: 0;
   transform-origin: 0 0;
-  overflow: hidden;
+  /* Not `hidden`: a piece that waits off its edge would let the browser scroll all of it there. */
+  overflow: clip;
   border-radius: 12px;
   box-shadow: 0 0 0 1px var(--hair);
   background: var(--ground);

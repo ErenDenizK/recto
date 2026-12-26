@@ -131,6 +131,7 @@ import { openOldApp, useOldDocuments } from './old-documents';
 import { takeCover } from './cover';
 import { type HomeFile, homeFiles, isSample } from './home-files';
 import { noticeTop, Opening, type Pending } from './Opening';
+import { inTurn } from './in-turn';
 import { takeLaunched } from './launch-files';
 import { useMissingLetters } from './missing-letters';
 import { usePlace } from './place';
@@ -182,21 +183,12 @@ const flightLayer = () => document.querySelector<HTMLElement>('[data-flight]');
  * the file Save writes over, close a document whose changes are in no file, throw away work that
  * waits (DSN-150), or forget everything.
  */
-type Question =
-  | {
-      readonly kind: 'losses';
-      readonly name: string;
-      readonly text: string;
-      readonly answer: (yes: boolean) => void;
-    }
-  | { readonly kind: 'replace'; readonly name: string; readonly answer: (yes: boolean) => void }
-  | { readonly kind: 'close'; readonly name: string; readonly answer: (yes: boolean) => void }
-  | {
-      readonly kind: 'discard';
-      readonly work: readonly WaitingFile[];
-      readonly answer: (yes: boolean) => void;
-    }
+type Asked =
+  | { readonly kind: 'losses'; readonly name: string; readonly text: string }
+  | { readonly kind: 'replace' | 'close'; readonly name: string }
+  | { readonly kind: 'discard'; readonly work: readonly WaitingFile[] }
   | { readonly kind: 'forget' };
+type Question = Asked & { readonly answer: (yes: boolean) => void };
 
 /** What the stage shows: the opening screen or the reading frame. */
 type ScreenKind = 'opening' | 'frame';
@@ -440,23 +432,22 @@ export function Shell() {
     const { activeDocument } = workspaceStore.getState().workspace;
     if (activeDocument === undefined || activeDocument === doc?.id) setPending(undefined);
   };
-  const discardWaiting = (work: readonly WaitingFile[]) =>
-    new Promise<void>((resolve) => {
+  // Asked once no other question stands; `once`: a yes is for every later one with it.
+  const [inOrder] = useState(inTurn);
+  const ask = (asked: Asked, once?: string): Promise<boolean> =>
+    inOrder((resolve) => {
       setQuestion({
-        kind: 'discard',
-        work,
+        ...asked,
         answer: (yes) => {
           setQuestion(undefined);
-          if (!yes) resolve();
-          else {
-            void appSession()
-              .then((session) => throwAway(session, work))
-              .then(saidAfter)
-              .finally(resolve);
-          }
+          resolve(yes);
         },
       });
-    });
+    }, once);
+  const discardWaiting = async (work: readonly WaitingFile[]) => {
+    if (!(await ask({ kind: 'discard', work }))) return;
+    await saidAfter(await throwAway(await appSession(), work));
+  };
   // A sheet of the opening screen: an open document as it was left, or the file opened again.
   const openFile = (file: HomeFile) => {
     if (pending !== undefined || leaving !== undefined) return;
@@ -480,19 +471,9 @@ export function Shell() {
     }
   };
   // Asks before a document closes whose changes no file holds.
-  const mayClose = (id: DocumentId): Promise<boolean> => {
+  const mayClose = async (id: DocumentId): Promise<boolean> => {
     const now = workspaceStore.getState().workspace;
-    if (isInFile(now, id)) return Promise.resolve(true);
-    return new Promise((resolve) =>
-      setQuestion({
-        kind: 'close',
-        name: now.documents[id]?.title ?? '',
-        answer: (yes) => {
-          setQuestion(undefined);
-          resolve(yes);
-        },
-      }),
-    );
+    return isInFile(now, id) || ask({ kind: 'close', name: now.documents[id]?.title ?? '' });
   };
   // Leaves the document for the opening screen: it fades out first, its page on its way to its
   // sheet; then it is laid down open, or closed (`left`). False when it stays.
@@ -572,33 +553,19 @@ export function Shell() {
   };
   // Before a file is written: the words being typed are taken, which waits only while there are
   // some, and what the file will not have is said, until it has been agreed to (DSN-157).
-  const [agreed, setAgreed] = useState<readonly string[]>([]);
-  const mayLose = (
-    id: DocumentId,
-    { password, signature }: SaveLosses,
-  ): Promise<boolean> | boolean => {
-    const key = `${id} ${password} ${signature}`;
-    if ((!password && !signature) || agreed.includes(key)) return true;
-    return new Promise((resolve) =>
-      setQuestion({
-        kind: 'losses',
-        name: workspaceStore.getState().workspace.documents[id]?.title ?? '',
-        text: [
-          ...(password ? [m.pocket_share_password()] : []),
-          ...(signature ? [m.save_loses_signature()] : []),
-        ].join(' '),
-        answer: (yes) => {
-          if (yes) setAgreed((was) => [...was, key]);
-          setQuestion(undefined);
-          resolve(yes);
-        },
-      }),
-    );
+  const mayLose = async (id: DocumentId, { password, signature }: SaveLosses): Promise<boolean> => {
+    if (!password && !signature) return true;
+    const name = workspaceStore.getState().workspace.documents[id]?.title ?? '';
+    const text = [
+      ...(password ? [m.pocket_share_password()] : []),
+      ...(signature ? [m.save_loses_signature()] : []),
+    ].join(' ');
+    return ask({ kind: 'losses', name, text }, `${id} ${password} ${signature}`);
   };
   const mayWrite = async (id: DocumentId): Promise<boolean> =>
     (!typed || (await settled())) && (await mayLose(id, saveLosses(id)));
   // The file could not be given its password (PF-51): the same is asked, before it is written.
-  const confirmUnlocked = async (id: DocumentId): Promise<boolean> =>
+  const confirmUnlocked = (id: DocumentId): Promise<boolean> =>
     mayLose(id, { password: true, signature: false });
   // Both straight from the press: the question, the write prompt and the picker need it.
   const copy = async () => {
@@ -622,17 +589,7 @@ export function Shell() {
     }
     let clock: ReturnType<typeof setTimeout> | undefined;
     const questions = {
-      confirmReplace: (name: string) =>
-        new Promise<boolean>((resolve) =>
-          setQuestion({
-            kind: 'replace',
-            name,
-            answer: (yes) => {
-              setQuestion(undefined);
-              resolve(yes);
-            },
-          }),
-        ),
+      confirmReplace: (name: string) => ask({ kind: 'replace', name }),
       pickerDescription: m.reader_file_type(),
       confirmUnlocked: () => {
         // It comes after a first build, which may have been slow.
@@ -653,8 +610,8 @@ export function Shell() {
     if (outcome.kind === 'failed') setNotice({ kind: 'save', name: outcome.name });
   };
   // Forgetting reloads the page: what is left is the first launch.
-  const forget = () => {
-    setQuestion(undefined);
+  const forget = async () => {
+    if (!(await ask({ kind: 'forget' }))) return;
     offers.end();
     void Promise.all([appSession(), import('../menu/forget')]).then(
       ([session, { forgetAll }]) => forgetAll(session).finally(() => window.location.reload()),
@@ -683,7 +640,7 @@ export function Shell() {
     onSaveCopy: doc === undefined ? undefined : () => void copy(),
     onPrint: doc === undefined ? undefined : () => void print(),
     onInstall: install,
-    onForget: () => setQuestion({ kind: 'forget' }),
+    onForget: () => void forget(),
     onClose: doc === undefined ? undefined : () => void leave(true),
     beforeReload: flush,
   });
@@ -923,8 +880,8 @@ export function Shell() {
         icon={<IconForget />}
         title={m.menu_forget_title()}
         text={m.menu_forget_text()}
-        answers={[{ label: m.menu_forget_cancel(), run: () => setQuestion(undefined) }]}
-        primary={{ label: m.menu_forget_confirm(), run: forget }}
+        answers={[{ label: m.menu_forget_cancel(), run: () => question.answer(false) }]}
+        primary={{ label: m.menu_forget_confirm(), run: () => question.answer(true) }}
         careful
       />
     ) : null;
