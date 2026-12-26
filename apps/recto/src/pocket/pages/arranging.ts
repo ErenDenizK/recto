@@ -28,9 +28,9 @@ import {
 } from '@pdf-editor/app-core/workspace';
 
 import { m } from '../../i18n';
-import { insertBlank, insertFiles, targets } from '../../pages/actions';
+import { insertBlank, insertFiles, remove, rotate, targets } from '../../pages/actions';
 import { returnPage } from '../../pages/input';
-import { type PagesNotice, pagesUi } from '../../pages/ui';
+import { type PagesNotice, pagesUi, type Place } from '../../pages/ui';
 import { OFF, type Tool, type ToolState, type View } from '../edit/tool';
 import type { Sharing } from '../share';
 import { Handing } from './handing';
@@ -104,6 +104,8 @@ export class Arranging implements Tool {
   /** Bumped as it ends: what was on its way then is heard no more. */
   private run = 0;
   private timer = 0;
+  /** What is coming in; given up by Back and by leaving, as an opening is. */
+  private coming: AbortController | undefined;
   private readonly heard = new Set<() => void>();
 
   constructor(private readonly draw: (own: Arranging, stand: Stand) => ToolState) {
@@ -191,7 +193,7 @@ export class Arranging implements Tool {
   private end(): void {
     if (this.document === undefined) return;
     this.run += 1;
-    window.clearTimeout(this.timer);
+    this.giveUp();
     for (const stop of this.stops) stop();
     this.document = undefined;
     this.own = FRESH;
@@ -206,6 +208,7 @@ export class Arranging implements Tool {
       this.untouched = false;
       return true;
     }
+    this.giveUp();
     await whenIdle();
     this.end();
     return true;
@@ -215,8 +218,11 @@ export class Arranging implements Tool {
     const { kind } = this.stand;
     if (kind === 'notice') pagesUi.reset();
     else if (kind === 'share') this.handing.close();
-    else if (kind === 'move' || kind === 'add') this.set({ mode: 'look' });
-    else if (kind === 'chosen' || kind === 'none') pageSelectionStore.getState().endSelecting();
+    else if (kind === 'move') this.set({ mode: 'look' });
+    else if (kind === 'add') {
+      this.giveUp();
+      this.set({ mode: 'look' });
+    } else if (kind === 'chosen' || kind === 'none') pageSelectionStore.getState().endSelecting();
     else this.done();
   }
 
@@ -260,6 +266,7 @@ export class Arranging implements Tool {
   /** Into choosing with none chosen yet. */
   readonly choose = (): void => pageSelectionStore.getState().setSelecting(true);
   toggle(page: PageId): void {
+    if (this.settled) return;
     this.set({ moved: undefined });
     const { apply, setSelecting } = pageSelectionStore.getState();
     apply(toggleSelection(selectionSnapshot(), page));
@@ -270,52 +277,78 @@ export class Arranging implements Tool {
     if (!pageSelectionStore.getState().selected.has(page)) this.toggle(page);
   }
 
-  readonly move = (): void => this.set({ mode: 'move', moved: undefined });
+  /** A file of the chosen pages is being made or handed over: they are what it holds, and stay so
+   * until that is over. */
+  get settled(): boolean {
+    return this.handing.now !== undefined;
+  }
+  readonly turn = (): void => {
+    if (!this.settled) rotate();
+  };
+  /** The chosen pages, or the one in focus; choosing is over then, and the bar has the way back. */
+  readonly remove = (): void => {
+    if (this.settled) return;
+    const { selected, endSelecting } = pageSelectionStore.getState();
+    if (selected.size === 0) endSelecting();
+    remove();
+  };
+  readonly move = (): void => {
+    if (!this.settled) this.set({ mode: 'move', moved: undefined });
+  };
   /** The chosen pages go to the gap before page `index`; they stay chosen. */
   place(index: number): void {
-    this.set({ ...this.moved(this.to(targets(), index)), mode: 'look' });
+    if (!this.settled) this.set({ ...this.moved(this.to(targets(), index)), mode: 'look' });
   }
   /** Pages carried there: a drop chooses nothing. */
   drop(pages: readonly PageId[], index: number): void {
-    this.set(this.moved(this.to(pages, index, { select: false })));
+    if (!this.settled) this.set(this.moved(this.to(pages, index, { select: false })));
   }
   /** By the keys, `by` places on or back. */
   step(by: number): void {
-    this.set(this.moved(movePagesBy(targets(), by)));
+    if (!this.settled) this.set(this.moved(movePagesBy(targets(), by)));
   }
   private to(pages: readonly PageId[], index: number, options?: { readonly select: boolean }) {
     if (this.document === undefined) return undefined;
     return movePagesTo(pages, { document: this.document, index }, options);
   }
+  /** Said, and brought clear of the bar with their numbers. */
   private moved(result: PageResult<{ readonly position: number }> | undefined): Partial<Own> {
-    return { moved: result?.ok === true ? result.position : undefined };
+    if (result?.ok !== true) return { moved: undefined };
+    const [page] = result.pages;
+    return { moved: result.position, ...(page === undefined ? {} : { aim: { page } }) };
   }
 
   readonly add = (): void => this.set({ mode: 'add' });
-  readonly addBlank = (): void => {
-    void this.bring('blank', (place) => insertBlank(place));
-  };
+  readonly addBlank = (): Promise<void> => this.bring('blank', insertBlank);
   readonly addPdf = async (): Promise<void> => {
     if (this.own.adding !== undefined) return;
     const { run } = this;
     // The one place where what comes in is chosen.
     const files = await pickPdfFiles(m.reader_file_type());
     if (files.length > 0 && run === this.run) {
-      await this.bring('pdf', (place) => insertFiles(files, place));
+      await this.bring('pdf', (place, signal) => insertFiles(files, place, signal));
     }
   };
+  /** What is still coming in does not: it would bring its document back on screen. */
+  private giveUp(): void {
+    window.clearTimeout(this.timer);
+    this.coming?.abort();
+    this.coming = undefined;
+    this.set({ adding: undefined, slow: false });
+  }
   /** At the document's end, chosen and in view; with Move they go anywhere. */
   private async bring(
     adding: 'blank' | 'pdf',
-    insert: (place: { readonly document: DocumentId; readonly index: number }) => Promise<void>,
+    insert: (place: Place, signal: AbortSignal) => Promise<void>,
   ): Promise<void> {
-    const { document, run } = this;
+    const { document } = this;
     if (document === undefined || this.own.adding !== undefined) return;
+    const { signal } = (this.coming = new AbortController());
     this.set({ adding });
     this.timer = window.setTimeout(() => this.set({ slow: true }), SOON_MS);
     const before = new Set(this.pages());
-    await insert({ document, index: before.size });
-    if (run !== this.run) return;
+    await insert({ document, index: before.size }, signal);
+    if (signal.aborted) return;
     window.clearTimeout(this.timer);
     const first = this.pages().find((page) => !before.has(page));
     if (first !== undefined) pageSelectionStore.getState().setSelecting(true);

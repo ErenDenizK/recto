@@ -33,6 +33,8 @@ export interface Ground {
   readonly clear: () => { readonly top: number; readonly bottom: number };
   /** The chosen pages wait for their place. */
   readonly placing: () => boolean;
+  /** The pages stay as they are for now: a finger only scrolls. */
+  readonly settled: () => boolean;
   readonly onLift: (page: PageId) => void;
   readonly onDrag: (at: Point) => void;
   /** `by`: how far from where it was lifted. */
@@ -112,7 +114,7 @@ export function attachHand(el: HTMLElement, ground: Ground): () => void {
   const down = (event: PointerEvent) => {
     window.clearTimeout(forgetting);
     if (unseen(event)) holding.wasMore();
-    if (event.button !== 0 || unseen(event)) return;
+    if (event.button !== 0 || unseen(event) || ground.settled()) return;
     const page = (event.target as Element).closest<HTMLElement>('[data-cell]')?.dataset.pageId;
     const placing = ground.placing();
     if (page === undefined && !placing && !holding.own) return;

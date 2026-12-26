@@ -4,6 +4,9 @@
   position: absolute;
   inset: 0;
 }
+.pages {
+  isolation: isolate;
+}
 .scroller {
   overflow: hidden auto;
   outline: none;
@@ -45,8 +48,10 @@
     opacity 120ms,
     box-shadow 180ms;
 }
+/* The paper that was in the hand, solid all the way: not the pale one that kept its place. */
 .cell[data-landing] .sheet {
   transform-origin: 0 0;
+  transition: none;
 }
 .cell:active .sheet {
   scale: 0.97;
@@ -83,6 +88,10 @@
   color: var(--accent-ink);
   font-weight: 700;
 }
+/* Beside the night's pale numbers the pale blue is one of them. */
+:global([data-theme='night']) .cell[aria-current] .number {
+  color: var(--accent-mid);
+}
 
 .cell[data-chosen] .sheet::after {
   position: absolute;
@@ -113,21 +122,33 @@
   stroke-width: 2.6;
 }
 
-/* Where the pages would land. */
+/* Where the pages would land: over those in the hand, so it is always seen whole. */
 .line {
   position: absolute;
+  z-index: 3;
   width: 4px;
   border-radius: 2px;
   background: var(--accent-mid);
   pointer-events: none;
 }
-/* The pages in the hand: the one that was pressed, on those that come with it. */
+/* The pages in the hand: the one that was pressed, on those that come with it. Smaller than in
+   their row, so the gap they would land in and the pages beside it stay in sight. */
 .pile {
+  --carried: 0.66;
+
   position: absolute;
+  z-index: 2;
   background: var(--paper);
   border-radius: 2px;
   box-shadow: var(--paper-lifted);
   pointer-events: none;
+  scale: var(--carried);
+  animation: into-the-hand 220ms var(--ease) backwards;
+}
+@keyframes into-the-hand {
+  from {
+    scale: 1.06;
+  }
 }
 .pile[data-many]::before,
 .pile[data-many]::after {
@@ -160,6 +181,7 @@
   font: 600 15px / 28px var(--font-ui);
   font-variant-numeric: tabular-nums;
   text-align: center;
+  scale: calc(1 / var(--carried));
 }
 
 /* The page on its way between the reader and its place. */
@@ -201,5 +223,8 @@
   .stand,
   .sheet {
     transition-duration: 0s;
+  }
+  .pile {
+    animation: none;
   }
 }

@@ -4,7 +4,6 @@ import type { ReactNode } from 'react';
 
 import { IconClose, IconFile, IconUndo } from '../../design/icons';
 import { m } from '../../i18n';
-import { remove, rotate } from '../../pages/actions';
 import { type PagesNotice, pagesUi } from '../../pages/ui';
 import type { Form } from '../bar/Bar';
 import bar from '../bar/bar.module.css';
@@ -78,7 +77,7 @@ function chosenForm(own: Arranging): Form {
     label: m.pages_selection(),
     content: (
       <>
-        <Control label={m.pages_rotate()} onClick={rotate}>
+        <Control label={m.pages_rotate()} onClick={own.turn}>
           <IconTurn />
         </Control>
         <Control label={m.pocket_pages_move()} onClick={own.move}>
@@ -87,7 +86,7 @@ function chosenForm(own: Arranging): Form {
         <Control label={m.pocket_pages_share()} onClick={own.handing.press}>
           <IconShare />
         </Control>
-        <Control label={m.pages_delete()} onClick={remove}>
+        <Control label={m.pages_delete()} onClick={own.remove}>
           <IconRemove />
         </Control>
         <Control label={m.notice_close()} onClick={() => own.back()}>
@@ -128,7 +127,7 @@ function addForm(own: Arranging, { adding, slow }: Stand): Form {
     wide: true,
     content: (
       <>
-        {row('blank', m.pages_insert_blank(), <IconBlankPage />, own.addBlank)}
+        {row('blank', m.pages_insert_blank(), <IconBlankPage />, () => void own.addBlank())}
         {row('pdf', m.pocket_pages_pdf(), <IconFile />, () => void own.addPdf())}
       </>
     ),
