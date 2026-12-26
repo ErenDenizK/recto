@@ -1,7 +1,7 @@
 /**
  * Where a note's card stands (DSN-184): to the right of its icon with their tops in line, to the
- * left where the right has no room, its foot in line with the icon's where it would run off below,
- * and always inside the free part of the window. Ported from the old app's `placeNotePopup`.
+ * left where the right has no room, moved up only as far as it needs where it would run off below,
+ * so that a card grows in its place, and always inside the free part of the window. Ported from the old app's `placeNotePopup`.
  */
 import { GAP_OUT } from '../design';
 
@@ -21,14 +21,12 @@ export function placeCard(
   const right = icon.right + GAP_OUT;
   const left = icon.left - GAP_OUT - card.width;
   const x = right + card.width <= inside.right ? right : left;
-  const low = icon.top + card.height > inside.bottom;
-  const y = low ? icon.bottom - card.height : icon.top;
   // Its left and its top first where it is larger than the room.
   return {
     left: Math.max(
       inside.left,
       Math.min(x < inside.left ? inside.right : x, inside.right - card.width),
     ),
-    top: Math.max(inside.top, Math.min(y, inside.bottom - card.height)),
+    top: Math.max(inside.top, Math.min(icon.top, inside.bottom - card.height)),
   };
 }

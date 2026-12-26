@@ -17,18 +17,20 @@ import { keepAboveKeyboard } from '../reader/above-keyboard';
 import { closeWith, returnTo } from './focus';
 import styles from './notes.module.css';
 import { placeCard } from './place';
-import { deleteOpenNote, leaveNote, type NoteDraft, typeNote } from './state';
+import { deleteOpenNote, leaveNote, type NoteDraft, noteStore, typeNote } from './state';
 
 /** A finger that moved less than this pressed, and did not scroll, CSS px. */
 const TAP_SLOP_PX = 8;
 
-/** Once `left` is done the focus goes back to note `id`, or to the pages where none is left. */
+/** Once `left`, just begun, is done the focus goes back to note `id`, or to the pages if it is deleted. */
 function handBack(left: Promise<boolean>, id: string, card: Element | null): void {
   const viewport = card?.closest<HTMLElement>('[data-reader-viewport]');
+  const before = noteStore.getState().last;
   void left.then((done) => {
     if (!done) return;
     viewport?.focus({ preventScroll: true });
-    returnTo(id);
+    const { last } = noteStore.getState();
+    if (last === before || last?.now !== null) returnTo(id);
   });
 }
 
@@ -38,6 +40,12 @@ interface NoteCardProps {
   readonly icon: Box | null;
   /** The note tool's: the rail is there too. */
   readonly moves: boolean;
+}
+
+/** Whether more words lie below what `field` shows: its last row fades then. */
+function markMore(field: HTMLElement): void {
+  const more = field.scrollTop + field.clientHeight < field.scrollHeight - 1;
+  field.toggleAttribute('data-more', more);
 }
 
 /** The open card, or the one on its way out. */
@@ -93,6 +101,7 @@ function Card({
     if (!el) return;
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight}px`;
+    markMore(el);
   }, [text]);
   useLayoutEffect(() => {
     const el = root.current;
@@ -235,9 +244,11 @@ function Card({
         placeholder={m.note_write()}
         value={text}
         readOnly={locked || leaving}
-        rows={2}
+        // A new one invites a line or two; one that is there takes no more of the page than it has.
+        rows={note ? 1 : 2}
         autoCapitalize="sentences"
         onChange={(event) => typeNote(event.currentTarget.value)}
+        onScroll={(event) => markMore(event.currentTarget)}
       />
       {note && !locked ? (
         <button

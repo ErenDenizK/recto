@@ -15,7 +15,7 @@ import {
   leaveNote,
   noteStore,
   noteTyped,
-  onNoteFailed,
+  onNoteFailing,
   openNote,
   resetNotes,
   sheetGone,
@@ -63,7 +63,7 @@ beforeEach(() => {
     return Promise.resolve(now ? [now] : undefined);
   });
   remove.mockResolvedValue(1);
-  unhear = onNoteFailed(heard);
+  unhear = onNoteFailing(heard);
 });
 afterEach(() => {
   unhear();
@@ -104,6 +104,9 @@ describe('a new note', () => {
     typeNote('kept');
     await expect(leaveNote()).resolves.toBe(false);
     expect(draft()).toMatchObject({ text: 'kept', busy: false, failed: true });
+    expect(heard.mock.calls).toEqual([[true]]);
+    // Another note's move does not end what is said of this one.
+    await changeNote(place, 'n1', (a) => a);
     expect(heard).toHaveBeenCalledTimes(1);
     // Nothing takes its place meanwhile.
     startNote(place, { ...rect, x: 300 });
@@ -111,6 +114,18 @@ describe('a new note', () => {
     expect(draft()?.text).toBe('kept');
     await expect(leaveNote()).resolves.toBe(true);
     expect(create).toHaveBeenCalledTimes(2);
+    expect(heard.mock.calls).toEqual([[true], [false]]);
+  });
+
+  test('given up after it could not be written, it is no longer said to be unsaved', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    create.mockRejectedValueOnce(new Error('refused'));
+    startNote(place, rect);
+    typeNote('given up');
+    await leaveNote();
+    typeNote('');
+    await expect(leaveNote()).resolves.toBe(true);
+    expect(heard.mock.calls).toEqual([[true], [false]]);
   });
 
   test('left twice at once is made once', async () => {
@@ -172,7 +187,9 @@ test('a move or a delete of a closed note that fails is said', async () => {
   await expect(changeNote(place, 'n1', (a) => a)).resolves.toBe(false);
   remove.mockResolvedValueOnce(undefined);
   await expect(changeNote(place, 'n1', null)).resolves.toBe(false);
-  expect(heard).toHaveBeenCalledTimes(2);
+  expect(heard.mock.calls).toEqual([[true], [true]]);
+  await expect(changeNote(place, 'n1', (a) => a)).resolves.toBe(true);
+  expect(heard).toHaveBeenLastCalledWith(false);
 });
 
 test('the session is told what the open note would write, until the write has it', async () => {

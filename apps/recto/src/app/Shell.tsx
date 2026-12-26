@@ -110,7 +110,7 @@ import { useAppearance } from '../menu/preferences';
 import { useInstall } from '../menu/install';
 import { moreRows } from '../menu/rows';
 import { onMissing, reload, sayMissing, useCanReload } from '../offline/missing';
-import { leaveNote, noteStore, noteTyped, onNoteFailed } from '../notes/state';
+import { leaveNote, noteStore, noteTyped, onNoteFailing } from '../notes/state';
 import { PagesLayer } from '../pages';
 import { board, type Arrival as Landing, land, layDown, pickUp } from '../pages/flight';
 import { PrintLine } from '../print/PrintLine';
@@ -759,8 +759,16 @@ export function Shell() {
   useEffect(() => onTextFailed((kind) => setNotice({ kind })), []);
   // What was typed in a field could not be written (DSN-165).
   useEffect(() => onFieldFailed(() => setNotice({ kind: 'field' })), []);
-  // A note's words, its move or its delete could not be written (DSN-184).
-  useEffect(() => onNoteFailed(() => setNotice({ kind: 'note' })), []);
+  // A note's words, its move or its delete could not be written (DSN-184): said until that is over.
+  useEffect(
+    () =>
+      onNoteFailing((failing) =>
+        setNotice((said) =>
+          failing ? { kind: 'note' } : said?.kind === 'note' ? undefined : said,
+        ),
+      ),
+    [],
+  );
 
   // A drop anywhere on the window opens what was dropped; Mod+O opens the picker, Mod+P prints;
   // Escape dismisses a state line.

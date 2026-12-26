@@ -6,7 +6,7 @@
  *
  * - **Leaving** (`leaveNote`) writes what was typed: a new note is made, a changed one changed, one
  *   emptied by hand deleted. An empty new note is nothing, and words unchanged write nothing.
- * - **What cannot be written stays** open as typed and is said (`onNoteFailed`); leaving again tries
+ * - **What cannot be written stays** open as typed and is said (`onNoteFailing`); leaving again tries
  *   again. Nothing else may take its place meanwhile.
  * - **A new note's sheet** is drawn by the app from the tap until the page has painted the note
  *   (`sheets`, `sheetGone`): the page's own picture holds every other note.
@@ -63,7 +63,7 @@ export interface NoteState {
 
 let state: NoteState = { draft: null, sheets: [], last: null };
 const listeners = new Set<() => void>();
-const failures = new Set<() => void>();
+const failures = new Set<(failing: boolean) => void>();
 
 /** Ends the open note's name in the session, while it has one. */
 let typing: (() => void) | undefined;
@@ -87,10 +87,20 @@ export const noteStore = {
   },
 };
 
-/** Calls `heard` when a note could not be written, until the returned function. */
-export function onNoteFailed(heard: () => void): () => void {
+/**
+ * Calls `heard` with true when a note could not be written, and with false once that is over: a
+ * later write went through, or the words are given up. Until the returned function.
+ */
+export function onNoteFailing(heard: (failing: boolean) => void): () => void {
   failures.add(heard);
   return () => failures.delete(heard);
+}
+let failing = false;
+function tell(failed: boolean): void {
+  // A note still open unwritten keeps what was said, whatever else is written meanwhile.
+  if (!failed && (!failing || state.draft?.failed)) return;
+  failing = failed;
+  for (const heard of failures) heard(failed);
 }
 
 /** The words of a note as a field holds them: a file may break lines with a carriage return. */
@@ -190,6 +200,7 @@ async function write(draft: NoteDraft, written: Written | undefined): Promise<bo
   const { note, id, place } = draft;
   if (written === undefined) {
     set({ draft: null, sheets: state.sheets.filter((sheet) => sheet.id !== id) });
+    tell(false);
     return true;
   }
   set({ draft: { ...draft, busy: true } });
@@ -216,10 +227,11 @@ async function write(draft: NoteDraft, written: Written | undefined): Promise<bo
   }).catch(failed);
   if (done === undefined) {
     set({ draft: { ...draft, busy: false, failed: true } });
-    for (const heard of failures) heard();
+    tell(true);
     return false;
   }
   set({ ...done, draft: null });
+  tell(false);
   return true;
 }
 
@@ -242,7 +254,7 @@ export async function changeNote(
       ? deleteAnnotations(target, [id])
       : updateAnnotations(target, [id], change, { action: 'move' }),
   ).catch(failed);
-  if (done === undefined) for (const heard of failures) heard();
+  tell(done === undefined);
   return done !== undefined;
 }
 
@@ -254,4 +266,5 @@ export function sheetGone(id: string): void {
 /** Forgets the open note without writing it. */
 export function resetNotes(): void {
   set({ draft: null, sheets: [], last: null });
+  failing = false;
 }

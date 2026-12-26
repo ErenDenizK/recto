@@ -87,14 +87,13 @@
   white-space: nowrap;
 }
 
-/* Two rows at the least, eight at the most, then it scrolls. */
+/* Eight rows at the most, then it scrolls; the room over and under it is not the scroller's own. */
 .words {
   box-sizing: border-box;
   width: 100%;
-  min-height: calc(2 * 20px + 20px);
-  max-height: calc(8 * 20px + 20px);
-  margin: 0;
-  padding: 10px 14px;
+  max-height: calc(8 * 20px);
+  margin: 10px 0;
+  padding: 0 14px;
   overflow-y: auto;
   overscroll-behavior: contain;
   resize: none;
@@ -105,8 +104,15 @@
   outline: none;
   caret-color: var(--accent);
 }
+.words[data-more] {
+  mask-image: linear-gradient(to top, transparent, black 24px);
+}
 .author + .words {
-  padding-top: 4px;
+  margin-top: 4px;
+}
+/* Delete has a row of its own, whose upper part is room enough. */
+.words:not(:last-child) {
+  margin-bottom: 0;
 }
 .words::placeholder {
   color: var(--ink-2);

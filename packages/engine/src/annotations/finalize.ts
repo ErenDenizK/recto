@@ -12,6 +12,8 @@
  *   excluded; `includeComments: false` removes every popup. Popups whose parent is gone
  *   (deleted notes) are removed.
  * - Note open state: /Open on the note and its popup.
+ * - Formatted words (/RC): readers show them before /Contents, so on a touched annotation they go
+ *   once they no longer say what /Contents says (PF-50).
  * - Opacity of stamps: EmbedPDF writes no /CA for stamps; the pass sets /CA and wraps the
  *   appearance in a form that applies a matching ExtGState (`/CA` alone is not honoured by
  *   all viewers).
@@ -62,6 +64,7 @@ const N = {
   P: PDFName.of('P'),
   Parent: PDFName.of('Parent'),
   Popup: PDFName.of('Popup'),
+  RC: PDFName.of('RC'),
   Rect: PDFName.of('Rect'),
   Resources: PDFName.of('Resources'),
   Subtype: PDFName.of('Subtype'),
@@ -104,6 +107,38 @@ function text(value: PDFObject | undefined): string | undefined {
   return value instanceof PDFString || value instanceof PDFHexString
     ? value.decodeText()
     : undefined;
+}
+
+const ENTITIES: Readonly<Record<string, string>> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+};
+
+/** The words of a formatted text (/RC: XHTML in a string or a stream), without white space. */
+function richWords(value: PDFObject | undefined): string {
+  const source =
+    value instanceof PDFRawStream
+      ? PDFHexString.of(
+          Array.from(decodePDFRawStream(value).decode(), (byte) =>
+            byte.toString(16).padStart(2, '0'),
+          ).join(''),
+        )
+      : value;
+  return (text(source) ?? '')
+    .replace(/<[^>]*>/g, '')
+    .replace(
+      /&(?:#x([\da-f]{1,6})|#(\d{1,7})|(\w+));/gi,
+      (whole: string, hex?: string, decimal?: string, name?: string) => {
+        if (name !== undefined) return ENTITIES[name] ?? whole;
+        const code = hex !== undefined ? Number.parseInt(hex, 16) : Number(decimal);
+        return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+      },
+    )
+    .replace(/\s/g, '');
 }
 
 function numbers(doc: PDFDocument, value: PDFObject | undefined): number[] | undefined {
@@ -296,6 +331,13 @@ export async function finalizeAnnotations(
         dict.set(N.C, context.obj(appearanceStrokeRgb(doc, dict) ?? [...LINK_RGB]));
       }
 
+      // Where the words are formatted only, there is nothing to compare them with: they stay.
+      const plain = text(context.lookup(dict.get(N.Contents)));
+      if (plain !== undefined && dict.has(N.RC)) {
+        const rich = richWords(context.lookup(dict.get(N.RC)));
+        if (rich !== plain.replace(/\s/g, '')) dict.delete(N.RC);
+      }
+
       const alpha = request.opacity[nm];
       if (alpha !== undefined && alpha < 1) applyOpacity(doc, dict, alpha);
 
@@ -309,8 +351,7 @@ export async function finalizeAnnotations(
         if (open !== undefined) existing.set(N.Open, open ? PDFBool.True : PDFBool.False);
         continue;
       }
-      const contents = text(context.lookup(dict.get(N.Contents))) ?? '';
-      if (subtype !== 'Text' && contents === '') continue;
+      if (subtype !== 'Text' && !plain) continue;
       if (!entry.ref) continue; // a direct annotation dict cannot be a popup /Parent
       const popup = context.obj({
         Type: 'Annot',
