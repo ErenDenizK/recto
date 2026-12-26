@@ -596,13 +596,24 @@ function placeSource(
   };
 }
 
+export interface InsertOptions {
+  /**
+   * Aborted when the person gave the insert up while its files opened: nothing is inserted, what
+   * was read is let go again, and the document on screen stays (`none-opened`).
+   */
+  readonly signal?: AbortSignal | undefined;
+}
+
 /**
  * Inserts one blank page at the gap `target`, as large as the page before it is shown (so as wide
  * or as tall, whoever turned it), else the one after it, else A4. It is a page of a small file of
  * its own (`blankFile`, DSN-166), opened first as an inserted file is, and one undo step. The new
  * page is selected.
  */
-export async function insertBlankPage(target: PageTarget): Promise<PageResult> {
+export async function insertBlankPage(
+  target: PageTarget,
+  options: InsertOptions = {},
+): Promise<PageResult> {
   const store = model();
   const doc = store.workspace.documents[target.document];
   if (doc === undefined) return refuse('unknown-document');
@@ -612,7 +623,10 @@ export async function insertBlankPage(target: PageTarget): Promise<PageResult> {
   let placed: readonly PageId[] = [];
   let position = 0;
   const committed = await store.applyComposed(
-    async (lease) => (await store.loadSources([blankFile(size)], lease)).loaded[0]?.source,
+    async (lease) => {
+      const { loaded } = await store.loadSources([blankFile(size)], lease, options);
+      return options.signal?.aborted === true ? undefined : loaded[0]?.source;
+    },
     (ws, ids, source) => {
       // Pages may have gone while the file opened.
       const at = Math.min(index, ws.documents[doc.id]?.pages.length ?? 0);
@@ -655,6 +669,7 @@ export interface InsertedFiles {
 export async function insertPdfPages(
   files: readonly File[],
   target: PageTarget,
+  options: InsertOptions = {},
 ): Promise<PageResult<InsertedFiles>> {
   if (files.length === 0) return refuse('no-files');
   const store = model();
@@ -665,9 +680,9 @@ export async function insertPdfPages(
   let asTabs = false;
   const committed = await store.applyComposed(
     async (lease) => {
-      const loaded = await store.loadSources(files, lease);
+      const loaded = await store.loadSources(files, lease, options);
       skipped = loaded.skipped;
-      return loaded.loaded.length > 0 ? loaded : undefined;
+      return loaded.loaded.length > 0 && options.signal?.aborted !== true ? loaded : undefined;
     },
     (ws, ids, loaded: LoadedSources) => {
       from = loaded.loaded.map(({ source }) => source.name);

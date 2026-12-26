@@ -171,6 +171,37 @@ test('a page held is dragged to another place, in one step to undo', async ({ pa
   await expect(inBar(page, 'Undo', 'pages')).toBeDisabled();
 });
 
+test('the gap stays in sight beside the page in the hand, which lands solid', async ({ page }) => {
+  await openSample(page);
+  await openGrid(page);
+  const { touch, at } = await hold(page, 1);
+  await touch('touchMove', [[at.x + 60, at.y]]);
+  const pile = page.locator('[data-pile]');
+  await expect
+    .poll(async () => ((await pile.boundingBox())?.width ?? at.width) / at.width)
+    .toBeLessThan(0.75);
+  // It is small round the finger: that is still on it.
+  const carried = await pile.boundingBox();
+  if (carried === null) throw new Error('no page in the hand');
+  expect(carried.x + carried.width / 2).toBeCloseTo(at.x + 60, -1);
+  expect(carried.y + carried.height / 2).toBeCloseTo(at.y, -1);
+  await page.evaluate(() => {
+    const seen: number[] = [];
+    Object.assign(window, { seen });
+    const look = () => {
+      const sheet = document.querySelector('[data-landing] [data-sheet]');
+      if (sheet) seen.push(Number(getComputedStyle(sheet).opacity));
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await touch('touchEnd', []);
+  await rest(page);
+  const seen = await page.evaluate(() => (window as unknown as { seen: number[] }).seen);
+  expect(seen.length).toBeGreaterThan(0);
+  expect(Math.min(...seen)).toBe(1);
+});
+
 test('a second finger puts the page back', async ({ page }) => {
   await openSample(page);
   await openGrid(page);
@@ -359,6 +390,18 @@ test('the keys go through the pages, choose, move and delete', async ({ page }) 
   await expect(chosen(page)).toHaveCount(1);
   await page.keyboard.press('Delete');
   await expect(cells(page)).toHaveCount(7);
+  // Taken back by the keys, the focus is in the pages again.
+  await form(page, 'offer').getByRole('button', { name: 'Undo' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(cells(page)).toHaveCount(8);
+  await expect(grid(page).locator('[data-cell]:focus')).toHaveCount(1);
+  // Choosing with none chosen, the one in focus goes, and that can be taken back too.
+  await inBar(page, 'Choose', 'pages').tap();
+  await form(page, 'pages-none').waitFor();
+  await cell(page, 3).focus();
+  await page.keyboard.press('Delete');
+  await expect(cells(page)).toHaveCount(7);
+  await expect(form(page, 'offer')).toContainText('1 page deleted');
   await page.keyboard.press('Home');
   await expect(cell(page, 1)).toBeFocused();
   await page.keyboard.press('ArrowDown');
@@ -400,6 +443,65 @@ test('a long document is a few dozen cells, and a swipe scrolls it', async ({
       .toBe(true);
     expect(await cells(page).count()).toBeLessThan(60);
   }
+});
+
+test('a page dropped beside the bar comes clear of it, number and all', async ({ page }) => {
+  await page.goto('./');
+  await openFixture(page, 'many-pages.pdf');
+  await form(page, 'reading').waitFor({ timeout: 30_000 });
+  await openGrid(page);
+  const top = async () => (await page.locator('[data-pocket-bar]').boundingBox())?.y ?? 0;
+  // A row half under the bar, and the finger over the end where the grid would scroll.
+  const y = (await top()) - 56;
+  const scroller = grid(page).getByRole('group');
+  await scroller.evaluate((el, y) => {
+    const box = el.querySelector('[data-cell="12"]')?.getBoundingClientRect();
+    if (box) el.scrollTop += box.top - y + 12;
+  }, y);
+  await rest(page);
+  const from = await cells(page).evaluateAll(
+    (all) =>
+      Number(all.find((el) => el.getBoundingClientRect().top > 60)?.getAttribute('data-cell')) + 1,
+  );
+  const id = (await cell(page, from).getAttribute('data-page-id')) ?? '';
+  const { touch, at } = await hold(page, from);
+  await touch('touchMove', [[at.x + 20, at.y + 20]]);
+  await expect(page.locator('[data-pile]')).toBeVisible();
+  await touch('touchMove', [[PHONE.width - 4, y]]);
+  await expect(page.locator('[data-gap]')).toHaveAttribute('data-gap', '15');
+  await touch('touchEnd', []);
+  await expect(grid(page).getByRole('status')).toHaveText('Moved to place 15');
+  const moved = grid(page).locator(`[data-page-id="${id}"]`);
+  await expect(moved).toHaveAttribute('data-cell', '14');
+  await expect
+    .poll(async () => {
+      const box = await moved.boundingBox();
+      return box === null ? 0 : (await top()) - (box.y + box.height);
+    })
+    .toBeGreaterThan(0);
+});
+
+test('Undo comes in as pale as it stays while there is nothing to undo', async ({ page }) => {
+  await openSample(page);
+  await button(page, /^Page \d+ of/).tap();
+  await form(page, 'ruler').waitFor();
+  await still(page);
+  await page.evaluate(() => {
+    const seen: number[] = [];
+    Object.assign(window, { seen });
+    const look = () => {
+      const undo = document.querySelector('[data-form="pages"]:not([inert]) button:disabled');
+      if (undo) seen.push(Number(getComputedStyle(undo).opacity));
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await form(page, 'ruler').getByRole('button', { name: 'All pages', exact: true }).tap();
+  await form(page, 'pages').waitFor();
+  await rest(page);
+  const seen = await page.evaluate(() => (window as unknown as { seen: number[] }).seen);
+  expect(seen.length).toBeGreaterThan(0);
+  expect(Math.max(...seen)).toBeLessThan(0.45);
 });
 
 for (const { width, height, colorScheme, locale } of [

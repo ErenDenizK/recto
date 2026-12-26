@@ -34,7 +34,6 @@ import {
 } from 'react';
 
 import { m } from '../../i18n';
-import { remove } from '../../pages/actions';
 import { gridAction, MAKE_WAY, scrollToShow } from '../../pages/input';
 import { useStore } from '../../reader/use-store';
 import { BAR, barRest } from '../bar/Bar';
@@ -50,8 +49,6 @@ import { CopyOf, Picture } from './Sheet';
 
 /** Screens of rows kept round those in view. */
 const BEYOND = 1;
-/** A lifted page is this much larger. */
-const LIFTED = 1.06;
 /** Between a row brought into view and what lies over the grid. */
 const CLEAR = 12;
 
@@ -64,6 +61,8 @@ interface Held {
   readonly dragged: boolean;
   /** Where its sheet lay as it was lifted, px of the grid. */
   readonly at: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+  /** Where on it the finger is, px from its corner: it grows small round that. */
+  readonly grip: Point;
 }
 
 /** What the last commit showed, for the ways to the next. */
@@ -280,8 +279,10 @@ export function Grid({ own }: { readonly own: Arranging }) {
     const index = doc?.pages.findIndex(({ id }) => id === page) ?? -1;
     const box = grid && index >= 0 ? boxAt(ws, grid, index) : undefined;
     if (!el || !box) return;
-    const inset = Math.max(room.top, room.foot) + CLEAR;
-    const top = scrollToShow(box.cell.top, box.cell.bottom, el.scrollTop, room.height, inset);
+    const { cell } = box;
+    const clear = room.height - room.top - room.foot;
+    const from = el.scrollTop + room.top;
+    const top = scrollToShow(cell.top, cell.bottom, from, clear, CLEAR) - room.top;
     el.scrollTo({ top, behavior: smooth && !reducedMotion() ? 'smooth' : 'auto' });
   };
   const bring = useRef(show);
@@ -335,7 +336,7 @@ export function Grid({ own }: { readonly own: Arranging }) {
       case 'delete':
         if (moving) return;
         if (!selected.has(page)) setFocused(page);
-        remove();
+        own.remove();
         break;
       default:
         return;
@@ -351,7 +352,8 @@ export function Grid({ own }: { readonly own: Arranging }) {
     if (!sheet || !origin) return;
     const box = sheet.getBoundingClientRect();
     const at = { x: box.x - origin.x, y: box.y - origin.y, w: box.width, h: box.height };
-    setHeld({ pages: pagesForDrag(ws, selectionSnapshot(), page), page, dragged, at });
+    const pages = pagesForDrag(ws, selectionSnapshot(), page);
+    setHeld({ pages, page, dragged, at, grip: { x: 0, y: 0 } });
   };
   /** The pages in the hand land where they belong now, from where the hand had them. */
   const letGo = () => {
@@ -365,12 +367,16 @@ export function Grid({ own }: { readonly own: Arranging }) {
     table: () => table.current,
     clear: () => ({ top: edges.top, bottom: window.innerHeight - foot + edges.under }),
     placing: () => live.current.moving,
+    settled: () => own.settled,
     onLift: (page) => {
       flight.current();
       lift(page, false);
     },
-    onDrag: () => {
-      if (!moving) setHeld((was) => was && { ...was, dragged: true });
+    onDrag: ({ x, y }) => {
+      const origin = root.current?.getBoundingClientRect();
+      if (moving || !origin) return;
+      const grip = ({ at }: Held) => ({ x: x - origin.x - at.x, y: y - origin.y - at.y });
+      setHeld((was) => was && { ...was, dragged: true, grip: grip(was) });
     },
     onMove: ({ x, y }: Point) => {
       carried.current = `${x}px ${y}px`;
@@ -404,6 +410,7 @@ export function Grid({ own }: { readonly own: Arranging }) {
       table: () => hand.current.table(),
       clear: () => hand.current.clear(),
       placing: () => hand.current.placing(),
+      settled: () => hand.current.settled(),
       onLift: (page) => hand.current.onLift(page),
       onDrag: (at) => hand.current.onDrag(at),
       onMove: (by) => hand.current.onMove(by),
@@ -535,7 +542,7 @@ export function Grid({ own }: { readonly own: Arranging }) {
             top: held.at.y,
             width: held.at.w,
             height: held.at.h,
-            scale: LIFTED,
+            transformOrigin: `${held.grip.x}px ${held.grip.y}px`,
           }}
         >
           <CopyOf page={held.page} />
