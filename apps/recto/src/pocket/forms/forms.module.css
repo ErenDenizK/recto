@@ -87,6 +87,10 @@ textarea.area[data-several] {
   textarea.area {
     max-height: 44px;
   }
+  textarea.area[data-several] {
+    padding: 0;
+    line-height: 44px;
+  }
 }
 
 .name {
@@ -104,6 +108,7 @@ textarea.area[data-several] {
   display: flex;
   flex-direction: column;
   max-height: min(286px, 45vh);
+  max-height: min(286px, round(down, 50vh - 26px, 52px) + 26px);
   overflow: hidden auto;
   border-radius: 18px;
   overscroll-behavior: contain;

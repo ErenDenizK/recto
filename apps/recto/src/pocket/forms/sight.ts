@@ -149,15 +149,16 @@ export class Sight {
     }
     const k = (screen * times) / w;
     const half = (box.height * k) / 2;
-    const wide = box.width * k > screen - 2 * AIR;
+    const wide = box.width * k > screen - 3 * AIR;
     this.asked = performance.now();
     handle.show({
       page,
-      x: (wide ? box.left : box.left + box.width / 2) / w,
+      // To the right: what the page calls it stands on its left, or over it.
+      x: (wide ? box.left : box.left + box.width) / w,
       y: (box.top + box.height / 2) / h,
       times,
       at: {
-        x: wide ? AIR : screen / 2,
+        x: wide ? AIR : screen - 2 * AIR,
         // One taller than the room begins at its top.
         y: Math.max(top + half, Math.min(top + (bottom - top) * DOWN, bottom - half)),
       },

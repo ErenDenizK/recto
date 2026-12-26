@@ -125,19 +125,20 @@ test('a box is ticked, a choice is picked from rows, and the shared file has the
   await agree.tap();
   await expect(agree).toBeChecked();
   await expect(form(page, 'reading')).toBeVisible();
-  // Two taps at once are the reader's own double tap.
-  await settled(page);
+  // Never twice at one place: two quick taps are the reader's double tap.
+  const two = field(page, 'way', 1);
+  await two.tap();
+  await expect(two).toBeChecked();
   await agree.tap();
   await expect(agree).not.toBeChecked();
+  await two.tap();
+  await expect(two).toBeChecked();
   // A finger that misses it by 9 px has it all the same.
   const box = await agree.boundingBox();
   if (!box) throw new Error('no box');
   await page.touchscreen.tap(box.x - 9, box.y + box.height / 2);
   await expect(agree).toBeChecked();
-  await field(page, 'way', 1).tap();
-  await expect(field(page, 'way', 1)).toBeChecked();
-  await field(page, 'way', 1).tap();
-  await expect(field(page, 'way', 1)).toBeChecked();
+  await expect(two).toBeChecked();
 
   await field(page, 'city').tap();
   await expect(form(page, 'field-choice')).toHaveAttribute('role', 'toolbar');
@@ -194,7 +195,7 @@ test('a box is ticked, a choice is picked from rows, and the shared file has the
   await expect(field(page, 'days')).toHaveAccessibleName('days: Tue, Thu');
   await expect(field(page, 'job')).toHaveAccessibleName('job: Öğretmen');
   await expect(agree).toBeChecked();
-  await expect(field(page, 'way', 1)).toBeChecked();
+  await expect(two).toBeChecked();
 });
 
 test('the open field stands whole over the bar and the keyboard, near enough to read', async ({

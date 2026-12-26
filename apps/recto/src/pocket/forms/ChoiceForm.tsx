@@ -30,15 +30,20 @@ export function ChoiceForm({ own, stop }: { readonly own: Filling; readonly stop
   const list = useRef<HTMLDivElement>(null);
   useTall(list, own);
 
-  // The chosen row is in the middle as the rows come, and has the focus.
+  // The chosen row is in the middle as the rows come, and has the focus. An answer just given may
+  // be read from the document only now: then the focus goes on to it.
+  const at = field.multiSelect ? -1 : options.findIndex((option) => chosen.has(option));
   useLayoutEffect(() => {
     const el = list.current;
     if (!el) return;
     const row = el.querySelector<HTMLElement>('[aria-selected="true"]');
     own.hold(row ?? el.querySelector<HTMLElement>('button'));
-    if (row) el.scrollTop = row.offsetTop - (el.clientHeight - row.offsetHeight) / 2;
+    if (row) {
+      el.scrollTop = row.offsetTop - (el.clientHeight - row.offsetHeight) / 2;
+      if (el.contains(document.activeElement)) row.focus({ preventScroll: true });
+    }
     return () => own.hold(null);
-  }, [own]);
+  }, [own, at]);
 
   return (
     <>
