@@ -446,6 +446,10 @@
   margin-inline-start: 12px;
   color: var(--accent-ink);
 }
+.offer[data-plain] {
+  grid-template-columns: minmax(0, 1fr) var(--C);
+  column-gap: 12px;
+}
 /* Two answers, the way out for good the quieter one (DSN-150). */
 .waiting {
   grid-template-columns: minmax(0, 1fr) auto auto var(--C);

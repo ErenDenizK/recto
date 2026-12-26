@@ -36,6 +36,16 @@ it('is undone once, and does not end as well', () => {
   expect(a.end).not.toHaveBeenCalled();
 });
 
+it('without a way back it stays until it ends, whatever asks for the undo', () => {
+  const a = { text: 'a', end: vi.fn() };
+  offers.make(a);
+  offers.undo();
+  expect(offers.get()).toBe(a);
+  vi.advanceTimersByTime(OFFER_MS);
+  expect(offers.get()).toBeUndefined();
+  expect(a.end).toHaveBeenCalledTimes(1);
+});
+
 it('gives way to a new offer, which has its whole time', () => {
   const [a, b] = [offer('a'), offer('b')];
   offers.make(a);
