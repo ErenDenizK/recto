@@ -221,6 +221,16 @@ export function markSaved(
   savedStore.setState((s) => ({ marks: { ...s.marks, [id]: mark } }));
 }
 
+/** Document `id` was made here, of photos: it is no file's, and in none until it is saved. */
+export function inNoFile(id: DocumentId): void {
+  openedAs.delete(id);
+  savedStore.setState((s) => {
+    const { [id]: _mark, ...marks } = s.marks;
+    const { [id]: _origin, ...origins } = s.origins;
+    return { marks, origins };
+  });
+}
+
 /** Keeps which opening in Recents holds document `id`'s file handle; undefined for none. */
 export function rememberOpening(id: DocumentId, opening: string | undefined): void {
   savedStore.setState((s) => {
