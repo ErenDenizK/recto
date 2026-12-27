@@ -5,6 +5,7 @@
  * fails when one of them has no licence text, or when NOTICE does not name it.
  */
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
@@ -75,6 +76,14 @@ function partOf(id: string): Part | undefined {
   return undefined;
 }
 
+/** The recogniser's core and its languages, which `ocrAssetsPlugin` puts beside the bundle. */
+function recognizerParts(): Part[] {
+  const from = createRequire(join(repo, 'packages/engine/package.json'));
+  const core = dirname(from.resolve('tesseract.js-core/package.json'));
+  const title = 'tessdata_fast language packs and the glyphless font (Apache-2.0)';
+  return [packagePart(core), { title, name: 'tessdata_fast', files: [join(core, 'LICENSE')] }];
+}
+
 /** The text itself. Vite's file goes on with what only its own package holds. */
 const textOf = (file: string) =>
   read(file).split('\n# Licenses of bundled dependencies')[0]?.replace(/\r\n?/g, '\n').trim() ?? '';
@@ -82,6 +91,8 @@ const textOf = (file: string) =>
 /** `gather` goes into the workers' build and the page's, `write` into the page's only. */
 export function licenses(title: string): { gather: () => Plugin; write: () => Plugin } {
   const parts = new Map<string, Part>();
+  // The recogniser is served beside the bundle (PF-55), so no module leads to it.
+  for (const part of recognizerParts()) parts.set(part.title, part);
   const add = (id: string) => {
     const part = partOf(id);
     if (part !== undefined) parts.set(part.title, part);

@@ -8,8 +8,9 @@
  * worker (`worker.format: 'es'`), which the CSP allows (`worker-src 'self'`); `?url` emits the
  * wasm as an asset of its own (never inlined: `assetsInlineLimit`). The assembly worker
  * (pdf-lib) builds every save and export of a changed document (`prepareExport`), and inspects
- * sources for the PDFium adapter; it too starts on first use. The signature, analysis and OCR
- * factories are left out: nothing in the new app uses them yet.
+ * sources for the PDFium adapter; it too starts on first use. The recogniser's files
+ * are served beside the app (`ocr/`) and asked for when text is first recognised (PF-55). The
+ * signature and analysis factories are left out: nothing in the new app uses them yet.
  */
 import wasmUrl from '@embedpdf/pdfium/pdfium.wasm?url';
 import {
@@ -39,6 +40,7 @@ export function bootEngine(): void {
     pdfiumWorker: () => new PdfiumWorker({ name: 'recto pdfium' }),
     assemblerWorker: () => new AssemblerWorker({ name: 'recto assembler' }),
     pdfiumWasmUrl: wasmUrl,
+    ocrBaseUrl: `${import.meta.env.BASE_URL}ocr/`,
     timings: import.meta.env.DEV,
   });
   if (!onPhone()) scheduleEnginePrewarm();

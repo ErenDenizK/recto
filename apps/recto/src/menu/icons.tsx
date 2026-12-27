@@ -44,6 +44,14 @@ export const IconLanguage = () => (
   </Svg>
 );
 
+/** Recognising text: the corners of a frame around lines of it. */
+export const IconRecognize = () => (
+  <Svg>
+    <path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3" />
+    <path d="M8 9h8M8 12.5h8M8 16h4.5" />
+  </Svg>
+);
+
 export const IconLight = () => (
   <Svg>
     <circle cx="12" cy="12" r="4" />

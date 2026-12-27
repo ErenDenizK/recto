@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
 
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
+import { ocrAssetsPlugin } from '@pdf-editor/engine/ocr/assets';
 import babel from '@rolldown/plugin-babel';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { defineConfig, type HtmlTagDescriptor, type Plugin, runnerImport } from 'vite';
@@ -326,6 +327,8 @@ export default defineConfig({
     installable(),
     gather(),
     write(),
+    // The recogniser, its cores and its languages under `ocr/`, checked against their lock (PF-55).
+    ocrAssetsPlugin(),
     react(),
     // React Compiler (ADR-0003), applied through Babel. Rolldown's filter in the preset
     // limits Babel to files that can contain components or hooks.
