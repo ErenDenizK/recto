@@ -301,7 +301,7 @@ test('a damaged file and a file that is not a PDF say so', async ({ page }) => {
   );
   await drop(page, 'notes.txt', Buffer.from('Just some notes'), 'text/plain');
   await expect(page.getByRole('alert')).toHaveText(
-    'notes.txt is not a PDF. Recto opens PDF files only.',
+    'notes.txt is not a PDF or a photo. Recto opens only these.',
   );
 });
 
