@@ -2,7 +2,7 @@
  * The one way the app opens files the person chose (picker, drop, a Recents row): opens them
  * as documents through the workspace and records each opened file in Recents with its name,
  * size, page count and, where the browser gave one, its file handle. The sample stays out of
- * Recents (`isSampleFile`).
+ * Recents (`isSampleFile`), and so does a document made of photos, which is in no file yet.
  *
  * With documents open already (DSN-137), a file that is one of them is shown again rather than
  * opened a second time, so its unsaved work is what the person finds; and the first document of
@@ -18,10 +18,11 @@ import type { DocumentId } from '@pdf-editor/document-model';
 
 import { whenIdle } from '../annotations/edit-runner';
 import { isOtherFile, rememberDocumentHandle } from '../save/save';
-import { originOf, rememberOpening } from '../save/saved-marks';
+import { inNoFile, originOf, rememberOpening } from '../save/saved-marks';
 import { type OpenFilesReport, workspaceStore } from '../workspace/workspace-store';
 import { fileHandleOf } from './open-files';
 import { openingOf, type RecentEntry, recentsStore, recordRecent } from './recents';
+import { isMadeFile } from './photos';
 import { isSampleFile } from './sample';
 
 /** The Recents entry each open document was recorded as, for its cover. */
@@ -84,6 +85,10 @@ export async function openDocuments(
   const records: Promise<unknown>[] = [];
   for (const { file, documentId } of report.opened) {
     if (isSampleFile(file)) continue;
+    if (isMadeFile(file)) {
+      inNoFile(documentId);
+      continue;
+    }
     const handle = fileHandleOf(file);
     rememberDocumentHandle(documentId, handle);
     const { documents, sources } = workspaceStore.getState().workspace;

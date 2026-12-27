@@ -10,6 +10,9 @@
  * - **The samples and the licences** (DSN-167) have names that stay the same: the network first, and
  *   the kept one without it. The licences are opened as a page of their own.
  *
+ * - **The recogniser** (PF-55) is kept as the samples are, once text was first recognised; the
+ *   words it knows are kept by the page itself, which checks them (`OcrPackStore`).
+ *
  * Only the app's own files are kept, never anything of the person's: "Forget everything" leaves
  * them, or the page it loads again would not be there without a connection.
  *
@@ -151,7 +154,7 @@ export function isOurs({ url, method, mode }: Asked, scope: string): boolean {
   if (isLicences(url, scope)) return true;
   return mode === 'navigate'
     ? isPage(path, scope)
-    : /^(assets|sample)\//.test(path.slice(scope.length));
+    : /^(assets|sample|ocr\/tesseract-[^/]+)\//.test(path.slice(scope.length));
 }
 
 /** The answer to `request`, which `isOurs`. `after`: what goes on once it is given. */

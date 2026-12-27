@@ -3026,6 +3026,8 @@ export interface OcrLayerPlan {
 
 /** Checks of a written layer on a scratch copy of the output (per page). */
 export interface OcrLayerPageCheck {
+  /** The planned words that were not found, or not in their place. */
+  readonly unplaced: readonly OcrLayerWord[];
   readonly pageIndex: number;
   readonly words: number;
   /** Words found in order in PDFium's page text. */

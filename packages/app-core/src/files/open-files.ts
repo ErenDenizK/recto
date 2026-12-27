@@ -1,5 +1,5 @@
 /**
- * File intake, DOM side: the Open picker and drops, PDFs only.
+ * File intake, DOM side: the Open picker and drops, PDFs and, where asked for, photos.
  *
  * Open: `showOpenFilePicker` (Chromium) -> hidden `<input type=file multiple>`.
  * Drop: `getAsFileSystemHandle` (Chromium) -> `webkitGetAsEntry` (recursive folder walk,
@@ -10,8 +10,8 @@
  * (`fileHandleOf`), so Recents can reopen the file later (`recents.ts`) and Save can write
  * back to it.
  *
- * Ported from the old app's `files/open-files.ts` without its image, text and Office
- * branches: PDF from images, text to PDF and Office conversion are Later (features.md).
+ * Ported from the old app's `files/open-files.ts` without its text and Office
+ * branches: text to PDF and Office conversion are Later (features.md).
  */
 import {
   collectFromEntries,
@@ -22,6 +22,7 @@ import {
   isPdfFile,
   type NamedFile,
 } from './file-filters';
+import { isPhotoFile, PHOTO_ACCEPT, PHOTO_TYPES } from './photos';
 
 export const PDF_ACCEPT = 'application/pdf,.pdf';
 
@@ -58,15 +59,22 @@ function isAbort(error: unknown): boolean {
  * Asks for PDF files. Resolves to an empty array when the user cancels. Needs a user gesture.
  *
  * @param description The picker's name for the file type ("PDF documents"), worded by the app.
+ * @param photos Photos can be chosen too (`photos.ts`).
  */
-export async function pickPdfFiles(description: string): Promise<File[]> {
+export async function pickPdfFiles(
+  description: string,
+  { photos = false }: { readonly photos?: boolean } = {},
+): Promise<File[]> {
+  const wanted = (file: NamedFile) => isPdfFile(file) || (photos && isPhotoFile(file));
   const picker = (window as Window & WindowWithPicker).showOpenFilePicker;
   if (picker) {
     try {
       const handles = await picker.call(window, {
         multiple: true,
         id: 'recto-open',
-        types: [{ description, accept: { 'application/pdf': ['.pdf'] } }],
+        types: [
+          { description, accept: { 'application/pdf': ['.pdf'], ...(photos ? PHOTO_TYPES : {}) } },
+        ],
       });
       const files = await Promise.all(
         handles.map(async (handle) => {
@@ -75,16 +83,16 @@ export async function pickPdfFiles(description: string): Promise<File[]> {
           return file;
         }),
       );
-      return files.filter(isPdfFile);
+      return files.filter(wanted);
     } catch (error) {
       if (isAbort(error)) return [];
       // SecurityError (no activation, cross-origin frame) and friends: use the input.
     }
   }
-  return pickWithInput(PDF_ACCEPT);
+  return pickWithInput(photos ? `${PDF_ACCEPT},${PHOTO_ACCEPT}` : PDF_ACCEPT, wanted);
 }
 
-function pickWithInput(accept: string): Promise<File[]> {
+function pickWithInput(accept: string, wanted: (file: NamedFile) => boolean): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
@@ -95,11 +103,9 @@ function pickWithInput(accept: string): Promise<File[]> {
       input.remove();
       resolve(files);
     };
-    input.addEventListener(
-      'change',
-      () => finish(Array.from(input.files ?? []).filter(isPdfFile)),
-      { once: true },
-    );
+    input.addEventListener('change', () => finish(Array.from(input.files ?? []).filter(wanted)), {
+      once: true,
+    });
     input.addEventListener('cancel', () => finish([]), { once: true });
     document.body.append(input);
     input.click();

@@ -216,6 +216,9 @@ export function getAnalysisWorkers(): AnalysisWorkerHost {
 /** The recognizer pool is disposed this long after the last run released it (spec §1.1). */
 export const OCR_RECOGNIZER_IDLE_MS = 60_000;
 
+/** One page may take this long: a dense photo on an old tablet needs more than the engine's 30 s. */
+const OCR_PAGE_MS = 90_000;
+
 /** A hold on the recognizer: it stays alive until every lease is released. */
 export interface OcrRecognizerLease {
   readonly recognizer: OcrRecognizer;
@@ -283,7 +286,12 @@ export class OcrRecognizerHost {
     private readonly create: () => Promise<OcrRecognizerParts> = async () => {
       const { createOcrRecognizer, OcrPackStore } = await import('@pdf-editor/engine/client');
       const packs = new OcrPackStore({ baseUrl: ocrBaseUrl(), ...OCR_PACK_STORAGE });
-      return { recognizer: createOcrRecognizer({ baseUrl: ocrBaseUrl(), packs }), packs };
+      const recognizer = createOcrRecognizer({
+        baseUrl: ocrBaseUrl(),
+        packs,
+        pageTimeoutMs: OCR_PAGE_MS,
+      });
+      return { recognizer, packs };
     },
     private readonly idleMs: number = OCR_RECOGNIZER_IDLE_MS,
   ) {}

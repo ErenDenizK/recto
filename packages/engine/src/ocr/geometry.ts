@@ -106,6 +106,22 @@ export function inkGeometry(
   return { origin: { x, y }, width, fontSize: size };
 }
 
+/** A word without a letter or a digit is mostly a speck, and is kept only when it was read surely. */
+const HAS_LETTER = /[\p{L}\p{N}]/u;
+const SURE = 70;
+
+/**
+ * The confidence a word of `line` needs. In a line read surely a doubtful word is a word all the
+ * same: one wrong letter in it is better than a hole in the sentence.
+ */
+function needed(text: string, line: TessLine, minConfidence: number): number {
+  if (!HAS_LETTER.test(text)) return SURE;
+  const sum = line.words.reduce((total, word) => total + word.confidence, 0);
+  return line.words.length > 3 && text.length > 3 && sum / line.words.length >= SURE
+    ? 0
+    : minConfidence;
+}
+
 export interface RecognisedWords {
   readonly words: OcrWord[];
   readonly lines: OcrLine[];
@@ -143,7 +159,7 @@ export function wordsFromBlocks(
         for (const word of line.words) {
           const text = word.text.trim().normalize('NFC');
           if (text === '') continue;
-          if (word.confidence < minConfidence) {
+          if (word.confidence < needed(text, line, minConfidence)) {
             dropped++;
             continue;
           }
