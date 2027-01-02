@@ -51,6 +51,12 @@ const UNLIKE = 0.08;
 const AT_EDGE = 0.015;
 /** A corner of a sheet photographed by hand, as the cosine of its angle: 90° give or take 30°. */
 const CORNER = 0.5;
+/** Places along a side where the light is compared, this many cells inside and outside of it. */
+const SAMPLES = 24;
+const BESIDE = 4;
+/** How much brighter the sheet is there, and at what share of the places at least. */
+const FALL = 1.1;
+const ALONG = 0.8;
 /** Room round the straightened sheet for an edge that bends outwards. */
 const MARGIN = 0.04;
 
@@ -170,31 +176,38 @@ function cornersOf(hull: readonly Point[]): Point[] | undefined {
   return best;
 }
 
-/** The sheet in `grey`, or undefined where there is none to be sure of. */
-export function findPaper(grey: Uint8Array, width: number, height: number): Paper | undefined {
-  const cell = Math.max(4, Math.round(Math.max(width, height) / CELLS));
-  const columns = Math.floor(width / cell);
-  const rows = Math.floor(height / cell);
-  if (columns < 2 * CLOSE || rows < 2 * CLOSE) return undefined;
-  const means = new Float32Array(columns * rows);
-  for (let row = 0; row < rows; row++)
-    for (let column = 0; column < columns; column++) {
-      let sum = 0;
-      for (let y = row * cell; y < (row + 1) * cell; y += 2)
-        for (let x = column * cell; x < (column + 1) * cell; x += 2)
-          sum += grey[y * width + x] ?? 0;
-      means[row * columns + column] = sum / Math.ceil(cell / 2) ** 2;
-    }
-  // Without the letters: what is dark and small is as what is round it.
-  const light = around(around(means, columns, rows, Math.max), columns, rows, Math.min);
+interface Region {
+  readonly hull: Point[];
+  readonly corners: Point[];
+  readonly area: number;
+}
+
+/** `light` without its even fall from one side of the photo to the other. */
+function withoutSlope(light: Float32Array, columns: number, rows: number): Float32Array {
+  // On the cells' own grid the two directions do not touch, so each slope stands by itself.
+  const [cx, cy] = [(columns - 1) / 2, (rows - 1) / 2];
+  const sums = { x: 0, y: 0, xx: 0, yy: 0 };
+  const logs = light.map((value) => Math.log(Math.max(1, value)));
+  logs.forEach((value, i) => {
+    const [x, y] = [(i % columns) - cx, Math.floor(i / columns) - cy];
+    sums.x += x * value;
+    sums.y += y * value;
+    sums.xx += x * x;
+    sums.yy += y * y;
+  });
+  const [sx, sy] = [sums.x / sums.xx, sums.y / sums.yy];
+  return logs.map((value, i) =>
+    Math.exp(value - sx * ((i % columns) - cx) - sy * (Math.floor(i / columns) - cy)),
+  );
+}
+
+/** The largest region of `light` that is a sheet. */
+function sheetIn(light: Float32Array, columns: number, rows: number): Region | undefined {
+  let best: Region | undefined;
   const sorted = light.slice().sort();
   const darkest = sorted[Math.floor(sorted.length * 0.02)] ?? 0;
   const brightest = sorted[Math.floor(sorted.length * 0.98)] ?? 0;
   const whole = columns * rows;
-
-  let best:
-    | { readonly hull: Point[]; readonly corners: Point[]; readonly area: number }
-    | undefined;
   for (let n = 1; n < LEVELS; n++) {
     const level = darkest + ((brightest - darkest) * n) / LEVELS;
     const { inside, count, mark } = largest(light, columns, rows, level);
@@ -213,9 +226,33 @@ export function findPaper(grey: Uint8Array, width: number, height: number): Pape
     if (corners === undefined) continue;
     const area = areaOf(corners);
     if (Math.abs(count / area - 1) > UNLIKE || areaOf(hull) > area * (1 + UNLIKE)) continue;
-    if (!isSheet(corners, columns, rows) || (best !== undefined && area <= best.area)) continue;
+    if (best !== undefined && area <= best.area) continue;
+    if (!isSheet(corners, columns, rows) || !hasEdges(corners, light, columns, rows)) continue;
     best = { hull, corners, area };
   }
+  return best;
+}
+
+/** The sheet in `grey`, or undefined where there is none to be sure of. */
+export function findPaper(grey: Uint8Array, width: number, height: number): Paper | undefined {
+  const cell = Math.max(4, Math.round(Math.max(width, height) / CELLS));
+  const columns = Math.floor(width / cell);
+  const rows = Math.floor(height / cell);
+  if (columns < 2 * CLOSE || rows < 2 * CLOSE) return undefined;
+  const means = new Float32Array(columns * rows);
+  for (let row = 0; row < rows; row++)
+    for (let column = 0; column < columns; column++) {
+      let sum = 0;
+      for (let y = row * cell; y < (row + 1) * cell; y += 2)
+        for (let x = column * cell; x < (column + 1) * cell; x += 2)
+          sum += grey[y * width + x] ?? 0;
+      means[row * columns + column] = sum / Math.ceil(cell / 2) ** 2;
+    }
+  // Without the letters: what is dark and small is as what is round it.
+  const light = around(around(means, columns, rows, Math.max), columns, rows, Math.min);
+  // Where light falls from one side, a light table there is as bright as the dim side of the sheet.
+  const best =
+    sheetIn(light, columns, rows) ?? sheetIn(withoutSlope(light, columns, rows), columns, rows);
   if (best === undefined) return undefined;
   const scaled = (point: Point) => ({ x: point.x * cell, y: point.y * cell });
   const [a, b, c, d] = upright(best.corners.map(scaled));
@@ -246,6 +283,43 @@ function isSheet(corners: readonly Point[], columns: number, rows: number): bool
     const [bx, by] = [after.x - point.x, after.y - point.y];
     const size = Math.hypot(ax, ay) * Math.hypot(bx, by);
     return size > 0 && Math.abs(ax * bx + ay * by) / size <= CORNER;
+  });
+}
+
+/**
+ * Whether the light falls off at once at each side of the sheet, all along it. Light that comes from
+ * one side makes a region with straight sides too, and its dim side is a line across the text.
+ */
+function hasEdges(
+  corners: readonly Point[],
+  light: Float32Array,
+  columns: number,
+  rows: number,
+): boolean {
+  const turn = Math.sign(
+    corners.reduce((sum, p, i) => sum + p.x * at(corners, i + 1).y - at(corners, i + 1).x * p.y, 0),
+  );
+  return corners.every((a, i) => {
+    const b = at(corners, i + 1);
+    const size = Math.hypot(b.x - a.x, b.y - a.y);
+    /** Inwards, across the side. */
+    const [nx, ny] = [(-turn * (b.y - a.y)) / size, (turn * (b.x - a.x)) / size];
+    let falls = 0;
+    let places = 0;
+    for (let n = 2; n <= SAMPLES - 2; n++) {
+      const [x, y] = [a.x + ((b.x - a.x) * n) / SAMPLES, a.y + ((b.y - a.y) * n) / SAMPLES];
+      const cell = (off: number) => {
+        const [column, row] = [Math.floor(x + nx * off), Math.floor(y + ny * off)];
+        const there = column >= 0 && row >= 0 && column < columns && row < rows;
+        return there ? light[row * columns + column] : undefined;
+      };
+      const [inside, outside] = [cell(BESIDE), cell(-BESIDE)];
+      // The photo ends here.
+      if (inside === undefined || outside === undefined) continue;
+      places++;
+      if (inside > outside * FALL) falls++;
+    }
+    return falls >= places * ALONG;
   });
 }
 
