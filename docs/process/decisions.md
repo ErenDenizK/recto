@@ -305,6 +305,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-171](decisions/design.md) | A photographed signature is read against the paper around it: shadows, dim light and a table do not matter | In force; changes DSN-114's cleaning | 2026-12-25 |
 | [DSN-172](decisions/design.md) | What was typed stays on the screen until the page is drawn anew; on the phone a signature goes into its field | In force | 2026-12-25 |
 | [DSN-192](decisions/design.md) | A document that came back at a start has its cover on the opening screen, file in Recents or not | In force | 2026-12-26 |
+| [DSN-197](decisions/design.md) | A header or footer the file draws out of turn is selected and copied where it stands | In force | 2027-01-02 |
 
 ## Motion
 
@@ -550,6 +551,7 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PF-20](decisions/process.md) | The service worker registers after the first page has rendered, or 5 s after the Library shows | In force | 2026-10-22 |
 | [PF-55](decisions/product.md) | OCR by tesseract.js from our origin on first use; uneven light evened; a few misplaced words left out | In force | 2026-12-27 |
 | [PF-58](decisions/product.md) | A page photographed on its side is read at the other turns, and turned to the one read well, in one step | In force | 2027-01-02 |
+| [PF-60](decisions/product.md) | A photographed page is laid straight before it is read, and its columns are found | In force | 2027-01-02 |
 | [PRC-30](decisions/process.md) | The media clips record the Library's aura holding still, so a GIF's size no longer follows the capture's timing | In force | 2026-10-25 |
 | [PRC-31](decisions/process.md) | Deploys are the CEO's: dispatched whenever develop is green and ahead of live, result checked within the hour | In force | 2026-10-25 |
 | [PRC-32](decisions/process.md) | Pace x2 this week: up to 10 agents at once, a deep cycle hires 4 build and 2 research lanes | Superseded by PRC-39 for now; was: In force | 2026-10-25 |

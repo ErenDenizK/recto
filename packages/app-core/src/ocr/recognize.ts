@@ -129,9 +129,14 @@ const contentOf = ({ source }: Target): string =>
 const score = ({ words }: OcrPageResult): number =>
   words.reduce((sum, { text, confidence }) => sum + (text.length * confidence) / 100, 0);
 
+/** Most of its lines run up or down the page: the recogniser reads those too, as they lie. */
+const readsSideways = ({ lines }: OcrPageResult): boolean =>
+  lines.filter(({ baseline: { x0, y0, x1, y1 } }) => Math.abs(y1 - y0) > Math.abs(x1 - x0)).length >
+  lines.length / 2;
+
 /** A page that stands upright: read on its side, a page is a few words nobody is sure of. */
-const standsUpright = ({ words, meanConfidence }: OcrPageResult): boolean =>
-  words.length >= 5 && meanConfidence >= 70;
+const standsUpright = (page: OcrPageResult): boolean =>
+  page.words.length >= 5 && page.meanConfidence >= 70 && !readsSideways(page);
 
 /** Turns the pages to how they were read, unless a hand turned them since. */
 const turned =
@@ -189,7 +194,8 @@ export async function recognizeText(
     let likely: Rotation = 0;
     const readOne = async (page: (typeof targets)[number]) => {
       let best: { turn: Rotation; page: OcrPageResult } | undefined;
-      for (const turn of [likely, ...TURNS.filter((one) => one !== likely)]) {
+      const turns = [likely, ...TURNS.filter((one) => one !== likely)];
+      for (let turn = turns.shift(); turn !== undefined; turn = turns.shift()) {
         const raster = await layer.renderForOcr(page.source, page.index, {
           dpi: ocrDpiFor(page.facts),
           rotation: ((page.rotation + turn) % 360) as Rotation,
@@ -198,10 +204,16 @@ export async function recognizeText(
         const result = await recognizer.recognize(raster, page.index, languages, {
           signal: own.signal,
         });
-        if (best === undefined || score(result) > score(best.page)) best = { turn, page: result };
+        const stands = (page: OcrPageResult) => score(page) * (readsSideways(page) ? 0.5 : 1);
+        if (best === undefined || stands(result) > stands(best.page)) best = { turn, page: result };
         if (standsUpright(result)) {
           likely = turn;
           break;
+        }
+        if (readsSideways(result)) {
+          // One of the two quarter turns from here is it.
+          const side = (one: Rotation) => Math.abs(one - turn) % 180;
+          turns.sort((a, b) => side(b) - side(a));
         }
         // Nothing like a letter on it, or too much: no turn helps.
         if (result.timedOut === true || result.words.length + result.dropped === 0) break;

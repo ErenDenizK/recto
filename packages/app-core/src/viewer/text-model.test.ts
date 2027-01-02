@@ -78,6 +78,29 @@ describe('the page as one text', () => {
     expect(page.lines.map((line) => line.start)).toEqual([0, 12, 19, 26]);
   });
 
+  it('puts a header and a footer drawn out of their turn where they stand (DSN-197)', () => {
+    const header = [run('Chapter', 72, 760), run('One', 72, 748)];
+    const footer = [run('page 4', 72, 40), run('Recto', 400, 40)];
+    const body = [run('first', 72, 700), run('second', 72, 688), run('third', 72, 676)];
+    const read = 'Chapter\nOne\nfirst\nsecond\nthird\npage 4 Recto';
+    expect(laid(...header, ...body, ...footer).text).toBe(read);
+    expect(laid(...footer, ...body, ...header).text).toBe(read);
+    expect(laid(...footer, ...header, ...body).text).toBe(read);
+    expect(laid(...body, ...header, ...footer).text).toBe(read);
+    // Every line says where its words are in the one text.
+    const { text, lines } = laid(...footer, ...body, ...header);
+    for (const line of lines) expect(text.slice(line.start).startsWith(line.text)).toBe(true);
+  });
+
+  it('leaves columns in the order of the file', () => {
+    const left = [run('a1', 72, 700), run('a2', 72, 688), run('a3', 72, 676)];
+    const right = [run('b1', 320, 700), run('b2', 320, 688), run('b3', 320, 676)];
+    const foot = run('foot', 72, 40);
+    expect(laid(foot, ...left, ...right).text).toBe('a1\na2\na3\nb1\nb2\nb3\nfoot');
+    // Which of two is read first is the file's to say, where they stand beside each other.
+    expect(laid(...right, ...left).text).toBe('b1\nb2\nb3\na1\na2\na3');
+  });
+
   it('makes one word of a word broken at the end of a line', () => {
     const page = laid(broken('more difficult to com', 72, 700), run('pile than', 72, 688));
     expect(page.text).toBe('more difficult to compile than');

@@ -27,7 +27,7 @@ import {
   truth,
   wordAccuracy,
 } from './test-helpers';
-import { encodePgm } from './pgm';
+import { encodePgm, readPgmHeader } from './pgm';
 import { layerWordRect } from './verify';
 import type { OcrPageResult, OcrRaster } from '../types';
 import type { PdfiumProxy } from '../worker/pdfium-proxy';
@@ -197,44 +197,41 @@ describe('recognition of the scan fixtures', () => {
   });
 });
 
-/** Uniform noise: Tesseract finds thousands of "words" and takes very long (research 07). */
-function noisePage(width: number, height: number, seed: number): OcrRaster {
+/** A scan 16 times over on one page: far more to read than a page's time allows. */
+async function longPage(id: string): Promise<OcrRaster> {
+  const source = sid(id);
+  await engine.open(source, await fixtureBytes('scan-text.pdf'));
+  const one = await engine.renderForOcr(source, 0, { dpi: 200 });
+  await engine.close(source);
+  const { offset } = readPgmHeader(new Uint8Array(one.bytes));
+  const from = new Uint8Array(one.bytes, offset);
+  const [width, height] = [4 * one.width, 4 * one.height];
   const grey = new Uint8Array(width * height);
-  let a = seed >>> 0;
-  for (let i = 0; i < grey.length; i++) {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    grey[i] = ((t ^ (t >>> 14)) >>> 0) % 256 < 110 ? 0 : 255;
+  for (let y = 0; y < height; y++) {
+    const row = (y % one.height) * one.width;
+    for (let n = 0; n < 4; n++)
+      grey.set(from.subarray(row, row + one.width), y * width + n * one.width);
   }
-  const bytes = encodePgm(grey, width, height);
-  return {
-    pageIndex: 0,
-    bytes: bytes.buffer as ArrayBuffer,
-    width,
-    height,
-    dpi: 300,
-    toUser: [72 / 300, 0, 0, -72 / 300, 0, (height * 72) / 300],
-  };
+  return { ...one, bytes: encodePgm(grey, width, height).buffer as ArrayBuffer, width, height };
 }
 
 describe('time budget, blank pages, cancellation and the pool', () => {
-  test('a noisy page times out, its recognizer is replaced and the next page works', async () => {
+  test('a page that takes too long times out, its recognizer is replaced and the next page works', async () => {
     // The budget must hold a real page on a cold recognizer: WebKit's first page on a fresh
-    // worker took over 1.5 s on CI where a warm one takes 0.5 s. The noise page runs for well
-    // over 15 s on Chromium, so 4 s still times it out.
+    // worker took over 1.5 s on CI where a warm one takes 0.5 s. The long page has
+    // sixteen of them, so 4 s still times it out.
     const budgetMs = 4000;
     const quick = createOcrRecognizer({ baseUrl: OCR_BASE, poolSize: 1, pageTimeoutMs: budgetMs });
     try {
+      const long = await longPage('long-scan');
       await quick.ensureLanguages(['eng']);
       expect(quick.alive).toBe(1);
       const t0 = performance.now();
-      const noisy = await quick.recognize(noisePage(2400, 3200, 7), 0, ['eng']);
+      const late = await quick.recognize(long, 0, ['eng']);
       const elapsed = performance.now() - t0;
-      expect(noisy.timedOut).toBe(true);
-      expect(noisy.quality).toBe('poor');
-      expect(noisy.words).toEqual([]);
+      expect(late.timedOut).toBe(true);
+      expect(late.quality).toBe('poor');
+      expect(late.words).toEqual([]);
       expect(elapsed).toBeLessThan(budgetMs + 2500);
       expect(quick.alive).toBe(0);
       // A real page on a fresh recognizer.
@@ -268,7 +265,7 @@ describe('time budget, blank pages, cancellation and the pool', () => {
 
   test('cancelling a recognition rejects with aborted and the next call works', async () => {
     const controller = new AbortController();
-    const pending = recognizer.recognize(noisePage(2400, 3200, 11), 0, ['eng'], {
+    const pending = recognizer.recognize(await longPage('cancelled-scan'), 0, ['eng'], {
       signal: controller.signal,
     });
     setTimeout(() => {
