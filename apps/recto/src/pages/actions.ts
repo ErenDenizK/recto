@@ -10,6 +10,7 @@
  * - **Undo** steps back through the workspace's history, but never past the step that opened
  *   the last document: that would close the file from under the grid (`canUndo`).
  */
+import { withPhotosAsPdf } from '@pdf-editor/app-core/files';
 import {
   deletePages,
   duplicatePagesInPlace,
@@ -119,8 +120,8 @@ export async function insertBlank(place: Place, signal?: AbortSignal): Promise<v
 }
 
 /**
- * Every page of the PDFs `files` at `place`, as one step; the inserted pages are selected. `signal`
- * as for `insertBlank`.
+ * Every page of the PDFs `files` at `place`, and a page for each photo among them (DSN-189), as one
+ * step; the inserted pages are selected. `signal` as for `insertBlank`.
  */
 export async function insertFiles(
   files: readonly File[],
@@ -128,10 +129,13 @@ export async function insertFiles(
   signal?: AbortSignal,
 ): Promise<void> {
   if (files.length === 0) return;
-  const result = await insertPdfPages(files, place, { signal });
-  if (signal?.aborted === true) return;
+  const { files: pdfs, unread } = await withPhotosAsPdf(files);
+  const isLeft = () => signal?.aborted === true;
+  if (isLeft()) return;
+  const { skipped } = await insertPdfPages(pdfs, place, { signal });
+  if (isLeft()) return;
   // A file that asked for a password and was skipped is not a failure to report.
-  const failed = result.skipped?.find((s) => s.error.code !== 'password-cancelled');
+  const failed = unread[0] ?? skipped?.find((s) => s.error.code !== 'password-cancelled');
   if (failed !== undefined) pagesUi.set({ notice: { kind: 'insert-failed', name: failed.name } });
 }
 

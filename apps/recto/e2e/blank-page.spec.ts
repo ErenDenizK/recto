@@ -131,7 +131,7 @@ test('it lands after the selected page, as that one lies, selected, in one step'
   await expect(place(page)).toHaveAttribute('data-index', '3');
   await insert(page).click();
   const menu = page.getByRole('menu', { name: 'Insert pages' });
-  await expect(menu.getByRole('menuitem')).toHaveText(['Blank page', 'Pages from a PDF']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Blank page', 'PDF or photos']);
   // Over its piece, clear of it, and the place still shown.
   const tools = await boxOf(page.locator('[data-piece="pages-tools"]'));
   await expect

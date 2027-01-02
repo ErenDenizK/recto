@@ -146,7 +146,9 @@ export function PagesFrame() {
       label: m.pages_insert_pdf(),
       icon: <IconFile />,
       onSelect: insert((place) =>
-        pickPdfFiles(m.reader_file_type()).then((files) => act.insertFiles(files, place)),
+        pickPdfFiles(m.reader_file_types(), { photos: true }).then((files) =>
+          act.insertFiles(files, place),
+        ),
       ),
     },
   ];

@@ -697,7 +697,7 @@ test('insert lands at the place shown: after the selection, or at a gap a file i
   await expect(page.locator('[data-insertion-bar]')).toHaveAttribute('data-index', '2');
   const chooser = page.waitForEvent('filechooser');
   await insert.click();
-  await page.getByRole('menuitem', { name: 'Pages from a PDF' }).click();
+  await page.getByRole('menuitem', { name: 'PDF or photos' }).click();
   // Its place stays shown while the file is chosen.
   await expect(page.locator('[data-insertion-bar]')).toHaveAttribute('data-index', '2');
   await (await chooser).setFiles({
@@ -730,6 +730,33 @@ test('insert lands at the place shown: after the selection, or at a gap a file i
   await expect(page.locator('[data-title]')).toHaveText('Recto sample');
 });
 
+test('photos chosen with a PDF become pages where the first of them stood, in one step', async ({
+  page,
+}) => {
+  await start(page);
+  await toPages(page);
+  const ids = await order(page);
+  await cell(page, 1).click();
+  const photo = { mimeType: 'image/png', buffer: await page.screenshot() };
+  const chooser = page.waitForEvent('filechooser');
+  await button(page, 'Insert pages').click();
+  await page.getByRole('menuitem', { name: 'PDF or photos' }).click();
+  await (await chooser).setFiles([
+    { name: 'first.png', ...photo },
+    { name: 'text.pdf', mimeType: 'application/pdf', buffer: fixture('simple-text.pdf') },
+    { name: 'second.png', ...photo },
+  ]);
+  // Two photos and the three pages of the file, after page 1.
+  await expect.poll(() => pageCount(page)).toBe(ids.length + 5);
+  await expect(selected(page)).toHaveCount(5);
+  await tool(page, 'Undo').click();
+  await expect.poll(() => order(page)).toEqual(ids);
+
+  await dropOnGrid(page, await gutterBefore(page, 2), 'broken.png', Buffer.from('no picture'));
+  await expect(page.getByText('broken.png could not be inserted.')).toBeVisible();
+  expect(await order(page)).toEqual(ids);
+});
+
 test('files inserted one after another keep their order, over an undo and a redo too', async ({
   page,
 }) => {
@@ -743,7 +770,7 @@ test('files inserted one after another keep their order, over an undo and a redo
     const had = await order(page);
     const chooser = page.waitForEvent('filechooser');
     await insert.click();
-    await page.getByRole('menuitem', { name: 'Pages from a PDF' }).click();
+    await page.getByRole('menuitem', { name: 'PDF or photos' }).click();
     await (await chooser).setFiles({ name, mimeType: 'application/pdf', buffer: fixture(name) });
     await expect.poll(() => pageCount(page)).toBeGreaterThan(had.length);
     await expect(insert).toBeEnabled();

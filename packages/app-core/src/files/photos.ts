@@ -114,6 +114,20 @@ const made = new WeakSet<File>();
 /** Whether `file` was made here and is on no disk. */
 export const isMadeFile = (file: File): boolean => made.has(file);
 
+/**
+ * `files` with their photos as one PDF, where the first of them stood (DSN-189): what is put among
+ * pages is PDFs, whatever was chosen.
+ */
+export async function withPhotosAsPdf(
+  files: readonly File[],
+): Promise<{ readonly files: readonly File[]; readonly unread: readonly File[] }> {
+  const at = files.findIndex(isPhotoFile);
+  if (at < 0) return { files, unread: [] };
+  const { file, unread } = await fileOfPhotos(files.filter(isPhotoFile));
+  const others = files.filter((one) => !isPhotoFile(one));
+  return { files: others.toSpliced(at, 0, ...(file === undefined ? [] : [file])), unread };
+}
+
 /** The PDF of `files`, called as the first of them, and those that no decoder here reads. */
 export async function fileOfPhotos(
   files: readonly File[],
