@@ -26,7 +26,7 @@ import {
 } from '@pdf-editor/app-core/annotations';
 import { getEngineService } from '@pdf-editor/app-core/engine';
 import { moveBox, nudgeOffset } from '@pdf-editor/app-core/images';
-import type { Box, PageFrame } from '@pdf-editor/app-core/viewer';
+import { type Box, isSeen, type PageFrame } from '@pdf-editor/app-core/viewer';
 import { activeDocument, workspaceStore } from '@pdf-editor/app-core/workspace';
 import type { NoteAnnotation } from '@pdf-editor/engine';
 import {
@@ -106,6 +106,7 @@ export function NoteLayer({
   // As the page is read: from the top, then from the left.
   const notes = visibleAnnotations(entry)
     .filter((a): a is NoteAnnotation => a.kind === 'text' && !(last?.was === a && !last.now))
+    .filter((note) => isSeen(frame, displayRect(frame, note)))
     .map((note) => ({ note, icon: rectToCss(frame, displayRect(frame, note)) }))
     .sort((a, b) => a.icon.top - b.icon.top || a.icon.left - b.icon.left);
   const open = mine && notes.find(({ note }) => note.id === mine.id)?.icon;

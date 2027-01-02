@@ -9,6 +9,7 @@ import {
   chooseScale,
   exactScale,
   getEngineService,
+  pageCutout,
   READ_BITMAP_PIXELS,
   RENDER_PRIORITY,
 } from '@pdf-editor/app-core/engine';
@@ -150,7 +151,7 @@ async function draw(
     signal,
     ...(part
       ? { clip: displayRectToUser(frame, box), tile: `a${[left, top, wide, high].join(',')}` }
-      : {}),
+      : pageCutout(page)),
   });
   // One that cannot be drawn stays white paper, and a press still shows the page.
   if (!drawn.ok || signal.aborted) return;

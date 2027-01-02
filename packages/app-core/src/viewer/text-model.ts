@@ -14,6 +14,7 @@
  */
 import type { Rect, Rotation } from '@pdf-editor/document-model';
 
+import { seenRuns, shownRect } from './seen';
 import { type Box, lineAngle, orientedPlacement, type PageFrame, userRectToCss } from './geometry';
 
 /**
@@ -279,9 +280,11 @@ function separator(line: Draft, next: Draft): string {
 
 /**
  * A page's text laid out, from the engine's runs. `frame` is the page's at one CSS px for a
- * point. Characters that would break a line of the layer are made plain, one for one.
+ * point; what it does not show is left out (`seen.ts`). Characters that would break a line of the
+ * layer are made plain, one for one.
  */
-export function layoutPageText(runs: readonly TextRun[], frame: PageFrame): PageText {
+export function layoutPageText(all: readonly TextRun[], frame: PageFrame): PageText {
+  const runs = seenRuns(all, shownRect(frame));
   const rows = assignRows(runs);
   const drafts: Draft[] = [];
   runs.forEach((run, i) => {

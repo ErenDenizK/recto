@@ -7,7 +7,13 @@
  */
 import type { PageId, VirtualPage } from '@pdf-editor/document-model';
 
-import { chooseBucket, type EngineResult, type EngineService, RENDER_PRIORITY } from '../engine';
+import {
+  chooseBucket,
+  type EngineResult,
+  type EngineService,
+  pageCutout,
+  RENDER_PRIORITY,
+} from '../engine';
 import { fail, ok, toFailure } from '../engine/engine-result';
 import { type TextEditEngine, TextEditPages } from '../text-edit/pages';
 import { displayedSize, pageFrame } from '../viewer';
@@ -48,6 +54,9 @@ interface Job {
 
 const aborted = () => fail<ArticlePage>('aborted', 'Reading aborted');
 
+/** How a page is shown, for what was read of it: its turn and its crop. */
+const shownAs = (page: VirtualPage) => `${page.rotation}:${pageCutout(page)?.tile ?? ''}`;
+
 export function createArticle(engine: ArticleEngine): Article {
   const texts = new TextEditPages(engine);
   const life = new AbortController();
@@ -68,7 +77,7 @@ export function createArticle(engine: ArticleEngine): Article {
         const page = pages[index + off];
         if (page?.ref.kind !== 'source') return page?.id;
         const { source, index: at } = page.ref;
-        return [page.id, source, at, engine.pageRevision(source, at), page.rotation].join(':');
+        return [page.id, source, at, engine.pageRevision(source, at), shownAs(page)].join(':');
       })
       .join(' ');
 
@@ -112,6 +121,7 @@ export function createArticle(engine: ArticleEngine): Article {
       sourceId: page.ref.source,
       index: page.ref.index,
       rotation: page.rotation,
+      ...pageCutout(page),
       bucket: chooseBucket(Math.min(1, LONGEST / Math.max(width, height)), width, height),
       priority: job.inView ? RENDER_PRIORITY.visible : RENDER_PRIORITY.offscreen,
       signal: job.signal,

@@ -6,6 +6,7 @@
  * - `reader.ts`: `DocumentReader`, the one way in to the open document (set once by the app).
  * - `view-store.ts`: `viewStore`, the page view's zoom, fit, page and scroll requests.
  * - `geometry.ts`, `page-frame.ts`: PDF user space ⇄ the CSS px of a shown page.
+ * - `seen.ts`: what of a page is on it as shown, and what a crop hides.
  * - `upright.ts`: how what a person puts on a turned page stands on it.
  * - `text-model.ts`, `text-spans.ts`: a page's text, its lines and how the text layer sets them.
  * - `text-column.ts`: the column of text under a point, for a double tap.
@@ -106,7 +107,8 @@ export {
   rememberPosition,
   stepPage,
 } from './navigation';
-export { type FramePage, pageContentBox, pageFrame } from './page-frame';
+export { type FramePage, pageContentBox, pageFrame, seenBox } from './page-frame';
+export { isSeen, seenRuns } from './seen';
 export {
   deferPageRender,
   heldPageRenders,

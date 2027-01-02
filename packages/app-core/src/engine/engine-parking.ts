@@ -12,6 +12,7 @@ import {
   fail,
   ok,
   readCropBoxes,
+  readMediaBoxes,
   readShapes,
   toFailure,
 } from './engine-service';
@@ -100,6 +101,7 @@ async function reopenParked(
         password === undefined ? {} : { password },
       );
       service.cropBoxes.set(sourceId, readCropBoxes(document));
+      service.mediaBoxes.set(sourceId, readMediaBoxes(document));
       service.shapes.set(sourceId, readShapes(document));
       // Closed meanwhile (history let go of it): do not keep it open.
       if (!service.retained.has(sourceId)) {

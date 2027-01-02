@@ -38,6 +38,7 @@ import {
   chooseScale,
   exactScale,
   getEngineService,
+  pageCutout,
   READ_BITMAP_PIXELS,
   RENDER_PRIORITY,
 } from '@pdf-editor/app-core/engine';
@@ -136,6 +137,8 @@ export interface PageSheetProps {
   readonly index: number;
   /** Rotation on top of the page's /Rotate (`VirtualPage.rotation`). */
   readonly rotation: Rotation;
+  /** The page's own crop (PF-59). */
+  readonly crop: VirtualPage['cropBox'];
   /** The overlay frame of the page (rotation, CropBox origin), for the tiles' clips. */
   readonly frame: PageFrame;
   /** Displayed size in points. */
@@ -184,6 +187,7 @@ function PageCanvas({
   sourceId,
   index,
   rotation,
+  crop,
   widthPt,
   heightPt,
   box,
@@ -192,7 +196,7 @@ function PageCanvas({
 }: PageSheetProps & { readonly sourceId: SourceId }) {
   const ref = useRegistered('page');
   const revision = usePageRevision(sourceId, index);
-  /** The page (source:index:rotation) the canvas shows. */
+  /** The page (source:index:rotation:crop) the canvas shows. */
   const shown = useRef('');
   /** The scale last asked for: only a change of it waits (a zoom). */
   const asked = useRef<number | null>(null);
@@ -207,7 +211,8 @@ function PageCanvas({
     const canvas = ref.current;
     if (!canvas) return;
     const service = getEngineService();
-    const page = `${sourceId}:${index}:${rotation}`;
+    const cutout = pageCutout({ cropBox: crop });
+    const page = `${sourceId}:${index}:${rotation}:${cutout?.tile ?? ''}`;
     if (shown.current !== page) {
       // Another page: never show its pixels in the new shape.
       canvas.width = 0;
@@ -221,14 +226,14 @@ function PageCanvas({
     let cancelled = false;
     let timer: number | undefined;
     const show = () => {
-      const hit = service.peek(sourceId, index, rotation, bucket);
+      const hit = service.peek(sourceId, index, rotation, bucket, cutout?.tile);
       if (hit && draw(canvas, hit, 'rendered')) {
         asked.current = bucket;
         return;
       }
       if (canvas.dataset.state === 'rendered') canvas.dataset.state = 'preview';
       const shownBucket = Number(canvas.dataset.bucket ?? 0);
-      const preview = service.preview(sourceId, index, rotation, bucket);
+      const preview = service.preview(sourceId, index, rotation, bucket, cutout?.tile);
       if (preview && preview.bucket > shownBucket && preview.bucket !== bucket) {
         draw(canvas, preview, 'preview');
       }
@@ -241,6 +246,7 @@ function PageCanvas({
           bucket: scale,
           priority,
           signal: controller.signal,
+          ...cutout,
         });
       if (
         canvas.dataset.state === 'placeholder' &&
@@ -285,7 +291,7 @@ function PageCanvas({
       // restarts a running render.
       queueMicrotask(() => controller.abort());
     };
-  }, [ref, sourceId, index, rotation, bucket, priority, widthPt, heightPt, revision]);
+  }, [ref, sourceId, index, rotation, crop, bucket, priority, widthPt, heightPt, revision]);
 
   return (
     <canvas
@@ -303,6 +309,7 @@ function TileLayer({
   sourceId,
   index,
   rotation,
+  crop,
   frame,
   widthPt,
   heightPt,
@@ -359,6 +366,7 @@ function TileLayer({
           sourceId={sourceId}
           index={index}
           rotation={rotation}
+          crop={crop}
           frame={frame}
           scale={scale}
           dpr={dpr}
@@ -373,6 +381,7 @@ function TileCanvas({
   sourceId,
   index,
   rotation,
+  crop,
   frame,
   scale,
   dpr,
@@ -381,6 +390,7 @@ function TileCanvas({
   readonly sourceId: SourceId;
   readonly index: number;
   readonly rotation: Rotation;
+  readonly crop: VirtualPage['cropBox'];
   readonly frame: PageFrame;
   /** Device pixels per point: the page's exact scale. */
   readonly scale: number;
@@ -416,7 +426,8 @@ function TileCanvas({
         priority: RENDER_PRIORITY.page,
         signal: controller.signal,
         clip,
-        tile: `t${TILE_PX}:${col},${row}`,
+        // A cropped page has a grid of its own: its tiles are not the whole page's.
+        tile: `t${TILE_PX}:${col},${row}${pageCutout({ cropBox: crop })?.tile ?? ''}`,
       })
       .then((result) => {
         if (controller.signal.aborted || !result.ok) return;
@@ -428,6 +439,7 @@ function TileCanvas({
     sourceId,
     index,
     rotation,
+    crop,
     scale,
     unrotatedWidth,
     unrotatedHeight,

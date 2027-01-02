@@ -4,7 +4,12 @@
  * sheet, never a sign of waiting. It gives its pixels back as its row leaves, as five hundred of
  * them would not fit a phone.
  */
-import { type CachedBitmap, getEngineService, RENDER_PRIORITY } from '@pdf-editor/app-core/engine';
+import {
+  type CachedBitmap,
+  getEngineService,
+  pageCutout,
+  RENDER_PRIORITY,
+} from '@pdf-editor/app-core/engine';
 import { thumbnailRequest } from '@pdf-editor/app-core/pages';
 import type { VirtualPage, Workspace } from '@pdf-editor/app-core/workspace';
 import { useLayoutEffect, useRef } from 'react';
@@ -60,7 +65,8 @@ export function Picture({ ws, page, width, near, scrolledAt }: PictureProps) {
   const dpr = Math.min(SHARP, window.devicePixelRatio || 1);
   const priority = near ? RENDER_PRIORITY.visible : RENDER_PRIORITY.offscreen;
   const request = thumbnailRequest(ws, page, width, dpr, priority);
-  const { sourceId, index = 0, rotation, bucket = 0 } = request ?? {};
+  const { sourceId, index = 0, rotation, bucket = 0, tile } = request ?? {};
+  const { cropBox } = page;
   const revision = usePageRevision(sourceId, index);
   const turned = useRef(rotation);
 
@@ -85,20 +91,28 @@ export function Picture({ ws, page, width, near, scrolledAt }: PictureProps) {
     const canvas = ref.current;
     if (!canvas || sourceId === undefined || rotation === undefined) return;
     const service = getEngineService();
-    const hit = service.peek(sourceId, index, rotation, bucket);
+    const hit = service.peek(sourceId, index, rotation, bucket, tile);
     if (hit && draw(canvas, hit, bucket)) {
       canvas.dataset.state = 'rendered';
       return;
     }
     if (canvas.dataset.state === 'placeholder') {
-      const some = service.preview(sourceId, index, rotation, bucket);
+      const some = service.preview(sourceId, index, rotation, bucket, tile);
       if (some && draw(canvas, some, bucket)) canvas.dataset.state = 'preview';
     }
     const own = new AbortController();
     const ask = () => {
       const { signal } = own;
       void service
-        .renderPage({ sourceId, index, rotation, bucket, priority, signal })
+        .renderPage({
+          sourceId,
+          index,
+          rotation,
+          bucket,
+          priority,
+          signal,
+          ...pageCutout({ cropBox }),
+        })
         .then((drawn) => {
           if (signal.aborted || !drawn.ok) return;
           if (draw(canvas, drawn.value, bucket)) canvas.dataset.state = 'rendered';
@@ -112,7 +126,7 @@ export function Picture({ ws, page, width, near, scrolledAt }: PictureProps) {
       // After the next one, if any, has joined the same work.
       queueMicrotask(() => own.abort());
     };
-  }, [sourceId, index, rotation, bucket, priority, revision, scrolledAt]);
+  }, [sourceId, index, rotation, bucket, tile, cropBox, priority, revision, scrolledAt]);
 
   return (
     <canvas

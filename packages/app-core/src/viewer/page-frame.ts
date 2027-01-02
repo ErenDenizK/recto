@@ -53,6 +53,15 @@ export function pageContentBox(
   return { x: crop?.x ?? 0, y: crop?.y ?? 0, ...size };
 }
 
+/**
+ * What of a source page is seen, in its user space: the model's crop, else the source's CropBox;
+ * undefined while that is not known, and then all of it counts as seen.
+ */
+export function seenBox(page: FramePage): Rect | undefined {
+  if (page.cropBox !== undefined || page.ref?.kind !== 'source') return page.cropBox;
+  return documentReader().sourceCropBox(page.ref.source, page.ref.index);
+}
+
 export function pageFrame(input: {
   readonly sourceId: SourceId | undefined;
   readonly sourceIndex: number;

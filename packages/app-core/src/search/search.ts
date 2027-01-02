@@ -15,7 +15,9 @@ import { createStore } from 'zustand/vanilla';
 import { getEngineService } from '../engine';
 import type { FindOptions } from '../text-edit/replace';
 import { navigationBase } from '../viewer/navigation';
+import { seenBox } from '../viewer/page-frame';
 import { documentReader } from '../viewer/reader';
+import { seenRuns } from '../viewer/seen';
 import { viewStore } from '../viewer/view-store';
 import { normalizeQuery, pageMatches } from './match';
 
@@ -214,8 +216,10 @@ export async function runSearch(startPage = navigationBase(), exact = false): Pr
       );
       if (own.signal.aborted) return;
       if (text.ok) {
+        const box = seenBox(page);
+        const runs = box === undefined ? text.value : seenRuns(text.value, box);
         const matches = (bare: boolean) =>
-          pageMatches(text.value, needle, { matchCase, wholeWord }, bare).map((rects) => ({
+          pageMatches(runs, needle, { matchCase, wholeWord }, bare).map((rects) => ({
             pageIndex,
             pageId: page.id,
             rects,

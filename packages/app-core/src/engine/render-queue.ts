@@ -43,6 +43,27 @@ export function tileOf(request: Pick<RenderRequest, 'tile' | 'bare'>): string | 
   return request.tile === undefined ? 'bare' : `${request.tile}+bare`;
 }
 
+const CUTOUT = 'crop:';
+const places = (value: number): string => String(Number(value.toFixed(3)));
+
+/**
+ * What a render of a page with a crop of its own (`VirtualPage.cropBox`) asks for besides: the
+ * crop, as the clip of a picture of its own (PF-59). So the picture is exactly the cropped page,
+ * whatever the source's CropBox hides, and every view lays it out as it does any page's. Nothing
+ * for a page without one.
+ */
+export function pageCutout(page: {
+  readonly cropBox?: Rect | undefined;
+}): Required<Pick<RenderRequest, 'clip' | 'tile'>> | undefined {
+  const clip = page.cropBox;
+  if (clip === undefined) return undefined;
+  const tile = CUTOUT + [clip.x, clip.y, clip.width, clip.height].map(places).join(',');
+  return { clip, tile };
+}
+
+/** Whether `tile` names the whole picture of a cropped page, not a part of a page. */
+export const isCutout = (tile: string): boolean => tile.startsWith(CUTOUT);
+
 export interface Subscriber {
   readonly priority: number;
   readonly resolve: (result: EngineResult<CachedBitmap>) => void;

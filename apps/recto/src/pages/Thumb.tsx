@@ -11,8 +11,8 @@
  *
  * `data-state` (placeholder | preview | rendered | error) is what the tests wait on.
  */
-import { type CachedBitmap, getEngineService } from '@pdf-editor/app-core/engine';
-import type { Rotation, SourceId } from '@pdf-editor/app-core/workspace';
+import { type CachedBitmap, getEngineService, pageCutout } from '@pdf-editor/app-core/engine';
+import type { Rotation, SourceId, VirtualPage } from '@pdf-editor/app-core/workspace';
 import { useEffect, useRef } from 'react';
 
 import { notePainted, registerCanvas } from '../reader/canvases';
@@ -81,12 +81,14 @@ interface ThumbProps {
   readonly rotation: Rotation;
   readonly bucket: number;
   readonly priority: number;
+  /** The page's own crop (PF-59). */
+  readonly crop: VirtualPage['cropBox'];
 }
 
-export function Thumb({ sourceId, index, rotation, bucket, priority }: ThumbProps) {
+export function Thumb({ sourceId, index, rotation, bucket, priority, crop }: ThumbProps) {
   const ref = useRef<HTMLCanvasElement>(null);
   const revision = usePageRevision(sourceId, index);
-  /** The page (source:index:rotation) the canvas shows. */
+  /** The page (source:index:rotation:crop) the canvas shows. */
   const shown = useRef('');
 
   useEffect(() => {
@@ -109,13 +111,18 @@ export function Thumb({ sourceId, index, rotation, bucket, priority }: ThumbProp
     const canvas = ref.current;
     if (!canvas) return;
     const service = getEngineService();
-    const page = `${sourceId}:${index}:${rotation}`;
+    const cutout = pageCutout({ cropBox: crop });
+    const tile = cutout?.tile;
+    const page = [sourceId, index, rotation, tile].join(' ');
     if (shown.current !== page) {
       // A turned page keeps its pixels, turned with it, until the render in its new shape
       // comes: the grid turns the sheet from where it stood (DSN-125), never through a blank.
-      const was = shown.current.split(':');
+      const was = shown.current.split(' ');
       const turned =
-        was[0] === sourceId && Number(was[1]) === index && canvas.width > 0
+        was[0] === sourceId &&
+        Number(was[1]) === index &&
+        was[3] === (tile ?? '') &&
+        canvas.width > 0
           ? turnPixels(canvas, rotation - Number(was[2]))
           : false;
       // Or it came with its picture: the page it was extracted from (`keepPicture`).
@@ -127,17 +134,25 @@ export function Thumb({ sourceId, index, rotation, bucket, priority }: ThumbProp
       }
       shown.current = page;
     }
-    const hit = service.peek(sourceId, index, rotation, bucket);
+    const hit = service.peek(sourceId, index, rotation, bucket, tile);
     if (hit && draw(canvas, hit, bucket, 'rendered')) return;
     if (canvas.dataset.state === 'rendered') canvas.dataset.state = 'preview';
     if (canvas.dataset.state === 'placeholder') {
-      const preview = service.preview(sourceId, index, rotation, bucket);
+      const preview = service.preview(sourceId, index, rotation, bucket, tile);
       if (preview) draw(canvas, preview, bucket, 'preview');
     }
     const controller = new AbortController();
     let cancelled = false;
     void service
-      .renderPage({ sourceId, index, rotation, bucket, priority, signal: controller.signal })
+      .renderPage({
+        sourceId,
+        index,
+        rotation,
+        bucket,
+        priority,
+        signal: controller.signal,
+        ...cutout,
+      })
       .then((result) => {
         if (cancelled) return;
         if (result.ok) draw(canvas, result.value, bucket, 'rendered');
@@ -151,7 +166,7 @@ export function Thumb({ sourceId, index, rotation, bucket, priority }: ThumbProp
       // restarts a running render.
       queueMicrotask(() => controller.abort());
     };
-  }, [sourceId, index, rotation, bucket, priority, revision]);
+  }, [sourceId, index, rotation, bucket, crop, priority, revision]);
 
   return (
     <canvas

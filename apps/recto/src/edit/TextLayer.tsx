@@ -51,7 +51,7 @@ import {
   updateParagraph,
   wordRange,
 } from '@pdf-editor/app-core/text-edit';
-import type { PageFrame } from '@pdf-editor/app-core/viewer';
+import { isSeen, type PageFrame } from '@pdf-editor/app-core/viewer';
 import type { SourceId } from '@pdf-editor/app-core/workspace';
 import type { LocatedRun, ParagraphBlock } from '@pdf-editor/engine';
 import {
@@ -62,6 +62,7 @@ import {
   type RefObject,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -149,7 +150,11 @@ function SourceTextLayer({
   const editor = useStore(editStore, (s) => s.editor);
   const refused = useStore(editStore, (s) => s.refused);
   const layer = useRef<HTMLDivElement>(null);
-  const [targets, setTargets] = useState<readonly Target[]>([]);
+  const [read, setRead] = useState<readonly Target[]>([]);
+  const targets = useMemo(
+    () => read.filter((target) => isSeen(frame, boxOf(target))),
+    [read, frame],
+  );
   const place: Place = { source: sourceId, index, pageIndex };
   const here = (p: Place | null) => p !== null && p.source === sourceId && p.index === index;
   const open = here(editor) ? editor : null;
@@ -157,8 +162,8 @@ function SourceTextLayer({
   // The page's targets at its current revision (an edit makes new ones).
   useEffect(() => {
     let live = true;
-    void pageTargets(sourceId, index).then((read) => {
-      if (live) setTargets(read);
+    void pageTargets(sourceId, index).then((found) => {
+      if (live) setRead(found);
     });
     return () => {
       live = false;
