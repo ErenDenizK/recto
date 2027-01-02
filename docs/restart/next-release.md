@@ -17,7 +17,7 @@ it (PRC-52). The slot at `/recto/preview/` shows it, with files and settings of 
 | Four pens, each with a colour and a width of its own | Built; free colours later | DSN-187 |
 | A file keeps its password when it is saved | Built | PF-51 |
 | Find and replace | Built | TXT-34, DSN-182 |
-| Notes on a page, on the desk and the tablet | Built; the phone shows them on the page and does not open them yet | PF-50, DSN-184 |
+| Notes on a page, on the desk and the tablet; the phone reads them | Built | PF-50, DSN-184, DSN-196 |
 | Photos become pages: opened as a document, or put among the pages of one | Built | PRD-49, DSN-189 |
 | Text recognition on the phone, its words under the picture of the page; a page on its side is turned | Built; the rest of recognition is in 1.0 | DSN-193, PF-58 |
 | A smaller copy: one press, pictures at 180 dpi | Built; not on the phone | DSN-194, PF-56 |

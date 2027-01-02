@@ -27,6 +27,7 @@ import { beginTyping, type Typed } from '@pdf-editor/app-core/session';
 import type { Annotation, NewAnnotation, NoteAnnotation } from '@pdf-editor/engine';
 
 import { type MarkPlace, type Rect, serial, targetOf } from '../select/state';
+import { wordsOf } from './words';
 
 /** Every note made here is of this colour. */
 export const NOTE_COLOUR = TINT.yellow;
@@ -102,9 +103,6 @@ function tell(failed: boolean): void {
   failing = failed;
   for (const heard of failures) heard(failed);
 }
-
-/** The words of a note as a field holds them: a file may break lines with a carriage return. */
-export const wordsOf = (note: Annotation): string => (note.contents ?? '').replace(/\r\n?/g, '\n');
 
 /** Starts a new note at `rect`, its card empty; nothing over one that is still open. */
 export function startNote(place: MarkPlace, rect: Rect): void {

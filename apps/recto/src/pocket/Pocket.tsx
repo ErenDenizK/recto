@@ -42,6 +42,7 @@ import {
   requestPassword,
   workspaceStore,
 } from '@pdf-editor/app-core/workspace';
+import type { NoteAnnotation } from '@pdf-editor/engine';
 import {
   type CSSProperties,
   useEffect,
@@ -74,6 +75,7 @@ import { cutName } from '../app/words';
 import { fetchEngineWhenIdle } from '../engine/boot';
 import { m } from '../i18n';
 import { useInstall } from '../menu/install';
+import { wordsOf } from '../notes/words';
 import { onMissing, reload, sayMissing, useCanReload } from '../offline/missing';
 import { openFiles, openTheSample } from '../reader/open';
 import { useStore } from '../reader/use-store';
@@ -89,6 +91,7 @@ import {
   Menu,
   type Notice,
   longForm,
+  noteForm,
   noticeForm,
   offerForm,
   openingForm,
@@ -110,6 +113,7 @@ import { IconDocuments, IconKeep, IconShare, IconSign, IconWrittenPage } from '.
 import { useClockTap, useEdges, useStanding } from './keyboard';
 import styles from './pocket.module.css';
 import { Find } from './read/Find';
+import { layNotes } from './read/Notes';
 import { HEAD, Read, type ReadHandle } from './read/Read';
 import { Ruler, rulerWay, TWO_ROWS } from './read/Ruler';
 import { useSlide } from './read/slide';
@@ -130,7 +134,7 @@ const COVER_MS = 1200;
 const AIM_MS = 700;
 
 /** What the bar was asked to be; undefined, what the screen makes of it. */
-type Panel = 'more' | 'forget' | 'search' | 'find' | 'ruler' | 'edit' | undefined;
+type Panel = 'more' | 'forget' | 'search' | 'find' | 'ruler' | 'edit' | 'note' | undefined;
 
 /** The cover of `id`, then of every other open document that has none (`app/home-files.ts`). */
 async function takeCovers(id: DocumentId): Promise<void> {
@@ -493,6 +497,26 @@ export function Pocket() {
     from: panel,
     view,
   });
+  // The notes are read where nothing else is on; another can be pressed while one is open.
+  const [note, setNote] = useState<NoteAnnotation | undefined>(undefined);
+  const noted =
+    reading &&
+    here &&
+    !text.on &&
+    (panel === undefined || panel === 'note') &&
+    signing.mode === 'off' &&
+    !tools.on &&
+    notice === undefined;
+  useEffect(
+    () =>
+      noted
+        ? layNotes((next) => {
+            setNote(next);
+            setPanel('note');
+          })
+        : undefined,
+    [noted],
+  );
   // The tray, or the ruler, stood until what was chosen in it was there.
   const chosen = tools.on || signing.mode !== 'off' || signing.failed;
   if (chosen && (panel === 'edit' || panel === 'ruler')) setPanel(undefined);
@@ -883,6 +907,9 @@ export function Pocket() {
         ),
       };
     }
+    if (panel === 'note' && note !== undefined) {
+      return noteForm(note.author, wordsOf(note).trim(), () => setPanel(undefined));
+    }
     if (panel === 'ruler') {
       return {
         name: 'ruler',
@@ -1080,7 +1107,7 @@ export function Pocket() {
               }}
               onTap={(at) => {
                 if (tools.tap(at) || tools.on) return;
-                if (panel === 'ruler') close('panel');
+                if (panel === 'ruler' || panel === 'note') close('panel');
                 else if (panel === undefined) {
                   void signing.grab(at).then((held) => {
                     if (!held) setFolded(!folded);
