@@ -26,7 +26,7 @@ import { withUnderWay } from '../session/under-way';
 import { resetWorkspace } from '../workspace';
 import { fixtureFile } from '../workspace/test-engine';
 import { fillEdits, fillField, isFillStep } from './fill';
-import { ensureForm, formStore, nextStop, pageStops, resetForms } from './form-store';
+import { ensureForm, formRead, formStore, nextStop, pageStops, resetForms } from './form-store';
 
 interface Opened {
   readonly source: SourceId;
@@ -98,6 +98,16 @@ describe('filling a form', () => {
     await vi.waitFor(() => expect(value(form, 'name')).toBe('Alice Example'));
     model().redo();
     await vi.waitFor(() => expect(value(form, 'name')).toBe('Işık Öğüş'));
+  });
+
+  it('two fields filled one after the other are both read before the form counts as read', async () => {
+    const form = await openForm();
+    await Promise.all([
+      fillField(form.source, 'agree', false),
+      fillField(form.source, 'name', 'Ada'),
+    ]);
+    await formRead(form.source);
+    expect([value(form, 'agree'), value(form, 'name')]).toEqual([false, 'Ada']);
   });
 
   it('a closed tab brought back has its fields filled, and a closed file is forgotten', async () => {
