@@ -172,9 +172,10 @@ test('the dialog keeps its frame on the page and can be left without cropping', 
   const whole = await boxOf(frame(page));
 
   // Beyond the page is its edge; past the other side a tenth of the page is left.
-  await drag(page, 'Bottom right corner', 300, 300);
+  // Inside the window: outside of it the test's Firefox names no place for the pointer.
+  await drag(page, 'Bottom right corner', 300, 60);
   expect(await boxOf(frame(page))).toEqual(whole);
-  await drag(page, 'Bottom right corner', -900, -900);
+  await drag(page, 'Bottom right corner', -700, -700);
   const least = await boxOf(frame(page));
   expect(least.width).toBeCloseTo(whole.width / 10, 0);
   expect(least.height).toBeCloseTo(whole.height / 10, 0);

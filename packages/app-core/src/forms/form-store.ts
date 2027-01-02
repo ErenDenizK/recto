@@ -23,6 +23,8 @@ export const formStore = createStore<FormState>()(() => ({ sources: {} }));
 
 /** The newest reading of each source: an older one that comes back later is dropped. */
 const readings = new Map<SourceId, number>();
+/** The newest reading of each source while it is under way. */
+const underWay = new Map<SourceId, Promise<void>>();
 
 let watching = false;
 
@@ -51,7 +53,22 @@ export function isFillable(field: FormField, widget: FormFieldWidget): boolean {
 export function ensureForm(source: SourceId): void {
   if (formStore.getState().sources[source] !== undefined || readings.has(source)) return;
   if (!workspaceStore.getState().workspace.sources[source]?.flags.hasAcroForm) return;
-  void readForm(source, new Set());
+  read(source, new Set());
+}
+
+function read(source: SourceId, drawn: ReadonlySet<number>): void {
+  const reading = readForm(source, drawn).finally(() => {
+    if (underWay.get(source) === reading) underWay.delete(source);
+  });
+  underWay.set(source, reading);
+}
+
+/**
+ * Resolves once the store holds the fields of `source` as its last change left them. Of two changes
+ * one after the other the first is only read with the second, so it can be a while.
+ */
+export async function formRead(source: SourceId): Promise<void> {
+  for (let reading = underWay.get(source); reading; reading = underWay.get(source)) await reading;
 }
 
 /** Reads the fields; pages in `drawn` are drawn again already. */
@@ -155,9 +172,6 @@ onPagesChanged((pages, edits) => {
   if (edits.every(isAnnotationEdit)) return;
   for (const source of new Set(pages.map((p) => p.source))) {
     if (sources[source] === undefined && !readings.has(source)) continue;
-    void readForm(
-      source,
-      new Set(pages.filter((p) => p.source === source).map((p) => p.pageIndex)),
-    );
+    read(source, new Set(pages.filter((p) => p.source === source).map((p) => p.pageIndex)));
   }
 });
