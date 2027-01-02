@@ -3116,6 +3116,8 @@ export interface OcrProgress {
 }
 
 export interface OcrRecognizeOptions extends EngineCallOptions {
+  /** Only the middle of the page, a tenth of it: enough to tell how it lies (PF-58). */
+  readonly middle?: boolean;
   readonly onProgress?: (progress: OcrProgress) => void;
 }
 
