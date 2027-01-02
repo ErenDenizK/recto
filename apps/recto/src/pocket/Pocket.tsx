@@ -352,7 +352,9 @@ export function Pocket() {
   const pick = () => {
     getEngineService().prewarm();
     setPanel(undefined);
-    void pickPdfFiles(m.reader_file_type()).then((chosen) => openChosen(chosen, 'open'));
+    void pickPdfFiles(m.reader_file_types(), { photos: true }).then((chosen) =>
+      openChosen(chosen, 'open'),
+    );
   };
   const sample = () => {
     if (pending !== undefined) return;

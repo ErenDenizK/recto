@@ -18,7 +18,8 @@ Read this first. It holds the state and points to the rest; the decisions log ho
 
 Opens a PDF (with a password too), reads, finds, selects, copies and marks text; edits the text and
 images of a page; draws, erases, adds shapes and text boxes; signs; fills a form; turns, moves,
-duplicates, removes, extracts and inserts pages, a blank one too; keeps unsaved work on the device;
+duplicates, removes, extracts and inserts pages, a blank one too; opens photos as a PDF and recognises
+the text of scanned pages (not on the phone yet); keeps unsaved work on the device;
 works offline and as an installed app. The phone has an interface of its own: it reads, finds,
 signs and shares ([pocket.md](pocket.md)). English and Turkish, by day and at night.
 

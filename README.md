@@ -30,6 +30,13 @@ Where a text cannot be changed faithfully, Recto says so and leaves it alone.
 
 Draw a signature, type it, or take a photo of one on paper. It is kept on your device for next time.
 
+## Select the words of a scan
+
+Open a scan or a photo of a page and choose "Recognize text". Recto reads it on your device,
+in nine languages, and puts the words where they stand: find them, mark them, copy them. A page that
+lies on its side is turned upright. Its first use fetches what it needs from the same address; after
+that it works without a network too.
+
 ## Put the pages in order
 
 <img src=".github/media/pages.webp" width="100%" alt="All pages fly into a grid, page 5 is dragged behind page 4, and reading goes on">
@@ -68,7 +75,8 @@ menu clears it.
 
 ## What it does not do
 
-- Recognise text in scans, black out content for good, compare files, or open Office files.
+- Black out content for good, compare files, or open Office files.
+- Read handwriting. And what it reads off a photo can have mistakes.
 - Prove who signed. A signature here is a picture, not a certificate.
 - Calculate in forms, or fill the ones made only for Adobe's XFA.
 - Keep a password on the saved file. It tells you before you save.

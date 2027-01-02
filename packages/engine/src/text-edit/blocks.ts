@@ -2296,7 +2296,8 @@ export function detectParagraphs(
   }
   const bodySize = bodyKey / 2 || 10;
 
-  // Frames: writing direction in 1° buckets; invisible text apart.
+  // Frames: writing direction in 1° buckets; invisible text apart, and that of a photo taken
+  // at a slant together: each of its lines leans a little differently (PF-58).
   const frameGroups = new Map<string, Prepared[]>();
   const vertical: Prepared[] = [];
   for (const p of preps) {
@@ -2308,6 +2309,7 @@ export function detectParagraphs(
     const key = `${(angle + 360) % 360}:${p.run.renderMode === 3 ? 'i' : 'v'}`;
     frameGroups.set(key, [...(frameGroups.get(key) ?? []), p]);
   }
+  const slant = joinSlanted(frameGroups);
   const ordered = [...frameGroups.values()].sort(
     (a, b) =>
       b.reduce((n, p) => n + p.run.glyphs.length, 0) -
@@ -2317,7 +2319,8 @@ export function detectParagraphs(
   for (const group of ordered) {
     const first = group[0] as Prepared;
     const angle = Math.atan2(first.run.direction.y, first.run.direction.x);
-    const rounded = (Math.round((angle * 180) / Math.PI) * Math.PI) / 180;
+    const rounded =
+      group === slant?.group ? slant.angle : (Math.round((angle * 180) / Math.PI) * Math.PI) / 180;
     const u = { x: Math.cos(rounded), y: Math.sin(rounded) };
     const snapped = {
       x: Math.abs(u.x) < 1e-9 ? 0 : u.x,
@@ -2334,6 +2337,39 @@ export function detectParagraphs(
       ref: { source: first.source, pageIndex: first.pageIndex, index, runs: blockRuns.map(refOf) },
     };
   });
+}
+
+/** The lines of one photographed page lean this much apart at most, degrees. */
+const SLANT = 4;
+
+/**
+ * Puts the invisible runs that lean nearly as the most of them do into one group, and answers it
+ * with the way they lean on average; undefined when they all lie in one bucket.
+ */
+function joinSlanted(
+  groups: Map<string, Prepared[]>,
+): { readonly group: Prepared[]; readonly angle: number } | undefined {
+  const weight = (group: readonly Prepared[]) => group.reduce((n, p) => n + p.run.glyphs.length, 0);
+  const hidden = [...groups]
+    .filter(([key]) => key.endsWith(':i'))
+    .map(([key, group]) => ({ key, group, angle: parseInt(key, 10) }))
+    .sort((a, b) => weight(b.group) - weight(a.group));
+  const [most, ...others] = hidden;
+  if (most === undefined) return undefined;
+  const near = others.filter(
+    ({ angle }) => Math.abs(((angle - most.angle + 540) % 360) - 180) <= SLANT,
+  );
+  if (near.length === 0) return undefined;
+  for (const { key } of near) groups.delete(key);
+  const group = [most, ...near].flatMap((one) => one.group);
+  groups.set(most.key, group);
+  let x = 0;
+  let y = 0;
+  for (const { run } of group) {
+    x += run.direction.x * run.glyphs.length;
+    y += run.direction.y * run.glyphs.length;
+  }
+  return { group, angle: Math.atan2(y, x) };
 }
 
 // ---------------------------------------------------------------------------

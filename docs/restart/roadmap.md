@@ -115,7 +115,7 @@ aspect of it in the best way. Changed items are marked.
 | Pages           | Page grid, reorder, rotate, delete, duplicate, extract, insert, merge documents, tabs                                   | Split, crop, resize                                                                                                     |
 | Save and trust  | Save, save a copy, share, print, autosave and recovery, unlimited undo, working offline, the "on this device" indicator | Redaction, password, document info, smaller copy, page numbers and watermark                                            |
 | App             | Settings (language, appearance, motion), keyboard shortcuts                                                             | Command palette, phone edition                                                                                          |
-| Convert         |                                                                                                                         | PDF from images, text and Markdown to PDF, OCR (moved to the end). Office last; the lead asks again when its turn comes |
+| Convert         | Photos opened as a PDF, text recognition (PRD-49)                                                                                                | Text and Markdown to PDF. Office last; the lead asks again when its turn comes |
 
 Out: the comments panel, form creation, certificate signing, Bates numbers, camera scan, batch
 jobs, compare, Labs trials, the old glass and the cover Library. Their code stays in the old app
@@ -440,8 +440,7 @@ seen and approved it. One at a time.
 - **Wave 2.** Page numbers and watermark, smaller copy, flatten, save as images, stamps, command
   palette.
 - **Wave 3.** The phone edition, with editing.
-- **Wave 4.** Conversion: PDF from images, text and Markdown to PDF, OCR. Office last; it may be
-  dropped.
+- **Wave 4.** Conversion: text and Markdown to PDF. Office last; it may be dropped.
 
 ## How a slice closes
 
@@ -513,5 +512,5 @@ Unless the owner objects, the lead assumes:
 - Type: Funnel Display and Funnel Sans. Blue: "Öğle". Light theme first, with its night
   counterpart.
 - Lasso after 1.0, at the start of the first wave.
-- OCR in the last wave; camera scan is out.
+- OCR in the last wave (in 1.0 since PRD-49, 2026-12-27); camera scan is out.
 - The phase order as above: reading, pen, text, signature, pages, save.

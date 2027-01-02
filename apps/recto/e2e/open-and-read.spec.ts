@@ -581,6 +581,7 @@ for (const size of ['pointer', 'touch'] as const) {
       report(`reading with the more menu, ${size}`, menuRows);
       expect(menuRows.filter((r) => !r[3])).toEqual([]);
       await expect(page.getByRole('menuitem')).toHaveText([
+        'Recognize text',
         'Save a copy',
         'Print',
         'Türkçe',
@@ -718,7 +719,7 @@ test('damaged, foreign and locked files show dressed states, reachable from the 
 
   await drop(page, 'notes.txt', Buffer.from('Just some notes'), 'text/plain');
   await expect(page.getByRole('alert')).toHaveText(
-    'notes.txt is not a PDF. Recto opens PDF files only.',
+    'notes.txt is not a PDF or a photo. Recto opens only these.',
   );
   await page.getByRole('button', { name: 'Close', exact: true }).focus();
   await page.keyboard.press('Enter');

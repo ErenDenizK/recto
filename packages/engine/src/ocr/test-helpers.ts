@@ -128,6 +128,26 @@ export function edgeDistance(a: Rect, b: Rect): number {
   );
 }
 
+/** `edgeDistance` of the two edges a line of `angle` runs between: where a word starts and ends. */
+export function endDistance(a: Rect, b: Rect, angle: number): number {
+  return Math.abs(Math.cos((angle * Math.PI) / 180)) > 0.5
+    ? Math.max(Math.abs(a.x - b.x), Math.abs(a.x + a.width - (b.x + b.width)))
+    : Math.max(Math.abs(a.y - b.y), Math.abs(a.y + a.height - (b.y + b.height)));
+}
+
+/** The ink of the whole line `word` stands in. */
+export function lineInk(words: readonly OcrWord[], { line }: OcrWord): Rect {
+  const rects = words.filter((word) => word.line === line).map((word) => word.rect);
+  const x = Math.min(...rects.map((r) => r.x));
+  const y = Math.min(...rects.map((r) => r.y));
+  return {
+    x,
+    y,
+    width: Math.max(...rects.map((r) => r.x + r.width)) - x,
+    height: Math.max(...rects.map((r) => r.y + r.height)) - y,
+  };
+}
+
 /** How far `inner` sticks out of `outer` (0 when it lies inside). */
 export function overhang(inner: Rect, outer: Rect): number {
   return Math.max(

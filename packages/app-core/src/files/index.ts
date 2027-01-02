@@ -8,6 +8,7 @@ export {
   putCover,
   showCover,
 } from './covers';
+export { fileOfPhotos, isPhotoFile } from './photos';
 export { matchesName } from './match-name';
 export { openDocuments, recentOf } from './open-documents';
 export {

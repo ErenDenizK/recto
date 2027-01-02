@@ -6,7 +6,8 @@
  * swapping the layer instead of stacking a second one. The same layer on `scan-rotated.pdf`
  * (`/Rotate 90`) and `scan-turkish.pdf` (every Turkish letter found by PDFium search),
  * `replace: 'all-invisible'` swapping `scan-foreign-ocr.pdf`'s foreign layer for ours, and
- * spec §1.5's "hit rects within 2 pt of the manifest boxes". Also: the embedded glyphless
+ * spec §1.5's hit rects: a word's starts and ends within 2 pt of the manifest's, and is as tall as
+ * the ink of its line (PF-58). Also: the embedded glyphless
  * font is the pinned file.
  */
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
@@ -26,7 +27,9 @@ import {
   boxRect,
   createProxy,
   edgeDistance,
+  endDistance,
   fixtureBytes,
+  lineInk,
   normalizeWord,
   OCR_BASE,
   overhang,
@@ -342,7 +345,7 @@ describe('the layer on other scans', () => {
   }, 120_000);
 });
 
-describe('spec §1.5: hit rects within 2 pt of the manifest boxes', () => {
+describe('spec §1.5: hit rects start and end within 2 pt of the manifest boxes', () => {
   test.each([
     'scan-rotated.pdf',
     'scan-turkish.pdf',
@@ -372,7 +375,10 @@ describe('spec §1.5: hit rects within 2 pt of the manifest boxes', () => {
           const nearest = rects.reduce((a, b) =>
             edgeDistance(a, box) <= edgeDistance(b, box) ? a : b,
           );
-          deviations.push(edgeDistance(nearest, box));
+          deviations.push(endDistance(nearest, box, word.angle));
+          // No taller than its line, which is what a selection of it shows.
+          if (page.skewDegrees === 0)
+            expect(overhang(nearest, lineInk(result.words, word))).toBeLessThanOrEqual(2);
           // Selection covers the ink (search rects are whole device pixels: ≤ 1 pt of rounding).
           covered.push(overhang(box, nearest));
           // Always within the layer's own tolerance of the box it was written to.
