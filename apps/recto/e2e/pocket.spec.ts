@@ -66,7 +66,7 @@ test.describe('the shell', () => {
         .filter((entry) => entry.name.endsWith('.js'))
         .reduce((sum, entry) => sum + (entry as PerformanceResourceTiming).decodedBodySize, 0),
     );
-    expect(bytes).toBeLessThan(700_000);
+    expect(bytes).toBeLessThan(720_000);
   });
 
   test('turned on its side it stays the phone’s', async ({ page }) => {

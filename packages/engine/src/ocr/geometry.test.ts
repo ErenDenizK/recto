@@ -1,4 +1,4 @@
-/** The words of a line on one baseline, and the lines of a slanted photo as one text (DSN-193). */
+/** The words of a line on one baseline, and the lines of a slanted photo as one text (PF-58). */
 import { expect, it } from 'vitest';
 
 import { onOneBaseline } from './geometry';

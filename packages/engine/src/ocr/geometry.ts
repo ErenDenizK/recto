@@ -110,7 +110,7 @@ export function inkGeometry(
 /**
  * The words of one line at one height and on one baseline, each as wide as its own ink. Set each at
  * the height of its own letters, `ve` would be smaller text than `şartlarla` beside it and stand
- * higher than it: a reader could neither join the line nor the paragraph (DSN-193).
+ * higher than it: a reader could neither join the line nor the paragraph (PF-58).
  */
 export function onOneBaseline<T extends Omit<OcrLayerWord, 'text' | 'confidence'>>(
   words: readonly T[],

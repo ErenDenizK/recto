@@ -119,6 +119,24 @@ export async function finger(page: Page): Promise<{ readonly touch: Fingers }> {
   };
 }
 
+/**
+ * Rolls what lies in the middle of the screen by `by` px, as a hand does. Playwright has no wheel in
+ * a phone's WebKit: there the event says it is a hand, and the roll itself is made.
+ */
+export async function roll(page: Page, by: number): Promise<void> {
+  await page.mouse.move(200, 400);
+  if (page.context().browser()?.browserType().name() !== 'webkit') {
+    await page.mouse.wheel(0, by);
+    return;
+  }
+  await page.evaluate((by) => {
+    let el = document.elementFromPoint(200, 400);
+    el?.dispatchEvent(new WheelEvent('wheel', { deltaY: by, bubbles: true, cancelable: true }));
+    while (el && !/auto|scroll/.test(getComputedStyle(el).overflowY)) el = el.parentElement;
+    el?.scrollBy(0, by);
+  }, by);
+}
+
 /** The phone's keyboard, `height` px over the page: the visual viewport loses it. */
 export async function keyboard(page: Page, height: number): Promise<void> {
   await page.evaluate((height) => {

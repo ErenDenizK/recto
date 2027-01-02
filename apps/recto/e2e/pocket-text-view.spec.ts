@@ -16,6 +16,7 @@ import {
   onPage,
   openFixture,
   reader,
+  roll,
   still,
 } from './pocket-kit';
 
@@ -83,14 +84,16 @@ test('in at the page that was read, one column at every width, and nothing is st
   await expect(text(page)).toBeFocused();
   await form(page, 'reading').waitFor();
   await expect(text(page).getByRole('heading', { name: 'Chair’s foreword' })).toBeInViewport();
-  expect(await topOf(page, 2)).toBe(14);
+  // WebKit scrolls by whole px.
+  const offTop = async () => Math.abs((await topOf(page, 2)) - 14);
+  expect(await offTop()).toBeLessThanOrEqual(1);
   await still(page);
   expect(await broken(page)).toEqual([]);
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 800 });
     const wide = () => text(page).evaluate((el) => el.scrollWidth - el.clientWidth);
     await expect.poll(wide).toBe(0);
-    await expect.poll(() => topOf(page, 2)).toBe(14);
+    await expect.poll(offTop).toBeLessThanOrEqual(1);
   }
   expect(await stored()).toEqual(before);
 });
@@ -116,9 +119,8 @@ test('the number goes with the text, and the ruler goes to a page of it', async 
   await open(page);
   await openText(page, 3);
   // Read on by hand until the next page has come.
-  await page.mouse.move(200, 400);
   await expect(async () => {
-    await page.mouse.wheel(0, 300);
+    await roll(page, 300);
     await expect(reader(page)).toHaveAttribute('data-current-page', '3', { timeout: 100 });
   }).toPass();
   await page.locator('[data-form="folded"]:not([inert]) button').tap();
@@ -162,9 +164,8 @@ test('the line being read stands still while a page over it is set', async ({ pa
         }).observe(over, { attributeFilter: ['data-set'] });
       }),
   );
-  await page.mouse.move(200, 400);
   await expect(async () => {
-    await page.mouse.wheel(0, -300);
+    await roll(page, -300);
     await expect(reader(page)).toHaveAttribute('data-current-page', '3', { timeout: 100 });
   }).toPass();
   expect(Math.abs(await by)).toBeLessThan(1);
@@ -173,8 +174,7 @@ test('the line being read stands still while a page over it is set', async ({ pa
 test('words under a page not set yet stand still when the hand stops on them', async ({ page }) => {
   await open(page);
   await openText(page, 6);
-  await page.mouse.move(200, 400);
-  await page.mouse.wheel(0, -60);
+  await roll(page, -60);
   // Up without a rest until the end of an unread page is in view over the page being read.
   const by = await text(page).evaluate(
     (view) =>
@@ -239,9 +239,8 @@ test('the pages can be read on while the text is on its way: it comes where they
   await open(page);
   await turnTo(page, 3);
   await button(page, 'Text view').tap();
-  await page.mouse.move(200, 400);
   await expect(async () => {
-    await page.mouse.wheel(0, 300);
+    await roll(page, 300);
     await expect(reader(page)).toHaveAttribute('data-current-page', '5', { timeout: 100 });
   }).toPass();
   await still(page);
@@ -277,8 +276,7 @@ test('Done in the ruler takes back a text that is on its way', async ({ page }) 
 test('leaving turns no page: the number stays until the pages are moved', async ({ page }) => {
   await open(page);
   await openText(page, 4);
-  await page.mouse.move(200, 400);
-  await page.mouse.wheel(0, 10);
+  await roll(page, 10);
   // The end of page 4 at the top, page 5 over most of the screen.
   await text(page).evaluate((view) => {
     const next = view.querySelector('[data-text-page="4"]')?.getBoundingClientRect().top ?? 0;
@@ -291,7 +289,7 @@ test('leaving turns no page: the number stays until the pages are moved', async 
   if ((await folded.count()) > 0) await folded.tap();
   await shows(page).tap();
   await onPages(page, 3);
-  await page.mouse.wheel(0, 40);
+  await roll(page, 40);
   await onPage(page, 4);
 });
 

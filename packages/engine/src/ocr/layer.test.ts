@@ -7,7 +7,7 @@
  * (`/Rotate 90`) and `scan-turkish.pdf` (every Turkish letter found by PDFium search),
  * `replace: 'all-invisible'` swapping `scan-foreign-ocr.pdf`'s foreign layer for ours, and
  * spec §1.5's hit rects: a word's starts and ends within 2 pt of the manifest's, and is as tall as
- * the ink of its line (DSN-193). Also: the embedded glyphless
+ * the ink of its line (PF-58). Also: the embedded glyphless
  * font is the pinned file.
  */
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';

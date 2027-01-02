@@ -2297,7 +2297,7 @@ export function detectParagraphs(
   const bodySize = bodyKey / 2 || 10;
 
   // Frames: writing direction in 1° buckets; invisible text apart, and that of a photo taken
-  // at a slant together: each of its lines leans a little differently (DSN-193).
+  // at a slant together: each of its lines leans a little differently (PF-58).
   const frameGroups = new Map<string, Prepared[]>();
   const vertical: Prepared[] = [];
   for (const p of preps) {
