@@ -1,12 +1,13 @@
 /**
  * What is typed or chosen in the fields of a form and is not in the document yet (DSN-165), apart
  * from how it is drawn. A field keeps its draft from the first key until the page has painted
- * what was committed, so nothing blinks between the two; leaving the field commits it, one undo
+ * what was committed and the form was read again, so nothing blinks between the two and a box
+ * pressed again at once goes from what it shows; leaving the field commits it, one undo
  * step for each field. The session keeps what an open field holds, as any open editor's (PF-39).
  *
  * A draft that cannot be written (no face here has one of its letters) stays, and is said.
  */
-import { fillEdits, fillField, formStore } from '@pdf-editor/app-core/forms';
+import { fillEdits, fillField, formRead, formStore } from '@pdf-editor/app-core/forms';
 import { beginTyping } from '@pdf-editor/app-core/session';
 import type { SourceId } from '@pdf-editor/app-core/workspace';
 import type { FormField } from '@pdf-editor/engine';
@@ -131,11 +132,11 @@ async function commit(key: string, draft: Draft): Promise<void> {
   const painting: Draft = { ...draft, state: 'painting' };
   set(key, painting);
   const sheets = sheetsOf(key);
-  void Promise.all(
-    sheets.map((sheet) => new Promise<void>((done) => whenPainted(sheet, done))),
-  ).then(() => {
-    if (drafts.get(key) === painting) set(key, undefined);
-  });
+  void Promise.all(sheets.map((sheet) => new Promise<void>((done) => whenPainted(sheet, done))))
+    .then(() => formRead(source))
+    .then(() => {
+      if (drafts.get(key) === painting) set(key, undefined);
+    });
 }
 
 /** Puts `value` into a field at once: a box pressed, a row of a menu chosen. */

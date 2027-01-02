@@ -1,4 +1,4 @@
-import { fillField } from '@pdf-editor/app-core/forms';
+import { fillField, formRead } from '@pdf-editor/app-core/forms';
 import type { SourceId } from '@pdf-editor/app-core/workspace';
 import { expect, it, vi } from 'vitest';
 
@@ -7,6 +7,7 @@ import { draftStore, leaveField, leaveFields, typeField } from './drafts';
 vi.mock('@pdf-editor/app-core/forms', () => ({
   fillField: vi.fn(),
   fillEdits: () => [],
+  formRead: vi.fn(() => Promise.resolve()),
   formStore: { subscribe: () => undefined },
 }));
 
@@ -58,4 +59,22 @@ it('Save goes on once the words are in the document', async () => {
   end(true);
   await done;
   expect(asked.answer).toBe(true);
+});
+
+it('a field shows what was put in it until the form was read again', async () => {
+  let read: () => void = () => undefined;
+  vi.mocked(formRead).mockReturnValueOnce(new Promise((resolve) => (read = resolve)));
+  const end = writing();
+  const other = 'other' as SourceId;
+  typeField(other, 'agree', true);
+  const left = leaveField(other, 'agree');
+  await aWhile();
+  end(true);
+  await left;
+  const shown = () => draftStore.getState().get('other:agree')?.value;
+  await vi.waitFor(() => expect(formRead).toHaveBeenCalledWith(other));
+  await aWhile();
+  expect(shown()).toBe(true);
+  read();
+  await vi.waitFor(() => expect(shown()).toBeUndefined());
 });

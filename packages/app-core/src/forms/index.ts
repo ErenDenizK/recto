@@ -3,6 +3,7 @@ export { fillEdits, fillField, isFillStep } from './fill';
 export {
   ensureForm,
   type FieldStop,
+  formRead,
   formStore,
   type FormState,
   isFillable,
