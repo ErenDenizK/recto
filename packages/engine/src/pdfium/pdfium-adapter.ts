@@ -109,6 +109,7 @@ import { restoreLostTail } from '../structure/tail-repair';
 import { checkXrefStructure } from '../structure/xref-check';
 import { pagesAndLayers } from '../pdflib/optional-content';
 import { permissionsFromP } from '../pdflib/inspect';
+import { wordsInPlace } from './words-in-place';
 import { copyPagesBytes } from './copy-pages';
 import { finalizeForms } from './form-finalize';
 import { indexOfAscii } from './index-of-ascii';
@@ -792,6 +793,7 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
     flush();
     return lines
       .filter((line) => line.glyphs.length > 0)
+      .map(wordsInPlace)
       .map((line) => ({
         text: line.text,
         glyphs: line.glyphs,

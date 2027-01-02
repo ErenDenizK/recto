@@ -13,6 +13,7 @@
  */
 import type { Rect } from '@pdf-editor/document-model';
 
+import { project } from './paper';
 import {
   OCR_LOW_CONFIDENCE,
   OCR_MIN_WORD_CONFIDENCE,
@@ -146,6 +147,25 @@ function needed(text: string, line: TessLine, minConfidence: number): number {
     : minConfidence;
 }
 
+/** The bounds in the photo of a box of the sheet that was laid straight out of it. */
+function boxInPhoto(toPhoto: readonly number[], { x0, y0, x1, y1 }: OcrPixelBox): OcrPixelBox {
+  const corners = [
+    project(toPhoto, x0, y0),
+    project(toPhoto, x1, y0),
+    project(toPhoto, x0, y1),
+    project(toPhoto, x1, y1),
+  ];
+  const xs = corners.map((p) => p.x);
+  const ys = corners.map((p) => p.y);
+  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
+
+function lineInPhoto(toPhoto: readonly number[], { x0, y0, x1, y1 }: OcrPixelBox): OcrPixelBox {
+  const a = project(toPhoto, x0, y0);
+  const b = project(toPhoto, x1, y1);
+  return { x0: a.x, y0: a.y, x1: b.x, y1: b.y };
+}
+
 export interface RecognisedWords {
   readonly words: OcrWord[];
   readonly lines: OcrLine[];
@@ -158,6 +178,7 @@ export function wordsFromBlocks(
   blocks: readonly TessBlock[],
   toUser: TextMatrix,
   minConfidence = OCR_MIN_WORD_CONFIDENCE,
+  toPhoto?: readonly number[],
 ): RecognisedWords {
   const s = pointsPerPixel(toUser);
   const words: OcrWord[] = [];
@@ -166,7 +187,7 @@ export function wordsFromBlocks(
   for (const block of blocks) {
     for (const paragraph of block.paragraphs) {
       for (const line of paragraph.lines) {
-        const b = line.baseline;
+        const b = toPhoto ? lineInPhoto(toPhoto, line.baseline) : line.baseline;
         const slope = b.x1 === b.x0 ? 0 : (b.y1 - b.y0) / (b.x1 - b.x0);
         // Baseline direction (pixels, y down) in user space.
         const dir = mapPoint(toUser, 1, slope);
@@ -187,7 +208,7 @@ export function wordsFromBlocks(
             dropped++;
             continue;
           }
-          const box = word.bbox;
+          const box = toPhoto ? boxInPhoto(toPhoto, word.bbox) : word.bbox;
           const rect = pixelBoxToUser(toUser, box);
           const baselineY = b.y0 + slope * (box.x0 - b.x0);
           const geometry = inkGeometry(rect, angle) ?? {

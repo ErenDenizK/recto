@@ -133,13 +133,15 @@ test('it lands after the selected page, as that one lies, selected, in one step'
   const menu = page.getByRole('menu', { name: 'Insert pages' });
   await expect(menu.getByRole('menuitem')).toHaveText(['Blank page', 'PDF or photos']);
   // Over its piece, clear of it, and the place still shown.
-  const tools = await boxOf(page.locator('[data-piece="pages-tools"]'));
   await expect
     .poll(async () => {
+      // Both at once: the piece itself may still be settling as the menu opens.
+      const tools = await boxOf(page.locator('[data-piece="pages-tools"]'));
       const open = await boxOf(menu);
-      return [open.x + open.width, open.y + open.height].map(Math.round);
+      const right = open.x + open.width - tools.x - tools.width;
+      return [right, tools.y - open.y - open.height].map((v) => Math.abs(Math.round(v)));
     })
-    .toEqual([tools.x + tools.width, tools.y - 8]);
+    .toEqual([0, 8]);
   await expect(place(page)).toHaveAttribute('data-index', '3');
 
   await menu.getByRole('menuitem', { name: 'Blank page' }).click();

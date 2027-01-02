@@ -309,6 +309,8 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-172](decisions/design.md) | What was typed stays on the screen until the page is drawn anew; on the phone a signature goes into its field | In force | 2026-12-25 |
 | [DSN-192](decisions/design.md) | A document that came back at a start has its cover on the opening screen, file in Recents or not | In force | 2026-12-26 |
 | [DSN-194](decisions/design.md) | "Save a smaller copy": one press, no dialog; a line says what was gained, or that nothing would be | In force | 2027-01-02 |
+| [DSN-196](decisions/design.md) | The phone: a tap on a note opens its words in the bar, to be read | In force | 2027-01-02 |
+| [DSN-197](decisions/design.md) | A header or footer the file draws out of turn is selected and copied where it stands | In force | 2027-01-02 |
 | [DSN-189](decisions/design.md) | Photos are put among pages as PDFs are: one row, "PDF or photos", one step | In force | 2027-01-02 |
 | [DSN-193](decisions/design.md) | On the phone a scan is recognised in the text view, and its words stand under its picture | In force | 2027-01-02 |
 | [DSN-195](decisions/design.md) | Crop: an action on the chosen pages; a dialog with the first page, one frame and Whole page, Cancel, Crop | In force | 2027-01-02 |
@@ -573,6 +575,7 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PF-56](decisions/product.md) | A smaller copy: a save's bytes, pictures at 180 dpi and quality 75, a worker per job; the place is asked for last | In force | 2027-01-02 |
 | [PF-58](decisions/product.md) | A page photographed on its side is read at the other turns, and turned to the one read well, in one step | In force | 2027-01-02 |
 | [PF-59](decisions/product.md) | A cropped page is drawn by a clipped render of its own; what a crop hides is not selected, found or pressed | In force | 2027-01-02 |
+| [PF-60](decisions/product.md) | A photographed page is laid straight before it is read, and its columns are found | In force | 2027-01-02 |
 | [PRC-30](decisions/process.md) | The media clips record the Library's aura holding still, so a GIF's size no longer follows the capture's timing | In force | 2026-10-25 |
 | [PRC-31](decisions/process.md) | Deploys are the CEO's: dispatched whenever develop is green and ahead of live, result checked within the hour | In force | 2026-10-25 |
 | [PRC-32](decisions/process.md) | Pace x2 this week: up to 10 agents at once, a deep cycle hires 4 build and 2 research lanes | Superseded by PRC-39 for now; was: In force | 2026-10-25 |

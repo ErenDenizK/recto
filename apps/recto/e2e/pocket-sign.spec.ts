@@ -234,6 +234,7 @@ test('the next document takes three taps with it, and forgetting everything forg
 
   await page.goBack();
   await form(page, 'home').waitFor();
+  await still(page);
   await button(page, 'Menu').tap();
   await button(page, /Forget everything/).tap();
   await form(page, 'forget').waitFor();

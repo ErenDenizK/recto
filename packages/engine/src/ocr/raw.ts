@@ -14,7 +14,8 @@
  *   and regenerates the page content.
  */
 import type { RawAccess } from '../pdfium/host/hosted-engine';
-import { evenLight } from './light';
+import { evenLight, PAPER } from './light';
+import { findPaper, level, type Projection, straighten } from './paper';
 import { multiply, PAGEOBJ_FORM, PAGEOBJ_TEXT, RawText } from '../text-edit/raw';
 import type { OcrPageFacts, TextMatrix } from '../types';
 
@@ -119,9 +120,14 @@ export interface GreyRaster {
   readonly dpi: number;
   readonly requestedDpi?: number;
   readonly toUser: TextMatrix;
+  /** Where the page is a photo of a sheet, the sheet alone: its pixels → the photo's. */
+  readonly toPhoto?: Projection;
+  /** Its light was not even (`evenLight`). */
+  readonly uneven?: boolean;
 }
 
-/** Renders `pageIndex` as 8-bit grey (Rec. 601 luma of PDFium's RGB render), evenly lit. */
+/** Renders `pageIndex` as 8-bit grey (Rec. 601 luma of PDFium's RGB render), evenly lit; of
+ * a photo that shows a sheet of paper, that sheet, seen from above (PF-60). */
 export function renderGreyPage(
   access: RawAccess,
   pageIndex: number,
@@ -171,7 +177,6 @@ export function renderGreyPage(
       m.FPDFBitmap_Destroy(bitmap);
       mem.free(buffer);
     }
-    evenLight(grey, width, height);
     const toUser = mem.withMem(16, (p): TextMatrix => {
       const at = (x: number, y: number) => {
         if (!m.FPDF_DeviceToPage(pagePtr, 0, 0, width, height, turns, x, y, p, p + 8)) {
@@ -191,13 +196,22 @@ export function renderGreyPage(
         o.y,
       ];
     });
+    const paper = findPaper(grey, width, height);
+    const sheet = paper && straighten(grey, width, height, paper);
+    const seen = sheet ?? { grey, width, height };
+    const uneven = evenLight(seen.grey, seen.width, seen.height);
+    sheet?.clear(PAPER);
+    const straight = sheet ?? level(grey, width, height, PAPER);
+    const read = straight ?? seen;
     return {
-      grey,
-      width,
-      height,
+      grey: read.grey,
+      width: read.width,
+      height: read.height,
       dpi,
       ...(dpi === options.dpi ? {} : { requestedDpi: options.dpi }),
       toUser,
+      ...(straight === undefined ? {} : { toPhoto: straight.toPhoto }),
+      ...(uneven ? { uneven } : {}),
     };
   } finally {
     page.release();

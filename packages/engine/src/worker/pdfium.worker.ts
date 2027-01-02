@@ -600,6 +600,8 @@ const api: PdfiumWorkerApi = {
           dpi: raster.dpi,
           ...(raster.requestedDpi === undefined ? {} : { requestedDpi: raster.requestedDpi }),
           toUser: raster.toUser,
+          ...(raster.toPhoto === undefined ? {} : { toPhoto: raster.toPhoto }),
+          ...(raster.uneven === true ? { uneven: true } : {}),
         };
       },
       (raster) => [raster.bytes],

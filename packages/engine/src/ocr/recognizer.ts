@@ -35,6 +35,16 @@ import { meanConfidence, ocrQuality } from './quality';
 
 /** tesseract.js's `OEM.LSTM_ONLY`. */
 const OEM_LSTM_ONLY = 1;
+/**
+ * The page's columns and blocks are found before its lines are read (3, all automatic): left alone
+ * tesseract.js reads a page as one block, which ran two columns together line by line (PF-60).
+ */
+const FIND_COLUMNS = '3' as Tesseract.PSM;
+/**
+ * Where the line between ink and paper is drawn: once for a scan (0), for each place in a photo with
+ * shade (2, Sauvola's way), as no single line holds at the edge of a hard shadow (PF-60).
+ */
+const thresholdOf = (raster: OcrRaster): string => (raster.uneven === true ? '2' : '0');
 
 /** Per-page recognition budget (research 07 §7). */
 export const OCR_PAGE_TIMEOUT_MS = 30_000;
@@ -153,6 +163,7 @@ interface Slot {
   readonly worker: Tesseract.Worker;
   busy: boolean;
   dpi: number;
+  threshold: string;
   /** Progress of the job running on this slot. */
   progress: ((progress: OcrProgress) => void) | undefined;
   dead: boolean;
@@ -223,9 +234,14 @@ class TesseractRecognizer implements OcrRecognizer {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let onAbort: (() => void) | undefined;
     try {
-      if (slot.dpi !== raster.dpi) {
-        await slot.worker.setParameters({ user_defined_dpi: String(raster.dpi) });
+      const threshold = thresholdOf(raster);
+      if (slot.dpi !== raster.dpi || slot.threshold !== threshold) {
+        await slot.worker.setParameters({
+          user_defined_dpi: String(raster.dpi),
+          thresholding_method: threshold,
+        });
         slot.dpi = raster.dpi;
+        slot.threshold = threshold;
       }
       slot.progress = onProgress;
       const outcome = await new Promise<
@@ -276,6 +292,7 @@ class TesseractRecognizer implements OcrRecognizer {
         outcome.page.blocks ?? [],
         raster.toUser,
         this.minWordConfidence,
+        raster.toPhoto,
       );
       const mean = meanConfidence(words);
       return {
@@ -398,10 +415,12 @@ class TesseractRecognizer implements OcrRecognizer {
         worker,
         busy: true,
         dpi: 0,
+        threshold: '',
         progress: undefined,
         dead: false,
       };
       holder.slot = slot;
+      await worker.setParameters({ tessedit_pageseg_mode: FIND_COLUMNS });
       if (this.disposed || signal?.aborted) {
         await worker.terminate().catch(() => undefined);
         throw new EngineError('aborted', 'OCR was cancelled');
