@@ -2,9 +2,9 @@
  * The bytes a save writes (ARCHITECTURE.md §4): a document of the workspace becomes a PDF built
  * by the engine and checked before anything is handed over. Ported from the old app's
  * `export/export-service.ts`, without the options of Save a copy that are Later or Out in
- * features.md (a new password, compatibility, flattening, comments left out, smaller copy,
- * certificate signing) and without the steps of features that are Later (redaction and its
- * self-check, OCR layers, image pages).
+ * features.md (a new password, compatibility, flattening, comments left out, certificate
+ * signing; the smaller copy is `smaller.ts`) and without the steps of features that are Later
+ * (redaction and its self-check, OCR layers, image pages).
  *
  * 1. **Plan** (`planExport`, engine): label ranges only when needed, an outline without
  *    unresolved leaves, and what the output must be (`VerificationExpectation`).

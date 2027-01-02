@@ -2920,6 +2920,13 @@ export interface OcrRaster {
    * `y' = b·x + d·y + f`. Always orientation-reversing (the pixel y axis points down).
    */
   readonly toUser: TextMatrix;
+  /**
+   * Of a sheet of paper laid straight out of a photo (PF-60): this raster's pixels → those that
+   * `toUser` takes, a projection by rows.
+   */
+  readonly toPhoto?: readonly number[];
+  /** The page was unevenly lit, as a photo is: what is ink is decided for each place. */
+  readonly uneven?: boolean;
 }
 
 export interface RenderForOcrOptions extends EngineCallOptions {
@@ -3031,6 +3038,8 @@ export interface OcrLayerPlan {
 
 /** Checks of a written layer on a scratch copy of the output (per page). */
 export interface OcrLayerPageCheck {
+  /** The planned words that were not found, or not in their place. */
+  readonly unplaced: readonly OcrLayerWord[];
   readonly pageIndex: number;
   readonly words: number;
   /** Words found in order in PDFium's page text. */

@@ -244,6 +244,24 @@
   min-width: 0;
 }
 
+/* A note of the page: a third of the window at most, the rest by scrolling. */
+.noteAuthor {
+  color: var(--ink-2);
+  font: 500 13px / 18px var(--font-ui);
+  overflow-wrap: anywhere;
+}
+.noteWords {
+  overflow-y: auto;
+  max-height: 34vh;
+  margin: 0;
+  font: 500 16px / 22px var(--font-ui);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  outline: none;
+  touch-action: pan-y;
+}
+
 /* What was removed, beside its undo. */
 .offer {
   display: -webkit-box;

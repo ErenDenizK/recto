@@ -13,9 +13,11 @@
  */
 import type { Rect } from '@pdf-editor/document-model';
 
+import { project } from './paper';
 import {
   OCR_LOW_CONFIDENCE,
   OCR_MIN_WORD_CONFIDENCE,
+  type OcrLayerWord,
   type OcrLine,
   type OcrPixelBox,
   type OcrWord,
@@ -106,6 +108,64 @@ export function inkGeometry(
   return { origin: { x, y }, width, fontSize: size };
 }
 
+/**
+ * The words of one line at one height and on one baseline, each as wide as its own ink. Set each at
+ * the height of its own letters, `ve` would be smaller text than `şartlarla` beside it and stand
+ * higher than it: a reader could neither join the line nor the paragraph (PF-58).
+ */
+export function onOneBaseline<T extends Omit<OcrLayerWord, 'text' | 'confidence'>>(
+  words: readonly T[],
+): T[] {
+  const [first] = words;
+  if (first === undefined || words.length === 1) return [...words];
+  const rad = (first.angle * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const across = words.map(({ origin: { x, y } }) => y * cos - x * sin);
+  const foot = Math.min(...across);
+  const head = Math.max(...words.map(({ fontSize }, i) => (across[i] ?? foot) + fontSize));
+  return words.map((word) => {
+    const along = word.origin.x * cos + word.origin.y * sin;
+    const origin = { x: along * cos - foot * sin, y: along * sin + foot * cos };
+    return { ...word, origin, fontSize: head - foot };
+  });
+}
+
+/** A word without a letter or a digit is mostly a speck, and is kept only when it was read surely. */
+const HAS_LETTER = /[\p{L}\p{N}]/u;
+const SURE = 70;
+
+/**
+ * The confidence a word of `line` needs. In a line read surely a doubtful word is a word all the
+ * same: one wrong letter in it is better than a hole in the sentence.
+ */
+function needed(text: string, line: TessLine, minConfidence: number): number {
+  if (!HAS_LETTER.test(text)) return SURE;
+  const sum = line.words.reduce((total, word) => total + word.confidence, 0);
+  return line.words.length > 3 && text.length > 3 && sum / line.words.length >= SURE
+    ? 0
+    : minConfidence;
+}
+
+/** The bounds in the photo of a box of the sheet that was laid straight out of it. */
+function boxInPhoto(toPhoto: readonly number[], { x0, y0, x1, y1 }: OcrPixelBox): OcrPixelBox {
+  const corners = [
+    project(toPhoto, x0, y0),
+    project(toPhoto, x1, y0),
+    project(toPhoto, x0, y1),
+    project(toPhoto, x1, y1),
+  ];
+  const xs = corners.map((p) => p.x);
+  const ys = corners.map((p) => p.y);
+  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
+
+function lineInPhoto(toPhoto: readonly number[], { x0, y0, x1, y1 }: OcrPixelBox): OcrPixelBox {
+  const a = project(toPhoto, x0, y0);
+  const b = project(toPhoto, x1, y1);
+  return { x0: a.x, y0: a.y, x1: b.x, y1: b.y };
+}
+
 export interface RecognisedWords {
   readonly words: OcrWord[];
   readonly lines: OcrLine[];
@@ -118,6 +178,7 @@ export function wordsFromBlocks(
   blocks: readonly TessBlock[],
   toUser: TextMatrix,
   minConfidence = OCR_MIN_WORD_CONFIDENCE,
+  toPhoto?: readonly number[],
 ): RecognisedWords {
   const s = pointsPerPixel(toUser);
   const words: OcrWord[] = [];
@@ -126,7 +187,7 @@ export function wordsFromBlocks(
   for (const block of blocks) {
     for (const paragraph of block.paragraphs) {
       for (const line of paragraph.lines) {
-        const b = line.baseline;
+        const b = toPhoto ? lineInPhoto(toPhoto, line.baseline) : line.baseline;
         const slope = b.x1 === b.x0 ? 0 : (b.y1 - b.y0) / (b.x1 - b.x0);
         // Baseline direction (pixels, y down) in user space.
         const dir = mapPoint(toUser, 1, slope);
@@ -139,15 +200,15 @@ export function wordsFromBlocks(
         const fontSize = rowHeight * s;
         const descent = Math.abs(line.rowAttributes.descenders);
         const lineIndex = lines.length;
-        let kept = 0;
+        const own: OcrWord[] = [];
         for (const word of line.words) {
           const text = word.text.trim().normalize('NFC');
           if (text === '') continue;
-          if (word.confidence < minConfidence) {
+          if (word.confidence < needed(text, line, minConfidence)) {
             dropped++;
             continue;
           }
-          const box = word.bbox;
+          const box = toPhoto ? boxInPhoto(toPhoto, word.bbox) : word.bbox;
           const rect = pixelBoxToUser(toUser, box);
           const baselineY = b.y0 + slope * (box.x0 - b.x0);
           const geometry = inkGeometry(rect, angle) ?? {
@@ -155,7 +216,7 @@ export function wordsFromBlocks(
             width: Math.max(0, box.x1 - box.x0) * s,
             fontSize,
           };
-          words.push({
+          own.push({
             text,
             ...geometry,
             angle,
@@ -165,9 +226,9 @@ export function wordsFromBlocks(
             line: lineIndex,
             lowConfidence: word.confidence < OCR_LOW_CONFIDENCE,
           });
-          kept++;
         }
-        if (kept > 0) lines.push({ baseline: b, angle, fontSize });
+        words.push(...onOneBaseline(own));
+        if (own.length > 0) lines.push({ baseline: b, angle, fontSize });
       }
     }
   }

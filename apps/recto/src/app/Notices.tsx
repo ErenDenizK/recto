@@ -46,6 +46,8 @@ import {
 import { fromOmega } from '../glass';
 import { m } from '../i18n';
 import { usePagesUi } from '../pages/ui';
+import type { OcrNotice } from '../ocr';
+import { OCR_WORDS } from '../ocr/words';
 import type { OpenFailure } from '../reader/open';
 import type { TextFailure } from '../reader/text/failed';
 import { useStore } from '../reader/use-store';
@@ -65,6 +67,10 @@ export type Notice =
   | { readonly kind: 'missing'; readonly name: string }
   | { readonly kind: 'save'; readonly name: string }
   | { readonly kind: 'print'; readonly name: string }
+  /** Why recognising text added none (PRD-49). */
+  | { readonly kind: 'ocr'; readonly why: OcrNotice }
+  /** Nothing would be gained by a smaller copy, and none was saved (DSN-194). */
+  | { readonly kind: 'smaller' }
   /** Not a failure: how an iPad installs the app, asked for from the menu (DSN-167). */
   | { readonly kind: 'install' }
   /** The selected text could not be marked, or copied (DSN-164). */
@@ -98,6 +104,10 @@ export function noticeText(notice: Notice): string {
       return m.save_failed({ name: notice.name });
     case 'print':
       return m.print_failed({ name: notice.name });
+    case 'ocr':
+      return OCR_WORDS[notice.why]();
+    case 'smaller':
+      return m.smaller_already();
     case 'mark':
       return m.textmarks_failed();
     case 'copy':

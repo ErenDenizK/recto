@@ -19,7 +19,7 @@ export function articlePage(input: ArticleInput): ArticlePage {
 
 /** The pieces of a page whose blocks have found their places. */
 function compose(settled: Settled): ArticlePage {
-  const { blocks, set, pictures, heads, body, scan, sheet } = settled;
+  const { blocks, set, pictures, heads, body, scan, sheet, read } = settled;
   const text = blocks.filter((b) => set.has(b));
   const placed: { order: number; box: Edges; piece: ArticlePiece }[] = text.map((b, i) => ({
     order: i,
@@ -32,6 +32,12 @@ function compose(settled: Settled): ArticlePage {
       box: picture.box,
       piece: picturePiece(picture, [...text, ...heads], sheet),
     });
+  }
+  for (const [i, b] of read.entries()) {
+    // Its words alone: the letters were given no looks.
+    const y = Math.min(1, Math.max(0, b.box.y0 / sheet.y1));
+    const piece = { kind: 'paragraph', y, runs: [{ text: b.block.text }], size: body } as const;
+    placed.push({ order: pictures.length + i, box: b.box, piece });
   }
   placed.sort((a, b) => a.order - b.order || a.box.y0 - b.box.y0);
 

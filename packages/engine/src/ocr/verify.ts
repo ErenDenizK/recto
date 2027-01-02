@@ -67,12 +67,15 @@ const WORD_END = /[\p{L}\p{M}\p{N}]$/u;
  * it starts and ends on character boundaries, and where the word begins (ends) with a letter,
  * mark or digit, the page text before (after) it is not one, so "in" is not found inside
  * "within" (the layer writes a space after every word but the page's last; PDFium replaces
- * that space by a generated line break at a line end). Returns, per word, the union of its
- * characters' boxes, or undefined when the word is not there.
+ * that space by a generated line break at a line end). A word that is on the page more than once
+ * is the one at the place it was written to (`places`): PDFium's order is its own where lines are
+ * skewed. Returns, per word, the union of its characters' boxes, or undefined when the word is
+ * not there.
  */
 export function locateWords(
   chars: readonly PageChar[],
   words: readonly string[],
+  places: readonly Rect[] = [],
 ): (Rect | undefined)[] {
   // A generated character PDFium gives no text (the line break it puts where a line's
   // trailing space was) still separates words: it reads as a line break here, or the last
@@ -90,7 +93,15 @@ export function locateWords(
   const boundary = (at: number) => at === text.length || charAt.has(at);
   const used = new Set<number>();
   let cursor = 0;
-  return words.map((word) => {
+  const rectOf = (at: number, length: number): Rect | undefined => {
+    const rects: Rect[] = [];
+    for (let i = charAt.get(at) ?? 0; i < chars.length && (starts[i] ?? 0) < at + length; i++) {
+      const rect = chars[i]?.rect;
+      if (rect) rects.push(rect);
+    }
+    return union(rects);
+  };
+  return words.map((word, index) => {
     const wordStart = WORD_START.test(word);
     const wordEnd = WORD_END.test(word);
     // Two UTF-16 units on each side hold the neighbouring code point (the regexps are `u`).
@@ -109,15 +120,19 @@ export function locateWords(
     let at = find(cursor);
     if (at === -1) at = find(0);
     if (at === -1) return undefined;
+    let rect = rectOf(at, word.length);
+    const place = places[index];
+    if (place && rect && edgeDeviation(rect, place) > OCR_RECT_TOLERANCE) {
+      for (let other = find(0); other !== -1; other = find(other + 1)) {
+        const its = rectOf(other, word.length);
+        if (!its || edgeDeviation(its, place) > OCR_RECT_TOLERANCE) continue;
+        [at, rect] = [other, its];
+        break;
+      }
+    }
     used.add(at);
     cursor = at + word.length;
-    const first = charAt.get(at) ?? 0;
-    const rects: Rect[] = [];
-    for (let i = first; i < chars.length && (starts[i] ?? 0) < at + word.length; i++) {
-      const rect = chars[i]?.rect;
-      if (rect) rects.push(rect);
-    }
-    return union(rects);
+    return rect;
   });
 }
 
@@ -193,22 +208,26 @@ export async function verifyOcrLayer(
         : locateWords(
             await after.chars(pageIndex),
             words.map((w) => w.text),
+            words.map(layerWordRect),
           );
     let found = 0;
     let within = 0;
     let worst = 0;
     const missing: string[] = [];
+    const unplaced: OcrLayerWord[] = [];
     located.forEach((rect, i) => {
       const word = words[i];
       if (!word) return;
       if (!rect) {
         missing.push(word.text);
+        unplaced.push(word);
         return;
       }
       found++;
       const deviation = edgeDeviation(rect, layerWordRect(word));
       worst = Math.max(worst, deviation);
       if (deviation <= OCR_RECT_TOLERANCE) within++;
+      else unplaced.push(word);
     });
     const differing = await pixelsDiffering(before, after, pageIndex);
     pages.push({
@@ -218,6 +237,7 @@ export async function verifyOcrLayer(
       within2pt: within,
       worstDeviation: Math.round(worst * 100) / 100,
       pixelsDiffering: differing,
+      unplaced,
     });
     if (missing.length > 0) {
       problems.push(

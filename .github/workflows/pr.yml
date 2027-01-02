@@ -114,11 +114,11 @@ jobs:
 
       - name: Lint
         env:
+          # All packages at once, as when the engine changes, need more than Node's 4 GB.
+          NODE_OPTIONS: --max-old-space-size=8192
           ENGINE: ${{ needs.changes.outputs.engine }}
           MODEL: ${{ needs.changes.outputs.model }}
           WEB: ${{ needs.changes.outputs.web }}
-          # Node's 4 GB are not enough when every area runs; the runner has 16.
-          NODE_OPTIONS: --max-old-space-size=8192
         run: |
           paths='apps/recto packages/app-core tooling eslint.config.js commitlint.config.js'
           if [ "$ENGINE" = true ]; then paths="$paths packages/engine"; fi

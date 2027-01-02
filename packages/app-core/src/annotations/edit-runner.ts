@@ -300,14 +300,23 @@ export function isAnnotationEdit(edit: EngineEdit): boolean {
   return edit.kind.startsWith('annotation.');
 }
 
+/** The pages an edit changed: recognised text (`ocr.apply`) is one edit for all of a source's. */
+function editedPages(edit: EngineEdit): readonly number[] {
+  if (edit.kind !== 'ocr.apply') return [edit.pageIndex];
+  const { pages } = edit.payload as { readonly pages: readonly { readonly pageIndex: number }[] };
+  return pages.map((page) => page.pageIndex);
+}
+
 /** Repaints the pages `edits` touched and tells the listeners. */
 function pagesChanged(edits: readonly EngineEdit[]): void {
   const seen = new Map<string, SourcePage>();
   const texts = new Set<string>();
   for (const edit of edits) {
-    const key = `${edit.source}:${edit.pageIndex}`;
-    seen.set(key, { source: edit.source, pageIndex: edit.pageIndex });
-    if (!isAnnotationEdit(edit)) texts.add(key);
+    for (const pageIndex of editedPages(edit)) {
+      const key = `${edit.source}:${pageIndex}`;
+      seen.set(key, { source: edit.source, pageIndex });
+      if (!isAnnotationEdit(edit)) texts.add(key);
+    }
   }
   if (seen.size === 0) return;
   const pages = [...seen.values()];
@@ -594,6 +603,8 @@ export interface ActionResult<T> {
   readonly coalesceKey?: string;
   /** Replaces the history's 800 ms coalescing window (a pen burst decides on joining itself). */
   readonly coalesceWindowMs?: number;
+  /** Changes the workspace beside the edits, in the same step. */
+  readonly also?: (ws: Workspace) => Workspace;
   readonly value: T;
 }
 
@@ -745,6 +756,7 @@ export function runAction<T>(
         ...(result.coalesceWindowMs === undefined
           ? {}
           : { coalesceWindowMs: result.coalesceWindowMs }),
+        also: result.also,
         merge: (previous, next) => {
           const merged = mergeUpdates(previous, next);
           if (merged) mergedFrom = previous;

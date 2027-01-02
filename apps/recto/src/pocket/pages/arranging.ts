@@ -324,7 +324,7 @@ export class Arranging implements Tool {
     if (this.own.adding !== undefined) return;
     const { run } = this;
     // The one place where what comes in is chosen.
-    const files = await pickPdfFiles(m.reader_file_type());
+    const files = await pickPdfFiles(m.reader_file_types(), { photos: true });
     if (files.length > 0 && run === this.run) {
       await this.bring('pdf', (place, signal) => insertFiles(files, place, signal));
     }

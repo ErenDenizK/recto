@@ -1,5 +1,6 @@
 /**
- * The more menu's rows (DSN-110), in three groups: the document's copy and its print (DSN-113);
+ * The more menu's rows (DSN-110), in three groups: the document's text
+ * recognition (PRD-49), copy, smaller copy (DSN-194) and print (DSN-113);
  * the language, the appearance and installing the app, where it can be (DSN-167); forgetting and
  * closing. Each row is an action that says what
  * it does: the other language, named in its own words, and the appearances `appearanceChoices`
@@ -21,6 +22,8 @@ import {
   IconLicences,
   IconLight,
   IconNight,
+  IconRecognize,
+  IconSmaller,
 } from './icons';
 import {
   type Appearance,
@@ -36,6 +39,10 @@ interface MoreRowsOptions {
   readonly shown: 'day' | 'night';
   /** Save a copy of the open document; none without one. */
   readonly onSaveCopy?: (() => void) | undefined;
+  /** Save a smaller copy of it; none without one. */
+  readonly onSaveSmaller?: (() => void) | undefined;
+  /** Recognise the text of its scanned pages; none without a document. */
+  readonly onRecognize?: (() => void) | undefined;
   /** Print the open document (Mod+P does the same); none without one. */
   readonly onPrint?: (() => void) | undefined;
   /** Installs the app or says how; none where it cannot be, or is (`useInstall`). */
@@ -57,7 +64,9 @@ const APPEARANCE_ROWS = {
 export function moreRows({
   appearance,
   shown,
+  onRecognize,
   onSaveCopy,
+  onSaveSmaller,
   onPrint,
   onInstall,
   onForget,
@@ -65,7 +74,13 @@ export function moreRows({
   beforeReload,
 }: MoreRowsOptions): MenuRow[] {
   const document: MenuRow[] = [
+    ...(onRecognize
+      ? [{ label: m.menu_recognize(), icon: <IconRecognize />, onSelect: onRecognize }]
+      : []),
     ...(onSaveCopy ? [{ label: m.save_copy(), icon: <IconCopy />, onSelect: onSaveCopy }] : []),
+    ...(onSaveSmaller
+      ? [{ label: m.menu_smaller(), icon: <IconSmaller />, onSelect: onSaveSmaller }]
+      : []),
     ...(onPrint ? [{ label: m.menu_print(), icon: <IconPrint />, onSelect: onPrint }] : []),
   ];
   return [

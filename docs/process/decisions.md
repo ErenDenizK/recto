@@ -108,6 +108,7 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PRD-46](decisions/product.md) | 1.0 fills in forms and inserts a blank page; find and replace, notes and saved pens go to 1.1 | In force; the phone edits by PRD-47 | 2026-12-24 |
 | [PRD-48](decisions/product.md) | The text view sets a page's text anew; what it cannot set truthfully is a picture of the page, in doubt all of it | In force | 2026-12-26 |
 | [PRD-47](decisions/product.md) | The phone edits: draw, highlight, text, forms and pages, in 1.1 | In force | 2026-12-26 |
+| [PRD-49](decisions/product.md) | Recognize text in one press, no dialog; photos open as one PDF; not on the phone yet | In force | 2026-12-27 |
 | [PF-27](decisions/product.md) | An image's pixels ride inline in its edit, at most 8 MB per image; each session write carries them | In force | 2026-12-10 |
 | [PF-28](decisions/product.md) | A page turn, tab switch or save writes only a small view record; the manifest is rewritten only on a content change | In force | 2026-12-10 |
 | [PF-29](decisions/product.md) | An edit is refused on a page whose rewrite would drop a text clip (PDFium's writer loses them) | In force | 2026-12-11 |
@@ -307,6 +308,11 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-171](decisions/design.md) | A photographed signature is read against the paper around it: shadows, dim light and a table do not matter | In force; changes DSN-114's cleaning | 2026-12-25 |
 | [DSN-172](decisions/design.md) | What was typed stays on the screen until the page is drawn anew; on the phone a signature goes into its field | In force | 2026-12-25 |
 | [DSN-192](decisions/design.md) | A document that came back at a start has its cover on the opening screen, file in Recents or not | In force | 2026-12-26 |
+| [DSN-194](decisions/design.md) | "Save a smaller copy": one press, no dialog; a line says what was gained, or that nothing would be | In force | 2027-01-02 |
+| [DSN-196](decisions/design.md) | The phone: a tap on a note opens its words in the bar, to be read | In force | 2027-01-02 |
+| [DSN-197](decisions/design.md) | A header or footer the file draws out of turn is selected and copied where it stands | In force | 2027-01-02 |
+| [DSN-189](decisions/design.md) | Photos are put among pages as PDFs are: one row, "PDF or photos", one step | In force | 2027-01-02 |
+| [DSN-193](decisions/design.md) | On the phone a scan is recognised in the text view, and its words stand under its picture | In force | 2027-01-02 |
 | [DSN-174](decisions/design.md) | On the phone one Edit button opens four choices: draw, highlight, edit text, sign; pages stand under the ruler | In force | 2026-12-26 |
 | [DSN-175](decisions/design.md) | Undo on the phone takes back this reading's steps, whatever tool made them; there is no redo | In force | 2026-12-26 |
 | [DSN-176](decisions/design.md) | On the phone a finger draws in three inks or marks whole words in three tints, and it always leaves colour | In force; the look is for the owner to confirm | 2026-12-26 |
@@ -564,6 +570,10 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PF-20](decisions/process.md) | The service worker registers after the first page has rendered, or 5 s after the Library shows | In force | 2026-10-22 |
 | [PF-50](decisions/product.md) | A mark keeps the look it came with when only its words or a note's place change; our notes have a look of ours | In force | 2026-12-26 |
 | [PF-51](decisions/product.md) | A file that opens with a password is saved with it, and with its restrictions; asked only where it cannot be | In force | 2026-12-26 |
+| [PF-55](decisions/product.md) | OCR by tesseract.js from our origin on first use; uneven light evened; a few misplaced words left out | In force | 2026-12-27 |
+| [PF-56](decisions/product.md) | A smaller copy: a save's bytes, pictures at 180 dpi and quality 75, a worker per job; the place is asked for last | In force | 2027-01-02 |
+| [PF-58](decisions/product.md) | A page photographed on its side is read at the other turns, and turned to the one read well, in one step | In force | 2027-01-02 |
+| [PF-60](decisions/product.md) | A photographed page is laid straight before it is read, and its columns are found | In force | 2027-01-02 |
 | [PRC-30](decisions/process.md) | The media clips record the Library's aura holding still, so a GIF's size no longer follows the capture's timing | In force | 2026-10-25 |
 | [PRC-31](decisions/process.md) | Deploys are the CEO's: dispatched whenever develop is green and ahead of live, result checked within the hour | In force | 2026-10-25 |
 | [PRC-32](decisions/process.md) | Pace x2 this week: up to 10 agents at once, a deep cycle hires 4 build and 2 research lanes | Superseded by PRC-39 for now; was: In force | 2026-10-25 |

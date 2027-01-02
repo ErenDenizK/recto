@@ -17,18 +17,20 @@ it (PRC-52). The slot at `/recto/preview/` shows it, with files and settings of 
 | Four pens, each with a colour and a width of its own | Built; free colours later | DSN-187 |
 | A file keeps its password when it is saved | Built | PF-51 |
 | Find and replace | Built | TXT-34, DSN-182 |
-| Notes on a page, on the desk and the tablet | Built; the phone shows them on the page and does not open them yet | PF-50, DSN-184 |
-| Pictures become pages | Designed | DSN-189, 190 |
+| Notes on a page, on the desk and the tablet; the phone reads them | Built | PF-50, DSN-184, DSN-196 |
+| Photos become pages: opened as a document, or put among the pages of one | Built | PRD-49, DSN-189 |
+| Text recognition on the phone, its words under the picture of the page; a page on its side is turned | Built; the rest of recognition is in 1.0 | DSN-193, PF-58 |
+| A smaller copy: one press, pictures at 180 dpi | Built; not on the phone | DSN-194, PF-56 |
 | Letters of Chinese, Japanese and Korean whose font is not in the file | Not begun: 8 MB, fetched only when needed; today the app says that they are missing | |
 | Accessibility tags kept after pages, text, pictures or marks of the file were changed | Not begun; today they stay only when nothing but new marks was added | |
 | Microsoft Store | Needs the final address and an account of the owner's | |
 
 Known and left open:
 
-- Only Chromium has run it, with emulated touch. No real phone, no WebKit, no Firefox yet.
-- A word drag with the phone's highlighter follows the file's own order of text, as selecting does:
-  where a footer is stored before the text, sliding onto it marks nearly the whole page. The wash
-  shows it live, and one undo takes it back.
+- WebKit, Firefox and the tablet ran it on 2027-01-02, with emulated touch: what failed was in the
+  tests, not in the app. No real phone yet.
+- Recognition was measured on photos made for the test, not taken by a phone. Handwriting is not
+  read. A sheet on a table as light as itself is not cut out of it.
 - The phone's grid of pages has one row height, so a document of mixed page sizes has loose rows.
 - The pen's choices close without their movement when Text is chosen while they are open.
 - Another person's note that was deleted and brought back has the plain look of a note.
@@ -39,7 +41,8 @@ in the [README](README.md) is gone through again.
 
 ## Later, not promised
 
-Redaction, a smaller copy, splitting and cropping pages, page numbers and a watermark, stamps, text recognition, Office files last. The order is decided when 1.1 is out, by what
+Redaction, splitting and cropping pages, page numbers and a watermark,
+stamps, Office files last. The order is decided when 1.1 is out, by what
 people ask for.
 
 ## Weighed again for 1.0

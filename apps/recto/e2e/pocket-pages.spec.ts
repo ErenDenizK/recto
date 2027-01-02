@@ -287,7 +287,7 @@ test('a blank page and a PDF come in at the end, chosen, and go where one taps',
   await page.goBack();
   await inBar(page, 'Insert pages', 'pages').tap();
   const chooser = page.waitForEvent('filechooser');
-  await inBar(page, 'Pages from a PDF', 'pages-add').tap();
+  await inBar(page, 'PDF or photos', 'pages-add').tap();
   await (await chooser).setFiles(`${FIXTURES}simple-text.pdf`);
   await form(page, 'pages-chosen').waitFor({ timeout: 30_000 });
   await expect(cells(page)).toHaveCount(12);
@@ -297,7 +297,7 @@ test('a blank page and a PDF come in at the end, chosen, and go where one taps',
   await page.goBack();
   await inBar(page, 'Insert pages', 'pages').tap();
   const broke = page.waitForEvent('filechooser');
-  await inBar(page, 'Pages from a PDF', 'pages-add').tap();
+  await inBar(page, 'PDF or photos', 'pages-add').tap();
   await (await broke).setFiles({
     name: 'letter.pdf',
     mimeType: 'application/pdf',

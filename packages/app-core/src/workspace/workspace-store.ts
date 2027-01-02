@@ -347,7 +347,8 @@ export interface WorkspaceState {
    * engine edits replays the difference through the engine. With `coalesceKey`, a push that
    * coalesces with the present entry (same key within the 800 ms window) may replace the
    * present entry's last edit by `merge(last, next)`. `coalesceWindowMs` replaces the 800 ms
-   * window for callers that decide on joining themselves (a pen burst). Returns false when
+   * window for callers that decide on joining themselves (a pen burst). `also` changes the
+   * workspace beside the edits, in the same step. Returns false when
    * nothing was committed.
    */
   applyEngineEdit: (
@@ -357,6 +358,7 @@ export interface WorkspaceState {
       readonly coalesceKey?: string;
       readonly coalesceWindowMs?: number;
       readonly merge?: (previous: EngineEdit, next: EngineEdit) => EngineEdit | undefined;
+      readonly also?: ((ws: Workspace) => Workspace) | undefined;
     },
   ) => boolean;
   /** Steps back; returns the label of the step undone, or undefined when there was none. */
@@ -924,7 +926,7 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
       const edits: readonly EngineEdit[] = Array.isArray(input) ? input : [input as EngineEdit];
       if (edits.length === 0) return false;
       const { history } = get();
-      const { coalesceKey, coalesceWindowMs, merge } = options;
+      const { coalesceKey, coalesceWindowMs, merge, also = (ws) => ws } = options;
       const now = Date.now();
       const present = history.present;
       const coalesces =
@@ -941,7 +943,7 @@ export const workspaceStore = createStore<WorkspaceState>()((set, get) => {
           const engineEdits = merged
             ? [...ws.engineEdits.slice(0, -1), merged]
             : [...ws.engineEdits, ...edits];
-          return { ...ws, engineEdits };
+          return also({ ...ws, engineEdits });
         },
         label,
         coalesceKey,

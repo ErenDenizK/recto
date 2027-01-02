@@ -1,7 +1,7 @@
 /**
- * The more menu's icons the design foundation does not have yet (a copy, the language, the
- * appearances, installing, forgetting, the licences), drawn as `design/icons` draws: a 24-unit grid shown at 22 px, a
- * 2 px stroke, outline only. To be folded into `design/icons` by its lane.
+ * The more menu's icons the design foundation does not have yet (a copy and a smaller one, the
+ * language, the appearances, installing, forgetting, the licences), drawn as `design/icons` draws: a
+ * 24-unit grid shown at 22 px, a 2 px stroke, outline only. To be folded into `design/icons` by its lane.
  */
 import type { ReactNode } from 'react';
 
@@ -35,12 +35,28 @@ export const IconCopy = () => (
   </Svg>
 );
 
+/** Save a smaller copy: two arrows that press a sheet together. */
+export const IconSmaller = () => (
+  <Svg>
+    <path d="M4 12h16" />
+    <path d="M12 2.5v6M9 6l3 3 3-3M12 21.5v-6M9 18l3-3 3 3" />
+  </Svg>
+);
+
 /** The language: a globe. */
 export const IconLanguage = () => (
   <Svg>
     <circle cx="12" cy="12" r="9" />
     <path d="M3 12h18" />
     <path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18z" />
+  </Svg>
+);
+
+/** Recognising text: the corners of a frame around lines of it. */
+export const IconRecognize = () => (
+  <Svg>
+    <path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3" />
+    <path d="M8 9h8M8 12.5h8M8 16h4.5" />
   </Svg>
 );
 

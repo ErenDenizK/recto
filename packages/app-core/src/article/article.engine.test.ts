@@ -22,7 +22,7 @@ import {
 } from '../workspace';
 import { bootTestEngine } from '../workspace/test-engine';
 import { type Article, createArticle } from './article';
-import { bodySize, placeBlocks, runningHeads, sheet } from './blocks';
+import { bodySize, isHidden, placeBlocks, runningHeads, sheet } from './blocks';
 import { covered, edges, overlapX, overlapY } from './box';
 import { plainText } from './text';
 import type { ArticlePage, ArticlePiece } from './types';
@@ -103,7 +103,7 @@ describe('the article of real files', () => {
     ],
     ['table', ['p The tide table', 'picture table', 'p Visitors should allow']],
     ['type3-line', ['p The paragraph above', 'picture figure', 'p The paragraph below']],
-    ['ocr-layer', ['picture whole']],
+    ['ocr-layer', ['picture whole', 'p This paragraph was']],
   ])('sets %s', async (name, pieces) => {
     expect(await shorts(`text-edit-corpus/${name}`, 1)).toEqual(pieces);
     expect((await read(0)).scan).toBe(name === 'ocr-layer');
@@ -294,7 +294,7 @@ describe('the article of real files', () => {
     texts.dispose();
     const left: string[] = [];
     for (const [i, { blocks, sheet: on }] of pages.entries()) {
-      const { pieces, body } = await read(i);
+      const { pieces, body, scan } = await read(i);
       const around = pages.filter((_, j) => j !== i && Math.abs(j - i) <= 2);
       expect(body).toBe(bodySize([blocks, ...around.map((p) => p.blocks)]));
       const heads = runningHeads(blocks, on, around, body);
@@ -314,7 +314,9 @@ describe('the article of real files', () => {
       const set = pieces.flatMap((p) =>
         p.kind === 'picture' ? [] : [p.kind === 'item' ? (p.marker ?? '') : '', plainText(p.runs)],
       );
-      expect(stock(set), `page ${i + 1}`).toBe(stock(outside.map((b) => b.block.text)));
+      // The words read off a scan stand under its picture.
+      const words = scan ? blocks.filter(isHidden) : outside;
+      expect(stock(set), `page ${i + 1}`).toBe(stock(words.map((b) => b.block.text)));
       left.push(...[...heads].map((head) => `${i + 1} ${head.block.text}`));
     }
     expect(left.sort()).toEqual([...(HEADS[name] ?? [])].sort());

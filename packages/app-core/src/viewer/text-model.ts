@@ -3,7 +3,8 @@
  * the one string they make.
  *
  * - **One string.** The lines are joined in the order the file draws them, which is the reading
- *   order of nearly every file and what every reader copies: a space inside a printed row (none
+ *   order of nearly every file and what every reader copies; only a header or a footer drawn out
+ *   of its turn is put where it stands (`inPlace`, DSN-197): a space inside a printed row (none
  *   where the pieces touch), a new line after it, and nothing where the engine took a hyphen off
  *   the end of a line, so a word broken there is one word again. A selection is two offsets into
  *   it, and what is copied is what lies between them.
@@ -73,6 +74,10 @@ const SPACE = /\s/u;
 const TOUCH = 0.12;
 /** Lines closer than this share of their height stand in one column, one under the other. */
 const LEADING = 0.9;
+/** A header or a footer has no more rows than this. */
+const TOGETHER = 8;
+/** A page of more rows than this is left in the file's order. */
+const MOST_ROWS = 600;
 
 function userDirection(glyphs: readonly { readonly rect: Rect }[]): 'h' | 'v' {
   const first = glyphs[0];
@@ -263,6 +268,51 @@ function settle(lines: readonly Draft[]): void {
   });
 }
 
+/**
+ * `lines` with what is drawn out of its turn at the head or the foot of the page put where it
+ * stands. Many programs draw a page's footer first or its header last, and a selection dragged onto
+ * one took all that the file draws between: nearly the whole page. Rows are taken from both ends of
+ * the file's order, a few together, and only those that lie wholly over or under all that is left:
+ * of these there is no doubt where they are read, whatever columns the rest is set in.
+ */
+function inPlace(lines: Draft[]): Draft[] {
+  if (lines.some((line) => line.angle !== 0)) return lines;
+  const rows: { readonly lines: Draft[]; readonly top: number; readonly bottom: number }[] = [];
+  for (let i = 0; i < lines.length; ) {
+    const from = i;
+    while (i < lines.length && lines[i]?.row === lines[from]?.row) i += 1;
+    const own = lines.slice(from, i);
+    const top = Math.min(...own.map((line) => line.c[0]));
+    rows.push({ lines: own, top, bottom: Math.max(...own.map((line) => line.c[1])) });
+  }
+  if (rows.length > MOST_ROWS) return lines;
+  const head: Draft[] = [];
+  const foot: Draft[] = [];
+  let rest = rows;
+  /** Takes `n` rows off an end of the rest when they lie over or under what then is left. */
+  const take = (n: number, last: boolean): boolean => {
+    const cut = last ? rest.length - n : n;
+    const [a, b] = [rest.slice(0, cut), rest.slice(cut)];
+    const [some, left] = last ? [b, a] : [a, b];
+    const middle = some.map((row) => (row.top + row.bottom) / 2);
+    const over = Math.max(...middle) < Math.min(...left.map((row) => row.top));
+    if (!over && Math.min(...middle) <= Math.max(...left.map((row) => row.bottom))) return false;
+    const taken = some.flatMap((row) => row.lines);
+    if (over) head.push(...taken);
+    else foot.unshift(...taken);
+    rest = left;
+    return true;
+  };
+  const any = () => {
+    for (let n = 1; n <= Math.min(TOGETHER, rest.length - 1); n += 1) {
+      if (take(n, false) || take(n, true)) return true;
+    }
+    return false;
+  };
+  while (any());
+  return [...head, ...rest.flatMap((row) => row.lines), ...foot];
+}
+
 /** What stands between a line and the next one in the page's text. */
 function separator(line: Draft, next: Draft): string {
   if (SPACE.test(line.text.at(-1) ?? '') || SPACE.test(next.text[0] ?? '')) {
@@ -283,14 +333,14 @@ function separator(line: Draft, next: Draft): string {
  */
 export function layoutPageText(runs: readonly TextRun[], frame: PageFrame): PageText {
   const rows = assignRows(runs);
-  const drafts: Draft[] = [];
+  const drawn: Draft[] = [];
   runs.forEach((run, i) => {
     if (run.text === '' || run.glyphs.length === 0) return;
     const rtl = RTL.test(run.text) && readsFromRight(run);
     const box = userRectToCss(frame, run.rect);
     const angle = lineAngle(frame, rtl ? [...run.glyphs].reverse() : run.glyphs);
     const a = along(box, angle);
-    drafts.push({
+    drawn.push({
       run,
       // A font without a table of its letters gives control characters: they are not text.
       text: run.text.replace(/\u00a0|\t/gu, ' ').replace(/\p{Cc}/gu, '\ufffd'),
@@ -299,10 +349,11 @@ export function layoutPageText(runs: readonly TextRun[], frame: PageFrame): Page
       rtl,
       a,
       c: across(box, angle),
-      up: drafts.length,
+      up: 0,
       column: [...a],
     });
   });
+  const drafts = inPlace(drawn).map((draft, up) => ({ ...draft, up }));
   settle(drafts);
   let text = '';
   const lines = drafts.map((draft, i): TextLine => {

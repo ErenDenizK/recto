@@ -119,6 +119,29 @@
   background: var(--hit-now);
 }
 
+/* The notes' buttons: the page's picture shows what they lie on. */
+.notes {
+  position: absolute;
+  pointer-events: none;
+}
+.notes > button {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.notes > button > span {
+  position: absolute;
+}
+.notes > button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .head {
     transition: none;

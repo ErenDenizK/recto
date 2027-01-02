@@ -4,7 +4,13 @@
  * the sample out of them), so the workspace's active document is what the reader shows.
  */
 import type { EngineFailure } from '@pdf-editor/app-core/engine';
-import { filterPdfFiles, openDocuments, openSample } from '@pdf-editor/app-core/files';
+import {
+  fileOfPhotos,
+  isPdfFile,
+  isPhotoFile,
+  openDocuments,
+  openSample,
+} from '@pdf-editor/app-core/files';
 
 import { getLocale } from '../i18n';
 
@@ -55,8 +61,8 @@ export async function failureOf(
 }
 
 /**
- * Opens what the person picked or dropped. Files that are not PDFs by name or type are not
- * offered to the engine; the first failure is returned (the reader shows one message).
+ * Opens what the person picked or dropped, the photos among it as one document (PRD-49). Files
+ * that are neither by name or type are not offered to the engine; the first failure is returned (the reader shows one message).
  */
 export async function openFiles(
   files: readonly File[],
@@ -65,10 +71,14 @@ export async function openFiles(
   /** The recent file they are opened for, which one that opens takes the place of. */
   replaces?: string,
 ): Promise<OpenFailure | undefined> {
-  const pdfs = filterPdfFiles(files);
+  const photos = files.filter(isPhotoFile);
+  const pdfs = files.filter(isPdfFile);
   const [first] = files;
-  if (pdfs.length === 0)
+  if (pdfs.length + photos.length === 0)
     return first === undefined ? undefined : { kind: 'not-pdf', name: first.name };
+  const made = await fileOfPhotos(photos);
+  if (signal?.aborted === true) return undefined;
+  if (made.file !== undefined) pdfs.push(made.file);
   const report = await openDocuments(pdfs, {
     signal,
     ...(replaces === undefined ? {} : { replaces }),
@@ -81,6 +91,8 @@ export async function openFiles(
         : await failureOf(file, skipped.error);
     if (failure !== undefined) return failure;
   }
+  const [unread] = made.unread;
+  if (unread !== undefined) return { kind: 'broken', name: unread.name };
   return undefined;
 }
 

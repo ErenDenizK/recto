@@ -167,6 +167,30 @@ export const discardForm = (
   ),
 });
 
+/** A note of the page, to be read (DSN-196): its words, and over them who wrote it. */
+export const noteForm = (author: string | undefined, words: string, onClose: () => void): Form => ({
+  name: 'note',
+  label: m.tool_note(),
+  tray: true,
+  wide: true,
+  live: true,
+  content: (
+    <div className={styles.closable}>
+      <div className={styles.said} data-item="">
+        {author ? <span className={styles.noteAuthor}>{author}</span> : null}
+        {/* Focusable, so that a keyboard scrolls a long one. */}
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+        <p className={styles.noteWords} tabIndex={0}>
+          {words}
+        </p>
+      </div>
+      <Control label={m.notice_close()} onClick={onClose}>
+        <IconClose />
+      </Control>
+    </div>
+  ),
+});
+
 /** What can be done with a sheet that is held (DSN-155). */
 export const heldForm = (
   file: HomeFile,
