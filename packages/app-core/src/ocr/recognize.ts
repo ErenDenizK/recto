@@ -8,13 +8,23 @@
  * - **Which pages.** Those without any text. Where every page has some, those that are a picture
  *   with a few words over it: a scanner app's own line at the foot must not keep the page unread.
  *   A page with invisible text was read before, here or elsewhere, and is left as it is.
+ * - **A page that lies on its side**, or on its head, as a phone's photos do: where its words are
+ *   read badly the other turns are tried, and the page is turned to the one that is read well, in
+ *   the same step (PF-58).
  * - **Meanwhile** the document can be changed. A page whose content changed after it was drawn is
  *   read again before anything is written.
  * - **Cancelled**, or the document closed: nothing is written.
  *
  * Ported from the old app's `ocr/ocr-run.ts`, without its choices of pages, quality and languages.
  */
-import type { DocumentId, EngineEdit, Rotation, SourceId } from '@pdf-editor/document-model';
+import {
+  type DocumentId,
+  type EngineEdit,
+  type Rotation,
+  rotatePages,
+  type SourceId,
+  type Workspace,
+} from '@pdf-editor/document-model';
 import type { OcrPageFacts, OcrPageResult } from '@pdf-editor/engine';
 
 import { executeEdit, runAction, whenIdle } from '../annotations/edit-runner';
@@ -27,6 +37,8 @@ const FEW_LETTERS = 200;
 const FACTS_AT_ONCE = 20;
 /** How often pages that changed meanwhile are read again. */
 const AGAIN = 2;
+/** The ways a page may lie, the likeliest first. */
+const TURNS: readonly Rotation[] = [0, 90, 270, 180];
 
 interface Target {
   readonly source: SourceId;
@@ -113,6 +125,33 @@ const contentOf = ({ source }: Target): string =>
     .map((edit) => edit.id)
     .join();
 
+/** How much was read, and how surely: the letters of the words read, each by its confidence. */
+const score = ({ words }: OcrPageResult): number =>
+  words.reduce((sum, { text, confidence }) => sum + (text.length * confidence) / 100, 0);
+
+/** A page that stands upright: read on its side, a page is a few words nobody is sure of. */
+const standsUpright = ({ words, meanConfidence }: OcrPageResult): boolean =>
+  words.length >= 5 && meanConfidence >= 70;
+
+/** Turns the pages to how they were read, unless a hand turned them since. */
+const turned =
+  (id: DocumentId, read: Iterable<readonly [Target, { readonly turn: Rotation }]>) =>
+  (ws: Workspace): Workspace => {
+    let next = ws;
+    for (const [{ source, index, rotation }, { turn }] of read) {
+      const pages = (next.documents[id]?.pages ?? []).filter(
+        ({ ref, rotation: now }) =>
+          ref.kind === 'source' && ref.source === source && ref.index === index && now === rotation,
+      );
+      next = rotatePages(
+        next,
+        pages.map((page) => page.id),
+        turn,
+      );
+    }
+    return next;
+  };
+
 /** Reads the document's scanned pages and writes their words over them (see the module comment). */
 export async function recognizeText(
   id: DocumentId,
@@ -142,7 +181,34 @@ export async function recognizeText(
     const service = getEngineService();
     const layer = await service.ocrLayer();
 
-    const read = new Map<Target, { readonly content: string; readonly page: OcrPageResult }>();
+    const read = new Map<
+      Target,
+      { readonly content: string; readonly turn: Rotation; readonly page: OcrPageResult }
+    >();
+    /** How the last page lay: photos taken in one go lie alike. */
+    let likely: Rotation = 0;
+    const readOne = async (page: (typeof targets)[number]) => {
+      let best: { turn: Rotation; page: OcrPageResult } | undefined;
+      for (const turn of [likely, ...TURNS.filter((one) => one !== likely)]) {
+        const raster = await layer.renderForOcr(page.source, page.index, {
+          dpi: ocrDpiFor(page.facts),
+          rotation: ((page.rotation + turn) % 360) as Rotation,
+          signal: own.signal,
+        });
+        const result = await recognizer.recognize(raster, page.index, languages, {
+          signal: own.signal,
+        });
+        if (best === undefined || score(result) > score(best.page)) best = { turn, page: result };
+        if (standsUpright(result)) {
+          likely = turn;
+          break;
+        }
+        // Nothing like a letter on it, or too much: no turn helps.
+        if (result.timedOut === true || result.words.length + result.dropped === 0) break;
+      }
+      if (best === undefined) throw new Error('No turn');
+      return best;
+    };
     const readAll = async (pages: readonly (typeof targets)[number][]) => {
       await whenIdle();
       const left = [...pages];
@@ -152,15 +218,7 @@ export async function recognizeText(
           const content = contentOf(page);
           // It may have been put aside meanwhile, its document not looked at (DSN-137).
           await service.ensureOpen(page.source);
-          const raster = await layer.renderForOcr(page.source, page.index, {
-            dpi: ocrDpiFor(page.facts),
-            rotation: page.rotation,
-            signal: own.signal,
-          });
-          const result = await recognizer.recognize(raster, page.index, languages, {
-            signal: own.signal,
-          });
-          read.set(page, { content, page: result });
+          read.set(page, { content, ...(await readOne(page)) });
           onPage?.(read.size, targets.length);
         }
       };
@@ -201,7 +259,7 @@ export async function recognizeText(
           const edit = ocrApplyEdit(crypto.randomUUID(), source, { pages, replace: 'none' });
           edits.push((await executeEdit(ctx, edit)).recorded);
         }
-        return { edits, label: 'recognize', value: true };
+        return { edits, label: 'recognize', also: turned(id, read), value: true };
       }, 'untold');
       if (written === true) {
         const words = found.reduce((sum, { page }) => sum + page.words.length, 0);

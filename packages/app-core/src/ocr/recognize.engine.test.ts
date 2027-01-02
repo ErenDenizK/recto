@@ -115,3 +115,36 @@ it('writes nothing once it is cancelled', async () => {
   expect(model().history.past.length).toBe(steps);
   expect(release).toHaveBeenCalledOnce();
 });
+
+it('turns a page that lies on its side to how it is read, in the same step', async () => {
+  const id = await open('scan-text.pdf');
+  const shown = () => model().workspace.documents[id]?.pages.map((one) => one.rotation);
+  const before = shown();
+  const steps = model().history.past.length;
+  const wide: boolean[] = [];
+  release = vi.fn();
+  const recognizer = {
+    ensureLanguages: () => Promise.resolve(),
+    recognize: (raster: { width: number; height: number }, index: number) => {
+      wide.push(raster.width > raster.height);
+      const read = page(index, 'Pusula');
+      // Upright only once it is turned a quarter; until then a word nobody is sure of.
+      const word = read.words[0];
+      if (word === undefined || raster.width < raster.height)
+        return Promise.resolve({ ...read, meanConfidence: 40 });
+      const words = [0, 1, 2, 3, 4].map((i) => {
+        const at = { x: 100, y: 300 + 40 * i };
+        return { ...word, origin: at, rect: { ...word.rect, ...at } };
+      });
+      return Promise.resolve({ ...read, words });
+    },
+  } as unknown as OcrRecognizer;
+  vi.spyOn(getOcrRecognizers(), 'acquire').mockResolvedValue({ recognizer, release });
+
+  expect(await run(id)).toMatchObject({ kind: 'done' });
+  expect([wide[0], wide.at(-1)]).toEqual([false, true]);
+  expect(shown()).toEqual(before?.map((one) => (one + 90) % 360));
+  expect(model().history.past.length).toBe(steps + 1);
+  model().undo();
+  expect(shown()).toEqual(before);
+});
