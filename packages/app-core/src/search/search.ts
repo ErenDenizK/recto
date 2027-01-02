@@ -38,6 +38,8 @@ export interface SearchState extends SearchOptions {
   readonly status: SearchStatus;
   /** In document order: by page, then reading order on the page. */
   readonly hits: readonly DocumentHit[];
+  /** The hits are the words without the letters' marks: nothing is spelled as the query is. */
+  readonly near: boolean;
   /** Index into `hits`, or -1. */
   readonly current: number;
   /**
@@ -57,6 +59,7 @@ const INITIAL: SearchState = {
   wholeWord: false,
   status: 'idle',
   hits: [],
+  near: false,
   current: -1,
   currentChosen: false,
   documentId: null,
@@ -136,9 +139,11 @@ function nextTask(): Promise<void> {
  * step in flight is heading) to the end, then from the first; the first hit at or after it is
  * current until the user steps. When no page has the query as it is written, the matches without
  * the letters' marks are given at the end ("saturn" finds "Satürn", DSN-144); an exact match
- * anywhere leaves them out. Resolves when done or cancelled.
+ * anywhere leaves them out, and so does `exact`: once "Satürn" has been replaced everywhere, a
+ * search for "saturn" would mark other words as if they had been left. Resolves when done or
+ * cancelled.
  */
-export async function runSearch(startPage = navigationBase()): Promise<void> {
+export async function runSearch(startPage = navigationBase(), exact = false): Promise<void> {
   controller?.abort();
   const doc = documentReader().activeDocument();
   const { query, matchCase, wholeWord } = searchStore.getState();
@@ -149,6 +154,7 @@ export async function runSearch(startPage = navigationBase()): Promise<void> {
     searchStore.setState({
       status: 'idle',
       hits: [],
+      near: false,
       current: -1,
       currentChosen: false,
       documentId: doc?.id ?? null,
@@ -163,6 +169,7 @@ export async function runSearch(startPage = navigationBase()): Promise<void> {
   searchStore.setState({
     status: 'searching',
     hits: [],
+    near: false,
     current: -1,
     currentChosen: false,
     documentId: doc.id,
@@ -215,7 +222,7 @@ export async function runSearch(startPage = navigationBase()): Promise<void> {
           }));
         found = matches(false);
         if (hits.length > 0 || found.length > 0) near = [];
-        else near.push(...matches(true));
+        else if (!exact) near.push(...matches(true));
       } else failed = true;
     }
     scanned++;
@@ -231,7 +238,10 @@ export async function runSearch(startPage = navigationBase()): Promise<void> {
     if (own.signal.aborted) return;
   }
   controller = undefined;
-  if (hits.length === 0) hits = near.sort((a, b) => a.pageIndex - b.pageIndex);
+  if (hits.length === 0 && near.length > 0) {
+    hits = near.sort((a, b) => a.pageIndex - b.pageIndex);
+    searchStore.setState({ near: true });
+  }
   publish(failed && hits.length === 0 ? 'error' : 'done');
 }
 
@@ -257,6 +267,19 @@ export function selectHit(index: number): DocumentHit | undefined {
   if (index < 0 || index >= hits.length) return undefined;
   searchStore.setState({ current: index, currentChosen: true });
   return hits[index];
+}
+
+/**
+ * Takes hits out of the list: their words have been written over (Replace). The current hit stays
+ * the current one; when it is among them, the one now in its place is.
+ */
+export function dropHits(gone: readonly DocumentHit[]): void {
+  const { hits, current } = searchStore.getState();
+  const out = new Set(gone);
+  const kept = hits.filter((hit) => !out.has(hit));
+  if (kept.length === hits.length) return;
+  const before = hits.slice(0, Math.max(0, current)).filter((hit) => !out.has(hit)).length;
+  searchStore.setState({ hits: kept, current: Math.min(before, kept.length - 1) });
 }
 
 /** Cancels any running search and forgets query, options and results (Esc). */

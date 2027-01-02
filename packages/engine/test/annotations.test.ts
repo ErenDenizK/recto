@@ -4,13 +4,14 @@
  * the conformance of what `save()` writes.
  */
 
-import type { PDFArray, PDFDict, PDFNumber, PDFString } from '@cantoo/pdf-lib';
-import { decodePDFRawStream, PDFDocument, PDFName, PDFRawStream } from '@cantoo/pdf-lib';
+import type { PDFArray, PDFDict, PDFNumber } from '@cantoo/pdf-lib';
+import { decodePDFRawStream, PDFDocument, PDFName, PDFRawStream, PDFString } from '@cantoo/pdf-lib';
 import type { Rect, Rotation } from '@pdf-editor/document-model';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import rotatedUrl from '../../../test/fixtures/rotated-pages.pdf?url';
 import annotationsUrl from '../../../test/fixtures/annotations.pdf?url';
+import { NOTE_ID_PREFIX } from '../src/annotations/note-appearance';
 import { checkAnnotationConformance } from '../src/annotations/conformance';
 import { PdfLibAssembler } from '../src/pdflib/pdflib-assembler';
 import { createHostedEngine } from '../src/pdfium/host';
@@ -635,6 +636,207 @@ describe('notes, popups and comments', () => {
     expect(report.problems).toEqual([]);
     expect(report.counts).toEqual([2, 2]);
     await adapter.close(id);
+  });
+});
+
+describe("a mark's look outlives a change of its words or place (PF-50)", () => {
+  const noteAt = { x: 100, y: 600, width: 20, height: 20 };
+  const noteTo = { x: 300, y: 400, width: 20, height: 20 };
+  const markAt = { x: 100, y: 500, width: 60, height: 20 };
+
+  /** A note and a highlight from another app, each drawn as a plain red box. */
+  async function foreign(): Promise<ArrayBuffer> {
+    return makePdf([{ size: [612, 792] }], (doc) => {
+      const red = (w: number, h: number) =>
+        doc.context.register(
+          doc.context.stream(`/GS gs 1 0 0 rg 0 0 ${w} ${h} re f`, {
+            Type: 'XObject',
+            Subtype: 'Form',
+            BBox: [0, 0, w, h],
+            Resources: { ExtGState: { GS: { BM: 'Multiply' } } },
+          }),
+        );
+      const annot = (name: string, r: Rect, more: Record<string, unknown>) =>
+        doc.context.register(
+          doc.context.obj({
+            Type: 'Annot',
+            Rect: [r.x, r.y, r.x + r.width, r.y + r.height],
+            NM: PDFString.of(name),
+            M: PDFString.of('D:20240102030405Z'),
+            C: [0, 0, 1],
+            F: 4,
+            AP: { N: red(r.width, r.height) },
+            ...more,
+          } as never),
+        );
+      const { x, y, width, height } = markAt;
+      doc.getPage(0).node.set(
+        PDFName.of('Annots'),
+        doc.context.obj([
+          annot('a note', noteAt, {
+            Subtype: 'Text',
+            Name: 'Note',
+            F: 28,
+            Contents: PDFString.of('Old words'),
+            T: PDFString.of('Someone'),
+          }),
+          annot('a mark', markAt, {
+            Subtype: 'Highlight',
+            Contents: PDFString.of('Old comment'),
+            QuadPoints: [x, y + height, x + width, y + height, x, y, x + width, y],
+          }),
+        ]),
+      );
+    });
+  }
+
+  test('a note and a highlight of another app keep theirs, back by undo and in the saved file', async () => {
+    const id = sid(`doc-${++counter}`);
+    await rawAdapter.open(id, await foreign());
+    const [note, mark] = (await rawAdapter.listAnnotations(id, 0)) as [Annotation, Annotation];
+    const [noteRed, markRed] = [
+      await redPixels(rawAdapter, id, noteAt),
+      await redPixels(rawAdapter, id, markAt),
+    ];
+    expect(noteRed).toBeGreaterThan(300);
+    expect(markRed).toBeGreaterThan(1000);
+
+    const words = 'İğne, şöyle ı\nikinci satır';
+    const said = await rawAdapter.updateAnnotation(id, { ...note, contents: words });
+    expect(said).toMatchObject({ contents: words, author: 'Someone' });
+    expect(await redPixels(rawAdapter, id, noteAt)).toBe(noteRed);
+    await rawAdapter.updateAnnotation(id, { ...mark, contents: 'New comment' });
+    expect(await redPixels(rawAdapter, id, markAt)).toBe(markRed);
+
+    // Moved, back by the undo update, and moved again.
+    await rawAdapter.updateAnnotation(id, { ...said, rect: noteTo });
+    expect(await redPixels(rawAdapter, id, noteTo)).toBe(noteRed);
+    expect(await redPixels(rawAdapter, id, noteAt)).toBe(0);
+    expect(await rawAdapter.updateAnnotation(id, note)).toMatchObject({ contents: 'Old words' });
+    expect(await redPixels(rawAdapter, id, noteAt)).toBe(noteRed);
+    await rawAdapter.updateAnnotation(id, { ...said, rect: noteTo });
+
+    const saved = await rawAdapter.save(id);
+    expect((await checkAnnotationConformance(saved.slice(0))).problems).toEqual([]);
+    const reopened = sid(`doc-${++counter}`);
+    await rawAdapter.open(reopened, saved);
+    expect((await rawAdapter.listAnnotations(reopened, 0)).map((a) => a.contents)).toEqual([
+      words,
+      'New comment',
+    ]);
+    expect(await redPixels(rawAdapter, reopened, noteTo)).toBe(noteRed);
+    expect(await redPixels(rawAdapter, reopened, markAt)).toBe(markRed);
+    await rawAdapter.close(reopened);
+    await rawAdapter.close(id);
+  });
+
+  test('formatted words (/RC) that no longer say what the comment says go; those that do stay', async () => {
+    const rich = (words: string) =>
+      PDFString.of(
+        '<?xml version="1.0"?><body xmlns="http://www.w3.org/1999/xhtml">' +
+          `<p><b>${words}</b>&#xD;</p></body>`,
+      );
+    const bytes = await makePdf([{ size: [612, 792] }], (doc) => {
+      const annot = (name: string, more: Record<string, unknown>) =>
+        doc.context.register(
+          doc.context.obj({
+            Type: 'Annot',
+            Subtype: 'Text',
+            Rect: [100, 600, 120, 620],
+            NM: PDFString.of(name),
+            ...more,
+          } as never),
+        );
+      const both = { Contents: PDFString.of('Q&A\nold'), RC: rich('Q&amp;A</b><b>&#111;ld') };
+      const streamed = doc.context.register(doc.context.stream(rich('Q&amp;A old').asString()));
+      doc
+        .getPage(0)
+        .node.set(
+          PDFName.of('Annots'),
+          doc.context.obj([
+            annot('changed', both),
+            annot('changed, a stream', { ...both, RC: streamed }),
+            annot('moved', both),
+            annot('moved, a stream', { ...both, RC: streamed }),
+            annot('moved, only formatted', { RC: both.RC }),
+          ]),
+        );
+    });
+    const id = sid(`doc-${++counter}`);
+    await rawAdapter.open(id, bytes);
+    for (const note of await rawAdapter.listAnnotations(id, 0)) {
+      await rawAdapter.updateAnnotation(
+        id,
+        note.id.startsWith('changed') ? { ...note, contents: 'new' } : { ...note, rect: noteTo },
+      );
+    }
+    const saved = await PDFDocument.load(await rawAdapter.save(id));
+    const kept = saved
+      .getPage(0)
+      .node.Annots()
+      ?.asArray()
+      .map((ref) => saved.context.lookup(ref) as PDFDict)
+      .filter((dict) => dict.has(PDFName.of('RC')))
+      .map((dict) => (dict.lookup(PDFName.of('NM')) as PDFString).decodeText());
+    expect(kept).toEqual(['moved', 'moved, a stream', 'moved, only formatted']);
+    await rawAdapter.close(id);
+  });
+
+  test('a change that shows is drawn, comment or not', async () => {
+    const id = sid(`doc-${++counter}`);
+    await rawAdapter.open(id, await foreign());
+    const [, mark] = (await rawAdapter.listAnnotations(id, 0)) as [Annotation, Annotation];
+    await rawAdapter.updateAnnotation(id, { ...mark, color: '#00FF00', contents: 'Green' });
+    expect(await redPixels(rawAdapter, id, markAt)).toBe(0);
+    await rawAdapter.close(id);
+  });
+
+  test('a note made in Recto is a sheet with no black in it; another keeps the reader icon', async () => {
+    const id = await openBlank(1, rawAdapter);
+    /** Near-black pixels of the note's box. */
+    const black = async (source: ReturnType<typeof sid>, at: Rect): Promise<number> => {
+      const { data, width, height } = await rawAdapter.renderPagePixels(source, 0, { scale: 2 });
+      let count = 0;
+      for (let y = height - 2 * (at.y + at.height); y < height - 2 * at.y; y++) {
+        for (let x = 2 * at.x; x < 2 * (at.x + at.width); x++) {
+          const i = 4 * (y * width + x);
+          if (Math.max(data[i] ?? 255, data[i + 1] ?? 255, data[i + 2] ?? 255) < 60) count += 1;
+        }
+      }
+      return count;
+    };
+    const make = (name: string, rect: Rect) =>
+      rawAdapter.createAnnotation(id, {
+        id: name,
+        kind: 'text',
+        pageIndex: 0,
+        rect,
+        contents: 'Hello',
+        color: '#FFE066',
+      });
+    const ours = await make(`${NOTE_ID_PREFIX}1`, noteAt);
+    await make('someone-else', noteTo);
+    expect(await black(id, noteAt)).toBe(0);
+    expect(await black(id, noteTo)).toBeGreaterThan(50);
+
+    // The look goes along with a move, and comes back with an undone delete.
+    const moved = { ...noteAt, x: 200 };
+    await rawAdapter.updateAnnotation(id, { ...ours, contents: 'Changed', rect: moved });
+    expect(await black(id, moved)).toBe(0);
+    await rawAdapter.deleteAnnotation(id, 0, ours.id);
+    await make(ours.id, noteAt);
+    expect(await black(id, noteAt)).toBe(0);
+
+    const saved = await rawAdapter.save(id);
+    expect((await checkAnnotationConformance(saved.slice(0))).problems).toEqual([]);
+    const reopened = sid(`doc-${++counter}`);
+    await rawAdapter.open(reopened, saved);
+    expect(await black(reopened, noteAt)).toBe(0);
+    const pixel = await rawAdapter.renderPagePixels(reopened, 0, { scale: 1 });
+    const middle = 4 * ((792 - 607) * pixel.width + 107);
+    expect([...pixel.data.slice(middle, middle + 3)]).toEqual([255, 224, 102]);
+    await rawAdapter.close(reopened);
+    await rawAdapter.close(id);
   });
 });
 

@@ -1,8 +1,9 @@
 /**
  * The pages Print puts on paper (PF-32): the document as it now stands, edits in, built as Save
- * builds it (`prepareExport`: assembled, re-opened and checked), then opened once more in the
- * engine as a private document and rendered page by page, white, at `printDpi`. The interface
- * turns each page into an image of a print-only document and calls the browser's print; this
+ * builds it (`prepareExport`: assembled, re-opened and checked), but without the file's password
+ * (PF-51: the bytes stay here, and would not open), then opened once more in the engine as a
+ * private document and rendered page by page, white, at `printDpi`. The interface turns each page
+ * into an image of a print-only document and calls the browser's print; this
  * holds no DOM.
  *
  * One page's bitmap is alive at a time: the caller takes it in `onPage` and closes it before the
@@ -45,7 +46,8 @@ export interface PrintPagesDependencies {
 export function defaultPrintDependencies(): PrintPagesDependencies {
   const service = getEngineService();
   return {
-    prepare: (documentId) => prepareExport(documentId, {}, defaultExportDependencies()),
+    prepare: (documentId) =>
+      prepareExport(documentId, { lock: false }, defaultExportDependencies()),
     engine: () => service.engine(),
     hold: () => service.hold(),
   };

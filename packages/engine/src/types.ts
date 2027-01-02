@@ -886,6 +886,11 @@ export interface VerificationExpectation {
   /** User (open) password of an encrypted output; the verifier opens it with this. */
   readonly password?: string;
   /**
+   * What the output's protection must be, when it has one (PF-51), as `SourceFlags` names it. A
+   * file without protection opens with any password, so `password` alone proves nothing.
+   */
+  readonly protection?: Pick<SourceFlags, 'permissions' | 'securityHandler'>;
+  /**
    * Expected number of annotations per output page index, counting what
    * `PdfEditor.listAnnotations` reports except links (the assembler may drop links whose
    * target is not exported). Pages not listed are not checked.

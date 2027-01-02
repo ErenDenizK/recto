@@ -35,7 +35,7 @@
   pointer-events: none;
 }
 
-/* An ink or a tint in its control: the paint itself (`paint`), a little lighter where the light falls
+/* An ink, a tint or a pen (as large as its line is thick) in its control: the paint itself (`paint`), a little lighter where the light falls
    (DSN-131), with the swatch ring on the ground around it, so a colour like its ground (the black ink on the night's pill and on its
    selection fill) keeps an edge, in both themes (DSN-128). */
 .swatch {

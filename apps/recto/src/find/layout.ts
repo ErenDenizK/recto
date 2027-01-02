@@ -3,7 +3,7 @@
  * next and close. It keeps its right end where the closed piece had it (8 before Save) and grows
  * to the left, so the top bar's line holds. The field is a menu's width, narrower where the mode
  * pill is near (8 from it, as pieces are); under `FIELD_MIN` the piece takes a row of its own, 8
- * under the top bar, its right end on Save's.
+ * under the top bar, its right end on Save's. Replace's row (DSN-182) stands 8 under find's.
  */
 import {
   barEnd,
@@ -53,4 +53,37 @@ export function findPlace(s: Sys, cluster: Rect, mode: Rect): FindPlace {
     items: findItems(below),
     field: below,
   };
+}
+
+/** The replace row's items: its field and the capsules of its two actions, `caps` long. */
+export const replaceItems = (field: number, caps: readonly number[]): Item[] => [
+  { kind: 'cap', len: field },
+  ...caps.map((len): Item => ({ kind: 'cap', len })),
+];
+
+/**
+ * Replace's row: 8 under find's, the same right end and the same width; longer to the left where
+ * its words leave the field under `FIELD_MIN`, never past the stage's margin. A rail docked right
+ * that it would meet (find on its second row, in a narrow window) keeps it 8 to its left.
+ */
+export function replacePlace(
+  s: Sys,
+  find: Rect,
+  caps: readonly number[],
+  railRight: Rect | null,
+): FindPlace {
+  const rest = runLength(s, replaceItems(0, caps));
+  const y = find.y + find.h + GAP_OUT;
+  let right = find.x + find.w;
+  if (
+    railRight !== null &&
+    right > railRight.x - GAP_OUT &&
+    y + s.T > railRight.y - GAP_OUT &&
+    y < railRight.y + railRight.h + GAP_OUT
+  ) {
+    right = railRight.x - GAP_OUT;
+  }
+  const w = Math.min(Math.max(find.w, rest + FIELD_MIN), right - EDGE);
+  const field = w - rest;
+  return { rect: { x: right - w, y, w, h: s.T }, items: replaceItems(field, caps), field };
 }

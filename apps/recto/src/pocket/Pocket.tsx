@@ -10,7 +10,11 @@
  *   opened from a phone's files cannot be read again without being chosen again, so closing it on
  *   the way home would lose it.
  * - **Back** closes the innermost thing that is open (`back.ts`).
- * - What this shell cannot do yet has no control (PRD-45).
+ * - **Editing** (PRD-47, DSN-174) is behind one control, Edit, whose tray offers the tools. All a
+ *   tool does is in its own folder; the shell knows the contract (`edit/tool.ts`) and which one is
+ *   on. What is not built yet has no control: while no tool is there, Sign stands in Edit's place.
+ * - **The text view** (DSN-180) lies over the pages, which stay under it; it is behind the page
+ *   number. What works on the pages leaves it first.
  */
 import '../design/tokens.css';
 
@@ -65,7 +69,7 @@ import {
   wake,
   waitingWork,
 } from '../app/session';
-import { IconMore, IconSearch, IconUndo } from '../design/icons';
+import { IconMark, IconMore, IconSearch, IconUndo } from '../design/icons';
 import { cutName } from '../app/words';
 import { fetchEngineWhenIdle } from '../engine/boot';
 import { m } from '../i18n';
@@ -94,20 +98,25 @@ import {
   shareForm,
   waitingForm,
 } from './bar/trays';
+import { editForm } from './edit/Choices';
+import { slideIn } from './edit/slide-in';
+import { beginSteps, useUndo } from './edit/steps';
+import { useTools } from './edit/use-tools';
 import { Flight } from './flight';
 import { Ground } from './Ground';
 import { Home, type Pending } from './home/Home';
 import { Search } from './home/Search';
-import { IconDocuments, IconKeep, IconShare, IconSign } from './icons';
+import { IconDocuments, IconKeep, IconShare, IconSign, IconWrittenPage } from './icons';
 import { useClockTap, useEdges, useStanding } from './keyboard';
 import styles from './pocket.module.css';
 import { Find } from './read/Find';
 import { HEAD, Read, type ReadHandle } from './read/Read';
-import { Ruler, rulerWay } from './read/Ruler';
+import { Ruler, rulerWay, TWO_ROWS } from './read/Ruler';
 import { useSlide } from './read/slide';
 import { SmallPage } from './read/SmallPage';
 import { useShare } from './share';
 import { useSign } from './use-sign';
+import { useTextView } from './use-text-view';
 
 /** An opening shorter than this is not said: the pressed sheet is enough. */
 const SOON_MS = 350;
@@ -121,7 +130,7 @@ const COVER_MS = 1200;
 const AIM_MS = 700;
 
 /** What the bar was asked to be; undefined, what the screen makes of it. */
-type Panel = 'more' | 'forget' | 'search' | 'find' | 'ruler' | undefined;
+type Panel = 'more' | 'forget' | 'search' | 'find' | 'ruler' | 'edit' | undefined;
 
 /** The cover of `id`, then of every other open document that has none (`app/home-files.ts`). */
 async function takeCovers(id: DocumentId): Promise<void> {
@@ -133,6 +142,10 @@ async function takeCovers(id: DocumentId): Promise<void> {
     if (coversStore.getState().covers[file.id] === undefined) await takeCover(file.open);
   }
 }
+
+/** How much taller the bar grows at most while something is typed in it: the last lines of the last
+ * page still come above it (DSN-178). */
+const OPEN_TOOL = 128;
 
 export function Pocket() {
   const theme = useTheme();
@@ -227,7 +240,29 @@ export function Pocket() {
     setPending(undefined);
   }
 
-  const waiting = launching || pending !== undefined;
+  const barHeight = barRest(edges) + BAR;
+  const handle = useRef<ReadHandle | null>(null);
+  const text = useTextView({
+    document: doc,
+    pages: handle,
+    top: edges.top,
+    over: edges.over,
+    foot: barHeight + edges.under,
+    // The ruler it was chosen in stood until it was there.
+    onReady: () => setPanel(undefined),
+    onFold: (next) => {
+      if (panel === undefined && slide === undefined) setFolded(next);
+    },
+    onTap: () => {
+      if (panel === 'ruler') setPanel(undefined);
+      else if (panel === undefined) setFolded(!folded);
+    },
+  });
+  const stopText = () => {
+    setPanel(undefined);
+    text.leave();
+  };
+  const waiting = launching || pending !== undefined || text.coming;
   useEffect(() => {
     if (!waiting) return;
     const soon = window.setTimeout(() => setSlow('soon'), SOON_MS);
@@ -297,7 +332,7 @@ export function Pocket() {
       running?.abort();
       setOpened(undefined);
       setPending(undefined);
-      leave();
+      goHome();
     }
   };
   const press = (control: Pending): AbortSignal => {
@@ -436,20 +471,44 @@ export function Pocket() {
 
   // --- Reading ---------------------------------------------------------------------------------
   const air = useRef<HTMLDivElement>(null);
-  const handle = useRef<ReadHandle | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const count = doc?.pages.length ?? 0;
   const page = Math.min(aim ?? currentPage, Math.max(0, count - 1));
-  const barHeight = barRest(edges) + BAR;
-  const signing = useSign(() => ({ handle: handle.current, top: edges.top, foot: barHeight }));
+  const view = () => ({ handle: handle.current, top: edges.top, foot: barHeight });
+  const signing = useSign(view, panel);
+  const tools = useTools({
+    document: doc?.id,
+    hasForm:
+      doc !== undefined &&
+      documentSources(doc).some((id) => ws.sources[id]?.flags.hasAcroForm === true),
+    allowed:
+      reading &&
+      here &&
+      !text.on &&
+      panel === undefined &&
+      signing.mode === 'off' &&
+      notice === undefined,
+    from: panel,
+    view,
+  });
+  // The tray, or the ruler, stood until what was chosen in it was there.
+  const chosen = tools.on || signing.mode !== 'off' || signing.failed;
+  if (chosen && (panel === 'edit' || panel === 'ruler')) setPanel(undefined);
+  const hereId = here ? doc.id : undefined;
+  // Before the bar can be pressed.
+  useLayoutEffect(() => (hereId === undefined ? undefined : beginSteps()), [hereId]);
+  const lastStep = useUndo();
+  const undo = signing.undo ?? lastStep;
   // What is on its way into the document is a change of it already, and is waited for.
-  const isNew = changed || signing.writing;
+  const writing = signing.writing || tools.writing;
+  const isNew = changed || writing;
   const shareNow = () => {
-    if (signing.writing) void whenIdle().then(share.press);
+    if (writing) void whenIdle().then(share.press);
     else share.press();
   };
   const goTo = (to: number) => {
     setAim(to);
+    if (text.goTo(to)) return;
     const land = Math.max(10, edges.top);
     handle.current?.show({
       page: to,
@@ -478,7 +537,7 @@ export function Pocket() {
     drop: dropRuled,
     handle: ruling,
   } = useSlide({ page, count, onPage: goTo, way: (el) => rulerWay(el, count) });
-  const leave = () => {
+  const goHome = () => {
     if (doc === undefined || leaving) return;
     dropSlide();
     dropRuled();
@@ -498,7 +557,22 @@ export function Pocket() {
     if (out) out.finished.then(gone, gone);
     else void gone();
   };
+  const homeNow = useRef(goHome);
+  useEffect(() => {
+    homeNow.current = goHome;
+  });
+  // A tool that is on ends first, and the document stays when that cannot be. With none the
+  // flight home begins in the press itself.
+  const leave = () => {
+    if (!tools.on) goHome();
+    else {
+      void tools.leave().then((ended) => {
+        if (ended) homeNow.current();
+      });
+    }
+  };
   const showField = (which: 'find' | 'search') => {
+    if (which === 'find') text.leave();
     // The phone brings its keyboard only for a field focused by the press itself.
     flushSync(() => setPanel(which));
     field.current?.focus({ preventScroll: true });
@@ -530,8 +604,12 @@ export function Pocket() {
   useLayoutEffect(() => {
     if (!launching && !reading && pending === undefined) flight.down();
   });
-  // The offer is the home page's, and one message at a time.
-  const elsewhere = reading || notice !== undefined || panel !== undefined || holding !== undefined;
+  // The offer is the home page's, or of a tool that shows it, and one message at a time.
+  const elsewhere =
+    (reading && !tools.offers) ||
+    notice !== undefined ||
+    panel !== undefined ||
+    holding !== undefined;
   useEffect(() => {
     if (elsewhere) offers.end();
   }, [elsewhere]);
@@ -557,8 +635,11 @@ export function Pocket() {
   const open = (
     [
       reading && 'document',
+      reading && text.on && 'text',
       panel !== undefined && 'panel',
       (signing.mode !== 'off' || signing.failed) && 'sign',
+      tools.depth > 0 && 'tool',
+      tools.depth > 1 && 'tool-inner',
       panel === 'forget' && 'forget',
       held !== undefined && 'held',
       holding?.asked === true && 'remove',
@@ -574,10 +655,13 @@ export function Pocket() {
   ).filter((name) => name !== false);
   const close = (name: (typeof open)[number] | undefined) => {
     if (name === 'document') leave();
+    else if (name === 'text') text.leave();
     else if (name === 'panel') {
+      if (text.coming) text.leave();
       setPanel(undefined);
       setTyped('');
     } else if (name === 'sign') signing.close();
+    else if (name === 'tool' || name === 'tool-inner') tools.back();
     else if (name === 'held') setHolding(undefined);
     else if (name === 'remove') setHolding((was) => was && { ...was, asked: false });
     else if (name === 'forget') setPanel('more');
@@ -689,6 +773,7 @@ export function Pocket() {
     }
     if (sharing !== undefined) return sharing;
     if (pending !== undefined && slow === 'long') return longForm(stopOpening);
+    if (text.coming && slow === 'long') return longForm(stopText);
     if (waiting && slow !== undefined) return openingForm();
     if (launching) return undefined;
     if (fullShown) {
@@ -747,7 +832,7 @@ export function Pocket() {
         ),
       };
     }
-    if (offer !== undefined && !reading) return offerForm(offer);
+    if (offer !== undefined && (!reading || tools.offers)) return offerForm(offer);
     if (panel === 'search') {
       return {
         name: 'search',
@@ -779,6 +864,8 @@ export function Pocket() {
     }
     if (signing.failed) return noticeForm({ kind: 'sign' }, undefined, signing.close);
     if (signing.mode !== 'off') return signing.form(signing.mode);
+    if (tools.form) return tools.form;
+    if (panel === 'edit') return editForm(tools, signing);
     if (panel === 'find') {
       return {
         name: 'find',
@@ -799,6 +886,8 @@ export function Pocket() {
         name: 'ruler',
         label: m.pocket_ruler(),
         wide: true,
+        tray: true,
+        live: true,
         content: (
           <Ruler
             page={page}
@@ -806,8 +895,32 @@ export function Pocket() {
             onPage={goTo}
             slide={ruled}
             handle={ruling}
-            onClose={() => setPanel(undefined)}
-          />
+            onClose={() => close('panel')}
+          >
+            {tools.hasPages ? (
+              <Action
+                quiet
+                onPointerDown={() => tools.load('pages')}
+                onClick={() => {
+                  text.leave();
+                  tools.start('pages');
+                }}
+              >
+                {m.pocket_pages_all()}
+              </Action>
+            ) : null}
+            <Action
+              quiet
+              aria-pressed={text.coming || text.on}
+              onPointerDown={text.load}
+              onClick={() => {
+                if (text.on) setPanel(undefined);
+                text.press();
+              }}
+            >
+              {m.text_view()}
+            </Action>
+          </Ruler>
         ),
       };
     }
@@ -852,14 +965,33 @@ export function Pocket() {
           >
             <PageNumber number={shown} />
           </Control>
-          {signing.undo === undefined ? null : (
-            <Control label={m.undo()} onClick={signing.undo}>
+          {undo === undefined ? null : (
+            <Control label={m.undo()} onClick={undo}>
               <IconUndo />
             </Control>
           )}
-          <Control label={m.pocket_sign()} onPointerDown={signing.load} onClick={signing.start}>
-            <IconSign />
-          </Control>
+          {text.on ? (
+            <Control label={m.text_show_page()} onClick={text.leave}>
+              <IconWrittenPage />
+            </Control>
+          ) : tools.choices.length === 0 ? (
+            <Control label={m.pocket_sign()} onPointerDown={signing.load} onClick={signing.start}>
+              <IconSign />
+            </Control>
+          ) : (
+            <Control
+              label={m.pocket_edit()}
+              {...slideIn(
+                () => {
+                  signing.load();
+                  setPanel('edit');
+                },
+                () => setPanel(undefined),
+              )}
+            >
+              <IconMark />
+            </Control>
+          )}
           <Control
             label={
               share.sheet
@@ -871,7 +1003,7 @@ export function Pocket() {
                   : m.pocket_keep()
             }
             next={isNew}
-            onPointerDown={signing.writing ? undefined : share.begin}
+            onPointerDown={writing ? undefined : share.begin}
             onClick={shareNow}
           >
             {share.sheet ? <IconShare /> : <IconKeep />}
@@ -882,10 +1014,12 @@ export function Pocket() {
   })();
 
   const over = slide ?? (panel === 'ruler' ? ruled : undefined);
-  const covered = form?.tray === true;
+  const above = barRest(edges) + (panel === 'ruler' && slide === undefined ? TWO_ROWS : BAR);
+  const covered = form?.tray === true && form.live !== true;
+  const screened = tools.screen !== undefined && tools.screen !== null;
   // An iPhone's way to the top, where the app has its place under the clock (DSN-161).
   useClockTap(() => {
-    if (covered || leaving || signing.mode !== 'off') return;
+    if (covered || leaving || signing.mode !== 'off' || tools.on) return;
     if (reading) goTo(0);
     else home.current?.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' });
   });
@@ -923,36 +1057,44 @@ export function Pocket() {
         />
       )}
       {doc === undefined ? null : (
-        <div className={styles.reading} data-pocket-read="" inert={leaving || covered}>
-          <Read
-            key={doc.id}
-            name={doc.title}
-            pages={count}
-            page={page}
-            changed={changed}
-            top={edges.top}
-            over={edges.over}
-            foot={barHeight + edges.under}
-            held={signing.mode === 'held'}
-            onHandle={(next) => {
-              handle.current = next;
-            }}
-            onFold={(next) => {
-              if (panel === undefined && slide === undefined && signing.mode === 'off') {
-                setFolded(next);
-              }
-            }}
-            onTap={(at) => {
-              if (panel === 'ruler') setPanel(undefined);
-              else if (panel === undefined) {
-                void signing.grab(at).then((held) => {
-                  if (!held) setFolded(!folded);
-                });
-              }
-            }}
-          />
+        <div className={styles.reading} data-pocket-read="" inert={leaving || covered || screened}>
+          <div className={styles.pages} inert={text.on}>
+            <Read
+              key={doc.id}
+              name={doc.title}
+              pages={count}
+              page={page}
+              changed={changed}
+              top={edges.top}
+              over={edges.over}
+              foot={barHeight + edges.under + (tools.depth > 1 ? OPEN_TOOL : 0)}
+              held={signing.mode === 'held' || tools.holds}
+              onHandle={(next) => {
+                handle.current = next;
+              }}
+              onFold={(next) => {
+                if (panel !== undefined || slide !== undefined || signing.mode !== 'off') return;
+                if (!tools.on) setFolded(next);
+              }}
+              onTap={(at) => {
+                if (tools.tap(at) || tools.on) return;
+                if (panel === 'ruler') close('panel');
+                else if (panel === undefined) {
+                  void signing.grab(at).then((held) => {
+                    if (!held) setFolded(!folded);
+                  });
+                }
+              }}
+            />
+          </div>
+          {text.screen}
         </div>
       )}
+      {screened ? (
+        <div className={styles.screen} inert={covered}>
+          {tools.screen}
+        </div>
+      ) : null}
       <div ref={air} className={styles.air} aria-hidden="true" />
       {held !== undefined && sharing === undefined ? (
         <div
@@ -966,11 +1108,13 @@ export function Pocket() {
         />
       ) : discarding !== undefined ? (
         <div className={styles.away} aria-hidden="true" onClick={() => setDiscarding(undefined)} />
-      ) : panel === 'more' ? (
+      ) : panel === 'more' || panel === 'edit' ? (
         <div className={styles.away} aria-hidden="true" onClick={() => setPanel(undefined)} />
+      ) : tools.on && covered && form === tools.form ? (
+        <div className={styles.away} aria-hidden="true" onClick={tools.back} />
       ) : null}
       {over === undefined ? null : (
-        <SmallPage page={over.page} count={count} reading={page} x={over.x} above={barHeight} />
+        <SmallPage page={over.page} count={count} reading={page} x={over.x} above={above} />
       )}
       {form === undefined ? null : <Bar form={form} />}
       <p className={styles.status} role="status">

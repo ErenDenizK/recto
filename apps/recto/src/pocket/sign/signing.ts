@@ -183,6 +183,11 @@ export class Signing {
     else await this.bring(kept, run);
   }
 
+  /** What it was chosen in has closed: one still on its way does not come. */
+  giveUp(): void {
+    if (this.state.mode === 'off') this.run += 1;
+  }
+
   /** The pad, for another signature in the place of the held one. */
   renew(): void {
     this.run += 1;

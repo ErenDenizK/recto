@@ -526,6 +526,9 @@ test('the keyboard stays with the paragraph it edited', async ({ page }) => {
   }
 });
 
+/** What gives a file its password back (PF-51). */
+const LOCK = /\/qpdf-[^/]*$/;
+
 /** Turns the first page, a change that needs no text. */
 async function turn(page: Page): Promise<void> {
   await button(page, 'Pages').click();
@@ -536,9 +539,15 @@ async function turn(page: Page): Promise<void> {
 
 test('a file that would lose its password or its signature says so before it is written, once', async ({
   page,
+  context,
 }) => {
   const written: Download[] = [];
   page.on('download', (download) => written.push(download));
+  /** Whether the last file written has a password. */
+  const locked = async () =>
+    readFileSync((await written.at(-1)?.path()) ?? '').includes('/Encrypt');
+  // Without a connection, and not yet kept.
+  await context.route(LOCK, (route) => route.abort());
   await drop(page, 'locked.pdf', fixture('encrypted-aes-256.pdf'));
   await page.getByRole('textbox', { name: 'Password' }).fill('user');
   await page.keyboard.press('Enter');
@@ -548,21 +557,61 @@ test('a file that would lose its password or its signature says so before it is 
   await saveButton(page).click();
   await expect(card).toContainText('Save locked anyway?');
   await expect(card).toContainText('The copy with your changes will open without a password.');
+  // While it is asked nothing is being saved. The card has a Save of its own.
+  await expect(saveButton(page).first()).toHaveText('Save');
   await card.getByRole('button', { name: 'Cancel' }).click();
   await expect(card).toHaveCount(0);
   await expect(saveButton(page)).toHaveText('Save');
+  await expect(page.locator('[data-notice]')).toHaveCount(0);
   expect(written).toHaveLength(0);
+
+  // Escape is the card's alone, also as the card comes: the pages behind it keep their selection,
+  // and stay.
+  const first = page.locator('[role="option"][aria-posinset="1"]');
+  const kept = async () => {
+    await expect(card).toHaveCount(0);
+    await expect(button(page, 'Pages')).toHaveAttribute('aria-pressed', 'true');
+    await expect(first).toHaveAttribute('aria-selected', 'true');
+    await expect(saveButton(page)).toHaveText('Save');
+  };
+  await page.keyboard.press('Control+s');
+  await expect(card).toBeVisible();
+  await page.keyboard.press('Escape');
+  await kept();
+  const came = page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        new MutationObserver((_, observer) => {
+          if (document.querySelector('[data-notice="losses"]') === null) return;
+          observer.disconnect();
+          const escape = { key: 'Escape', bubbles: true, cancelable: true };
+          document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', escape));
+          resolve();
+        }).observe(document.body, { childList: true, subtree: true });
+      }),
+  );
+  await page.keyboard.press('Control+s');
+  await came;
+  await kept();
 
   await page.keyboard.press('Control+s');
   await card.getByRole('button', { name: 'Save' }).click();
   await expect(saveButton(page)).toHaveText('Saved');
   await expect.poll(() => written.length).toBe(1);
+  expect(await locked()).toBe(false);
   // Said and agreed to: not again for this document.
   await button(page, 'Rotate').click();
   await saveButton(page).click();
   await expect(saveButton(page)).toHaveText('Saved');
   await expect.poll(() => written.length).toBe(2);
   await expect(card).toHaveCount(0);
+  // With the connection back, the password is too.
+  await context.unroute(LOCK);
+  await button(page, 'Rotate').click();
+  await saveButton(page).click();
+  await expect(saveButton(page)).toHaveText('Saved');
+  await expect.poll(() => written.length).toBe(3);
+  expect(await locked()).toBe(true);
 
   await button(page, 'recto: Home').click();
   await open(page, 'signed-approval.pdf');
@@ -574,6 +623,61 @@ test('a file that would lose its password or its signature says so before it is 
   await expect(card).not.toContainText('password');
   await card.getByRole('button', { name: 'Save' }).click();
   await expect(saveButton(page)).toHaveText('Saved');
+});
+
+test('Save and Save a copy at once ask one after the other, and one yes is for both (PF-51)', async ({
+  page,
+  context,
+}) => {
+  const written: Download[] = [];
+  page.on('download', (download) => written.push(download));
+  let failed = 0;
+  let fail: () => void = () => undefined;
+  // The connection hangs until the copy is asked for, then it is gone.
+  const hangs = async () => {
+    const gone = new Promise<void>((resolve) => (fail = resolve));
+    failed = 0;
+    await context.unroute(LOCK);
+    await context.route(LOCK, async (route) => {
+      await gone;
+      failed += 1;
+      await route.abort();
+    });
+  };
+  const both = async () => {
+    await hangs();
+    const asked = page.waitForRequest(LOCK);
+    await saveButton(page).click();
+    await asked;
+    await button(page, 'More').click();
+    await page.getByRole('menuitem', { name: 'Save a copy' }).click();
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    fail();
+    // Both have been built, and neither could be locked.
+    await expect.poll(() => failed).toBe(2);
+  };
+  await drop(page, 'locked.pdf', fixture('encrypted-aes-256.pdf'));
+  await page.getByRole('textbox', { name: 'Password' }).fill('user');
+  await page.keyboard.press('Enter');
+  await rendered(page);
+  await turn(page);
+  const card = page.locator('[data-notice="losses"]');
+
+  await both();
+  for (const _ of ['Save', 'Save a copy']) {
+    await expect(card).toHaveCount(1);
+    await card.getByRole('button', { name: 'Cancel' }).click();
+  }
+  await expect(card).toHaveCount(0);
+  await expect(saveButton(page)).toHaveText('Save');
+  expect(written).toHaveLength(0);
+
+  // Neither is stuck: both can be pressed again.
+  await both();
+  await card.getByRole('button', { name: 'Save' }).click();
+  await expect(saveButton(page)).toHaveText('Saved');
+  await expect.poll(() => written.length).toBe(2);
+  await expect(card).toHaveCount(0);
 });
 
 test('a file without a page is said to have none, and opens nothing', async ({ page }) => {

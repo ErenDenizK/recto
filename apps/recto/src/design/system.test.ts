@@ -115,6 +115,13 @@ describe('rail', () => {
     expect(bottom.w).toBe(len);
   });
 
+  test('in a low window a side rail keeps clear of the top bar, and then of the foot', () => {
+    const len = runLength(sys('pointer'), RAIL);
+    const at = (h: number) => rail(sys('pointer', { w: 1280, h }), 'left', RAIL).y;
+    expect(at(len + 110)).toBe(16 + 48 + 8);
+    expect(at(len + 40)).toBe(24);
+  });
+
   test('the nearest dock is the nearest of the left, right and bottom edges', () => {
     const s = sys('pointer');
     expect(nearestDock(s, 100, 400)).toBe('left');

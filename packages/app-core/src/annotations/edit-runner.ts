@@ -68,6 +68,7 @@ import {
   type EngineService,
   getEngineService,
 } from '../engine';
+import { neededSources } from '../save/lock';
 import { beginUnderWay, withStep } from '../session/under-way';
 import { documentSources, workspaceStore } from '../workspace/workspace-store';
 import { type RectFix, rotatedRectFix } from './engine-quirks';
@@ -807,12 +808,15 @@ export async function wakeDocument(
   | { readonly ok: false; readonly code: 'not-opened'; readonly error: EngineFailure }
   | { readonly ok: false; readonly code: 'not-replayed' }
 > {
-  const doc = workspaceStore.getState().workspace.documents[id];
+  const { workspace } = workspaceStore.getState();
+  const doc = workspace.documents[id];
   const sources = doc === undefined ? [] : documentSources(doc);
-  const asleep = sources.some((source) => getEngineService().isAsleep(source));
+  // The file its password is of too, which it may show no page of any more (PF-51).
+  const needed = neededSources(workspace, id);
+  const asleep = needed.some((source) => getEngineService().isAsleep(source));
   // Open is not enough: an earlier try may have opened it and failed to bring its edits back.
   if (!asleep && sources.every(holdsEdits)) return { ok: true };
-  const opened = await openAsleep(sources);
+  const opened = await openAsleep(needed);
   if (!opened.ok) return { ok: false, code: 'not-opened', error: opened.error };
   try {
     await scheduleReconcile();

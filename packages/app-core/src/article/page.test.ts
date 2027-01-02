@@ -217,6 +217,17 @@ describe('what is running text', () => {
     expect(shorts(read(chapter('Chapter 2'), paint(), around))).toEqual(['h1 Chapter 2', SET]);
     expect(shorts(read(chapter('Chapter 3'), paint(), around))).toEqual([SET]);
   });
+
+  it('keeps the line right over a title that numbers it, not the running head above', () => {
+    const lines = (n: number) => [
+      block(60, 30, `Annual report, part ${n}`),
+      block(60, 80, `SECTION ${n}`, { size: 8 }),
+      block(60, 92, ['Foreword', 'Members', 'Boats'][n] ?? '', { kind: 'heading', size: 22 }),
+      prose(200),
+    ];
+    const around = [page(...lines(0)), page(...lines(2))];
+    expect(shorts(read(lines(1), paint(), around))).toEqual(['small SECTION 1', 'h1 Members', SET]);
+  });
 });
 
 describe('what becomes a picture', () => {
@@ -262,6 +273,43 @@ describe('what becomes a picture', () => {
     const article = read([prose(60), ...cells, prose(300)], paint([60, 206, 500, 207, INK]));
     expect(shorts(article)).toEqual([SET, 'picture table', SET]);
     expect(article.pieces[1]).toMatchObject({ box: { width: 448 }, letters: 10 });
+  });
+
+  it('gives a row to the table it ends, not to the drawing below, and cuts no line beside it', () => {
+    const rows = [160, 175, 190, 205].flatMap((top) =>
+      [60, 170].map((x) => block(x, top, 'Day 06:12', { kind: 'cell', size: 8, width: 40 })),
+    );
+    // One line of a dozen: a cut through it is a small part of the paragraph.
+    const long = block(260, 66, '', {
+      width: 220,
+      lines: Array.from({ length: 12 }, () => [['The members of the club gather in the shed']]),
+    });
+    const article = read(
+      [prose(30), ...rows, long, prose(500)],
+      paint(...drawing(60, 230, 540, 400), [60, 217, 210, 218, INK]),
+    );
+    expect(shorts(article)).toEqual([SET, 'picture table', SET, 'picture figure', SET]);
+    const [table, figure] = article.pieces.flatMap((p) => (p.kind === 'picture' ? [p.box] : []));
+    expect(table).toMatchObject({ top: 156, height: 66 });
+    expect(figure).toMatchObject({ top: 226 });
+  });
+
+  it('leaves out the stroke of a pen in the margin, where nothing is written', () => {
+    const stroke = Array.from({ length: 80 }, (_, i) => {
+      const x = 560 + Math.round(i / 5);
+      return [x, 100 + i, x + 1, 101 + i, TEAL] as const;
+    });
+    expect(shorts(read([prose(60), prose(300)], paint(...stroke)))).toEqual([SET, SET]);
+    // A drawing there that is more than a stroke stays.
+    const sign = paint(...drawing(560, 100, 590, 130));
+    expect(shorts(read([prose(60), prose(300)], sign))).toEqual([SET, SET, 'picture figure']);
+  });
+
+  it('takes no letters of a running head into the air around a picture', () => {
+    const lines = [prose(60), block(60, 760, 'The club, 2024', { width: 80 }), prose(300)];
+    const around = [page(...lines), page(...lines)];
+    const article = read(lines, paint(...drawing(60, 600, 300, 757)), around);
+    expect(article.pieces.at(-1)).toMatchObject({ box: { top: 596, height: 163 } });
   });
 
   it('takes lines side by side in one column for a row, and not lines of two columns', () => {

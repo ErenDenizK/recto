@@ -30,17 +30,18 @@ function easingOf({ ms, spring: s }: { readonly ms: number; readonly spring: Spr
   return easing;
 }
 
-/** Brings `el` from `from` to how it stands. */
+/** Brings `el` from `from` to how it stands; `opacity` is what it has there. */
 export function comeIn(
   el: Element,
   from: { readonly opacity?: number; readonly transform?: string },
   how: typeof FLY | typeof SOFT = SOFT,
   delay = 0,
+  opacity = 1,
 ): Animation {
   const still = reducedMotion();
-  const start = still ? { opacity: from.opacity ?? 1 } : from;
+  const start = still ? { opacity: from.opacity ?? opacity } : from;
   const end = Object.fromEntries(
-    Object.keys(start).map((key) => [key, key === 'opacity' ? 1 : 'none']),
+    Object.keys(start).map((key) => [key, key === 'opacity' ? opacity : 'none']),
   );
   return el.animate([start, end], {
     duration: still ? 120 : how.ms,

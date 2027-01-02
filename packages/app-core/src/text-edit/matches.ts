@@ -46,3 +46,27 @@ export function matchesIn(text: string, query: string, options: FindOptions): Ma
     } else from = at + 1;
   }
 }
+
+const SPACE = /\s/u;
+
+/**
+ * The matches of `query` in text whose white space may stand otherwise than Find's page text has it
+ * (`pageMatches` makes every run of it one space): a paragraph's two spaces, a line's break, are one
+ * here, and the spans point into `text` as written. A hyphen PDFium reads as U+0002, at a line's end,
+ * is the hyphen it is. `query` neither starts nor ends in white space (`normalizeQuery`).
+ */
+export function matchesInProse(text: string, query: string, options: FindOptions): MatchSpan[] {
+  let prose = '';
+  const at: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i] ?? '';
+    const space = SPACE.test(ch);
+    if (space && prose.endsWith(' ')) continue;
+    prose += space ? ' ' : ch === '\u0002' ? '-' : ch;
+    at.push(i);
+  }
+  return matchesIn(prose, query, options).map(({ start, end }) => ({
+    start: at[start] ?? text.length,
+    end: (at[end - 1] ?? text.length - 1) + 1,
+  }));
+}

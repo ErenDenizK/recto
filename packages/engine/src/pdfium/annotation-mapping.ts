@@ -463,10 +463,43 @@ export function sameRect(a: Rect, b: Rect, tolerance = 0.01): boolean {
   );
 }
 
+/** Deep equality of two states of an annotation; numbers are the same within 0.01, as in `sameRect`. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) <= 0.01;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return a === b;
+  const [x, y] = [a as Record<string, unknown>, b as Record<string, unknown>];
+  return [...new Set([...Object.keys(x), ...Object.keys(y)])].every((k) => sameValue(x[k], y[k]));
+}
+
+/** Whether two states of an annotation carry the same words by the same author. */
+export function sameComment(a: Annotation, b: Annotation): boolean {
+  return (a.contents ?? '') === (b.contents ?? '') && (a.author ?? '') === (b.author ?? '');
+}
+
+/**
+ * Whether `after` differs from `before` only in what its appearance does not show (PF-50): the
+ * words, author or date of a comment, and for a note its place and whether it is open. A text
+ * box's words are its appearance.
+ */
+export function keepsLook(before: Annotation, after: Annotation): boolean {
+  if (after.kind === 'free-text' || before.kind !== after.kind) return false;
+  const shown = (a: Annotation): object => ({
+    ...a,
+    contents: undefined,
+    author: undefined,
+    modified: undefined,
+    ...(a.kind === 'text' ? { rect: undefined, open: undefined } : {}),
+  });
+  return sameValue(shown(before), shown(after));
+}
+
 function iconFromName(name: string | undefined): PdfAnnotationName | undefined {
   if (!name) return undefined;
   return (PdfAnnotationName as unknown as Record<string, PdfAnnotationName | undefined>)[name];
 }
+
+/** Colour of a note created without one. */
+export const NOTE_COLOR = '#FFEA00';
 
 /** Colour of the links we write (their underline appearance and /C). */
 export const LINK_COLOR = '#0000FF';
@@ -622,7 +655,7 @@ export function toEmbedPdf(a: NewAnnotation, id: string, g: PageGeometry): PdfAn
         ...base,
         type: PdfAnnotationSubtype.TEXT,
         contents: a.contents ?? '',
-        strokeColor: a.color ?? '#FFEA00',
+        strokeColor: a.color ?? NOTE_COLOR,
         opacity,
         name: icon,
       };

@@ -18,13 +18,8 @@ import { openSession } from '../session/session';
 import { openSessionStorage } from '../session/storage';
 import { resetWorkspace, workspaceStore } from '../workspace';
 import { fixtureFile } from '../workspace/test-engine';
-import {
-  deletePages,
-  duplicatePagesInPlace,
-  extractPages,
-  insertBlankPage,
-  originalOf,
-} from './operations';
+import { originalOf } from './copied-from';
+import { deletePages, duplicatePagesInPlace, extractPages, insertBlankPage } from './operations';
 import { resetPageSelection } from './selection';
 
 const model = () => workspaceStore.getState();
@@ -245,16 +240,19 @@ describe('a copy is a page of its own', { timeout: 40_000 }, () => {
     }
   });
 
-  it('of a file with a password shows and saves; the save says the password goes', async () => {
+  it('of a file with a password shows and saves, and the saved file asks for it (PF-51)', async () => {
     getEngineService().setPasswordPrompt(() => Promise.resolve('user'));
     const doc = await openFixture('encrypted-aes-256.pdf');
     const count = pagesOf(doc).length;
     await note(doc, 0, 'before');
     await duplicate(pagesOf(doc)[0]?.id);
-    expect(saveLosses(doc).password).toBe(true);
-    getEngineService().setPasswordPrompt(undefined);
+    expect(saveLosses(doc).password).toBe(false);
+    // The one the file was not opened with opens the saved file as well.
+    const asked = vi.fn(() => Promise.resolve('owner'));
+    getEngineService().setPasswordPrompt(asked);
     const rest = Array.from({ length: count - 1 }, () => '');
     expect(await notes(await savedAndOpened(doc))).toEqual(['before', 'before', ...rest]);
+    expect(asked).toHaveBeenCalledTimes(1);
   });
 
   it('is not made when Undo is pressed first: that takes the last step back, and Redo brings it', async () => {

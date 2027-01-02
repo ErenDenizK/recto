@@ -1,10 +1,11 @@
 /**
  * The shapes tool's pill in the frame's bottom band (DSN-117), where the pen's stands: the four
- * kinds (rectangle, ellipse, line, arrow) as icons drawn like the rail's, a divider, then the
- * pen's four inks and three widths, the same dots and the same remembered values as the pen's
- * (`choice.ts`; the kind is remembered with them). The chosen ones are pucked, as the rail marks
- * its tool. Nothing else: no fill, no dash, no corner. With a shape selected, an ink or a width
- * is that shape's too, and once it is tapped or taken Delete stands beside it (DSN-131).
+ * kinds (rectangle, ellipse, line, arrow) as icons drawn like the rail's, a divider, then
+ * four inks and three widths, the same dots as the pen's but the shapes' own values since each pen
+ * keeps its own (DSN-187); they are remembered with the kind (`choice.ts`). The chosen ones are
+ * pucked, as the rail marks its tool. Nothing else: no fill, no dash, no corner. With a shape
+ * selected, an ink or a width is that shape's too, and once it is tapped or taken Delete stands
+ * beside it (DSN-131).
  */
 import { lineRect } from '@pdf-editor/app-core/annotations';
 import type { ReactNode } from 'react';
@@ -92,7 +93,7 @@ export function ShapePiece({ pill }: { readonly pill: Rect }) {
         label={m.shape_style_label()}
         rect={rect}
         items={ITEMS}
-        selected={[choice.shape, inks + choice.penColour, widths + choice.penWidth]}
+        selected={[choice.shape, inks + choice.shapeColour, widths + choice.shapeWidth]}
         tipSide="top"
       >
         {KIND.map((kind, i) => (
@@ -111,10 +112,10 @@ export function ShapePiece({ pill }: { readonly pill: Rect }) {
           <IconButton
             key={colour}
             label={colourLabel[i]?.() ?? ''}
-            selected={i === choice.penColour}
+            selected={i === choice.shapeColour}
             data-colour={colour}
             onClick={() => {
-              choose({ penColour: i });
+              choose({ shapeColour: i });
               restyle({ color: colour });
             }}
           >
@@ -126,10 +127,10 @@ export function ShapePiece({ pill }: { readonly pill: Rect }) {
           <IconButton
             key={px}
             label={widthLabel[i]?.() ?? ''}
-            selected={i === choice.penWidth}
+            selected={i === choice.shapeWidth}
             data-width={PEN_WIDTHS[i]}
             onClick={() => {
-              choose({ penWidth: i });
+              choose({ shapeWidth: i });
               restyle({ strokeWidth: PEN_WIDTHS[i] ?? 2 });
             }}
           >

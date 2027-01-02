@@ -50,6 +50,15 @@ The PDF engine
 Writing PDFs
 ------------
 
+- qpdf (v12.4.2), compiled to WebAssembly by packages/engine/qpdf/build.sh
+  Copyright (c) 2005-2021 Jay Berkenbilt, 2022-2026 Jay Berkenbilt and Manfred Holger.
+  License: Apache-2.0 (also offered under the Artistic License 2.0). Its SHA-2 code is from sphlib,
+  copyright (c) 2007-2011 Projet RNRT SAPHIR, MIT.
+  Statically linked with zlib (zlib License; (C) 1995-2022 Jean-loup Gailly and Mark Adler) and
+  libjpeg-turbo (IJG License and BSD-3-Clause; Copyright (C) 2009-2025 D. R. Commander and others;
+  this software is based in part on the work of the Independent JPEG Group), and with the
+  Emscripten runtime, musl, libc++, libc++abi and compiler-rt, as named under PDFium.
+
 - pdf-lib (@cantoo/pdf-lib, a maintained fork)
   Copyright (c) 2019 Andrew Dillon.
   License: MIT.
@@ -157,14 +166,6 @@ Only in the old app
 ===================
 
 Beside most of the parts above:
-
-- qpdf (v12.4.2), compiled to WebAssembly by packages/engine/qpdf/build.sh
-  Copyright (c) 2005-2024 Jay Berkenbilt and the qpdf contributors.
-  License: Apache-2.0 (also offered under the Artistic License 2.0).
-  Statically linked with zlib (zlib License; Copyright (c) 1995-2024 Jean-loup Gailly and
-  Mark Adler) and libjpeg-turbo (IJG License, Modified BSD and zlib License;
-  Copyright (c) 2009-2024 D. R. Commander and contributors; portions Copyright (c)
-  1991-2020 Thomas G. Lane, Guido Vollbeding).
 
 - Phosphor Icons (path data from @phosphor-icons/core, generated into
   apps/web/src/ui/icons.generated.tsx by tools/icons/generate.ts)

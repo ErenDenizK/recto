@@ -43,6 +43,9 @@ export const overlapX = (a: Edges, b: Edges): number => Math.min(a.x1, b.x1) - M
 /** How far they share a stretch down the page; negative: the gap between them. */
 export const overlapY = (a: Edges, b: Edges): number => Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
 
+/** How far apart they stand; 0 when they touch. */
+export const gapTo = (a: Edges, b: Edges): number => Math.max(0, -overlapX(a, b), -overlapY(a, b));
+
 export const shared = (a: Edges, b: Edges): number =>
   Math.max(0, overlapX(a, b)) * Math.max(0, overlapY(a, b));
 

@@ -15,8 +15,8 @@ import type { NewAnnotation, TextRun } from '@pdf-editor/engine';
 import { cssPointToUser, roundRect } from '../ink/commit';
 import { boundsOf, type Point, snapAngle, snapSquare } from '../ink/ink';
 import { glyphsInRects, quadsForGlyphs } from '../ink/quads';
-import type { Box, PageFrame } from '../viewer/geometry';
-import { boxFromPoints, cssBoxToUser, rectFromPoints } from './geometry';
+import { type Box, displayedSize, type PageFrame } from '../viewer/geometry';
+import { boxFromPoints, cssBoxToUser, noteRectForIcon, rectFromPoints } from './geometry';
 
 /** The text marks the app makes over selected text. */
 export type TextMarkKind = 'highlight' | 'underline' | 'strikeout';
@@ -171,15 +171,22 @@ export function freeTextDraft(input: {
   };
 }
 
-/** Where a note tapped at `at` (CSS px) goes: its icon's /Rect, hanging from the tap. */
+/**
+ * Where a note tapped at `at` (CSS px) goes: the /Rect whose icon is drawn with its middle under
+ * the tap, or as near to it as the page lets the whole icon stand.
+ */
 export function noteRect(frame: PageFrame, at: Point): Rect {
-  const p = cssPointToUser(frame, at);
-  return {
-    x: Math.round(p.x),
-    y: Math.round(p.y - NOTE_SIZE_PT),
-    width: NOTE_SIZE_PT,
-    height: NOTE_SIZE_PT,
-  };
+  const side = NOTE_SIZE_PT * frame.scale;
+  const page = displayedSize(frame);
+  const within = (v: number, length: number) =>
+    Math.max(0, Math.min(v - side / 2, length * frame.scale - side));
+  const icon = cssBoxToUser(frame, {
+    left: within(at.x, page.width),
+    top: within(at.y, page.height),
+    width: side,
+    height: side,
+  });
+  return roundRect(noteRectForIcon(frame, icon));
 }
 
 /**

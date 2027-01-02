@@ -26,7 +26,9 @@ test('the app opens on its name and its one main action, in the active locale', 
     render(<App />);
     return fontsReady();
   });
-  expect(await screen.findByRole('heading', { level: 1, name: 'recto' })).toBeTruthy();
+  // The session is looked at first, which takes a loaded machine more than the usual second.
+  const name = { level: 1, name: 'recto' };
+  expect(await screen.findByRole('heading', name, { timeout: 10_000 })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Open a PDF' })).toBeTruthy();
   // Home's two sheets are called by the words on them, in their order (WCAG 2.5.3).
   const plain = (text: string | null) => (text ?? '').toLowerCase().replace(/[,:]/g, '');

@@ -7,6 +7,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import sampleUrl from '../../../../apps/recto/public/sample/recto-sample-en.pdf?url';
+import sampleTrUrl from '../../../../apps/recto/public/sample/recto-sample-tr.pdf?url';
 import { getEngineService } from '../engine';
 import { deletePages, rotatePages } from '../pages';
 import { TextEditPages } from '../text-edit/pages';
@@ -22,7 +23,7 @@ import {
 import { bootTestEngine } from '../workspace/test-engine';
 import { type Article, createArticle } from './article';
 import { bodySize, placeBlocks, runningHeads, sheet } from './blocks';
-import { covered, edges } from './box';
+import { covered, edges, overlapX, overlapY } from './box';
 import { plainText } from './text';
 import type { ArticlePage, ArticlePiece } from './types';
 
@@ -53,7 +54,9 @@ const pagesNow = (): readonly VirtualPage[] =>
   activeDocument(workspaceStore.getState().workspace)?.pages ?? [];
 
 async function open(name: string): Promise<void> {
-  const url = name === 'sample' ? sampleUrl : FIXTURES[`../../../../test/fixtures/${name}.pdf`];
+  const url =
+    { sample: sampleUrl, 'sample-tr': sampleTrUrl }[name] ??
+    FIXTURES[`../../../../test/fixtures/${name}.pdf`];
   if (url === undefined) throw new Error(`No fixture ${name}`);
   const bytes = await (await fetch(url)).arrayBuffer();
   await workspaceStore
@@ -110,6 +113,7 @@ describe('the article of real files', () => {
     const report = 'demo/demo-report-v1';
     expect(await shorts(report, 2)).toEqual(['picture whole']);
     expect(await shorts(report, 4)).toEqual([
+      'small SECTION 2',
       'h1 The year in',
       'p The figures below',
       'picture figure',
@@ -117,6 +121,7 @@ describe('the article of real files', () => {
       'p Summer remains our',
     ]);
     expect(await shorts(report, 5)).toEqual([
+      'small SECTION 3',
       'h1 Membership',
       'p Membership grew from',
       'picture figure',
@@ -133,6 +138,7 @@ describe('the article of real files', () => {
       'li Adaptive single sculls:',
     ]);
     expect(await shorts(report, 7)).toEqual([
+      'small SECTION 5',
       'h1 Fleet and boathouse',
       'p The club owns',
       'picture table',
@@ -186,6 +192,28 @@ describe('the article of real files', () => {
     expect(pieces).not.toContain('picture whole');
   });
 
+  it.each(['sample', 'sample-tr'])('keeps the table and the section of %s apart', async (name) => {
+    expect((await shorts(name, 3)).map((piece) => piece.split(' ')[0])).toEqual([
+      'picture',
+      'h2',
+      'p',
+      'picture',
+      'p',
+      'p',
+      'picture',
+      'small',
+      'p',
+    ]);
+    const [, table, section] = (await read(2)).pieces.flatMap((p) =>
+      p.kind === 'picture' ? [p.box] : [],
+    );
+    // The table ends with its fourth row and the line under it; the section begins below both.
+    expect((table?.top ?? 0) + (table?.height ?? 0)).toBeGreaterThan(645);
+    expect(section?.top).toBeGreaterThan(645);
+    // The pen's stroke in the margin of page 5 is no piece: the page begins with its title.
+    expect((await read(4)).pieces.filter((p) => p.y < 0.05)).toEqual([]);
+  });
+
   /** The letters of a text, sorted: hyphens at line ends and bullets aside, a text's whole stock. */
   const stock = (texts: readonly string[]): string =>
     Array.from(texts.join(''))
@@ -204,10 +232,7 @@ describe('the article of real files', () => {
       ...everyPage(1, 10, 'Demo document, fictional data'),
       ...everyPage(2, 10, 'Harbourlight Rowing Club', 'Annual Report 2024'),
       '2 ii',
-      ...Array.from({ length: 8 }, (_, i) => [
-        `${i + 3} SECTION ${i + 1}`,
-        `${i + 3} ${i + 1}`,
-      ]).flat(),
+      ...Array.from({ length: 8 }, (_, i) => `${i + 3} ${i + 1}`),
     ],
     'demo/demo-agreement': [
       ...everyPage(1, 4, 'Demo document, fictional data'),
@@ -217,6 +242,12 @@ describe('the article of real files', () => {
     sample: [
       ...everyPage(2, 5, 'Erratum'),
       ...['2 Errata', '4 Errata', '5 Errata'],
+      ...['2 1610', '4 1934', '5 1869'],
+      ...['2 2', '3 3', '4 5', '5 4', '7 112', '8 7'],
+    ],
+    'sample-tr': [
+      ...everyPage(2, 5, 'Düzeltme'),
+      ...['2 Yanlış Doğru Cetveli', '4 Yanlış Doğru Cetveli', '5 Yanlış Doğru Cetveli'],
       ...['2 1610', '4 1934', '5 1869'],
       ...['2 2', '3 3', '4 5', '5 4', '7 112', '8 7'],
     ],
@@ -238,7 +269,8 @@ describe('the article of real files', () => {
     'rotated-pages',
     'forms-a',
     'sample',
-  ])('has every letter of %s in exactly one place', async (name) => {
+    'sample-tr',
+  ])('has every letter of %s in exactly one place, and cuts none', async (name) => {
     await open(name);
     const texts = new TextEditPages(getEngineService());
     const ws = workspaceStore.getState().workspace;
@@ -272,6 +304,13 @@ describe('the article of real files', () => {
         expect(over, `${b.block.text} in pictures`).toBeLessThan(2);
         return over === 0 && !heads.has(b);
       });
+      // No picture shows a slice of a line that is set as text.
+      const cut = outside.filter((b) =>
+        b.lines.some((line) =>
+          boxes.some((box) => Math.min(overlapX(box, line), overlapY(box, line)) > 0.25 * b.size),
+        ),
+      );
+      expect(cut.map((b) => `${i + 1} ${b.block.text}`)).toEqual([]);
       const set = pieces.flatMap((p) =>
         p.kind === 'picture' ? [] : [p.kind === 'item' ? (p.marker ?? '') : '', plainText(p.runs)],
       );
@@ -312,7 +351,7 @@ describe('reading', () => {
     deletePages(pagesNow().flatMap((page, i) => (i === 3 || i === 4 ? [] : [page.id])));
     // Two pages are too few to tell a running head by.
     const heads = (await read(0)).pieces.map(short).filter((piece) => !before.includes(piece));
-    expect(heads).toEqual(['picture table', 'small SECTION 2', 'picture table']);
+    expect(heads).toEqual(['picture table', 'picture table']);
   });
 
   it('gives up at once when asked to, and reads the page in view before the ones ahead', async () => {

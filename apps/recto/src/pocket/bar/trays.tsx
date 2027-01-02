@@ -222,7 +222,7 @@ export const removeForm = (name: string, onRemove: () => void, onClose: () => vo
   ),
 });
 
-/** What was removed, and the way back for a moment (DSN-146). */
+/** What was removed or done, and the way back for a moment where there is one (DSN-146). */
 export const offerForm = (offer: Offer): Form => ({
   name: 'offer',
   label: offer.text,
@@ -239,9 +239,11 @@ export const offerForm = (offer: Offer): Form => ({
       >
         {offer.text}
       </span>
-      <Action quiet onClick={offers.undo}>
-        {m.undo()}
-      </Action>
+      {offer.undo === undefined ? null : (
+        <Action quiet onClick={offers.undo}>
+          {m.undo()}
+        </Action>
+      )}
       <Control label={m.notice_close()} onClick={offers.end}>
         <IconClose />
       </Control>

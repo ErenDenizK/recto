@@ -8,15 +8,29 @@
 import { expose, transfer } from 'comlink';
 
 import { PdfLibAssembler } from '../pdflib/pdflib-assembler';
+import { QpdfPlumber } from '../plumber/qpdf-plumber';
 import { type AssemblyInput, EngineError, type ProgressCallback } from '../types';
 import {
   ABORT_MESSAGE,
   type AssemblerWorkerApi,
   type WireAssemblyOptions,
+  type WireFailure,
   type WireResult,
 } from './assembler-protocol';
 
 const assembler = new PdfLibAssembler();
+
+/** qpdf, whose code and wasm the first save of a locked file loads (PF-51). */
+let plumber: { readonly wasmUrl: string; readonly qpdf: QpdfPlumber } | undefined;
+
+/** A thrown error as the value it travels as. */
+function failure(error: unknown): WireFailure {
+  return {
+    ok: false,
+    code: error instanceof EngineError ? error.code : 'internal',
+    message: error instanceof Error ? error.message : String(error),
+  };
+}
 
 const api: AssemblerWorkerApi = {
   async assemble(
@@ -41,14 +55,7 @@ const api: AssemblerWorkerApi = {
       });
       return transfer({ ok: true, result }, [result.bytes]);
     } catch (error) {
-      if (error instanceof EngineError) {
-        return { ok: false, code: error.code, message: error.message };
-      }
-      return {
-        ok: false,
-        code: 'internal',
-        message: error instanceof Error ? error.message : String(error),
-      };
+      return failure(error);
     } finally {
       abortPort?.close();
     }
@@ -64,15 +71,22 @@ const api: AssemblerWorkerApi = {
       const out = await assembler.finalizeAnnotations(bytes, request);
       return transfer({ ok: true as const, bytes: out }, [out]);
     } catch (error) {
-      return {
-        ok: false as const,
-        code: error instanceof EngineError ? error.code : 'internal',
-        message: error instanceof Error ? error.message : String(error),
-      };
+      return failure(error);
     }
   },
   checkAnnotations(bytes, options) {
     return assembler.checkAnnotations(bytes, options);
+  },
+  async lock(bytes, original, password, qpdfWasmUrl) {
+    try {
+      if (plumber?.wasmUrl !== qpdfWasmUrl) {
+        plumber = { wasmUrl: qpdfWasmUrl, qpdf: new QpdfPlumber({ wasmUrl: qpdfWasmUrl }) };
+      }
+      const out = await plumber.qpdf.lock(bytes, { original, password });
+      return transfer({ ok: true as const, bytes: out }, [out]);
+    } catch (error) {
+      return failure(error);
+    }
   },
 };
 

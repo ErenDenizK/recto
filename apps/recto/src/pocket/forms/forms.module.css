@@ -1,0 +1,154 @@
+/*
+ * The fields of a form over a page of the phone, and the bar's forms that fill them (DSN-177). A
+ * page is white by day and by night, so what lies on it is the day's accent in both.
+ */
+.layer {
+  position: absolute;
+  pointer-events: none;
+}
+.field,
+.words {
+  --wash: color-mix(in srgb, var(--accent-mid) 13%, transparent);
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 2px;
+}
+.field {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--wash);
+  outline: none;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.field:active {
+  --wash: color-mix(in srgb, var(--accent-mid) 34%, transparent);
+}
+.field[data-open],
+.field:focus-visible:not([data-quiet]) {
+  outline: 1.5px solid var(--accent-mid);
+}
+.reach {
+  position: absolute;
+}
+
+/* The words as they are written into the file: no kerning, the face's true advances. */
+.words {
+  overflow: hidden;
+  font-kerning: none;
+  font-variant-ligatures: none;
+  letter-spacing: 0;
+  text-rendering: geometricPrecision;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+}
+.words > span {
+  position: absolute;
+  white-space: pre;
+}
+/* What the file draws behind a chosen row. */
+.words > [data-chosen] {
+  background: rgb(153 193 218);
+}
+
+/* The field in the bar takes what its two controls leave of the row; they stand at its foot. */
+label.line {
+  height: auto;
+  min-height: 44px;
+}
+label.line ~ button {
+  flex: none;
+  align-self: flex-end;
+}
+.line > input {
+  height: 44px;
+}
+textarea.area {
+  box-sizing: border-box;
+  height: 44px;
+  /* Room over and under the lines that does not scroll away with them. */
+  border: solid transparent;
+  border-width: 10px 0;
+  overflow: auto hidden;
+  resize: none;
+  scrollbar-width: none;
+  white-space: pre;
+  touch-action: pan-x;
+}
+textarea.area[data-several] {
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+  touch-action: pan-y;
+}
+/* Empty, its name is one line. Chromium cuts it with dots only where the control says so. */
+textarea.area:placeholder-shown,
+.line > input {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.area::placeholder {
+  overflow: inherit;
+  text-overflow: inherit;
+  white-space: inherit;
+}
+/* Lying down the keyboard leaves room for one line. */
+@media (max-height: 460px) {
+  textarea.area {
+    max-height: 44px;
+  }
+}
+
+.name {
+  flex: none;
+  overflow: hidden;
+  padding: 6px 14px 8px;
+  color: var(--ink-2);
+  font: 500 14px / 18px var(--font-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A row cut in half says that there are more. */
+.rows {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  max-height: min(286px, 45vh);
+  max-height: min(286px, round(down, 50vh - 26px, 52px) + 26px);
+  overflow: hidden auto;
+  border-radius: 18px;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  touch-action: pan-y;
+}
+/* As many lines as the answer has: two may differ only in their last words. */
+button.row {
+  flex: none;
+  box-sizing: border-box;
+  height: auto;
+  min-height: 52px;
+  padding-block: 6px;
+}
+button.row[data-quiet] {
+  outline: none;
+}
+.row > span {
+  overflow-wrap: anywhere;
+}
+.end {
+  padding-top: 8px;
+}
+
+@media (forced-colors: active) {
+  .field {
+    outline: 1px solid GrayText;
+  }
+  .field[data-open],
+  .field:focus-visible:not([data-quiet]) {
+    outline: 2px solid Highlight;
+  }
+}

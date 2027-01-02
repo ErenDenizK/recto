@@ -47,9 +47,17 @@ export type Editor =
 /**
  * The tools of the edit mode that work (`BUILT`): edit text, the default, images, signing, the
  * marking tools (`mark/`, DSN-115), select and the text box (`select/`, `textbox/`, DSN-116),
- * shapes (`shapes/`, DSN-117).
+ * shapes (`shapes/`, DSN-117) and notes (`notes/`, DSN-184).
  */
-export type EditTool = 'text' | 'image' | 'sign' | 'select' | 'textbox' | 'shapes' | MarkTool;
+export type EditTool =
+  | 'text'
+  | 'image'
+  | 'sign'
+  | 'select'
+  | 'textbox'
+  | 'shapes'
+  | 'note'
+  | MarkTool;
 
 export interface EditState {
   readonly tool: EditTool;

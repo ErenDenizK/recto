@@ -25,6 +25,7 @@ import {
   openLarge,
   openFixture,
   openSample,
+  passwordForm,
   given,
   putSheet,
   type WithSheet,
@@ -88,6 +89,53 @@ test('an untouched file goes out as it is, its password with it', async ({ page 
   expect((await given(page))[0]?.bytes).toBe(
     readFileSync(`${FIXTURES}encrypted-aes-256.pdf`).toString('base64'),
   );
+});
+
+/** The locked fixture on a phone, with a box put on it in the large shell. */
+async function changedLocked(page: Page): Promise<void> {
+  page.on('dialog', (dialog) => void dialog.accept());
+  await putSheet(page);
+  await openLarge(page, 'encrypted-aes-256.pdf', undefined, 'user');
+  await addBox(page, 'mine');
+  await goSmall(page);
+  await page.locator('[data-sheet]').filter({ hasText: 'encrypted-aes-256' }).tap();
+  await page.getByLabel('Password', { exact: true }).fill('user');
+  await passwordForm(page).getByRole('button', { name: 'Open' }).tap();
+  await form(page, 'reading').waitFor();
+  await still(page);
+}
+
+test('a changed locked file goes out with its password, and nothing is asked (PF-51)', async ({
+  page,
+}) => {
+  await changedLocked(page);
+  await button(page, NEW).tap();
+  await expect.poll(async () => (await given(page)).length).toBe(1);
+  await expect(shared(page)).toBeVisible();
+  const [sent] = await given(page);
+  expect(Buffer.from(sent?.bytes ?? '', 'base64').includes('/Encrypt')).toBe(true);
+});
+
+test('one that cannot be given its password asks before it goes out without', async ({
+  page,
+  context,
+}) => {
+  await context.route(/\/qpdf-[^/]*$/, (route) => route.abort());
+  await changedLocked(page);
+  await button(page, NEW).tap();
+  const asked = form(page, 'share-password');
+  await expect(asked).toContainText('The copy with your changes will open without a password.');
+  await holds(page, 'the question');
+  expect(await given(page)).toHaveLength(0);
+  await asked.getByRole('button', { name: 'Cancel' }).tap();
+  await expect(button(page, NEW)).toBeVisible();
+  await still(page);
+  await button(page, NEW).tap();
+  await asked.getByRole('button', { name: 'Share' }).tap();
+  await expect.poll(async () => (await given(page)).length).toBe(1);
+  await expect(shared(page)).toBeVisible();
+  const [sent] = await given(page);
+  expect(Buffer.from(sent?.bytes ?? '', 'base64').includes('/Encrypt')).toBe(false);
 });
 
 test('closing the sheet is no error and saves nothing', async ({ page }) => {

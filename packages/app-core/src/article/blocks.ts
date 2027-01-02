@@ -6,7 +6,7 @@
 import type { ParagraphBlock, ParagraphLine, ParagraphSpan } from '@pdf-editor/engine';
 
 import { displayedSize, type PageFrame, userPointToCss, userRectToCss } from '../viewer/geometry';
-import { type Edges, edges, overlapY } from './box';
+import { type Edges, edges, overlapX, overlapY } from './box';
 
 /** A page's text and how it stands: `frame` at one unit a point (`cssScale: 1`). */
 export interface PageText {
@@ -17,6 +17,8 @@ export interface PageText {
 export interface PlacedBlock {
   readonly block: ParagraphBlock;
   readonly box: Edges;
+  /** Its lines one by one: the box of a paragraph is wider than its last line. */
+  readonly lines: readonly Edges[];
   /** It reads from left to right on the page as displayed. */
   readonly upright: boolean;
   /** Its size as displayed, points. */
@@ -44,12 +46,28 @@ export function placeBlocks({ frame, blocks }: PageText): readonly PlacedBlock[]
     const { x: dx, y: dy } = block.direction;
     const first = block.lines[0];
     // Text space to user space (engine/types.ts, "Text space").
-    const start = userPointToCss(frame, {
-      x: (first?.x0 ?? 0) * dx - (first?.baseline ?? 0) * dy,
-      y: (first?.x0 ?? 0) * dy + (first?.baseline ?? 0) * dx,
+    const at = (x: number, y: number) =>
+      userPointToCss(frame, { x: x * dx - y * dy, y: x * dy + y * dx });
+    const lines = block.lines.map(({ x0, x1, baseline, size }): Edges => {
+      const a = at(x0, baseline - 0.2 * size);
+      const b = at(x1, baseline + 0.75 * size);
+      return {
+        x0: Math.min(a.x, b.x),
+        y0: Math.min(a.y, b.y),
+        x1: Math.max(a.x, b.x),
+        y1: Math.max(a.y, b.y),
+      };
     });
+    const start = at(first?.x0 ?? 0, first?.baseline ?? 0);
     const along = { 0: dx, 90: dy, 180: -dx, 270: -dy }[frame.rotation];
-    placed.push({ block, box, upright: along > 0.99, size: block.size * frame.scale, start });
+    placed.push({
+      block,
+      box,
+      lines,
+      upright: along > 0.99,
+      size: block.size * frame.scale,
+      start,
+    });
   }
   return placed;
 }
@@ -85,7 +103,7 @@ const HEAD_BAND = 0.15;
  * page number there with nothing but such lines beside it. Nothing but other heads lies between one
  * and the page's edge, so the figures of a table that runs over many pages are not taken for page
  * numbers. A heading larger than the text (`body`) must repeat to the digit: "Chapter 2" after
- * "Chapter 1" is a title, not a head.
+ * "Chapter 1" is a title, not a head. So is "Section 2" right over a title: it numbers that title.
  */
 export function runningHeads(
   page: readonly PlacedBlock[],
@@ -113,7 +131,14 @@ export function runningHeads(
       known.set(key, [...(known.get(key) ?? []), b.box.y0]);
     }
   }
-  const banded = page.filter((b) => band(b, sheetBox) !== undefined);
+  const numbersTitle = (b: PlacedBlock) =>
+    /\p{L}.*\d/u.test(b.block.text) &&
+    page.some(({ block, size, box }) => {
+      const gap = box.y0 - b.box.y1;
+      const isTitle = block.kind === 'heading' && size >= 1.15 * body;
+      return isTitle && Math.abs(gap) < 0.6 * size && box.y1 > b.box.y1 && overlapX(box, b.box) > 0;
+    });
+  const banded = page.filter((b) => band(b, sheetBox) !== undefined && !numbersTitle(b));
   const repeated = banded.filter((b) =>
     known.get(`${band(b, sheetBox)}:${words(b)}`)?.some((y) => Math.abs(y - b.box.y0) <= 2),
   );

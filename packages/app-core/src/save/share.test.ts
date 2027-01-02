@@ -101,15 +101,18 @@ describe('what is handed over', () => {
     );
   });
 
-  it('of a changed locked file has no password, and that can be said before', async () => {
+  it('of a changed locked file has its password still (PF-51)', async () => {
     getEngineService().setPasswordPrompt(() => Promise.resolve('user'));
     const id = await open('encrypted-aes-256.pdf');
     turnFirstPage(id);
-    expect(sharesWithoutPassword(id)).toBe(true);
+    expect(sharesWithoutPassword(id)).toBe(false);
     const { file } = await ready(id);
     getEngineService().setPasswordPrompt(undefined);
+    const shut = await getEngineService().open(file);
+    expect(shut).toMatchObject({ ok: false, error: { code: 'password-required' } });
+    getEngineService().setPasswordPrompt(() => Promise.resolve('owner'));
     const again = await getEngineService().open(file);
-    expect(again.ok).toBe(true);
+    expect(again.ok && again.value.document.pages[0]?.rotation).toBe(90);
     if (again.ok) await getEngineService().close(again.value.id);
   });
 
@@ -119,15 +122,20 @@ describe('what is handed over', () => {
     const plain = await open('simple-text.pdf');
     turnFirstPage(plain);
     expect(saveLosses(plain)).toEqual(none);
-    // Save a copy writes a locked file anew even when nothing changed.
     const locked = await open('encrypted-aes-256.pdf');
-    expect(saveLosses(locked)).toEqual({ password: true, signature: false });
-    // It only restricts what may be done with it, and opens without a password.
-    expect(saveLosses(await open('encrypted-owner-only-aes-256.pdf'))).toEqual(none);
+    expect(saveLosses(locked)).toEqual(none);
+    turnFirstPage(locked);
+    expect(saveLosses(locked)).toEqual(none);
+    const restricted = await open('encrypted-owner-only-aes-256.pdf');
+    turnFirstPage(restricted);
+    expect(saveLosses(restricted)).toEqual(none);
     const signed = await open('signed-approval.pdf');
     expect(saveLosses(signed)).toEqual(none);
+    const untouched = model().workspace;
     turnFirstPage(signed);
     expect(saveLosses(signed)).toEqual({ password: false, signature: true });
+    // Of another state than the one on the screen.
+    expect(saveLosses(signed, untouched)).toEqual(none);
   });
 
   it('of an untouched file that cannot be written anew is the file itself', async () => {

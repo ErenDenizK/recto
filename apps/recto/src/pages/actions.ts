@@ -71,7 +71,9 @@ export function remove(): void {
       // The line went with the focus in it: it goes to the grid's own place for it.
       requestAnimationFrame(() =>
         document
-          .querySelector<HTMLElement>('[role="option"][tabindex="0"]')
+          .querySelector<HTMLElement>(
+            '[role="option"][tabindex="0"], [data-pocket-pages] [data-cell][tabindex="0"]',
+          )
           ?.focus({ preventScroll: true }),
       );
     },
@@ -104,18 +106,30 @@ export function insertPlace(): Place | undefined {
   });
 }
 
-/** One blank page at `place`, as large as the page before it; it is selected (DSN-166). */
-export async function insertBlank(place: Place): Promise<void> {
-  const result = await insertBlankPage(place);
+/**
+ * One blank page at `place`, as large as the page before it; it is selected (DSN-166). Given up by
+ * `signal` it comes to nothing, and nothing is said.
+ */
+export async function insertBlank(place: Place, signal?: AbortSignal): Promise<void> {
+  const result = await insertBlankPage(place, { signal });
+  if (signal?.aborted === true) return;
   if (!result.ok && result.code === 'none-opened') {
     pagesUi.set({ notice: { kind: 'insert-failed', name: m.pages_insert_blank() } });
   }
 }
 
-/** Every page of the PDFs `files` at `place`, as one step; the inserted pages are selected. */
-export async function insertFiles(files: readonly File[], place: Place): Promise<void> {
+/**
+ * Every page of the PDFs `files` at `place`, as one step; the inserted pages are selected. `signal`
+ * as for `insertBlank`.
+ */
+export async function insertFiles(
+  files: readonly File[],
+  place: Place,
+  signal?: AbortSignal,
+): Promise<void> {
   if (files.length === 0) return;
-  const result = await insertPdfPages(files, place);
+  const result = await insertPdfPages(files, place, { signal });
+  if (signal?.aborted === true) return;
   // A file that asked for a password and was skipped is not a failure to report.
   const failed = result.skipped?.find((s) => s.error.code !== 'password-cancelled');
   if (failed !== undefined) pagesUi.set({ notice: { kind: 'insert-failed', name: failed.name } });

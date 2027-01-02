@@ -20,6 +20,8 @@ import {
 // Vite's `?worker` constructors: a worker script is fetched only when one is constructed.
 import AssemblerWorker from '@pdf-editor/engine/assembler.worker?worker';
 import PdfiumWorker from '@pdf-editor/engine/pdfium.worker?worker';
+// Asked for by the first save of a file with a password (PF-51), and kept for offline use.
+import qpdfWasmUrl from '@pdf-editor/engine/qpdf.wasm?url';
 // The same scripts' addresses, for the phone to have them before it needs them.
 import assemblerUrl from '@pdf-editor/engine/assembler.worker?worker&url';
 import workerUrl from '@pdf-editor/engine/pdfium.worker?worker&url';
@@ -39,6 +41,7 @@ export function bootEngine(): void {
     pdfiumWorker: () => new PdfiumWorker({ name: 'recto pdfium' }),
     assemblerWorker: () => new AssemblerWorker({ name: 'recto assembler' }),
     pdfiumWasmUrl: wasmUrl,
+    qpdfWasmUrl,
     timings: import.meta.env.DEV,
   });
   if (!onPhone()) scheduleEnginePrewarm();

@@ -12,6 +12,7 @@ export { type RevealBox, type RevealView, revealScroll } from './reveal';
 export {
   clearSearch,
   type DocumentHit,
+  dropHits,
   firstHitFrom,
   hitBounds,
   revealHit,

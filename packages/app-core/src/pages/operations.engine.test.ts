@@ -375,6 +375,28 @@ describe('inserting pages from another PDF', () => {
     expect(ws().documentOrder).toEqual([]);
   });
 
+  it('given up while the files open, inserts nothing and brings no document back', async () => {
+    const doc = await openFixture('simple-text.pdf');
+    const before = pagesOf(doc);
+    const late = await fixtureFile('simple-text.pdf', 'late.pdf');
+    const { files } = model();
+    const own = new AbortController();
+    const engine = gateEngine(['late.pdf']);
+    const at = { document: doc, index: 0 };
+    const blank = insertBlankPage(at, { signal: own.signal });
+    const inserting = insertPdfPages([late], at, { signal: own.signal });
+    own.abort();
+    await engine.opened('late.pdf');
+    model().focusDocument(null);
+    engine.release('late.pdf');
+    expect(await inserting).toMatchObject({ ok: false, code: 'none-opened' });
+    expect(await blank).toMatchObject({ ok: false, code: 'none-opened' });
+    expect(ws().activeDocument).toBeUndefined();
+    expect(pagesOf(doc)).toEqual(before);
+    // What was read is let go again.
+    expect(model().files).toEqual(files);
+  });
+
   it('says why when no file opens, with each failure', async () => {
     const doc = await openFixture('simple-text.pdf');
     const past = steps();

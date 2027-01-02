@@ -40,6 +40,16 @@ export interface AssemblerWorkerApi {
     bytes: ArrayBuffer,
     options: { readonly ids?: readonly string[]; readonly password?: string },
   ): Promise<AnnotationConformanceReport>;
+  /**
+   * `QpdfPlumber.lock` on (transferred) bytes and the (transferred) original (PF-51). qpdf and
+   * its wasm are loaded by the first call.
+   */
+  lock(
+    bytes: ArrayBuffer,
+    original: ArrayBuffer,
+    password: string,
+    qpdfWasmUrl: string,
+  ): Promise<{ readonly ok: true; readonly bytes: ArrayBuffer } | WireFailure>;
 }
 
 export interface WireFailure {

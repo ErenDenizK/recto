@@ -26,6 +26,25 @@ export function Control({ label, next = false, children, ...rest }: ControlProps
   );
 }
 
+/** A colour to take: a dot, in a ring while it is the one in the hand. Marks and text use it. */
+export function Swatch({
+  label,
+  colour,
+  on,
+  onClick,
+}: {
+  readonly label: string;
+  readonly colour: string;
+  readonly on: boolean;
+  readonly onClick: () => void;
+}) {
+  return (
+    <Control label={label} aria-pressed={on} onClick={onClick}>
+      <span className={styles.swatch} style={{ background: colour }} />
+    </Control>
+  );
+}
+
 interface ActionProps extends Omit<ComponentProps<'button'>, 'className'> {
   /** The way out, beside the one blue next step. */
   readonly quiet?: boolean;

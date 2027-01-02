@@ -12,7 +12,7 @@
  * shell says so (PF-41). Pages opens the pages mode, whose pieces
  * stand where the page pill does (DSN-108). The search control opens find (DSN-111): the piece
  * it stands on turns into find's row, growing to the left from its right end, until find closes;
- * the two rows cross on the way (DSN-144).
+ * the two rows cross on the way (DSN-144). In the edit mode Replace stands under it (DSN-182).
  * The page pill's zoom steps as the prototype's does (`nextPillZoom`), the pages gliding there
  * about the point in view, and its readout follows the zoom the pages show in every frame of a
  * pinch, a wheel or a step (DSN-126); it and the pages mode's
@@ -63,14 +63,17 @@ import {
   pagePillItems,
   Piece,
   type Rect,
+  rail,
   runLength,
   textWidth,
   Tooltip,
+  useDock,
   useStage,
 } from '../design';
 import pieceStyles from '../design/pieces/pieces.module.css';
 import { EditRail } from '../edit/EditRail';
-import { Crossing, FindControls, findPlace, useFind } from '../find';
+import { RAIL_ITEMS } from '../edit/tools';
+import { Crossing, FindControls, findPlace, Replace, useFind } from '../find';
 import { getLocale, m } from '../i18n';
 import { sayMissing } from '../offline/missing';
 import { Part } from '../offline/Part';
@@ -189,6 +192,7 @@ export function ReadingFrame({
   menuRows,
 }: ReadingFrameProps) {
   const { sys: s } = useStage();
+  const dock = useDock();
   const page = useStore(viewStore, (v) => v.currentPage);
   // The open menu's opener carries a fill, as the prototype's does.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -209,6 +213,8 @@ export function ReadingFrame({
   const find = useFind({
     inPages: mode === 'pages',
     toReading: () => switchMode('read'),
+    editing: mode === 'mark',
+    toEdit: () => switchMode('mark'),
     onShow: () => setMenuOpen(false),
   });
 
@@ -319,6 +325,15 @@ export function ReadingFrame({
           )}
         </Crossing>
       </Piece>
+      <Replace
+        finding={find.open}
+        editing={mode === 'mark'}
+        under={cluster.rect}
+        railRight={dock === 'right' ? rail(s, dock, RAIL_ITEMS) : null}
+        fieldRef={find.replaceField}
+        wantedRef={find.replaceWantedRef}
+        onClose={find.close}
+      />
 
       {/* Under the button once its fill has nothing to say: the glass it then lies on. */}
       {save === 'saved' ? (

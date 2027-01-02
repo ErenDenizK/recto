@@ -15,6 +15,7 @@ import {
   ON_PHONE,
   openSample,
   reader,
+  startEdit,
   still,
 } from './pocket-kit';
 import { sampleIsIssueSeven } from './issue-seven';
@@ -176,7 +177,7 @@ async function standsAt(page: Page, at: number): Promise<void> {
   await keyboard(page, 0);
   await page.goBack();
   await form(page, 'reading').waitFor();
-  await button(page, 'Sign').tap();
+  await startEdit(page, 'Sign');
   await form(page, 'pad').waitFor();
   await stands('the signature pad');
   await page.goBack();

@@ -105,8 +105,9 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PRD-43](decisions/product.md) | The restart: full redesign, simpler product; earlier visual and brand rows void for the new app; old app not developed | In force | 2026-12-10 |
 | [PRD-44](decisions/product.md) | New app's features per `docs/restart/features.md`; text editing is core; each behind a switch, off until approved | In force | 2026-12-10 |
 | [PRD-45](decisions/product.md) | 1.0 roadmap approved; form filling waits, image editing is in, a phone gets reading only on launch day | In force | 2026-12-10 |
-| [PRD-46](decisions/product.md) | 1.0 fills in forms and inserts a blank page; find and replace, notes and saved pens go to 1.1 | In force | 2026-12-24 |
+| [PRD-46](decisions/product.md) | 1.0 fills in forms and inserts a blank page; find and replace, notes and saved pens go to 1.1 | In force; the phone edits by PRD-47 | 2026-12-24 |
 | [PRD-48](decisions/product.md) | The text view sets a page's text anew; what it cannot set truthfully is a picture of the page, in doubt all of it | In force | 2026-12-26 |
+| [PRD-47](decisions/product.md) | The phone edits: draw, highlight, text, forms and pages, in 1.1 | In force | 2026-12-26 |
 | [PF-27](decisions/product.md) | An image's pixels ride inline in its edit, at most 8 MB per image; each session write carries them | In force | 2026-12-10 |
 | [PF-28](decisions/product.md) | A page turn, tab switch or save writes only a small view record; the manifest is rewritten only on a content change | In force | 2026-12-10 |
 | [PF-29](decisions/product.md) | An edit is refused on a page whose rewrite would drop a text clip (PDFium's writer loses them) | In force | 2026-12-11 |
@@ -248,9 +249,9 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-112](decisions/design.md) | Image tool: outlined images, a box with eight handles, one bottom-band pill (Add image; Replace, Delete) | In force | 2026-12-11 |
 | [DSN-113](decisions/design.md) | Links in read mode only, invisible, Tab and Enter; Print one more-menu row and Mod+P; browser's dialog only | In force; Print's line while preparing by DSN-127, where a link lands by DSN-148 | 2026-12-11 |
 | [DSN-114](decisions/design.md) | Sign tool: a card to make a signature once, a tap to place the default, a corner-only box, one pill (Signatures; Delete) | In force; its row of ways changed by DSN-123; its keyboard by DSN-158 | 2026-12-11 |
-| [DSN-115](decisions/design.md) | Pen, highlighter, eraser: four inks and three widths or four tints in one pill; stylus draws, finger until one | In force | 2026-12-12 |
+| [DSN-115](decisions/design.md) | Pen, highlighter, eraser: four inks and three widths or four tints in one pill; stylus draws, finger until one | In force; the pen's pill by DSN-187 | 2026-12-12 |
 | [DSN-116](decisions/design.md) | Select and text box: one marks layer, shared box, one pill each; boxes typed as the engine draws them; signatures marked | In force; its pill stands beside the selection (DSN-128) | 2026-12-12 |
-| [DSN-117](decisions/design.md) | Shapes: drag draws rectangle, ellipse, line, arrow in the pen's ink, live as the engine draws; select moves them | In force | 2026-12-12 |
+| [DSN-117](decisions/design.md) | Shapes: drag draws rectangle, ellipse, line, arrow in the pen's ink, live as the engine draws; select moves them | In force; the shapes' own ink by DSN-187 | 2026-12-12 |
 | [DSN-118](decisions/design.md) | An open paragraph's pill: the pen's four inks, B and I; a press restyles the whole paragraph, caret kept | In force | 2026-12-12 |
 | [DSN-119](decisions/design.md) | Modes move: rail slides in and out from its edge, pills hand over, pages fly to their cells; no scroll bars | In force; reading ⇄ pages by DSN-132 | 2026-12-12 |
 | [DSN-120](decisions/design.md) | Everything moves alone, old place shows the page without it; a picture first at 150 dpi, ≤ ½ wide, ⅓ high | In force | 2026-12-12 |
@@ -288,7 +289,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-153](decisions/design.md) | Reading to pages and back, the pages above and below follow one rule and pass the screen's edges together | In force; the look is for the owner to confirm | 2026-12-23 |
 | [DSN-154](decisions/design.md) | A tap glides the flat fill to its choice in 0.2 s; the glass drop opens only when held for 200 ms or slid | In force; the feel is for the owner to confirm; amends DSN-143 | 2026-12-22 |
 | [DSN-155](decisions/design.md) | On the phone a sheet grows into its page and back; held it offers share and remove; search past two screens | In force; the look is for the owner to confirm | 2026-12-23 |
-| [DSN-156](decisions/design.md) | On the phone the bar grows into the signature pad; the signature lands on its line, is dragged and sized, and Done writes it | In force; the look is for the owner to confirm | 2026-12-23 |
+| [DSN-156](decisions/design.md) | On the phone the bar grows into the signature pad; the signature lands on its line, is dragged and sized, and Done writes it | In force; Sign's place by DSN-174; the look is for the owner to confirm | 2026-12-23 |
 | [DSN-157](decisions/design.md) | Leaving typed text always works, over what is below too; Save is never Saved meanwhile, and says what a file loses | In force; the look is for the owner to confirm | 2026-12-23 |
 | [DSN-158](decisions/design.md) | By the keyboard a signature comes to its line at once, held; arrows, + and −, Enter, Delete and Escape do the rest | In force; amends DSN-114 | 2026-12-23 |
 | [DSN-159](decisions/design.md) | What is put on a page stands upright at the turn it is shown at, by file or app, and turns with the page after | In force; extends DSN-81, DSN-116 | 2026-12-23 |
@@ -297,7 +298,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-162](decisions/design.md) | Reading has the document's text over its pages: selected, copied in the file's order, and heard | In force; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-163](decisions/design.md) | The page pill takes a page number to go to, and opens the document's outline when it has one | In force; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-164](decisions/design.md) | Selected text is highlighted, underlined, struck through or copied from a pill that stands by it | In force; the look is for the owner to confirm | 2026-12-24 |
-| [DSN-165](decisions/design.md) | A form is filled where it is read: no mode, no panel, no button | In force; the look is for the owner to confirm | 2026-12-24 |
+| [DSN-165](decisions/design.md) | A form is filled where it is read: no mode, no panel, no button | In force; on the phone by DSN-177; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-166](decisions/design.md) | Insert is a menu: a blank page, as large as the page before it, or pages from a PDF | In force; the look is for the owner to confirm | 2026-12-24 |
 | [DSN-167](decisions/design.md) | More menu: Install only where it can be done (one sentence on iPhone and iPad); Licences, also offline | In force; the sentence is for the owner to confirm | 2026-12-24 |
 | [DSN-168](decisions/design.md) | A copy of a page is a page of its own: neither shows what is done to the other | In force; under review | 2026-12-25 |
@@ -306,6 +307,16 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-171](decisions/design.md) | A photographed signature is read against the paper around it: shadows, dim light and a table do not matter | In force; changes DSN-114's cleaning | 2026-12-25 |
 | [DSN-172](decisions/design.md) | What was typed stays on the screen until the page is drawn anew; on the phone a signature goes into its field | In force | 2026-12-25 |
 | [DSN-192](decisions/design.md) | A document that came back at a start has its cover on the opening screen, file in Recents or not | In force | 2026-12-26 |
+| [DSN-174](decisions/design.md) | On the phone one Edit button opens four choices: draw, highlight, edit text, sign; pages stand under the ruler | In force | 2026-12-26 |
+| [DSN-175](decisions/design.md) | Undo on the phone takes back this reading's steps, whatever tool made them; there is no redo | In force | 2026-12-26 |
+| [DSN-176](decisions/design.md) | On the phone a finger draws in three inks or marks whole words in three tints, and it always leaves colour | In force; the look is for the owner to confirm | 2026-12-26 |
+| [DSN-187](decisions/design.md) | Four pens, each a colour and a width; a tap takes one, a press on the taken one opens it; shapes keep their own ink | In force; the look is for the owner to confirm; amends DSN-115, DSN-117 | 2026-12-26 |
+| [DSN-179](decisions/design.md) | On the phone the pages stand three across: hold to move or choose; turn, move, share, delete; add at the end | In force; the look is for the owner to confirm | 2026-12-26 |
+| [DSN-178](decisions/design.md) | On the phone a tapped paragraph is changed in the bar over the keyboard, and stands on its page as it is typed | In force | 2026-12-26 |
+| [DSN-177](decisions/design.md) | A form is filled on the phone: tap a field, type in the bar, Next, Done; the page goes back to where it was | In force; the look is for the owner to confirm | 2026-12-26 |
+| [DSN-180](decisions/design.md) | On the phone the text view is behind the page number; one press in the bar shows the page again; one type size | In force | 2026-12-26 |
+| [DSN-182](decisions/design.md) | In the edit mode find has a second row: Replace the match in view, or All, with one short line and Undo | In force; the look is for the owner to confirm | 2026-12-26 |
+| [DSN-184](decisions/design.md) | A note is a yellow sheet; a tap opens its words in a card beside it, leaving writes them | In force | 2026-12-26 |
 
 ## Motion
 
@@ -496,6 +507,8 @@ Full rows: [`decisions/text-editing.md`](decisions/text-editing.md).
 | [TXT-32](decisions/text-editing.md) | A paragraph opens only when setting it again leaves its letters in place | In force | 2026-12-25 |
 | [TXT-33](decisions/text-editing.md) | Prose set narrower than its box flows in its own measure | In force | 2026-12-25 |
 | [TXT-37](decisions/text-editing.md) | A hyphen at a line's end is read as a hyphen everywhere, so its line can be edited | In force | 2026-12-26 |
+| [TXT-34](decisions/text-editing.md) | Replace writes Find's matches by paragraph; letters a font lacks come in another face, and it says so | In force | 2026-12-26 |
+| [TXT-35](decisions/text-editing.md) | Find sees a word cut at a line's end, whole and with its hyphen as printed | In force | 2026-12-26 |
 
 ## Redaction
 
@@ -549,6 +562,8 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PRC-28](decisions/process.md) | Major work runs as epics; deep cycles, heartbeats and lane-sized check-ins; a daily fresh-eyes check | Superseded by PRC-39 for now; was: In force | 2026-10-21 |
 | [PRC-29](decisions/process.md) | Agent skills adopted as our own texts (lean-change, verify-before-done, root-cause); Graphify skipped | In force | 2026-10-21 |
 | [PF-20](decisions/process.md) | The service worker registers after the first page has rendered, or 5 s after the Library shows | In force | 2026-10-22 |
+| [PF-50](decisions/product.md) | A mark keeps the look it came with when only its words or a note's place change; our notes have a look of ours | In force | 2026-12-26 |
+| [PF-51](decisions/product.md) | A file that opens with a password is saved with it, and with its restrictions; asked only where it cannot be | In force | 2026-12-26 |
 | [PRC-30](decisions/process.md) | The media clips record the Library's aura holding still, so a GIF's size no longer follows the capture's timing | In force | 2026-10-25 |
 | [PRC-31](decisions/process.md) | Deploys are the CEO's: dispatched whenever develop is green and ahead of live, result checked within the hour | In force | 2026-10-25 |
 | [PRC-32](decisions/process.md) | Pace x2 this week: up to 10 agents at once, a deep cycle hires 4 build and 2 research lanes | Superseded by PRC-39 for now; was: In force | 2026-10-25 |

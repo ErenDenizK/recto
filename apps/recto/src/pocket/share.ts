@@ -5,7 +5,8 @@
  * - The file is made first. It is begun as the finger lands, and before that while a changed
  *   document of a modest size is only being read, so the sheet mostly opens on the press itself.
  * - A press grows old while a file is made. Then the bar offers the ready file for a second one.
- * - What is asked before: a file with a password whose changes go out without it.
+ * - What is asked before: whether it may go out without a password, where pages of a locked file
+ *   stand in one that is not, or where the file could not be given its own (PF-51).
  * - Closing the sheet is no error and says nothing. A file the sheet does not take can be saved.
  * - The bar never waits for the sheet's answer, which some browsers never give: Share can be
  *   pressed again, and if the browser holds a sheet to be open still, the file can be saved.
@@ -33,8 +34,8 @@ const SAID_MS = 2200;
 
 /** Where handing over stands; undefined while there is nothing to say. */
 export type Sharing =
-  /** Its copy will have no password: go on? */
-  | { readonly kind: 'password' }
+  /** Its copy will have no password: go on? `failed`: it was to have one, and could not. */
+  | { readonly kind: 'password'; readonly failed: boolean }
   | { readonly kind: 'preparing' }
   | { readonly kind: 'ready'; readonly ready: ReadyFile }
   | { readonly kind: 'refused'; readonly ready: ReadyFile }
@@ -141,13 +142,14 @@ export function useShare(
     else if (outcome === 'press' || outcome === 'refused') setNow({ kind: 'refused', ready });
     else setNow(undefined);
   };
-  const make = async () => {
+  const make = async (lock = true) => {
     if (id === undefined) return;
     const own = (run.current += 1);
     setNow({ kind: 'preparing' });
-    const result = await readyFile(id);
+    const result = await readyFile(id, {}, { lock });
     if (run.current !== own) return;
     if (result.ok) await send(result.ready, false);
+    else if (result.code === 'lock-failed') setNow({ kind: 'password', failed: true });
     else setNow(result.code === 'aborted' ? undefined : { kind: 'failed' });
   };
 
@@ -159,12 +161,12 @@ export function useShare(
     },
     press: () => {
       if (id === undefined || now?.kind === 'preparing') return;
-      if (sharesWithoutPassword(id)) setNow({ kind: 'password' });
+      if (sharesWithoutPassword(id)) setNow({ kind: 'password', failed: false });
       else void make();
     },
     go: () => {
       if (now?.kind === 'ready') void send(now.ready, true);
-      else void make();
+      else void make(!(now?.kind === 'password' && now.failed));
     },
     save: () => {
       if (now?.kind === 'refused') save(now.ready);

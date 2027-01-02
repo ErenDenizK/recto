@@ -19,7 +19,7 @@ export function articlePage(input: ArticleInput): ArticlePage {
 
 /** The pieces of a page whose blocks have found their places. */
 function compose(settled: Settled): ArticlePage {
-  const { blocks, set, pictures, body, scan, sheet } = settled;
+  const { blocks, set, pictures, heads, body, scan, sheet } = settled;
   const text = blocks.filter((b) => set.has(b));
   const placed: { order: number; box: Edges; piece: ArticlePiece }[] = text.map((b, i) => ({
     order: i,
@@ -30,7 +30,7 @@ function compose(settled: Settled): ArticlePage {
     placed.push({
       order: orderOf(picture, text, blocks),
       box: picture.box,
-      piece: picturePiece(picture, text, sheet),
+      piece: picturePiece(picture, [...text, ...heads], sheet),
     });
   }
   placed.sort((a, b) => a.order - b.order || a.box.y0 - b.box.y0);
@@ -145,10 +145,12 @@ function picturePiece(
   text: readonly PlacedBlock[],
   sheet: Edges,
 ): PicturePiece {
-  // Air around its letters, as much as shows no line of the text beside it.
-  const free =
-    [4, 2].map((by) => grown(box, by)).find((e) => text.every((b) => shared(e, b.box) === 0)) ??
-    box;
+  // Air around its letters, on each side as much as shows no line of the text beside it.
+  let free = box;
+  for (const side of ['x0', 'y0', 'x1', 'y1'] as const) {
+    const wider = [4, 2].map((by): Edges => ({ ...free, [side]: grown(box, by)[side] }));
+    free = wider.find((e) => text.every((b) => shared(e, b.box) <= shared(free, b.box))) ?? free;
+  }
   const cut: Edges = {
     x0: Math.max(sheet.x0, free.x0),
     y0: Math.max(sheet.y0, free.y0),

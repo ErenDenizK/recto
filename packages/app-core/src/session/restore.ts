@@ -87,30 +87,34 @@ export interface KeptDocument {
 }
 
 /**
- * The documents of `history` that show a locked source. The history is only checked as it is
- * restored: one that is not sound says nothing here, and never keeps the others from the list.
+ * The documents of `manifest` that show a locked source, or are of a locked file. The history is
+ * only checked as it is restored: one that is not sound says nothing here, and never keeps the
+ * others from the list.
  */
-function lockedIn(history: SerializedHistoryV1): ReadonlySet<DocumentId> {
+function lockedIn({ history, documents }: SessionManifest): ReadonlySet<DocumentId> {
   try {
     const locked = new Set(history.sources.filter((s) => s.flags.encrypted).map((s) => s.id));
+    const ofLocked = documents.filter(({ origin }) => origin !== null && locked.has(origin));
     const shows = (page: number) => {
       const ref = history.pages[page]?.ref;
       return ref?.kind === 'source' && locked.has(ref.source);
     };
-    return new Set(
-      presentOf(history).documents.flatMap((index) => {
+    return new Set([
+      ...ofLocked.map(({ id }) => id),
+      ...presentOf(history).documents.flatMap((index) => {
         const doc = history.documents[index];
         return doc?.pages.some(shows) === true ? [doc.id] : [];
       }),
-    );
+    ]);
   } catch {
     return new Set();
   }
 }
 
 /** What the list says of the documents of `manifest`. */
-function keptDocuments({ documents, sources, history }: SessionManifest): KeptDocument[] {
-  const locked = lockedIn(history);
+function keptDocuments(manifest: SessionManifest): KeptDocument[] {
+  const { documents, sources } = manifest;
+  const locked = lockedIn(manifest);
   return documents.map(({ id, title, pages, changed, origin }) => {
     const facts = sources.find((s) => s.id === origin);
     const file = facts && { name: facts.name, size: facts.size };
@@ -286,17 +290,33 @@ async function readSources(
   return { files, ids, copies, missing, unread };
 }
 
-/** The workspace without the documents that show a failed source. */
+/**
+ * What each document of `manifest` needs open: its pages' sources, and its own file where that is
+ * locked, though it shows no page of it any more, so that it is saved with its password (PF-51).
+ */
+function needsOf({ documents }: SessionManifest, ws: Workspace) {
+  const origins = new Map(documents.map(({ id, origin }) => [id, origin]));
+  return (doc: VirtualDocument): readonly SourceId[] => {
+    const origin = origins.get(doc.id) ?? undefined;
+    const shown = documentSources(doc);
+    const locked = origin !== undefined && ws.sources[origin]?.flags.encrypted === true;
+    return locked && !shown.includes(origin) ? [...shown, origin] : shown;
+  };
+}
+type Needs = ReturnType<typeof needsOf>;
+
+/** The workspace without the failed sources and the documents that `fails` says go with them. */
 function withoutFailed(
   ws: Workspace,
   failed: ReadonlySet<SourceId>,
+  fails: (doc: VirtualDocument) => boolean,
 ): { workspace: Workspace; dropped: string[]; droppedIds: DocumentId[] } {
   let next = ws;
   const dropped: string[] = [];
   const droppedIds: DocumentId[] = [];
   for (const id of ws.documentOrder) {
     const doc = ws.documents[id];
-    if (doc === undefined || !documentSources(doc).some((s) => failed.has(s))) continue;
+    if (doc === undefined || !fails(doc)) continue;
     dropped.push(doc.title);
     droppedIds.push(id);
     next = closeDocument(next, id);
@@ -319,9 +339,11 @@ function remainderOf(
   if (ids.length === 0) return undefined;
   const keep = new Set<string>(ids);
   let ws = history.present.workspace;
+  const needs = needsOf(manifest, ws);
   for (const id of ws.documentOrder) if (!keep.has(id)) ws = closeDocument(ws, id);
+  const needed = new Set(Object.values(ws.documents).flatMap(needs));
   for (const source of Object.keys(ws.sources) as SourceId[]) {
-    ws = removeSourceIfUnreferenced(ws, source);
+    if (!needed.has(source)) ws = removeSourceIfUnreferenced(ws, source);
   }
   return {
     ...manifest,
@@ -446,20 +468,20 @@ function joined(ws: Workspace, kept: Workspace): Workspace {
 }
 
 /** Whether opening `doc` asks for a password. */
-const isLocked = (ws: Workspace, doc: VirtualDocument) =>
-  documentSources(doc).some((source) => ws.sources[source]?.flags.encrypted === true);
+const isLocked = (ws: Workspace, doc: VirtualDocument, needs: Needs) =>
+  needs(doc).some((source) => ws.sources[source]?.flags.encrypted === true);
 
 /** The sources a quiet start opens: those of the document in view, unless it is locked. */
-function openAtOnce(ws: Workspace): readonly SourceId[] {
+function openAtOnce(ws: Workspace, needs: Needs): readonly SourceId[] {
   const shown = ws.activeDocument === undefined ? undefined : ws.documents[ws.activeDocument];
-  return shown === undefined || isLocked(ws, shown) ? [] : documentSources(shown);
+  return shown === undefined || isLocked(ws, shown, needs) ? [] : documentSources(shown);
 }
 
 /** `history` with no document in view where the one that was is locked. */
-function inView(history: History): History {
+function inView(history: History, needs: Needs): History {
   const { workspace: ws } = history.present;
   const shown = ws.activeDocument === undefined ? undefined : ws.documents[ws.activeDocument];
-  if (shown === undefined || !isLocked(ws, shown)) return history;
+  if (shown === undefined || !isLocked(ws, shown, needs)) return history;
   const { activeDocument: _, ...rest } = ws;
   return { ...history, present: { ...history.present, workspace: rest } };
 }
@@ -507,6 +529,7 @@ export async function restoreSession(
     console.warn('The kept session could not be read', error);
     return { ok: false, code: 'damaged', failed: manifest.documents.map((d) => d.title) };
   }
+  const needs = needsOf(manifest, history.present.workspace);
   const needed = new Set<string>();
   for (const entry of [...history.past, history.present, ...history.future]) {
     for (const id of Object.keys(entry.workspace.sources)) needed.add(id);
@@ -551,7 +574,7 @@ export async function restoreSession(
       }
     }
     if (quiet) {
-      for (const source of openAtOnce(history.present.workspace)) {
+      for (const source of openAtOnce(history.present.workspace, needs)) {
         const { ok } = await getEngineService().ensureOpen(source);
         if (!ok) failed.add(source);
       }
@@ -565,7 +588,14 @@ export async function restoreSession(
     let gone: DocumentId[] = [];
     let remainder: SessionManifest | undefined;
     if (failed.size > 0) {
-      const result = withoutFailed(history.present.workspace, failed);
+      // One of a locked file whose password was not given waits with it; one whose file is gone
+      // still has its pages.
+      const asks = (doc: VirtualDocument) => needs(doc).some((s) => unanswered.has(s));
+      const result = withoutFailed(
+        history.present.workspace,
+        failed,
+        (doc) => asks(doc) || documentSources(doc).some((s) => failed.has(s)),
+      );
       dropped = result.dropped;
       restored = createHistory(result.workspace, history.present.label, Date.now());
       // The others did not open now (a password prompt skipped): they wait for another try.
@@ -577,16 +607,13 @@ export async function restoreSession(
       remainder = remainderOf(manifest, history, retry);
       lost = result.droppedIds.flatMap((id) => {
         const doc = history.present.workspace.documents[id];
-        const waits =
-          doc !== undefined &&
-          retry.includes(id) &&
-          documentSources(doc).some((s) => unanswered.has(s));
+        const waits = doc !== undefined && retry.includes(id) && asks(doc);
         return doc === undefined || waits ? [] : [doc.title];
       });
     }
     const all = [...broken, ...dropped];
     const named = all.length > 0 ? { failed: all, lost: [...broken, ...lost] } : { failed: all };
-    if (quiet) restored = inView(restored);
+    if (quiet) restored = inView(restored, needs);
     const ws = restored.present.workspace;
     if (ws.documentOrder.length === 0) {
       const lasting = gone.length > 0 ? { gone } : {};

@@ -16,7 +16,9 @@ while :; do
     exec "$@"
   fi
   i=$((i + 1))
+  # Every slot is taken: wait on the last one, but look at the others again now and then, or one
+  # that is let go stays empty while everybody queues at this one.
   if [ "$n" -eq $((slots - 1)) ]; then
-    flock 9 && exec "$@"
+    flock -w 5 9 && exec "$@"
   fi
 done

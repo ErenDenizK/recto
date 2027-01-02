@@ -45,6 +45,16 @@ export interface AssemblerProxy extends PdfAssembler, SourceInspector {
     bytes: ArrayBuffer,
     options?: InspectOptions,
   ): Promise<readonly string[] | undefined>;
+  /**
+   * `bytes` with the protection of `original`, which `password` opens (`QpdfPlumber.lock`,
+   * PF-51). Both buffers are transferred.
+   */
+  lock(
+    bytes: ArrayBuffer,
+    original: ArrayBuffer,
+    password: string,
+    qpdfWasmUrl: string,
+  ): Promise<ArrayBuffer>;
   /** Releases the Comlink proxy and terminates the worker. */
   dispose(): void;
 }
@@ -117,6 +127,16 @@ export function createAssemblerProxy(worker: Worker): AssemblerProxy {
         throw new EngineError('aborted', 'verify aborted', { cause: callOptions.signal.reason });
       }
       return remote.checkAnnotations(transfer(bytes, [bytes]), options);
+    },
+    async lock(bytes, original, password, qpdfWasmUrl) {
+      const reply = await remote.lock(
+        transfer(bytes, [bytes]),
+        transfer(original, [original]),
+        password,
+        qpdfWasmUrl,
+      );
+      if (!reply.ok) throw new EngineError(reply.code, reply.message);
+      return reply.bytes;
     },
     dispose(): void {
       // No Comlink release: it is a request only the worker can answer, and the worker ends here.

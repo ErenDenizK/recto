@@ -10,6 +10,8 @@ import { EngineError, type PlumberOptions } from '../types';
 
 export const QPDF_INPUT = '/work/in.pdf';
 export const QPDF_OUTPUT = '/work/out.pdf';
+/** The file whose protection the output takes (`lockArgs`). */
+export const QPDF_LOCK = '/work/lock.pdf';
 
 /** Largest input accepted: MEMFS holds the input and the output in the wasm heap (4 GB). */
 export const MAX_PLUMBER_INPUT_BYTES = 512 * 1024 * 1024;
@@ -79,6 +81,20 @@ export function qpdfArgs(options: QpdfJobOptions = {}): string[] {
   return args;
 }
 
+/**
+ * Arguments that give the input the protection of the file at `QPDF_LOCK` (PF-51): its
+ * /Encrypt dictionary goes over as it is, so both of its passwords open the output and its
+ * permissions hold. `password` is either of them; empty for a file that opens without one.
+ */
+export function lockArgs(password: string): string[] {
+  return [
+    `--copy-encryption=${QPDF_LOCK}`,
+    `--encryption-file-password=${password}`,
+    QPDF_INPUT,
+    QPDF_OUTPUT,
+  ];
+}
+
 /** Arguments of a structural check (see `QpdfPlumber.check`). */
 export function qpdfCheckArgs(
   options: { readonly password?: string; readonly thorough?: boolean } = {},
@@ -124,6 +140,7 @@ export function cleanWarning(line: string): string {
     .replace(/^WARNING:\s*/, '')
     .replaceAll(QPDF_INPUT, 'input')
     .replaceAll(QPDF_OUTPUT, 'output')
+    .replaceAll(QPDF_LOCK, 'original')
     .replace(/^input:\s*/, '')
     .trim();
 }

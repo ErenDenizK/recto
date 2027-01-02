@@ -7,8 +7,12 @@
  *
  * - **Text.** A page's runs (one per printed line, in the engine's reading order) are joined
  *   with a space, and every run of white space is one space, in the page text and in the
- *   query. So a query of several words finds them across a line break, as PDFium's search
- *   did; a word hyphenated across lines is not found under its whole spelling (nor was it).
+ *   query. So a query of several words finds them across a line break, as PDFium's search did.
+ * - **Words cut at a line's end (TXT-35).** "Harbour-/light" is found as "harbourlight" and
+ *   "well-/known" as "well-known": where a line ends in a hyphen the text is matched twice more,
+ *   with the two lines closed (the next one starting with a small letter, as a paragraph closes
+ *   them for editing) and with the hyphen as it is printed. Only what lies over such an end is
+ *   added; all the rest is as the first pass found it.
  * - **Rectangles.** A match takes the boxes of the glyphs it covers, joined per visual row
  *   (`assignRows`): one rectangle per row it touches, in unrotated user space as the engine
  *   reports glyphs, as the engine's hits were. PDFium's glyph boxes run from the font's ascent
@@ -48,6 +52,99 @@ export function bareMatches(text: string, query: string, options: FindOptions): 
 }
 
 /**
+ * A page's text as one string, and for each of its characters the run and the offset it comes from
+ * (-1 for the space between two runs).
+ */
+interface Prose {
+  readonly text: string;
+  readonly runOf: readonly number[];
+  readonly offsetOf: readonly number[];
+  /** Where in `text` a line that ended in a hyphen goes on. */
+  readonly cuts: readonly number[];
+}
+
+interface ProseMatch extends MatchSpan {
+  readonly prose: Prose;
+}
+
+/** A hyphen at the end of a line, after a letter. */
+const CUT = /\p{L}\p{M}*[-\u2010]$/u;
+const LETTER_END = /\p{L}\p{M}*$/u;
+
+/**
+ * Whether run `r` ends its line in a hyphen after a letter: `kept` in its text, or `taken`, as
+ * PDFium does when it takes the word for a broken one, leaving a glyph without a text.
+ */
+function cutAfter(runs: readonly PageRun[], r: number): 'kept' | 'taken' | undefined {
+  const run = runs[r];
+  if (!run || !runs[r + 1]) return undefined;
+  if (CUT.test(run.text)) return 'kept';
+  const last = run.glyphs[run.glyphs.length - 1];
+  return last?.text === '' && last.rect.width > 0 && LETTER_END.test(run.text)
+    ? 'taken'
+    : undefined;
+}
+
+/**
+ * The runs joined with a space, every run of white space one space. At a line that ends in a hyphen
+ * `cuts` may have it otherwise: `closed`, the word whole and the hyphen gone, where the next line
+ * starts with a small letter; `hyphen`, the hyphen as printed and no space after it.
+ */
+function proseOf(runs: readonly PageRun[], cuts?: 'closed' | 'hyphen'): Prose {
+  let text = '';
+  const runOf: number[] = [];
+  const offsetOf: number[] = [];
+  const at: number[] = [];
+  let spaced = true;
+  const put = (ch: string, r: number, offset: number) => {
+    text += ch;
+    runOf.push(r);
+    offsetOf.push(offset);
+    spaced = ch === ' ';
+  };
+  runs.forEach((run, r) => {
+    const cut = cuts && cutAfter(runs, r);
+    const closes = cut && (cuts === 'hyphen' || /^\p{Ll}/u.test(runs[r + 1]?.text ?? ''));
+    const length = run.text.length - (closes && cut === 'kept' ? 1 : 0);
+    for (let i = 0; i < length; i++) {
+      const ch = run.text[i] ?? '';
+      const space = SPACE.test(ch);
+      if (space && spaced) continue;
+      put(space ? ' ' : ch, r, i);
+    }
+    if (closes) {
+      // One PDFium took has the place after the letters, where no glyph has a text.
+      if (cuts === 'hyphen') put('-', r, length);
+      at.push(text.length);
+    } else if (!spaced && r < runs.length - 1) put(' ', -1, -1);
+  });
+  return { text, runOf, offsetOf, cuts: at };
+}
+
+/** How far on the page character `i` of `a` stands after `j` of `b`, by run, then by offset. */
+const after = (a: ProseMatch, i: number, b: ProseMatch, j: number): number =>
+  (a.prose.runOf[i] ?? 0) - (b.prose.runOf[j] ?? 0) ||
+  (a.prose.offsetOf[i] ?? 0) - (b.prose.offsetOf[j] ?? 0);
+
+/** The matches over a line's end with a hyphen that `found` lacks (`proseOf`, both ways). */
+function overCuts(
+  runs: readonly PageRun[],
+  matches: (prose: Prose) => ProseMatch[],
+  found: readonly ProseMatch[],
+): ProseMatch[] {
+  const meet = (a: ProseMatch, b: ProseMatch) =>
+    after(a, a.end - 1, b, b.start) >= 0 && after(b, b.end - 1, a, a.start) >= 0;
+  const more: ProseMatch[] = [];
+  for (const how of ['closed', 'hyphen'] as const) {
+    for (const match of matches(proseOf(runs, how))) {
+      if (!match.prose.cuts.some((cut) => match.start < cut && cut < match.end)) continue;
+      if (![...found, ...more].some((other) => meet(other, match))) more.push(match);
+    }
+  }
+  return more;
+}
+
+/**
  * The rectangles of every match of `query` (as `normalizeQuery` gives it) on a page with these
  * runs, in reading order: one list per match, one rectangle per visual row it covers. With
  * `bare` the letters' marks do not count: Find's second look, when nothing matched (DSN-144).
@@ -59,30 +156,16 @@ export function pageMatches(
   bare = false,
 ): Rect[][] {
   if (query === '' || runs.length === 0) return [];
-  // The page text, and for each of its characters the run and the offset it comes from (-1
-  // for the space between two runs).
-  let text = '';
-  const runOf: number[] = [];
-  const offsetOf: number[] = [];
-  let spaced = true;
-  runs.forEach((run, r) => {
-    if (!spaced) {
-      text += ' ';
-      runOf.push(-1);
-      offsetOf.push(-1);
-      spaced = true;
-    }
-    for (let i = 0; i < run.text.length; i++) {
-      const ch = run.text[i] ?? '';
-      const space = SPACE.test(ch);
-      if (space && spaced) continue;
-      text += space ? ' ' : ch;
-      runOf.push(r);
-      offsetOf.push(i);
-      spaced = space;
-    }
-  });
-  const spans = bare ? bareMatches(text, query, options) : matchesIn(text, query, options);
+  const matches = (prose: Prose) =>
+    (bare ? bareMatches : matchesIn)(prose.text, query, options).map((span) => ({
+      ...span,
+      prose,
+    }));
+  let spans = matches(proseOf(runs));
+  if (runs.some((_, r) => cutAfter(runs, r) !== undefined)) {
+    spans = [...spans, ...overCuts(runs, matches, spans)];
+    spans.sort((a, b) => after(a, a.start, b, b.start));
+  }
   if (spans.length === 0) return [];
   const rows = assignRows(runs);
   const starts = new Map<number, number[]>();
@@ -95,7 +178,11 @@ export function pageMatches(
     return known;
   };
   const out: Rect[][] = [];
-  for (const { start, end } of spans) {
+  for (const {
+    start,
+    end,
+    prose: { runOf, offsetOf },
+  } of spans) {
     // The offsets the match covers in each run, in order.
     const pieces: { r: number; from: number; to: number }[] = [];
     for (let k = start; k < end; k++) {

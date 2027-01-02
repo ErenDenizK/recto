@@ -18,6 +18,8 @@ export interface IconButtonProps extends Omit<ComponentProps<'button'>, 'childre
   selected?: boolean | undefined;
   /** An opener whose flyout or menu is open. */
   expanded?: boolean | undefined;
+  /** No tooltip: it would lie over the flyout that is open there. */
+  quiet?: boolean | undefined;
   /** Shows a state at rest: for the system page's state sheet only. */
   preview?: 'hover' | 'pressed' | 'focus' | 'tooltip' | undefined;
 }
@@ -27,6 +29,7 @@ export function IconButton({
   children,
   selected,
   expanded,
+  quiet,
   preview,
   ...rest
 }: IconButtonProps) {
@@ -35,7 +38,7 @@ export function IconButton({
     <Tooltip
       label={label}
       side={piece?.tipSide ?? 'bottom'}
-      disabled={expanded === true}
+      disabled={expanded === true || quiet === true}
       open={preview === 'tooltip' ? true : undefined}
     >
       <Toolbar.Button

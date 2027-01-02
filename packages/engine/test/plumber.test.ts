@@ -8,12 +8,17 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import qpdfWasmUrl from '../qpdf/dist/qpdf.wasm?url';
 import brokenXrefUrl from '../../../test/fixtures/broken-xref.pdf?url';
+import encryptedAes128Url from '../../../test/fixtures/encrypted-aes-128.pdf?url';
 import encryptedAesUrl from '../../../test/fixtures/encrypted-aes-256.pdf?url';
+import ownerOnlyUrl from '../../../test/fixtures/encrypted-owner-only-aes-256.pdf?url';
+import encryptedRc4Url from '../../../test/fixtures/encrypted-rc4-128.pdf?url';
+import encryptedRc440Url from '../../../test/fixtures/encrypted-rc4-40.pdf?url';
 import garbagePrefixUrl from '../../../test/fixtures/garbage-prefix.pdf?url';
 import manyPagesUrl from '../../../test/fixtures/many-pages.pdf?url';
 import simpleTextUrl from '../../../test/fixtures/simple-text.pdf?url';
 import truncatedUrl from '../../../test/fixtures/truncated.pdf?url';
 import { PdfiumAdapter } from '../src/pdfium/pdfium-adapter';
+import { PdfLibAssembler } from '../src/pdflib/pdflib-assembler';
 import { QpdfPlumber } from '../src/plumber/qpdf-plumber';
 import { qpdfArgs, qpdfFailure } from '../src/plumber/qpdf-args';
 import type { SourceId } from '@pdf-editor/document-model';
@@ -297,5 +302,93 @@ describe('QpdfPlumber', () => {
   it('refuses inputs above the size bound without loading them', async () => {
     const huge = { byteLength: 513 * 1024 * 1024 } as ArrayBuffer;
     await expect(plumber.process(huge)).rejects.toMatchObject({ code: 'out-of-memory' });
+  });
+});
+
+describe('QpdfPlumber.lock (PF-51)', () => {
+  it.each([
+    ['encrypted-rc4-40.pdf', encryptedRc440Url, 'user', 'user'],
+    ['encrypted-rc4-128.pdf', encryptedRc4Url, 'user', 'user'],
+    ['encrypted-aes-128.pdf', encryptedAes128Url, 'user', 'user'],
+    ['encrypted-aes-256.pdf', encryptedAesUrl, 'user', 'user'],
+    ['encrypted-aes-256.pdf, its owner’s password typed', encryptedAesUrl, 'owner', 'user'],
+    ['encrypted-owner-only-aes-256.pdf', ownerOnlyUrl, '', ''],
+  ])('gives a file the protection of %s', async (_name, url, typed, user) => {
+    const locked = await plumber.lock(await fetchBytes(simpleTextUrl), {
+      original: await fetchBytes(url),
+      password: typed,
+    });
+    // An adapter with the inspector, which reads the algorithm.
+    const reader = new PdfiumAdapter({ wasmUrl, inspector: new PdfLibAssembler() });
+    try {
+      const flags = async (bytes: ArrayBuffer, password: string) => {
+        const id = `lock-${++counter}` as SourceId;
+        const opened = await reader.open(id, bytes, password === '' ? {} : { password });
+        await reader.close(id);
+        const { permissions, securityHandler } = opened.flags;
+        return { pages: opened.pageCount, permissions, securityHandler };
+      };
+      const of = await flags(await fetchBytes(url), user);
+      expect(of.permissions).toBeDefined();
+      // Both of the original's passwords open it, and nothing else does.
+      expect(await flags(locked.slice(0), user)).toEqual({ ...of, pages: 3 });
+      expect(await flags(locked.slice(0), 'owner')).toEqual({ ...of, pages: 3 });
+      if (user !== '') {
+        await expect(flags(locked.slice(0), '')).rejects.toMatchObject({
+          code: 'password-required',
+        });
+      }
+      await expect(plumber.check(locked.slice(0), { password: 'owner' })).resolves.toMatchObject({
+        ok: true,
+        encrypted: true,
+      });
+      // The verifier tells a protected file from an open one, and one protection from another.
+      const { permissions, securityHandler } = of;
+      const page = { width: 612, height: 792 };
+      const expectation = {
+        pageCount: 3,
+        pageSizes: [page, page, page],
+        ...(user === '' ? {} : { password: user }),
+        protection: {
+          ...(permissions ? { permissions } : {}),
+          ...(securityHandler ? { securityHandler } : {}),
+        },
+      };
+      expect(await reader.verify(locked.slice(0), expectation)).toEqual({ ok: true, problems: [] });
+      expect(await reader.verify(await fetchBytes(simpleTextUrl), expectation)).toEqual({
+        ok: false,
+        problems: ['Output is not encrypted'],
+      });
+      const other = { ...expectation, protection: { securityHandler: 'unknown' } } as const;
+      expect((await reader.verify(locked.slice(0), other)).ok).toBe(false);
+    } finally {
+      await reader.destroy();
+    }
+  });
+
+  it('takes a password beyond ASCII, and refuses a wrong one', async () => {
+    const password = 'şifre ığüö';
+    const { bytes: original } = await plumber.process(await fetchBytes(simpleTextUrl), {
+      encrypt: {
+        algorithm: 'aes-256',
+        userPassword: password,
+        permissions: {
+          print: true,
+          printHighQuality: true,
+          modify: true,
+          copy: true,
+          annotate: true,
+          fillForms: true,
+          accessibility: true,
+          assemble: true,
+        },
+      },
+    });
+    const plain = await fetchBytes(manyPagesUrl);
+    const locked = await plumber.lock(plain.slice(0), { original: original.slice(0), password });
+    expect((await pdfiumPages(locked, password)).flags.encrypted).toBe(true);
+    await expect(plumber.lock(plain, { original, password: 'wrong' })).rejects.toMatchObject({
+      code: 'password-incorrect',
+    });
   });
 });

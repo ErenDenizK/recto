@@ -40,3 +40,11 @@ export const IconNext = () => (
     <path d="m6 9 6 6 6-6" />
   </Svg>
 );
+
+/** What the match becomes: down, and on. */
+export const IconReplace = () => (
+  <Svg>
+    <path d="M6 5v6a4 4 0 0 0 4 4h8" />
+    <path d="m14 11 4 4-4 4" />
+  </Svg>
+);

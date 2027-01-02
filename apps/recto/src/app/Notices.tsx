@@ -71,6 +71,8 @@ export type Notice =
   | { readonly kind: TextFailure }
   /** What was typed in a form's field could not be written (DSN-165). */
   | { readonly kind: 'field' }
+  /** The words of a note could not be written. */
+  | { readonly kind: 'note' }
   /** A part of the app did not load (PF-41). */
   | { readonly kind: 'part' }
   | { readonly kind: 'session-full' }
@@ -102,6 +104,8 @@ export function noticeText(notice: Notice): string {
       return m.textmarks_copy_failed();
     case 'field':
       return m.field_failed();
+    case 'note':
+      return m.note_failed();
     case 'letters':
       return m.letters_missing({ name: notice.name });
     case 'install':
@@ -204,9 +208,10 @@ const SHAKE_MS = 200;
 const SLOP = 6;
 
 /**
- * The offer to undo (DSN-146): the line's paper, as wide as its words, 16 above the bottom edge
- * (`raised`: above the piece that stands there, or that many of them). It arrives, and goes where it stands. A finger can
- * push it down to be rid of it; the close button does the same.
+ * The offer to undo (DSN-146), or only what was done where there is no way back: the line's paper,
+ * as wide as its words, 16 above the bottom edge (`raised`: above the piece that stands there, or
+ * that many of them). It arrives, and goes where it stands. A finger can push it down to be rid of
+ * it; the close button does the same.
  */
 export function OfferLine({
   offer,
@@ -242,6 +247,7 @@ export function OfferLine({
       ref={line}
       className={`${styles.line} ${styles.offer}`}
       data-offer=""
+      data-plain={offer.undo === undefined ? '' : undefined}
       style={{
         bottom: EDGE + Number(raised) * (s.T + GAP_OUT),
         maxWidth: OFFER_W,
@@ -257,9 +263,11 @@ export function OfferLine({
       onBlur={() => offers.free('focus')}
     >
       <p className={styles.lineText}>{offer.text}</p>
-      <button type="button" className={styles.lineAction} onClick={offers.undo}>
-        {m.undo()}
-      </button>
+      {offer.undo === undefined ? null : (
+        <button type="button" className={styles.lineAction} onClick={offers.undo}>
+          {m.undo()}
+        </button>
+      )}
       <button
         type="button"
         className={styles.dismiss}
@@ -485,17 +493,21 @@ function Card({ name, title, icon, text, onSubmit, onEscape, onOutside, children
       });
     };
   }, []);
-  // Escape takes the quiet way out, wherever the focus is.
+  // Escape takes the quiet way out, wherever the focus is, and is the card's alone: the screen
+  // behind it, inert to a press, hears the window's keys too. From the moment it is seen, so not in a passive effect.
   const way = useRef(onEscape);
-  useEffect(() => {
+  useLayoutEffect(() => {
     way.current = onEscape;
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') way.current();
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      way.current();
     };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
   }, []);
   return (
     <>

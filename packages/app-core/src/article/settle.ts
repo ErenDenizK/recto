@@ -19,7 +19,7 @@ import {
   runningHeads,
   sheet,
 } from './blocks';
-import { area, covered, type Edges, grown, overlapX, overlapY, shared, union } from './box';
+import { area, covered, type Edges, gapTo, grown, overlapX, overlapY, shared, union } from './box';
 import { isMark, type Pixels, type Shape, shapesOf } from './ink';
 import type { PicturePiece } from './types';
 
@@ -53,12 +53,16 @@ export interface Settled {
   readonly bulleted: ReadonlySet<PlacedBlock>;
 }
 
-/** Pictures join across a gap of this much, points. */
-const JOINS = 30;
+/** Pictures join across a gap of this much, points: the rows of a table first, then the rest. */
+const JOINS = [12, 30];
 /** A label stands this near what it names, points. */
 const LABEL_REACH = 12;
 /** One more line of a chart or a table: this near, along most of the picture and no longer. */
 const RULE_REACH = 24;
+/** A picture goes this far into a line of text, in the line's size, before it cuts the line. */
+const CUTS = 0.25;
+/** A stroke in the margin is no wider than this, points, and this little of its box is ink. */
+const MARGIN = { width: 40, fill: 0.2 };
 /** A drawing of so many parts is a page to look at, not to read. */
 const MANY = 400;
 
@@ -71,6 +75,10 @@ const letters = (blocks: Iterable<PlacedBlock>): number => {
   for (const { block } of blocks) n += lettersIn(block.text);
   return n;
 };
+
+/** The box takes letters off one of the block's lines, however many others it leaves whole. */
+const cuts = (box: Edges, { lines, size }: PlacedBlock): boolean =>
+  lines.some((line) => Math.min(overlapX(box, line), overlapY(box, line)) > CUTS * size);
 
 /** The words of a page cannot be trusted: their order is not proven, or their letters are not read. */
 function isUnreadable(blocks: readonly PlacedBlock[]): boolean {
@@ -144,7 +152,7 @@ export function settle({ page, around, pixels }: ArticleInput): Settled {
   const firm = letters(solid) + letters([...short].filter((b) => b.block.kind === 'heading'));
   const clash = pictures.some(
     (p, i) =>
-      [...set].some((b) => covered(p.box, b.box) > 0.1) ||
+      [...set].some((b) => cuts(p.box, b)) ||
       pictures.some((q, j) => j > i && shared(p.box, q.box) > 0),
   );
   const pictured = pictures.reduce((sum, p) => sum + area(p.box), 0) / area(on);
@@ -213,7 +221,10 @@ function marksBefore(blocks: readonly PlacedBlock[], shapes: readonly Shape[]) {
   return { bulleted, ticked };
 }
 
-/** Which drawings are pictures; the others (rules, marks, grounds, frames) belong to the text. */
+/**
+ * Which drawings are pictures; the others (rules, marks, grounds, frames) belong to the text, or
+ * mean nothing away from it: the stroke of a pen in the margin.
+ */
 function sortShapes(
   shapes: readonly Shape[],
   solid: ReadonlySet<PlacedBlock>,
@@ -221,13 +232,19 @@ function sortShapes(
 ) {
   const figures: Edges[] = [];
   const marks: Edges[] = [];
+  const [left, right] = [
+    Math.min(...blocks.map(({ box }) => box.x0)),
+    Math.max(...blocks.map(({ box }) => box.x1)),
+  ];
   const within = (list: Iterable<PlacedBlock>, box: Edges) =>
     [...list].some((b) => covered(box, b.box) > 0.8);
   for (const { box, fill, varied } of shapes) {
     const mark = isMark(box);
     const panel = varied < 0.03 && (area(box) < 6000 || within(blocks, box));
     const frame = fill < 0.05 && within(solid, box);
-    (mark || panel || frame ? marks : figures).push(box);
+    const beside = box.x1 < left || box.x0 > right;
+    const stroke = beside && box.x1 - box.x0 < MARGIN.width && fill < MARGIN.fill;
+    (mark || panel || frame || stroke ? marks : figures).push(box);
   }
   return { figures, marks };
 }
@@ -317,18 +334,26 @@ class Pictures {
     let again = true;
     while (again) {
       this.takeCovered();
-      again = this.join() || this.takeLabels() || this.takeMarks();
+      again = JOINS.some((gap) => this.join(gap)) || this.takeLabels() || this.takeMarks();
     }
   }
 
-  /** The box covers text that stands on its own: running text, a real heading, a longer line. */
-  private hits(box: Edges): boolean {
+  /**
+   * The box, with the pictures it runs into, takes letters off text that stands on its own:
+   * running text, a real heading, a longer line.
+   */
+  private hits(alone: Edges): boolean {
     const { solid, short } = this.text;
-    for (const b of solid) if (covered(box, b.box) > 0.1) return true;
+    let box = alone;
+    for (let next: Growing | undefined; ; box = union(box, next.box)) {
+      next = this.list.find((p) => shared(box, p.box) > 0 && covered(box, p.box) < 0.999);
+      if (next === undefined) break;
+    }
+    for (const b of solid) if (cuts(box, b)) return true;
     for (const b of short) {
       const firm =
         (b.block.kind === 'heading' && b.size >= 1.15 * this.body) || b.block.text.length >= 60;
-      if (firm && covered(box, b.box) > 0.1) return true;
+      if (firm && cuts(box, b)) return true;
     }
     return false;
   }
@@ -349,14 +374,14 @@ class Pictures {
     picture.holds.push(b);
   }
 
-  private join(): boolean {
+  private join(across: number): boolean {
     let joined = false;
     for (const [i, a] of this.list.entries()) {
       for (let j = i + 1; j < this.list.length; j++) {
         const b = this.list[j];
         if (b === undefined) break;
         if (shared(a.box, b.box) === 0) {
-          if (-overlapY(a.box, b.box) > JOINS || apart(a.box, b.box, this.text.solid)) continue;
+          if (-overlapY(a.box, b.box) > across || apart(a.box, b.box, this.text.solid)) continue;
           if (this.hits(union(a.box, b.box))) continue;
         }
         const kinds = [a.shows, b.shows];
@@ -402,6 +427,8 @@ class Pictures {
       for (const mark of [...this.marks]) {
         const reach = this.isItsRule(picture.box, mark) ? RULE_REACH : 8;
         if (shared(grown(picture.box, reach), mark) === 0) continue;
+        const far = gapTo(picture.box, mark);
+        if (this.list.some(({ box }) => gapTo(box, mark) < far)) continue;
         const both = union(picture.box, mark);
         const inside = covered(picture.box, mark) >= 0.99;
         if (!inside) {

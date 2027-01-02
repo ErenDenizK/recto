@@ -8,6 +8,8 @@ export {
   type ExportPhase,
   type ExportProgress,
   type ExportResult,
+  lockAs,
+  lockExpectation,
   prepareExport,
   type PreparedExport,
   saveLosses,

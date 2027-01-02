@@ -40,6 +40,23 @@ PDFium takes Abseil, ICU, libjpeg-turbo, libpng and zlib from Chromium's own cop
 texts above are from the projects those copies come from; Chromium's copies may add notices of
 their own. Emscripten's allocator, dlmalloc, is in the public domain.
 
+## `qpdf@12.4.2`
+
+`packages/engine/qpdf/dist/` is built by us (`build.sh` there; `BUILD-INFO.txt` names the versions),
+so there is no package to read a licence from.
+
+| File | Taken from |
+| --- | --- |
+| `LICENSE.txt`, `NOTICE.md` | qpdf/qpdf at `v12.4.2` |
+| `zlib.txt` | madler/zlib at `v1.3.1`, `LICENSE` |
+| `libjpeg-turbo.txt` | libjpeg-turbo/libjpeg-turbo at `3.1.2`, `LICENSE.md` |
+| `Independent-JPEG-Group.txt` | libjpeg-turbo/libjpeg-turbo at `3.1.2`, `README.ijg` |
+| `Emscripten.txt` | emscripten-core/emscripten at `6.0.10`, `LICENSE` |
+| `musl.txt` | the same, `system/lib/libc/musl/COPYRIGHT` |
+| `libc++.txt`, `libc++abi.txt`, `compiler-rt.txt` | the same, `LICENSE.TXT` under `system/lib/` |
+
+Fetched on 2026-12-26.
+
 ## `brotli@1.3.3`, `dfa@1.2.0`
 
 Both packages say "MIT" and hold no licence text. The files here say so.

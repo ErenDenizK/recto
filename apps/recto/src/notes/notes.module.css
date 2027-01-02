@@ -1,0 +1,154 @@
+/*
+ * Notes on a page (DSN-184). The page draws its notes itself, so their buttons are invisible until
+ * the keyboard reaches one; the card is a popup's quiet surface, as the signature card is.
+ */
+.layer {
+  position: absolute;
+  pointer-events: none;
+}
+/* An open card may reach over the page beside it. */
+.layer:has(> [data-note-card]) {
+  z-index: 1;
+}
+
+.paper {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  cursor: copy;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Centred on the icon, and as large as a finger or a mouse needs. */
+.note {
+  position: absolute;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  translate: -50% -50%;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  pointer-events: auto;
+  cursor: pointer;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (any-pointer: coarse) {
+  .note {
+    width: 44px;
+    height: 44px;
+  }
+}
+/* A drag of it moves it: the browser is not to scroll with that finger. */
+.note[data-moves] {
+  touch-action: none;
+}
+.note:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent-mid);
+}
+
+.sheet {
+  position: absolute;
+  overflow: visible;
+}
+
+.card {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 260px;
+  padding: var(--pad);
+  border-radius: calc(var(--T) / 2);
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--hair),
+    var(--shadow-piece);
+  color: var(--ink);
+  outline: none;
+  pointer-events: auto;
+  animation: var(--pop-enter);
+}
+.card[data-leaving] {
+  animation: var(--pop-exit);
+  pointer-events: none;
+}
+
+.author {
+  margin: 0;
+  padding: 10px 14px 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font: var(--type-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Eight rows at the most, then it scrolls; the room over and under it is not the scroller's own. */
+.words {
+  box-sizing: border-box;
+  width: 100%;
+  max-height: calc(8 * 20px);
+  margin: 10px 0;
+  padding: 0 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  resize: none;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: var(--type-ui);
+  outline: none;
+  caret-color: var(--accent);
+}
+.words[data-more] {
+  mask-image: linear-gradient(to top, transparent, black 24px);
+}
+.author + .words {
+  margin-top: 4px;
+}
+/* Delete has a row of its own, whose upper part is room enough. */
+.words:not(:last-child) {
+  margin-bottom: 0;
+}
+.words::placeholder {
+  color: var(--ink-2);
+  opacity: 1;
+}
+
+.delete {
+  align-self: flex-end;
+  height: var(--C);
+  padding: 0 14px;
+  border: 0;
+  border-radius: calc(var(--C) / 2);
+  background: none;
+  color: var(--ink);
+  font: var(--type-ui);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (hover: hover) and (pointer: fine) {
+  .delete:hover {
+    background: var(--hover);
+  }
+}
+.delete:active {
+  background: var(--press);
+}
+.delete:focus-visible {
+  outline: 2px solid var(--accent-mid);
+  outline-offset: -2px;
+}
+
+@media (forced-colors: active) {
+  .card {
+    border: 1px solid CanvasText;
+  }
+  .note:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}

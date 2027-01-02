@@ -48,6 +48,7 @@ const fetchBytes = async (url: string) => (await fetch(url)).arrayBuffer();
 const assembler = new PdfLibAssembler();
 const adapter = new PdfiumAdapter({ wasmUrl, inspector: assembler });
 const original = new Map<SourceId, ArrayBuffer>();
+const passwords = new Map<SourceId, string>();
 
 async function openInto(
   ws: Workspace,
@@ -58,6 +59,7 @@ async function openInto(
 ): Promise<{ ws: Workspace; doc: DocumentId }> {
   const bytes = await fetchBytes(url);
   original.set(sourceId(id), bytes.slice(0));
+  if (password !== undefined) passwords.set(sourceId(id), password);
   const opened = await adapter.open(
     sourceId(id),
     bytes,
@@ -91,12 +93,14 @@ function deps(
       ok: true,
       value: await adapter.verify(bytes, expectation),
     }),
+    sourcePassword: (id) => passwords.get(id),
     editor: () => Promise.resolve(adapter),
     ...overrides,
   };
   return {
     engine,
     assembler: () => Promise.resolve(assembler),
+    lock: defaultExportDependencies().lock,
     workspace: () => ws,
     // The engine holds what the history shows (no edit runner here).
     appliedEdits: (source) => ws.engineEdits.filter((e) => e.source === source),
@@ -106,8 +110,12 @@ function deps(
 }
 
 /** The pages of `bytes` as PDFium reads them. */
-async function reopen(bytes: ArrayBuffer, id = 'out') {
-  const out = await adapter.open(sourceId(id), bytes.slice(0));
+async function reopen(bytes: ArrayBuffer, id = 'out', password?: string) {
+  const out = await adapter.open(
+    sourceId(id),
+    bytes.slice(0),
+    password === undefined ? {} : { password },
+  );
   await adapter.close(sourceId(id));
   return out;
 }
@@ -116,6 +124,8 @@ let merged: Workspace;
 let mergedId: DocumentId;
 
 beforeAll(async () => {
+  // For the lock alone, which the app's own worker does.
+  bootSaveTestEngine();
   let ws = createWorkspace();
   const a = await openInto(ws, 'labels', pageLabelsUrl, 'page-labels.pdf');
   const b = await openInto(a.ws, 'rotated', rotatedUrl, 'rotated-pages.pdf');
@@ -199,32 +209,87 @@ describe('prepareExport', () => {
     expect((await reopen(rewritten.value.bytes)).pages[0]?.rotation).toBe(90);
   });
 
-  it('routes encrypted sources through the engine save with security removed', async () => {
+  it('gives a locked file its protection back, and takes it off where that is asked (PF-51)', async () => {
     const opened = await openInto(createWorkspace(), 'locked', encryptedUrl, 'locked.pdf', 'user');
     const saveSource = vi.fn<ExportDependencies['engine']['saveSource']>(async (id, options) => ({
       ok: true,
       value: await adapter.save(id, options),
     }));
-    const sourceBytes = vi.fn<ExportDependencies['engine']['sourceBytes']>();
-    const result = await prepareExport(
-      opened.doc,
-      {},
-      deps(opened.ws, { saveSource, sourceBytes }),
-    );
+    const own = deps(opened.ws, { saveSource });
+    const result = await prepareExport(opened.doc, {}, own);
     if (!result.ok) throw new Error(result.error.message);
     expect(saveSource).toHaveBeenCalledWith(sourceId('locked'), { removeSecurity: true });
-    expect(sourceBytes).not.toHaveBeenCalled();
-    // Never silent: the notes say so, for the app to word.
-    expect(result.value.sourceNotes).toEqual({ securityRemoved: ['locked.pdf'], repaired: [] });
+    expect(result.value.sourceNotes).toEqual({ securityRemoved: [], repaired: [] });
+    const { bytes } = result.value;
+    const was = opened.ws.sources[sourceId('locked')]?.flags;
+    for (const password of ['user', 'owner']) {
+      const { flags } = await reopen(bytes, 'locked-out', password);
+      expect(flags).toMatchObject({
+        encrypted: true,
+        permissions: was?.permissions,
+        securityHandler: 'aes-256',
+      });
+    }
+    await expect(reopen(bytes, 'locked-none')).rejects.toMatchObject({ code: 'password-required' });
+
+    const open = await prepareExport(opened.doc, { lock: false }, own);
+    if (!open.ok) throw new Error(open.error.message);
+    // Never silent: the notes say so.
+    expect(open.value.sourceNotes.securityRemoved).toEqual(['locked.pdf']);
+    expect((await reopen(open.value.bytes)).flags.encrypted).toBe(false);
   });
 
-  it('reports removed protection for owner-password-only sources too', async () => {
+  it('hands out a locked file as it is, and not where it is wanted without its password', async () => {
+    const id = sourceId('locked-as-is');
+    const opened = await openInto(createWorkspace(), id, encryptedUrl, 'locked.pdf', 'owner');
+    const own = { ...deps(opened.ws), asOpened: () => id };
+    const same = await prepareExport(opened.doc, {}, own);
+    if (!same.ok) throw new Error(same.error.message);
+    expect(same.value.asOpened).toBe(true);
+    expect(new Uint8Array(same.value.bytes)).toEqual(
+      new Uint8Array(await fetchBytes(encryptedUrl)),
+    );
+    const open = await prepareExport(opened.doc, { lock: false }, own);
+    expect(open).toMatchObject({ ok: true, value: { asOpened: false } });
+  });
+
+  it('keeps what a file without a password restricts, or writes it without where it cannot', async () => {
     const opened = await openInto(createWorkspace(), 'owner', ownerOnlyUrl, 'owner-only.pdf');
-    expect(opened.ws.sources[sourceId('owner')]?.flags.encrypted).toBe(true);
-    const result = await prepareExport(opened.doc, {}, deps(opened.ws));
-    if (!result.ok) throw new Error(result.error.message);
-    expect(result.value.sourceNotes.securityRemoved).toEqual(['owner-only.pdf']);
-    expect(result.value.verification.ok).toBe(true);
+    const was = opened.ws.sources[sourceId('owner')]?.flags;
+    expect(was).toMatchObject({ encrypted: true, passwordProtected: false });
+    const kept = await prepareExport(opened.doc, {}, deps(opened.ws));
+    if (!kept.ok) throw new Error(kept.error.message);
+    expect(kept.value.sourceNotes.securityRemoved).toEqual([]);
+    expect((await reopen(kept.value.bytes)).flags.permissions).toEqual(was?.permissions);
+
+    const lock = () => Promise.reject(new Error('no qpdf'));
+    const open = await prepareExport(opened.doc, {}, { ...deps(opened.ws), lock });
+    if (!open.ok) throw new Error(open.error.message);
+    expect(open.value.sourceNotes.securityRemoved).toEqual(['owner-only.pdf']);
+    expect((await reopen(open.value.bytes)).flags.encrypted).toBe(false);
+  });
+
+  it('offers nothing where a password cannot be kept, or did not come out as it was', async () => {
+    const opened = await openInto(createWorkspace(), 'lost', encryptedUrl, 'lost.pdf', 'user');
+    const failing = (lock: ExportDependencies['lock'], other: Partial<ExportDependencies> = {}) =>
+      prepareExport(opened.doc, {}, { ...deps(opened.ws), ...other, lock });
+    expect(await failing(() => Promise.reject(new Error('no qpdf')))).toEqual({
+      ok: false,
+      error: { code: 'lock-failed', message: 'no qpdf' },
+    });
+    expect(await failing((bytes) => Promise.resolve(bytes))).toMatchObject({
+      ok: false,
+      error: { code: 'lock-failed', problems: ['Output is not encrypted'] },
+    });
+    // What is wrong without the password too is not the password's fault.
+    const { engine } = deps(opened.ws);
+    const verify: typeof engine.verify = () =>
+      Promise.resolve({ ok: true, value: { ok: false, problems: ['Page 1 is wrong'] } });
+    const lock = deps(opened.ws).lock;
+    expect(await failing(lock, { engine: { ...engine, verify } })).toMatchObject({
+      ok: false,
+      error: { code: 'unverified' },
+    });
   });
 
   it('exports repaired sources from the engine’s repaired copy and says so', async () => {
@@ -403,7 +468,6 @@ describe('prepareExport', () => {
 
 describe('the default dependencies', () => {
   it('wait for and read the edit runner, so no caller can leave it out', () => {
-    bootSaveTestEngine();
     const deps = defaultExportDependencies();
     expect(deps.exclusive).toBe(runExclusive);
     expect(deps.appliedEdits).toBe(appliedEdits);

@@ -1,6 +1,6 @@
 /**
  * The edit rail's icons the design foundation does not have yet (edit text in place, images,
- * signing, the check that marks the default signature, and the shapes tool's four kinds), drawn as `design/icons` draws: a 24-unit grid shown at 22 px, a 2 px stroke,
+ * signing, notes, the check that marks the default signature, and the shapes tool's four kinds), drawn as `design/icons` draws: a 24-unit grid shown at 22 px, a 2 px stroke,
  * outline only. To be folded into `design/icons` by its lane.
  */
 import type { ReactNode } from 'react';
@@ -48,6 +48,15 @@ export const IconSign = () => (
   <Svg>
     <path d="m21 17-2.2-1.9a.5.5 0 0 0-.8.4v.5a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1c0-2.5-4-4-8.5-4a1 1 0 0 0 0 5c4.2 0 4.7-11.3 5.7-13.5a2.5 2.5 0 1 1 3.3 3.3" />
     <path d="M3 21h18" />
+  </Svg>
+);
+
+/** A sheet with its corner folded and a line of writing, as the note looks on the page. */
+export const IconNote = () => (
+  <Svg>
+    <path d="M15 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10Z" />
+    <path d="M15 21v-4a2 2 0 0 1 2-2h4" />
+    <path d="M8 9h8" />
   </Svg>
 );
 

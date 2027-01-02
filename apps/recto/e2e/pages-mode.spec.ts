@@ -414,6 +414,12 @@ for (const size of ['pointer', 'touch'] as const) {
       // Without the bar it stands on the edge; Escape closes it.
       await button(page, 'Clear selection').click();
       await expect.poll(async () => VIEWPORT[size].height - (await foot(line))).toBe(16);
+      // The bar waits below the edge, and nothing brings the whole app up to it.
+      const scrolled = page.locator('[data-stage="app"]').evaluate((el) => {
+        el.scrollTop = 99;
+        return el.scrollTop;
+      });
+      expect(await scrolled).toBe(0);
       await page.keyboard.press('Escape');
       await expect(line).toHaveCount(0);
     });

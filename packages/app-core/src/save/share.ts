@@ -4,8 +4,9 @@
  *
  * - **What is handed over** (`readyFile`). A document that still is its file as opened goes out as
  *   that file, byte for byte, its password with it. Any other is built and verified as a save is
- *   (`prepareExport`), which carries no password (`securityRemoved`). Should that fail for a
- *   document without a change (a damaged file the engine only just read), its own bytes go out.
+ *   (`prepareExport`), its password with it (PF-51); where that cannot be, the answer is
+ *   `lock-failed`, and `lock: false` makes it without. Should the build fail for a document
+ *   without a change (a damaged file the engine only just read), its own bytes go out.
  * - **Ahead of the press.** The sheet opens only on the person's own press, and a browser forgets
  *   the press after a few seconds. So the last file made is kept while it is still what the
  *   document is, and the caller asks for it early where that is cheap; one that came too late
@@ -21,7 +22,9 @@ import {
   defaultExportDependencies,
   type ExportDependencies,
   type ExportFailureCode,
+  type ExportOptions,
   prepareExport,
+  saveLosses,
 } from './export';
 import { exportFileName } from './filename';
 import {
@@ -60,20 +63,14 @@ export function canShareFiles(nav: Partial<Navigator> = navigator): boolean {
   }
 }
 
-/** Whether what is handed over of document `id` has lost the password its file has. */
-export function sharesWithoutPassword(id: DocumentId): boolean {
-  const ws = workspaceStore.getState().workspace;
-  if (asOpenedSource(ws, id) !== undefined) return false;
-  return (
-    ws.documents[id]?.pages.some(
-      ({ ref }) => ref.kind === 'source' && ws.sources[ref.source]?.flags.encrypted === true,
-    ) === true
-  );
-}
+/** Whether what is handed over of document `id` opens without the password some page of it had. */
+export const sharesWithoutPassword = (id: DocumentId): boolean => saveLosses(id).password;
 
 interface Kept {
   readonly id: DocumentId;
   readonly name: string;
+  /** Made with its password, if it has one (`ExportOptions.lock`). */
+  readonly lock: boolean;
   /** What it is asked for in, then what it was made of: the edit queue may lie between them. */
   mark: SavedMark;
   readonly stop: AbortController;
@@ -92,14 +89,16 @@ export function dropReadyFile(): void {
 
 /**
  * The file of document `id` as it is now: the one made last while it still is, else a new one.
- * Never rejects. `dropReadyFile` stops it, and it answers `aborted`.
+ * Never rejects. `dropReadyFile` stops it, and it answers `aborted`. `lock: false` once the person
+ * has agreed to a file without its password.
  */
 export async function readyFile(
   id: DocumentId,
   deps: Partial<ExportDependencies> = {},
+  { lock = true }: Pick<ExportOptions, 'lock'> = {},
 ): Promise<ReadyResult> {
   const asked = captureState();
-  const result = await lastOrNew(id, deps);
+  const result = await lastOrNew(id, deps, lock);
   const doc = asked.workspace.documents[id];
   if (!result.ok || doc === undefined) return result;
   const { state } = result.ready;
@@ -109,20 +108,34 @@ export async function readyFile(
   const lacks =
     matchesMark(now, id, markOf(asked, doc)) &&
     (written === undefined || !matchesMark(now, id, markOf(state, written)));
-  return lacks ? readyFile(id, deps) : result;
+  return lacks ? readyFile(id, deps, { lock }) : result;
 }
 
-function lastOrNew(id: DocumentId, deps: Partial<ExportDependencies>): Promise<ReadyResult> {
+function lastOrNew(
+  id: DocumentId,
+  deps: Partial<ExportDependencies>,
+  lock: boolean,
+): Promise<ReadyResult> {
   const state = captureState();
   const ws = state.workspace;
   const doc = ws.documents[id];
   if (doc === undefined) return Promise.resolve({ ok: false, code: 'closed' });
   const name = exportFileName(doc.title);
-  if (kept?.id === id && kept.name === name && matchesMark(ws, id, kept.mark)) return kept.result;
+  if (
+    kept?.id === id &&
+    kept.name === name &&
+    kept.lock === lock &&
+    matchesMark(ws, id, kept.mark)
+  ) {
+    return kept.result;
+  }
   dropReadyFile();
   const stop = new AbortController();
-  const result = make(id, name, state, stop.signal, { ...defaultExportDependencies(), ...deps });
-  const own: Kept = { id, name, mark: markOf(state, doc), stop, result };
+  const result = make(id, name, state, lock, stop.signal, {
+    ...defaultExportDependencies(),
+    ...deps,
+  });
+  const own: Kept = { id, name, lock, mark: markOf(state, doc), stop, result };
   kept = own;
   void result.then((made) => {
     // One that failed is made again when it is asked for again.
@@ -148,6 +161,7 @@ async function make(
   id: DocumentId,
   name: string,
   state: WorkspaceState,
+  lock: boolean,
   signal: AbortSignal,
   deps: ExportDependencies,
 ): Promise<ReadyResult> {
@@ -167,7 +181,7 @@ async function make(
     const bytes = await own();
     if (bytes !== undefined) return ready(bytes);
   }
-  const built = await prepareExport(id, { signal }, deps);
+  const built = await prepareExport(id, { signal, lock }, deps);
   if (signal.aborted) return { ok: false, code: 'aborted' };
   if (built.ok) return ready(built.value.bytes, built.value.state);
   const bytes = await own();
