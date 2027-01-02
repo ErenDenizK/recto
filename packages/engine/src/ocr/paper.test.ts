@@ -56,6 +56,9 @@ it('finds none in a scan, on a page half in shadow, or in a photo of something e
       H,
     ),
   ).toBeUndefined();
+  // A white box on a dark slide, with a title over it.
+  const box = (x: number, y: number) => (x > 100 && x < 700 && y > 300 && y < 800 ? 240 : 30);
+  expect(findPaper(photo(box), W, H)).toBeUndefined();
   // A bright round plate.
   const plate = (x: number, y: number) => (Math.hypot(x - 400, y - 500) < 300 ? 230 : undefined);
   expect(findPaper(photo(plate), W, H)).toBeUndefined();

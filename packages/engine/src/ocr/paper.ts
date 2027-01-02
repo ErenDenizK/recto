@@ -7,6 +7,7 @@
  * Found only where there is no doubt: a region brighter than what is round it whose outline is four
  * straight sides or nearly, and that leaves the table in view on three sides at least. The light side
  * of a shadow across a page is such a region too, but reaches the photo's edge on two sides or more.
+ * A white box on a dark slide is told from it by its sides, which are straight to the pixel.
  * A scan, and a photo the paper fills, have none: one that leans is only turned upright (`level`).
  */
 
@@ -232,6 +233,12 @@ function isSheet(corners: readonly Point[], columns: number, rows: number): bool
     (p) => p.y >= rows - near,
   ];
   if (edges.filter((at) => corners.some(at)).length > 1) return false;
+  // Laid out to the pixel, it is a box drawn in a picture, and what is round it is read too.
+  const drawn = corners.every((a, i) => {
+    const b = at(corners, i + 1);
+    return Math.min(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) <= 1;
+  });
+  if (drawn) return false;
   return corners.every((point, i) => {
     const before = corners[(i + 3) % 4] ?? point;
     const after = corners[(i + 1) % 4] ?? point;
