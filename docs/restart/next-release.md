@@ -39,7 +39,8 @@ in the [README](README.md) is gone through again.
 
 ## Later, not promised
 
-Redaction, a smaller copy, splitting and cropping pages, page numbers and a watermark, stamps, text recognition, Office files last. The order is decided when 1.1 is out, by what
+Redaction, a smaller copy, splitting and cropping pages, page numbers and a watermark,
+stamps, Office files last. The order is decided when 1.1 is out, by what
 people ask for.
 
 ## Weighed again for 1.0

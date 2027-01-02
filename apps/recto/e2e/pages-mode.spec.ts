@@ -389,7 +389,7 @@ for (const size of ['pointer', 'touch'] as const) {
       );
       await page.evaluate(() => {
         const transfer = new DataTransfer();
-        transfer.items.add(new File(['no pdf'], 'holiday.png', { type: 'image/png' }));
+        transfer.items.add(new File(['no pdf'], 'holiday.txt', { type: 'text/plain' }));
         document.body.dispatchEvent(
           new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }),
         );

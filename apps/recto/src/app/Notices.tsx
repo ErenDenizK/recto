@@ -46,6 +46,7 @@ import {
 import { fromOmega } from '../glass';
 import { m } from '../i18n';
 import { usePagesUi } from '../pages/ui';
+import type { OcrNotice } from '../ocr';
 import type { OpenFailure } from '../reader/open';
 import type { TextFailure } from '../reader/text/failed';
 import { useStore } from '../reader/use-store';
@@ -65,6 +66,8 @@ export type Notice =
   | { readonly kind: 'missing'; readonly name: string }
   | { readonly kind: 'save'; readonly name: string }
   | { readonly kind: 'print'; readonly name: string }
+  /** Why recognising text added none (PRD-49). */
+  | { readonly kind: 'ocr'; readonly why: OcrNotice }
   /** Not a failure: how an iPad installs the app, asked for from the menu (DSN-167). */
   | { readonly kind: 'install' }
   /** The selected text could not be marked, or copied (DSN-164). */
@@ -79,6 +82,13 @@ export type Notice =
   /** A change is not on the device, for another reason than its room. */
   | { readonly kind: 'session-unkept' }
   | OldDocumentsNotice;
+
+const OCR_WORDS = {
+  'nothing-to-read': m.ocr_nothing,
+  'no-words': m.ocr_no_words,
+  failed: m.ocr_failed,
+  offline: m.ocr_offline,
+} as const;
 
 export function noticeText(notice: Notice): string {
   switch (notice.kind) {
@@ -98,6 +108,8 @@ export function noticeText(notice: Notice): string {
       return m.save_failed({ name: notice.name });
     case 'print':
       return m.print_failed({ name: notice.name });
+    case 'ocr':
+      return OCR_WORDS[notice.why]();
     case 'mark':
       return m.textmarks_failed();
     case 'copy':

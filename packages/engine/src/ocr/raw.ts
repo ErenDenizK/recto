@@ -14,6 +14,7 @@
  *   and regenerates the page content.
  */
 import type { RawAccess } from '../pdfium/host/hosted-engine';
+import { evenLight } from './light';
 import { multiply, PAGEOBJ_FORM, PAGEOBJ_TEXT, RawText } from '../text-edit/raw';
 import type { OcrPageFacts, TextMatrix } from '../types';
 
@@ -120,7 +121,7 @@ export interface GreyRaster {
   readonly toUser: TextMatrix;
 }
 
-/** Renders `pageIndex` as 8-bit grey (Rec. 601 luma of PDFium's RGB render). */
+/** Renders `pageIndex` as 8-bit grey (Rec. 601 luma of PDFium's RGB render), evenly lit. */
 export function renderGreyPage(
   access: RawAccess,
   pageIndex: number,
@@ -170,6 +171,7 @@ export function renderGreyPage(
       m.FPDFBitmap_Destroy(bitmap);
       mem.free(buffer);
     }
+    evenLight(grey, width, height);
     const toUser = mem.withMem(16, (p): TextMatrix => {
       const at = (x: number, y: number) => {
         if (!m.FPDF_DeviceToPage(pagePtr, 0, 0, width, height, turns, x, y, p, p + 8)) {

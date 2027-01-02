@@ -108,6 +108,7 @@ Full rows: [`decisions/product.md`](decisions/product.md).
 | [PRD-46](decisions/product.md) | 1.0 fills in forms and inserts a blank page; find and replace, notes and saved pens go to 1.1 | In force; the phone edits by PRD-47 | 2026-12-24 |
 | [PRD-48](decisions/product.md) | The text view sets a page's text anew; what it cannot set truthfully is a picture of the page, in doubt all of it | In force | 2026-12-26 |
 | [PRD-47](decisions/product.md) | The phone edits: draw, highlight, text, forms and pages, in 1.1 | In force | 2026-12-26 |
+| [PRD-49](decisions/product.md) | Recognize text in one press, no dialog; photos open as one PDF; not on the phone yet | In force | 2026-12-27 |
 | [PF-27](decisions/product.md) | An image's pixels ride inline in its edit, at most 8 MB per image; each session write carries them | In force | 2026-12-10 |
 | [PF-28](decisions/product.md) | A page turn, tab switch or save writes only a small view record; the manifest is rewritten only on a content change | In force | 2026-12-10 |
 | [PF-29](decisions/product.md) | An edit is refused on a page whose rewrite would drop a text clip (PDFium's writer loses them) | In force | 2026-12-11 |
@@ -564,6 +565,7 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PF-20](decisions/process.md) | The service worker registers after the first page has rendered, or 5 s after the Library shows | In force | 2026-10-22 |
 | [PF-50](decisions/product.md) | A mark keeps the look it came with when only its words or a note's place change; our notes have a look of ours | In force | 2026-12-26 |
 | [PF-51](decisions/product.md) | A file that opens with a password is saved with it, and with its restrictions; asked only where it cannot be | In force | 2026-12-26 |
+| [PF-55](decisions/product.md) | OCR by tesseract.js from our origin on first use; uneven light evened; a few misplaced words left out | In force | 2026-12-27 |
 | [PRC-30](decisions/process.md) | The media clips record the Library's aura holding still, so a GIF's size no longer follows the capture's timing | In force | 2026-10-25 |
 | [PRC-31](decisions/process.md) | Deploys are the CEO's: dispatched whenever develop is green and ahead of live, result checked within the hour | In force | 2026-10-25 |
 | [PRC-32](decisions/process.md) | Pace x2 this week: up to 10 agents at once, a deep cycle hires 4 build and 2 research lanes | Superseded by PRC-39 for now; was: In force | 2026-10-25 |

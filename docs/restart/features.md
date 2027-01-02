@@ -53,13 +53,13 @@ prototype or a Labs trial in the old app.
 | Page numbers and watermark                                        | medium               | **Later**                                                   | lead, owner did not object                                |
 | Bates numbers and header/footer                                   | medium               | **Out**                                                     | lead, owner did not object                                |
 | **Convert and batch** (Dönüştürme ve toplu işler)                 |                      |                                                             |                                                           |
-| PDF from images                                                   | medium               | **Later**                                                   | lead, owner did not object                                |
+| PDF from images                                                   | medium               | **Core**, as photos opened                                  | owner, 2026-12-27 (PRD-49)                                |
 | Text and Markdown to PDF                                          | medium               | **Later**                                                   | owner                                                     |
 | Word, Excel, PowerPoint to PDF (Office conversion)                | large, experimental  | **Later**, last in line; may be dropped when its turn comes | owner                                                     |
 | Camera scan (Kamerayla tarama)                                    | medium, experimental | **Out**                                                     | owner (2026-12-10)                                        |
 | Batch and recipes                                                 | large                | **Out**                                                     | lead, owner did not object                                |
 | Compare                                                           | large                | **Out**                                                     | lead, owner did not object                                |
-| OCR (Metin tanıma)                                                | large                | **Later**, last wave                                        | owner                                                     |
+| OCR (Metin tanıma)                                                | large                | **Core**                                                    | owner, 2026-12-27 (PRD-49)                                |
 | **App and phone** (Uygulama ve telefon)                           |                      |                                                             |                                                           |
 | Undo, history, autosave                                           | medium               | **Core**                                                    | lead, owner did not object                                |
 | Settings: language and appearance                                 | medium               | **Core**                                                    | lead, owner did not object                                |
@@ -96,7 +96,7 @@ until the owner approves it (PRD-44), one at a time.
 2. Wave 2: page numbers and watermark; smaller copy, flatten, images or text; stamps; command
    palette.
 3. Wave 3: the phone edition, with editing.
-4. Wave 4, conversion: PDF from images; Text and Markdown to PDF; OCR; Office conversion last,
+4. Wave 4, conversion: Text and Markdown to PDF; Office conversion last,
    and it may be dropped when its turn comes.
 
 ## Out

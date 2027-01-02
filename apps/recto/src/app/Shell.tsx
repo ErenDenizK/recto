@@ -113,6 +113,7 @@ import { moreRows } from '../menu/rows';
 import { onMissing, reload, sayMissing, useCanReload } from '../offline/missing';
 import { NoteLayer } from '../notes/NoteLayer';
 import { leaveNote, noteStore, noteTyped, onNoteFailing } from '../notes/state';
+import { RecognizingLine } from '../ocr/RecognizingLine';
 import { PagesLayer } from '../pages';
 import { board, type Arrival as Landing, land, layDown, pickUp } from '../pages/flight';
 import { PrintLine } from '../print/PrintLine';
@@ -396,7 +397,7 @@ export function Shell() {
   };
   const pick = () => {
     setNotice(undefined);
-    void pickPdfFiles(m.reader_file_type()).then(openChosen);
+    void pickPdfFiles(m.reader_file_types(), { photos: true }).then(openChosen);
   };
   const sample = () => {
     if (pending !== undefined) return;
@@ -643,6 +644,17 @@ export function Shell() {
       if (outcome === 'failed') setNotice({ kind: 'print', name });
     }, sayMissing);
   };
+  // Reading goes on meanwhile; words still being typed are taken first, as Print does.
+  const recognize = async () => {
+    if (doc === undefined) return;
+    setNotice(undefined);
+    offers.end();
+    if (typed && !(await settled())) return;
+    await import('../ocr').then(async ({ recognize: run }) => {
+      const why = await run(doc.id);
+      if (why !== undefined) setNotice({ kind: 'ocr', why });
+    }, sayMissing);
+  };
   const flush = () => appSession().then((session) => session.flush());
   // Without a document the same menu holds what makes sense without one (no copy, print or
   // close).
@@ -650,6 +662,7 @@ export function Shell() {
   const menuRows = moreRows({
     appearance,
     shown: theme,
+    onRecognize: doc === undefined ? undefined : () => void recognize(),
     onSaveCopy: doc === undefined ? undefined : () => void copy(),
     onPrint: doc === undefined ? undefined : () => void print(),
     onInstall: install,
@@ -1025,6 +1038,7 @@ export function Shell() {
             <>
               <PrintLine />
               <MarkingLine raised={mode === 'mark' ? inBand : s.W < OFFER_ROOM} />
+              <RecognizingLine raised={mode === 'mark' ? inBand : s.W < OFFER_ROOM} />
             </>
           )))
         )}

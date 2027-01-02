@@ -114,6 +114,8 @@ jobs:
 
       - name: Lint
         env:
+          # All packages at once, as when the engine changes, need more than Node's 4 GB.
+          NODE_OPTIONS: --max-old-space-size=8192
           ENGINE: ${{ needs.changes.outputs.engine }}
           MODEL: ${{ needs.changes.outputs.model }}
           WEB: ${{ needs.changes.outputs.web }}
