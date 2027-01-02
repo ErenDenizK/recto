@@ -3,7 +3,8 @@
  * (DSN-101, DSN-104), in the place the reading frame's page pill leaves:
  *
  * - **The selection bar**, centred 16 above the bottom edge while pages are selected: how many,
- *   Select all, then rotate, duplicate, extract to a new file and delete, then clear. With
+ *   Select all, then rotate, crop (DSN-195), duplicate, extract to a new file and delete, then
+ *   clear. With
  *   nothing selected it waits under the stage's edge, out of reach (`inert`), and springs up
  *   when the first page is selected, as pieces arrive (DSN-102).
  * - **Undo, redo and insert**, at the bottom right where the page pill stands while reading:
@@ -55,6 +56,7 @@ import { useStore } from '../reader/use-store';
 import * as act from './actions';
 import {
   IconBlank,
+  IconCrop,
   IconDelete,
   IconDuplicate,
   IconExtract,
@@ -105,7 +107,18 @@ export function PagesFrame() {
 
   // The selection bar: centred, never under the tools.
   const capLen = capLength(textWidth(m.pages_selected({ count: Math.max(pages, 1) })));
-  const barItems: Item[] = [{ kind: 'cap', len: capLen }, CTL, DIV, CTL, CTL, CTL, CTL, DIV, CTL];
+  const barItems: Item[] = [
+    { kind: 'cap', len: capLen },
+    CTL,
+    DIV,
+    CTL,
+    CTL,
+    CTL,
+    CTL,
+    CTL,
+    DIV,
+    CTL,
+  ];
   const barW = runLength(s, barItems);
   const shown = count > 0;
   // The count the bar says: the last one while it leaves, never "0 selected".
@@ -190,6 +203,9 @@ export function PagesFrame() {
           <Divider />
           <IconButton label={m.pages_rotate()} onClick={run(act.rotate)}>
             <IconRotate />
+          </IconButton>
+          <IconButton label={m.pages_crop()} onClick={run(act.crop)}>
+            <IconCrop />
           </IconButton>
           <IconButton label={m.pages_duplicate()} onClick={run(() => void act.duplicate())}>
             <IconDuplicate />

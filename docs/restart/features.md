@@ -25,7 +25,8 @@ prototype or a Labs trial in the old app.
 | Page grid                                                         | large                | **Core**                                                    | lead, owner did not object                                |
 | Page operations (rotate, delete, duplicate, extract, insert)      | medium               | **Core**                                                    | lead, owner did not object                                |
 | Merge and tabs                                                    | medium               | **Core**                                                    | lead, owner did not object                                |
-| Split, interleave, crop, resize                                   | medium               | **Later**                                                   | lead, owner did not object                                |
+| Crop                                                              | medium               | **1.1**, built                                              | lead, 2027-01-02 (DSN-195)                                |
+| Split, interleave, resize                                         | medium               | **Later**                                                   | lead, owner did not object                                |
 | **Markup** (İşaretleme)                                           |                      |                                                             |                                                           |
 | Pen and eraser                                                    | large                | **Core**                                                    | lead, owner did not object                                |
 | Highlighter and text marks                                        | medium               | **Core**                                                    | lead, owner did not object                                |
@@ -92,7 +93,7 @@ The roadmap's phase order ([roadmap.md](roadmap.md), phases 2 to 7).
 After 1.0, in the four waves of the roadmap's phase 10. Each arrives behind an in-app switch, off
 until the owner approves it (PRD-44), one at a time.
 
-1. Wave 1, closest to PDF editing: redaction; split, interleave, crop,
+1. Wave 1, closest to PDF editing: redaction; split, interleave,
    resize; password protection; document info and metadata; outline editing.
 2. Wave 2: page numbers and watermark; smaller copy, flatten, images or text; stamps; command
    palette.

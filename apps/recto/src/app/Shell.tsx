@@ -114,8 +114,10 @@ import { onMissing, reload, sayMissing, useCanReload } from '../offline/missing'
 import { NoteLayer } from '../notes/NoteLayer';
 import { leaveNote, noteStore, noteTyped, onNoteFailing } from '../notes/state';
 import { RecognizingLine } from '../ocr/RecognizingLine';
+import type { CropDialog } from '../crop';
 import { PagesLayer } from '../pages';
 import { board, type Arrival as Landing, land, layDown, pickUp } from '../pages/flight';
+import { pagesUi, usePagesUi } from '../pages/ui';
 import { PrintLine } from '../print/PrintLine';
 import { Reader, readerCanvases } from '../reader';
 import { type OpenFailure, openFiles, openTheSample } from '../reader/open';
@@ -198,6 +200,8 @@ type Asked =
   | { readonly kind: 'forget' };
 type Question = Asked & { readonly answer: (yes: boolean) => void };
 
+const endCropping = () => pagesUi.set({ cropping: undefined });
+
 /** What the stage shows: the opening screen or the reading frame. */
 type ScreenKind = 'opening' | 'frame';
 /** A screen on its way out, or on its way in (DSN-126). */
@@ -241,7 +245,21 @@ export function Shell() {
     setCard(undefined);
   }
   /** A question stands in front of the page: what is behind stands still, out of reach. */
-  const covered = card !== undefined || question !== undefined;
+  const cropping = usePagesUi((ui) => ui.cropping);
+  // Loaded when it is first asked for (DSN-195).
+  const [Crop, setCrop] = useState<typeof CropDialog>();
+  useEffect(() => {
+    if (cropping === undefined || Crop !== undefined) return;
+    import('../crop').then(
+      (crop) => setCrop(() => crop.CropDialog),
+      () => {
+        endCropping();
+        sayMissing();
+      },
+    );
+  }, [cropping, Crop]);
+  const crops = cropping !== undefined && Crop !== undefined;
+  const covered = card !== undefined || question !== undefined || crops;
   // What is being taken off the opening screen is out of sight while the way back is offered.
   const removed = useStore(removedStore, (state) => state);
   const offer = useSyncExternalStore(offers.subscribe, offers.get);
@@ -1034,6 +1052,7 @@ export function Shell() {
           />
         ) : (
           (asking ??
+          (crops ? <Crop pages={cropping} onClose={endCropping} /> : undefined) ??
           line ??
           (offered ? (
             <OfferLine offer={offer} raised={s.W < OFFER_ROOM} />
