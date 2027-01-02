@@ -188,7 +188,7 @@ export class SaveWriteError extends Error {
   }
 }
 
-function writeFailure(error: unknown): WriteFailureCode {
+export function writeFailure(error: unknown): WriteFailureCode {
   if (error instanceof SaveWriteError) return error.code;
   const name = error instanceof DOMException || error instanceof Error ? error.name : '';
   if (name === 'NotFoundError') return 'moved';
@@ -269,7 +269,7 @@ export function supportsSavePicker(win: Window = window): boolean {
  * The save picker, from the press. `cancelled` when the person closed it; undefined where it
  * cannot open (no picker, no activation left, a blocked folder): the download route then.
  */
-async function pickSaveHandle(
+export async function pickSaveHandle(
   name: string,
   description: string,
 ): Promise<WritableFileHandle | 'cancelled' | undefined> {

@@ -5,6 +5,7 @@
  */
 import wasmUrl from '@embedpdf/pdfium/pdfium.wasm?url';
 import AssemblerWorker from '@pdf-editor/engine/assembler.worker?worker';
+import CompressWorker from '@pdf-editor/engine/compress.worker?worker';
 import PdfiumWorker from '@pdf-editor/engine/pdfium.worker?worker';
 import qpdfWasmUrl from '@pdf-editor/engine/qpdf.wasm?url';
 
@@ -27,6 +28,7 @@ function boot(qpdf: string): void {
   configureEngine({
     pdfiumWorker: () => new PdfiumWorker({ name: 'test pdfium' }),
     assemblerWorker: () => new AssemblerWorker({ name: 'test assembler' }),
+    compressWorker: () => new CompressWorker({ name: 'test compress' }),
     pdfiumWasmUrl: wasmUrl,
     qpdfWasmUrl: qpdf,
   });

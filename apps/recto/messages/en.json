@@ -409,5 +409,10 @@
   "note_hint": "Tap the page to leave a note.",
   "note_write": "Write a note",
   "note_delete": "Delete",
-  "note_named": "Note: {text}"
+  "note_named": "Note: {text}",
+  "menu_smaller": "Save a smaller copy",
+  "smaller_running": "Making it smaller…",
+  "smaller_saved": "Saved: {after} instead of {before}",
+  "smaller_already": "This file is already about as small as it gets.",
+  "smaller_suffix": "(small)"
 }

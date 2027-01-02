@@ -123,6 +123,7 @@ import { setPageOverlay } from '../reader/overlay';
 import { onTextFailed } from '../reader/text/failed';
 import { MarkingLine } from '../reader/text/MarkingLine';
 import { useStore } from '../reader/use-store';
+import { SmallerLine } from '../smaller/SmallerLine';
 import {
   type Notice,
   NoticeLine,
@@ -655,6 +656,19 @@ export function Shell() {
       if (why !== undefined) setNotice({ kind: 'ocr', why });
     }, sayMissing);
   };
+  // Straight from the press too, as the copy. Reading and editing go on meanwhile.
+  const smaller = async () => {
+    if (doc === undefined) return;
+    setNotice(undefined);
+    offers.end();
+    if (typed && !(await settled())) return;
+    const { id, title: name } = doc;
+    await import('../smaller').then(async ({ saveSmaller }) => {
+      const why = await saveSmaller(id, (losses) => mayLose(id, losses));
+      if (why !== undefined)
+        setNotice(why === 'failed' ? { kind: 'save', name } : { kind: 'smaller' });
+    }, sayMissing);
+  };
   const flush = () => appSession().then((session) => session.flush());
   // Without a document the same menu holds what makes sense without one (no copy, print or
   // close).
@@ -664,6 +678,7 @@ export function Shell() {
     shown: theme,
     onRecognize: doc === undefined ? undefined : () => void recognize(),
     onSaveCopy: doc === undefined ? undefined : () => void copy(),
+    onSaveSmaller: doc === undefined ? undefined : () => void smaller(),
     onPrint: doc === undefined ? undefined : () => void print(),
     onInstall: install,
     onForget: () => void forget(),
@@ -1039,6 +1054,7 @@ export function Shell() {
               <PrintLine />
               <MarkingLine raised={mode === 'mark' ? inBand : s.W < OFFER_ROOM} />
               <RecognizingLine raised={mode === 'mark' ? inBand : s.W < OFFER_ROOM} />
+              <SmallerLine raised={mode === 'mark' ? inBand : s.W < OFFER_ROOM} />
             </>
           )))
         )}

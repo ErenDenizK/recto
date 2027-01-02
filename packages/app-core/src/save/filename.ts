@@ -34,8 +34,7 @@ export function exportFileName(title: string): string {
 
 /**
  * The name a copy is written under: what the person typed, else the document's title, made
- * safe by `exportFileName` (Save a copy's Name field; the size suffix of the old app went with
- * Smaller copy, which is Later).
+ * safe by `exportFileName` (Save a copy's Name field).
  */
 export function copyName(title: string, typed?: string): string {
   const name = typed?.trim();

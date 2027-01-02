@@ -1,7 +1,7 @@
 /**
- * The more menu's icons the design foundation does not have yet (a copy, the language, the
- * appearances, installing, forgetting, the licences), drawn as `design/icons` draws: a 24-unit grid shown at 22 px, a
- * 2 px stroke, outline only. To be folded into `design/icons` by its lane.
+ * The more menu's icons the design foundation does not have yet (a copy and a smaller one, the
+ * language, the appearances, installing, forgetting, the licences), drawn as `design/icons` draws: a
+ * 24-unit grid shown at 22 px, a 2 px stroke, outline only. To be folded into `design/icons` by its lane.
  */
 import type { ReactNode } from 'react';
 
@@ -32,6 +32,14 @@ export const IconCopy = () => (
   <Svg>
     <path d="M15.5 6.5h-7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-9z" />
     <path d="M4.5 16.5v-12a2 2 0 0 1 2-2h7.5" />
+  </Svg>
+);
+
+/** Save a smaller copy: two arrows that press a sheet together. */
+export const IconSmaller = () => (
+  <Svg>
+    <path d="M4 12h16" />
+    <path d="M12 2.5v6M9 6l3 3 3-3M12 21.5v-6M9 18l3-3 3 3" />
   </Svg>
 );
 
