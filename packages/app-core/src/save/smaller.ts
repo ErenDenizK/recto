@@ -11,10 +11,10 @@
  * 4. **Lock** the result as the original is (PF-51), and open it again before it is offered: its
  *    pages, their sizes, turns and protection.
  *
- * **Where it goes.** A browser opens its save picker only for some seconds after a press, and the
- * work may take longer. So it gets a head start of `PICK_WITHIN_MS`: a file that turns out small
- * enough by then asks for no place at all, and for the rest the picker opens while the work goes on
- * behind it. Where there is no picker the bytes are downloaded, which needs no press.
+ * **Where it goes** is asked last, when there is a copy worth having: a file chosen in the picker is
+ * emptied by the browser at once, and one that is there already must not be lost to a copy that is
+ * then cancelled or not worth it. A browser opens its picker only for some seconds after a press;
+ * where the work took longer, or there is no picker, the copy is downloaded, which needs no press.
  */
 import type { DocumentId, SourceId, Workspace } from '@pdf-editor/document-model';
 import type { CompressionProgress } from '@pdf-editor/engine';
@@ -40,10 +40,8 @@ import {
   removeEmptyFile,
   type SaveFailureCode,
   type SaveQuestions,
-  supportsSavePicker,
   writeAndVerify,
   writeFailure,
-  type WritableFileHandle,
 } from './save';
 import { asOpenedSource } from './saved-marks';
 
@@ -55,8 +53,6 @@ import { asOpenedSource } from './saved-marks';
 const PICTURES = { dpi: 180, quality: 75 };
 /** What must go for a copy to be worth having: a tenth of the file, and more than small change. */
 const WORTH = { share: 0.1, bytes: 10_000 };
-/** How long the work has before the picker opens: a press counts for 5 s in Chromium. */
-const PICK_WITHIN_MS = 2000;
 
 export type SmallerOutcome =
   | {
@@ -210,8 +206,8 @@ async function finished(
 }
 
 /**
- * Saves a smaller copy of document `id`. Call it straight from the press, or soon after: the picker
- * needs its activation, and without one the copy is downloaded. Never rejects.
+ * Saves a smaller copy of document `id`. Call it straight from the press, so that a short job still
+ * finds the picker open to it. Never rejects.
  */
 export async function saveSmallerCopy(
   id: DocumentId,
@@ -221,35 +217,16 @@ export async function saveSmallerCopy(
   const title = workspaceStore.getState().workspace.documents[id]?.title ?? '';
   // Added to the finished name, so that a long title is cut and not what tells the two apart.
   let name = exportFileName(title).replace(/\.pdf$/, ` ${options.suffix}.pdf`);
-  const closed = new AbortController();
-  const signal =
-    options.signal === undefined ? closed.signal : AbortSignal.any([options.signal, closed.signal]);
-  const work = makeSmaller(id, questions.confirmUnlocked, signal, options.onPicture, {
+  const signal = options.signal ?? new AbortController().signal;
+  const made = await makeSmaller(id, questions.confirmUnlocked, signal, options.onPicture, {
     ...defaultExportDependencies(),
     compress: compressInWorker,
     ...options.deps,
   });
-  let target: WritableFileHandle | undefined;
-  if (supportsSavePicker()) {
-    const soon = await Promise.race([
-      work,
-      new Promise<undefined>((done) => setTimeout(done, PICK_WITHIN_MS)),
-    ]);
-    if (soon === undefined || soon.kind === 'made') {
-      const picked = await pickSaveHandle(name, questions.pickerDescription);
-      if (picked === 'cancelled') {
-        closed.abort();
-        return { kind: 'cancelled' };
-      }
-      target = picked;
-      if (target) name = target.name;
-    }
-  }
-  const made = await work;
-  if (made.kind !== 'made') {
-    if (target) await removeEmptyFile(target);
-    return made.kind === 'failed' ? { ...made, name } : { kind: made.kind };
-  }
+  if (made.kind !== 'made') return made.kind === 'failed' ? { ...made, name } : { kind: made.kind };
+  const target = await pickSaveHandle(name, questions.pickerDescription);
+  if (target === 'cancelled') return { kind: 'cancelled' };
+  if (target) name = target.name;
   try {
     if (target) await writeAndVerify(target, made.bytes);
     else downloadBlob(new Blob([made.bytes], { type: 'application/pdf' }), name);

@@ -150,20 +150,19 @@ describe('a smaller copy', { timeout: 60_000 }, () => {
     expect(show).not.toHaveBeenCalled();
   });
 
-  it('asks for a place while the work goes on, and takes the file away again', async () => {
-    const id = await open('simple-text.pdf');
-    const { file, show } = picker();
-    // The work is done only once the picker is open.
-    const outcome = await save(id, {
-      deps: {
-        compress: async (bytes) => {
-          await vi.waitFor(() => expect(show).toHaveBeenCalled(), { timeout: 10_000 });
-          return bytes;
-        },
-      },
+  it('is downloaded where the press is too long ago for the picker', async () => {
+    const id = await withPhoto('simple-text.pdf');
+    const { show } = picker();
+    show.mockRejectedValueOnce(new DOMException('no activation', 'SecurityError'));
+    const names: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      names.push(this.download);
     });
-    expect(outcome).toEqual({ kind: 'already-small' });
-    expect(file).toMatchObject({ removed: true, bytes: { size: 0 } });
+    expect(await save(id)).toMatchObject({ kind: 'saved' });
+    expect(names).toEqual(['simple-text (small).pdf']);
+    vi.restoreAllMocks();
   });
 
   it('is written without the password only once that is agreed to', async () => {

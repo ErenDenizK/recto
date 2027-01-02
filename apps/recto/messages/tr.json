@@ -410,7 +410,7 @@
   "note_write": "Bir not yazın",
   "note_delete": "Sil",
   "note_named": "Not: {text}",
-  "menu_smaller": "Daha küçük bir kopya kaydet",
+  "menu_smaller": "Küçük kopya kaydet",
   "smaller_running": "Küçültülüyor…",
   "smaller_saved": "Kaydedildi: {before} yerine {after}",
   "smaller_already": "Bu dosya zaten olabildiğince küçük.",

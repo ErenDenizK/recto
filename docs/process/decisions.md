@@ -567,7 +567,7 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PF-50](decisions/product.md) | A mark keeps the look it came with when only its words or a note's place change; our notes have a look of ours | In force | 2026-12-26 |
 | [PF-51](decisions/product.md) | A file that opens with a password is saved with it, and with its restrictions; asked only where it cannot be | In force | 2026-12-26 |
 | [PF-55](decisions/product.md) | OCR by tesseract.js from our origin on first use; uneven light evened; a few misplaced words left out | In force | 2026-12-27 |
-| [PF-56](decisions/product.md) | A smaller copy: a save's bytes, pictures at 180 dpi and quality 75, a worker per job; picker after 2 s | In force | 2027-01-02 |
+| [PF-56](decisions/product.md) | A smaller copy: a save's bytes, pictures at 180 dpi and quality 75, a worker per job; the place is asked for last | In force | 2027-01-02 |
 | [PRC-30](decisions/process.md) | The media clips record the Library's aura holding still, so a GIF's size no longer follows the capture's timing | In force | 2026-10-25 |
 | [PRC-31](decisions/process.md) | Deploys are the CEO's: dispatched whenever develop is green and ahead of live, result checked within the hour | In force | 2026-10-25 |
 | [PRC-32](decisions/process.md) | Pace x2 this week: up to 10 agents at once, a deep cycle hires 4 build and 2 research lanes | Superseded by PRC-39 for now; was: In force | 2026-10-25 |
