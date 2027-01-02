@@ -310,6 +310,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-192](decisions/design.md) | A document that came back at a start has its cover on the opening screen, file in Recents or not | In force | 2026-12-26 |
 | [DSN-194](decisions/design.md) | "Save a smaller copy": one press, no dialog; a line says what was gained, or that nothing would be | In force | 2027-01-02 |
 | [DSN-196](decisions/design.md) | The phone: a tap on a note opens its words in the bar, to be read | In force | 2027-01-02 |
+| [DSN-197](decisions/design.md) | A header or footer the file draws out of turn is selected and copied where it stands | In force | 2027-01-02 |
 | [DSN-189](decisions/design.md) | Photos are put among pages as PDFs are: one row, "PDF or photos", one step | In force | 2027-01-02 |
 | [DSN-193](decisions/design.md) | On the phone a scan is recognised in the text view, and its words stand under its picture | In force | 2027-01-02 |
 | [DSN-174](decisions/design.md) | On the phone one Edit button opens four choices: draw, highlight, edit text, sign; pages stand under the ruler | In force | 2026-12-26 |
