@@ -225,6 +225,54 @@ const words: Beat = {
   },
 };
 
+/** The paper, as the scanner gave it: nothing in it can be taken hold of until it is read. */
+const ask: Beat = {
+  async before(hand) {
+    await frame(hand.page, [0, 297, 200], { x: 500, y: 110 }, 1);
+    hand.pace = 0.6;
+    await hand.move({ x: 760, y: 420 });
+  },
+  async act(hand) {
+    const { page } = hand;
+    await hand.cut([0, 0, SMALL.width]);
+    await hand.hold(500);
+    await hand.click(button(page, 'More'));
+    await hand.hold(250);
+    await hand.click(page.getByRole('menuitem', { name: 'Recognize text' }));
+    await page.locator('[data-recognizing-line]').waitFor();
+    await hand.hold(500);
+  },
+};
+
+/** The few seconds it reads are left out. Then its words are words: selected, and marked. */
+const read: Beat = {
+  async before(hand) {
+    const { page } = hand;
+    await page.locator('[data-offer]').waitFor({ timeout: 120_000 });
+    await page.locator('[data-offer]').getByRole('button').last().click();
+    await page.locator('[data-offer]').waitFor({ state: 'detached' });
+    hand.pace = 0.7;
+    await hand.move({ x: 560, y: 470 });
+  },
+  async act(hand) {
+    const { page } = hand;
+    await hand.cut([90, 90, 720]);
+    await hand.hold(300);
+    await drag(
+      hand,
+      [
+        [0, 149.5, 308.5],
+        [0, 275, 306.5],
+      ],
+      900,
+    );
+    await hand.hold(350);
+    await hand.click(page.getByRole('button', { name: 'Highlight', exact: true }));
+    await hand.move({ x: 560, y: 470 }, 600);
+    await hand.hold(700);
+  },
+};
+
 /** A little more of the page than the others show: from its boxes to its date. */
 const FORM = { width: 1040, height: 650 };
 const FORM_REST = { x: 700, y: 560 };
@@ -347,5 +395,6 @@ export const clips: Record<string, Clip> = {
   'hero-night': { ...hero, theme: 'night' },
   text: { ...small, beats: [words] },
   sign: { ...small, size: FORM, beats: [agreement], file: 'demo/demo-agreement.pdf' },
+  scan: { ...small, beats: [ask, read], file: 'demo/demo-letter-scan.pdf' },
   pages: { ...small, size: LARGE, beats: [order] },
 };

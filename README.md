@@ -32,8 +32,10 @@ Draw a signature, type it, or take a photo of one on paper. It is kept on your d
 
 ## Select the words of a scan
 
+<img src=".github/media/scan.webp" width="100%" alt="The text of a scanned letter is recognised, and the hours in it are selected and highlighted">
+
 Open a scan or a photo of a page and choose "Recognize text". Recto reads it on your device,
-in nine languages, and puts the words where they stand: find them, mark them, copy them. A page that
+in nine languages, and puts the words where they stand, in a few seconds a page: find them, mark them, copy them. A page that
 lies on its side is turned upright. Its first use fetches what it needs from the same address; after
 that it works without a network too.
 
