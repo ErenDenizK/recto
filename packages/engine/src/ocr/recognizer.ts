@@ -46,6 +46,19 @@ const FIND_COLUMNS = '3' as Tesseract.PSM;
  */
 const thresholdOf = (raster: OcrRaster): string => (raster.uneven === true ? '2' : '0');
 
+/** The part of each side that the middle of a page has. */
+const MIDDLE = 0.3;
+
+const middleOf = ({ width, height }: OcrRaster): Tesseract.Rectangle => {
+  const [w, h] = [Math.round(width * MIDDLE), Math.round(height * MIDDLE)];
+  return {
+    left: Math.floor((width - w) / 2),
+    top: Math.floor((height - h) / 2),
+    width: w,
+    height: h,
+  };
+};
+
 /** Per-page recognition budget (research 07 §7). */
 export const OCR_PAGE_TIMEOUT_MS = 30_000;
 /** Idle recognizers are terminated after this long (spec §1.1). */
@@ -257,7 +270,8 @@ class TesseractRecognizer implements OcrRecognizer {
           signal.addEventListener('abort', onAbort, { once: true });
         }
         const recognize = slot.worker.recognize.bind(slot.worker) as unknown as RecognizeBytes;
-        recognize(new Uint8Array(raster.bytes), {}, { blocks: true, text: false }).then(
+        const part = options.middle === true ? { rectangle: middleOf(raster) } : {};
+        recognize(new Uint8Array(raster.bytes), part, { blocks: true, text: false }).then(
           (result) => {
             resolve({ kind: 'done', page: result.data });
           },

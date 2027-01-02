@@ -111,7 +111,7 @@ export type HistoryLabel =
   /** Files opened as documents (one step per file, or files meant for a closed document). */
   | { readonly kind: 'open'; readonly names: readonly string[] }
   | { readonly kind: 'close'; readonly name: string }
-  | { readonly kind: 'rotate' | 'delete' | 'duplicate'; readonly count: number }
+  | { readonly kind: 'rotate' | 'delete' | 'duplicate' | 'crop'; readonly count: number }
   /**
    * Pages moved to `position` (1-based), and into the document titled `to` when it is another one,
    * where the operation knows them.

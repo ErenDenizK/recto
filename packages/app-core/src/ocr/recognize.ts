@@ -10,7 +10,7 @@
  *   A page with invisible text was read before, here or elsewhere, and is left as it is.
  * - **A page that lies on its side**, or on its head, as a phone's photos do: where its words are
  *   read badly the other turns are tried, and the page is turned to the one that is read well, in
- *   the same step (PF-58).
+ *   the same step (PF-58). Which turn it is the middle of the first page tells.
  * - **Meanwhile** the document can be changed. A page whose content changed after it was drawn is
  *   read again before anything is written.
  * - **Cancelled**, or the document closed: nothing is written.
@@ -37,6 +37,8 @@ const FEW_LETTERS = 200;
 const FACTS_AT_ONCE = 20;
 /** How often pages that changed meanwhile are read again. */
 const AGAIN = 2;
+/** Fewer words than this say nothing of how a page lies. */
+const FEW_WORDS = 5;
 /** The ways a page may lie, the likeliest first. */
 const TURNS: readonly Rotation[] = [0, 90, 270, 180];
 
@@ -136,7 +138,20 @@ const readsSideways = ({ lines }: OcrPageResult): boolean =>
 
 /** A page that stands upright: read on its side, a page is a few words nobody is sure of. */
 const standsUpright = (page: OcrPageResult): boolean =>
-  page.words.length >= 5 && page.meanConfidence >= 70 && !readsSideways(page);
+  page.words.length >= FEW_WORDS && page.meanConfidence >= 70 && !readsSideways(page);
+
+/** Less sure than this on average, what was read is on its head. */
+const SURE = 80;
+
+/**
+ * How much further a page that was read must turn to stand upright. The recogniser reads lines that
+ * run up or down too, so their direction and how sure it is name one of the four ways (PF-58).
+ */
+const turnFrom = (page: OcrPageResult): Rotation => {
+  const sure = page.meanConfidence >= SURE;
+  if (readsSideways(page)) return sure ? 270 : 90;
+  return sure ? 0 : 180;
+};
 
 /** Turns the pages to how they were read, unless a hand turned them since. */
 const turned =
@@ -192,15 +207,33 @@ export async function recognizeText(
     >();
     /** How the last page lay: photos taken in one go lie alike. */
     let likely: Rotation = 0;
+    /** A page was read upright, so `likely` is more than a guess. */
+    let known = false;
     const readOne = async (page: (typeof targets)[number]) => {
       let best: { turn: Rotation; page: OcrPageResult } | undefined;
-      const turns = [likely, ...TURNS.filter((one) => one !== likely)];
-      for (let turn = turns.shift(); turn !== undefined; turn = turns.shift()) {
-        const raster = await layer.renderForOcr(page.source, page.index, {
+      const draw = (turn: Rotation) =>
+        layer.renderForOcr(page.source, page.index, {
           dpi: ocrDpiFor(page.facts),
           rotation: ((page.rotation + turn) % 360) as Rotation,
           signal: own.signal,
         });
+      const after = (turn: Rotation, seen: OcrPageResult) =>
+        ((turn + turnFrom(seen)) % 360) as Rotation;
+      let start = likely;
+      let drawn: Awaited<ReturnType<typeof draw>> | undefined;
+      if (!known) {
+        drawn = await draw(start);
+        const middle = await recognizer.recognize(drawn, page.index, languages, {
+          signal: own.signal,
+          middle: true,
+        });
+        if (middle.words.length >= FEW_WORDS) start = after(start, middle);
+        if (start !== likely) drawn = undefined;
+      }
+      const turns = [start, ...TURNS.filter((one) => one !== start)];
+      for (let turn = turns.shift(); turn !== undefined; turn = turns.shift()) {
+        const raster = drawn ?? (await draw(turn));
+        drawn = undefined;
         const result = await recognizer.recognize(raster, page.index, languages, {
           signal: own.signal,
         });
@@ -208,13 +241,11 @@ export async function recognizeText(
         if (best === undefined || stands(result) > stands(best.page)) best = { turn, page: result };
         if (standsUpright(result)) {
           likely = turn;
+          known = true;
           break;
         }
-        if (readsSideways(result)) {
-          // One of the two quarter turns from here is it.
-          const side = (one: Rotation) => Math.abs(one - turn) % 180;
-          turns.sort((a, b) => side(b) - side(a));
-        }
+        const next = after(turn, result);
+        turns.sort((a, b) => Number(b === next) - Number(a === next));
         // Nothing like a letter on it, or too much: no turn helps.
         if (result.timedOut === true || result.words.length + result.dropped === 0) break;
       }

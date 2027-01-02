@@ -57,6 +57,14 @@ export {
 } from './grid';
 export { originalOf } from './copied-from';
 export {
+  cropPage,
+  cropPages,
+  dragMargins,
+  type Handle,
+  type Margins,
+  NO_MARGINS,
+} from './crop';
+export {
   deletePages,
   deletesEveryPage,
   duplicatePagesInPlace,

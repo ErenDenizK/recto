@@ -64,7 +64,7 @@ import type {
 } from '@pdf-editor/engine';
 
 import { endAssembler, getAssembler } from './assembler-client';
-import { BitmapCache, type CachedBitmap, bitmapKey, pageKey } from './bitmap-cache';
+import { BitmapCache, type CachedBitmap, pageKey } from './bitmap-cache';
 import {
   clippedRepaintBox,
   intersects,
@@ -81,6 +81,7 @@ import { forgetMissingLetters, noteMissingLetters } from './missing-letters';
 import {
   type Job,
   RenderQueue,
+  isCutout,
   type RenderRequest,
   type Subscriber,
   tileAwareKey,
@@ -107,7 +108,7 @@ export {
   toFailure,
 } from './engine-result';
 export { STARTUP_MARKS, sharedPdfiumModule } from './engine-startup';
-export { RENDER_PRIORITY, type RenderRequest } from './render-queue';
+export { pageCutout, RENDER_PRIORITY, type RenderRequest } from './render-queue';
 export {
   bitmapSide,
   chooseBucket,
@@ -264,6 +265,9 @@ export class EngineService {
   /** CropBox per page of every open source, when the engine reports it. */
   /** @internal engine-parking.ts */
   readonly cropBoxes = new Map<SourceId, readonly (Rect | undefined)[]>();
+  /** MediaBox per page of every open source whose CropBox hides some of it (PF-59). */
+  /** @internal engine-parking.ts */
+  readonly mediaBoxes = new Map<SourceId, readonly (Rect | undefined)[]>();
   /** Render jobs running now (`canEnd`). @internal engine-parking.ts */
   get running(): number {
     return this.queue.running;
@@ -690,6 +694,7 @@ export class EngineService {
         this.openSources.add(id);
         if (attempt !== undefined) this.passwords.set(id, attempt);
         this.cropBoxes.set(id, readCropBoxes(document));
+        this.mediaBoxes.set(id, readMediaBoxes(document));
         this.shapes.set(id, readShapes(document));
         this.measure(`open ${file.name}`, started);
         startupMark('document-opened');
@@ -744,6 +749,7 @@ export class EngineService {
     this.retained.delete(sourceId);
     this.passwords.delete(sourceId);
     this.cropBoxes.delete(sourceId);
+    this.mediaBoxes.delete(sourceId);
     this.shapes.delete(sourceId);
     for (const key of [...this.texts.keys()]) {
       if (key.startsWith(prefix)) this.texts.delete(key);
@@ -840,6 +846,7 @@ export class EngineService {
     this.userSources.add(copy);
     this.retained.set(copy, bytes);
     this.cropBoxes.set(copy, this.cropBoxes.get(source) ?? []);
+    this.mediaBoxes.set(copy, this.mediaBoxes.get(source) ?? []);
     this.shapes.set(copy, this.shapes.get(source) ?? []);
     const password = this.passwords.get(source);
     if (password !== undefined) this.passwords.set(copy, password);
@@ -984,6 +991,11 @@ export class EngineService {
     return this.cropBoxes.get(sourceId)?.[index];
   }
 
+  /** All a source page has, what its CropBox hides too: its MediaBox (PF-59), in user space. */
+  wholePageBox(sourceId: SourceId, index: number): Rect | undefined {
+    return this.mediaBoxes.get(sourceId)?.[index] ?? this.pageCropBox(sourceId, index);
+  }
+
   /**
    * Searches one source in the engine worker. `onHits` receives hits as the engine reports
    * them page by page (when it streams); the resolved value is always the complete list.
@@ -1095,7 +1107,7 @@ export class EngineService {
     for (const [key, entry] of tracked ?? []) {
       if (!this.cache.has(key)) {
         tracked?.delete(key);
-      } else if (entry.tile === undefined) {
+      } else if (entry.tile === undefined || isCutout(entry.tile)) {
         pages.push(entry);
       } else if (entry.clip === undefined || intersects(entry.clip, rectInPage)) {
         tracked?.delete(key);
@@ -1154,7 +1166,11 @@ export class EngineService {
   ): Promise<void> {
     const pageId = `${sourceId}:${index}`;
     const base = this.cache.get(entry.key);
-    const shape = this.shapes.get(sourceId)?.[index];
+    const whole = this.shapes.get(sourceId)?.[index];
+    const { clip } = entry;
+    // The picture of a cropped page is a page of the crop's size, at its corner (PF-59).
+    const shape =
+      whole && clip ? { ...whole, size: clip, originX: clip.x, originY: clip.y } : whole;
     if (base === undefined || base.bitmap.width === 0) return;
     const box =
       shape === undefined
@@ -1245,11 +1261,12 @@ export class EngineService {
     };
   };
 
-  /** A cached bitmap at exactly this scale, if any (marks it recently used). */
-  peek(sourceId: SourceId, index: number, rotation: Rotation, bucket: number, bare = false) {
-    const key = bare
-      ? tileAwareKey(pageKey(sourceId, index, rotation), 'bare', bucket)
-      : bitmapKey(sourceId, index, rotation, bucket);
+  /**
+   * A cached bitmap at exactly this scale, if any (marks it recently used): the page's own, or
+   * what `tile` names (`bare`, or a cropped page's `pageCutout`).
+   */
+  peek(sourceId: SourceId, index: number, rotation: Rotation, bucket: number, tile?: string) {
+    const key = tileAwareKey(pageKey(sourceId, index, rotation), tile, bucket);
     // Being repainted (`requestClippedRepaint`): the bitmap still shows the old content.
     if (this.repainting.has(key)) return undefined;
     return this.cache.get(key);
@@ -1259,19 +1276,18 @@ export class EngineService {
    * The best cached bitmap of a page at or below `bucket` (or above, if nothing below),
    * whether it was rendered at an exact scale or a bucket. Bitmaps being repainted
    * (`requestClippedRepaint`) are passed over, as in `peek`: they still show the content of
-   * an older revision. Whatever is returned shows the content of its own `revision`.
+   * an older revision. Whatever is returned shows the content of its own `revision`. `tile` as
+   * for `peek`.
    */
   preview(
     sourceId: SourceId,
     index: number,
     rotation: Rotation,
     bucket: number,
-    bare = false,
+    tile?: string,
   ): CachedBitmap | undefined {
-    const page = pageKey(sourceId, index, rotation);
-    return this.cache.best(bare ? tileAwarePage(page, 'bare') : page, bucket, true, (key) =>
-      this.repainting.has(key),
-    );
+    const page = tileAwarePage(pageKey(sourceId, index, rotation), tile);
+    return this.cache.best(page, bucket, true, (key) => this.repainting.has(key));
   }
 
   /** Resolves once the call gate has decided the calls made so far (tests). */
@@ -1425,6 +1441,7 @@ export class EngineService {
     this.passwords.clear();
     this.texts.clear();
     this.cropBoxes.clear();
+    this.mediaBoxes.clear();
     this.parked.clear();
     this.asleep.clear();
     this.openSources.clear();
@@ -1439,16 +1456,23 @@ export class EngineService {
     }
   }
 }
-/** Per-page CropBoxes when the engine reports them (see `pageCropBox`). */
-export function readCropBoxes(document: OpenedDocument): readonly (Rect | undefined)[] {
+/** One box of each page, when the engine reports it. */
+function readBoxes(
+  document: OpenedDocument,
+  which: 'cropBox' | 'mediaBox',
+): readonly (Rect | undefined)[] {
   // Defensive: test doubles may omit `pages`.
   const pages: OpenedDocument['pages'] = Array.isArray(document.pages) ? document.pages : [];
-  return pages.map(({ cropBox }) =>
-    cropBox !== undefined && Number.isFinite(cropBox.x) && Number.isFinite(cropBox.y)
-      ? cropBox
-      : undefined,
+  return pages.map(({ [which]: box }) =>
+    box !== undefined && Number.isFinite(box.x) && Number.isFinite(box.y) ? box : undefined,
   );
 }
+
+/** Per-page CropBoxes when the engine reports them (see `pageCropBox`). */
+export const readCropBoxes = (document: OpenedDocument) => readBoxes(document, 'cropBox');
+
+/** Per-page MediaBoxes of pages that hide some of theirs (see `wholePageBox`). */
+export const readMediaBoxes = (document: OpenedDocument) => readBoxes(document, 'mediaBox');
 
 /** Per-page shapes for clipped repaints (unrotated CropBox size, /Rotate, CropBox origin). */
 export function readShapes(document: OpenedDocument): readonly PageShape[] {

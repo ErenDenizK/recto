@@ -13,7 +13,7 @@
  *   browser shows its address and keeps its own ways (a middle press, copying the address).
  */
 import { followedLinks, type PageLink, pageLinks } from '@pdf-editor/app-core/links';
-import { userRectToCss, viewStore } from '@pdf-editor/app-core/viewer';
+import { isSeen, userRectToCss, viewStore } from '@pdf-editor/app-core/viewer';
 import {
   activeDocument,
   type SourceId,
@@ -58,14 +58,15 @@ function SourceLinks({
     };
   }, [key, sourceId, index, doc]);
 
-  if (found?.key !== key || found.links.length === 0) return null;
+  const links = found?.key === key ? found.links.filter(({ rect }) => isSeen(frame, rect)) : [];
+  if (links.length === 0) return null;
   return (
     <div
       className={styles.layer}
       style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
       data-links={pageIndex}
     >
-      {found.links.map((link) => {
+      {links.map((link) => {
         const b = userRectToCss(frame, link.rect);
         const style = { left: b.left, top: b.top, width: b.width, height: b.height };
         const { target } = link;

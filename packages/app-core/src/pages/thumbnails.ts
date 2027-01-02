@@ -13,7 +13,7 @@
  */
 import type { PageId, VirtualPage, Workspace } from '@pdf-editor/document-model';
 
-import { chooseBucket, RENDER_PRIORITY, type RenderRequest } from '../engine';
+import { chooseBucket, pageCutout, RENDER_PRIORITY, type RenderRequest } from '../engine';
 import { displaySize, type PagesGrid, pageBoxes } from './grid';
 
 /** A thumbnail to render: the page and the engine request for it (without its abort signal). */
@@ -41,6 +41,7 @@ export function thumbnailRequest(
     rotation: page.rotation,
     bucket: chooseBucket((cssWidth * dpr) / Math.max(1, size.width), size.width, size.height),
     priority,
+    ...pageCutout(page),
   };
 }
 

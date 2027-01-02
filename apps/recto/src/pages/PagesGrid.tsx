@@ -1203,6 +1203,7 @@ function DocumentGrid({
               rotation={page.rotation}
               bucket={request.bucket}
               priority={request.priority}
+              crop={page.cropBox}
             />
           ) : null}
         </div>

@@ -313,6 +313,7 @@ Full rows: [`decisions/design.md`](decisions/design.md).
 | [DSN-197](decisions/design.md) | A header or footer the file draws out of turn is selected and copied where it stands | In force | 2027-01-02 |
 | [DSN-189](decisions/design.md) | Photos are put among pages as PDFs are: one row, "PDF or photos", one step | In force | 2027-01-02 |
 | [DSN-193](decisions/design.md) | On the phone a scan is recognised in the text view, and its words stand under its picture | In force | 2027-01-02 |
+| [DSN-195](decisions/design.md) | Crop: an action on the chosen pages; a dialog with the first page, one frame and Whole page, Cancel, Crop | In force | 2027-01-02 |
 | [DSN-174](decisions/design.md) | On the phone one Edit button opens four choices: draw, highlight, edit text, sign; pages stand under the ruler | In force | 2026-12-26 |
 | [DSN-175](decisions/design.md) | Undo on the phone takes back this reading's steps, whatever tool made them; there is no redo | In force | 2026-12-26 |
 | [DSN-176](decisions/design.md) | On the phone a finger draws in three inks or marks whole words in three tints, and it always leaves colour | In force; the look is for the owner to confirm | 2026-12-26 |
@@ -573,6 +574,7 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PF-55](decisions/product.md) | OCR by tesseract.js from our origin on first use; uneven light evened; a few misplaced words left out | In force | 2026-12-27 |
 | [PF-56](decisions/product.md) | A smaller copy: a save's bytes, pictures at 180 dpi and quality 75, a worker per job; the place is asked for last | In force | 2027-01-02 |
 | [PF-58](decisions/product.md) | A page photographed on its side is read at the other turns, and turned to the one read well, in one step | In force | 2027-01-02 |
+| [PF-59](decisions/product.md) | A cropped page is drawn by a clipped render of its own; what a crop hides is not selected, found or pressed | In force | 2027-01-02 |
 | [PF-60](decisions/product.md) | A photographed page is laid straight before it is read, and its columns are found | In force | 2027-01-02 |
 | [PRC-30](decisions/process.md) | The media clips record the Library's aura holding still, so a GIF's size no longer follows the capture's timing | In force | 2026-10-25 |
 | [PRC-31](decisions/process.md) | Deploys are the CEO's: dispatched whenever develop is green and ahead of live, result checked within the hour | In force | 2026-10-25 |

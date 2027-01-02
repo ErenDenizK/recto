@@ -972,6 +972,7 @@ function DocumentColumn({
         sourceId={source?.source}
         index={source?.index ?? 0}
         rotation={page.rotation}
+        crop={page.cropBox}
         frame={frame}
         widthPt={pt.width}
         heightPt={pt.height}

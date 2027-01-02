@@ -21,6 +21,7 @@ it (PRC-52). The slot at `/recto/preview/` shows it, with files and settings of 
 | Photos become pages: opened as a document, or put among the pages of one | Built | PRD-49, DSN-189 |
 | Text recognition on the phone, its words under the picture of the page; a page on its side is turned | Built; the rest of recognition is in 1.0 | DSN-193, PF-58 |
 | A smaller copy: one press, pictures at 180 dpi | Built; not on the phone | DSN-194, PF-56 |
+| Crop pages: cut a table's edge off a photo, or wide margins off an article | Built; not on the phone | DSN-195, PF-59 |
 | Letters of Chinese, Japanese and Korean whose font is not in the file | Not begun: 8 MB, fetched only when needed; today the app says that they are missing | |
 | Accessibility tags kept after pages, text, pictures or marks of the file were changed | Not begun; today they stay only when nothing but new marks was added | |
 | Microsoft Store | Needs the final address and an account of the owner's | |
@@ -33,6 +34,8 @@ Known and left open:
   read. A sheet on a table as light as itself is not cut out of it.
 - The phone's grid of pages has one row height, so a document of mixed page sizes has loose rows.
 - The pen's choices close without their movement when Text is chosen while they are open.
+- A form that was cropped, saved, opened again and made whole shows the fields that had been cut off
+  only once it is saved and opened again.
 - Another person's note that was deleted and brought back has the plain look of a note.
 
 Before it goes out: the owner tries it on his own phone (keyboard, holding against scrolling, the
@@ -41,7 +44,7 @@ in the [README](README.md) is gone through again.
 
 ## Later, not promised
 
-Redaction, splitting and cropping pages, page numbers and a watermark,
+Redaction, splitting pages, page numbers and a watermark,
 stamps, Office files last. The order is decided when 1.1 is out, by what
 people ask for.
 

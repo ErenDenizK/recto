@@ -27,7 +27,7 @@ import { cssBoxToUser } from '@pdf-editor/app-core/annotations';
 import { getEngineService } from '@pdf-editor/app-core/engine';
 import { moveBox, nudgeOffset } from '@pdf-editor/app-core/images';
 import type { PlacedSignature } from '@pdf-editor/app-core/signatures';
-import type { Box } from '@pdf-editor/app-core/viewer';
+import { type Box, isSeen } from '@pdf-editor/app-core/viewer';
 import {
   activeDocument,
   type PageId,
@@ -310,7 +310,7 @@ function SourceSignLayer({
         }}
       />
       {marks.map((mark, i) =>
-        mark.id === id ? null : (
+        mark.id === id || !isSeen(frame, mark.rect) ? null : (
           <div
             key={mark.id}
             role="button"

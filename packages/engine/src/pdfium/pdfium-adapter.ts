@@ -27,6 +27,7 @@ import {
   type PdfErrorReason,
   type PdfLinkTarget,
   type PdfMetadataObject,
+  type PdfPageBoxes,
   type PdfPageObject,
   type PdfPageSearchProgress,
   type PdfRenderPageOptions,
@@ -269,6 +270,18 @@ function newAnnotationState(notes: readonly NoteStateFact[] = []): AnnotationSta
 
 const LOG_SOURCE = 'PdfiumAdapter';
 
+/** Less than this (points) between two edges is none. */
+const SAME_EDGE = 0.01;
+
+type PageBox = PdfPageBoxes['crop'];
+
+/** Whether `crop` leaves out some of `media`. */
+const hides = (crop: PageBox, media: PageBox): boolean =>
+  crop.left > media.left + SAME_EDGE ||
+  crop.bottom > media.bottom + SAME_EDGE ||
+  crop.right < media.right - SAME_EDGE ||
+  crop.top < media.top - SAME_EDGE;
+
 const NO_FORM: FormFacts = { fields: [], needAppearances: false, undrawn: [] };
 
 /** The embedded font of a text box whose text WinAnsi cannot encode (M2-a). */
@@ -476,6 +489,7 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
         pages: doc.pages.map((p, index) => {
           const label = labels?.[index];
           const crop = p.boxes?.crop;
+          const media = p.boxes?.media;
           return {
             size: unrotatedSize(p),
             rotation: rotationDegrees(p),
@@ -487,6 +501,16 @@ export class PdfiumAdapter implements PdfRenderer, PdfEditor, PdfVerifier {
                     y: crop.bottom,
                     width: crop.right - crop.left,
                     height: crop.top - crop.bottom,
+                  },
+                }
+              : {}),
+            ...(crop && media && hides(crop, media)
+              ? {
+                  mediaBox: {
+                    x: media.left,
+                    y: media.bottom,
+                    width: media.right - media.left,
+                    height: media.top - media.bottom,
                   },
                 }
               : {}),

@@ -23,7 +23,7 @@
 import { cssBoxToUser } from '@pdf-editor/app-core/annotations';
 import { getEngineService } from '@pdf-editor/app-core/engine';
 import { moveBox, nudgeOffset, type PageImage, pieceOf } from '@pdf-editor/app-core/images';
-import type { Box } from '@pdf-editor/app-core/viewer';
+import { type Box, isSeen } from '@pdf-editor/app-core/viewer';
 import {
   activeDocument,
   type PageId,
@@ -272,7 +272,9 @@ function SourceImageLayer({
       tabIndex={-1}
     >
       {(blocked ? [] : images).map((image, i) =>
-        image.key === key || isGround(image, images, userRect(frame, page)) ? null : (
+        image.key === key ||
+        !isSeen(frame, image.bounds) ||
+        isGround(image, images, userRect(frame, page)) ? null : (
           <div
             key={image.key}
             role="button"

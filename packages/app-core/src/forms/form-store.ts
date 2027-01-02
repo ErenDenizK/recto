@@ -11,6 +11,8 @@ import { createStore } from 'zustand/vanilla';
 
 import { engineContext, isAnnotationEdit, onPagesChanged } from '../annotations/edit-runner';
 import { getEngineService } from '../engine';
+import { intersects } from '../engine/clipped-repaint';
+import { seenBox } from '../viewer/page-frame';
 import { workspaceStore } from '../workspace';
 
 export interface FormState {
@@ -99,17 +101,19 @@ export interface FieldStop {
   readonly pageId: PageId;
 }
 
-/** The fields a person can fill on one page, in its tab order. */
+/** The fields a person can fill on one page, in its tab order; none that a crop hides (PF-59). */
 export function pageStops(
   sources: FormState['sources'],
   page: VirtualDocument['pages'][number],
 ): FieldStop[] {
   if (page.ref.kind !== 'source') return [];
   const { source, index } = page.ref;
+  const seen = seenBox(page);
   const stops: (FieldStop & { readonly tab: number })[] = [];
   for (const field of sources[source] ?? []) {
     field.widgets?.forEach((w, widget) => {
       if (w.pageIndex !== index || !isFillable(field, w)) return;
+      if (seen !== undefined && !intersects(w.rect, seen)) return;
       stops.push({ source, field, widget, pageId: page.id, tab: w.tab ?? 0 });
     });
   }

@@ -104,6 +104,11 @@ export interface OpenedDocument {
      * the engine does not report page boxes (then the crop starts at (0, 0)).
      */
     readonly cropBox?: Rect;
+    /**
+     * The MediaBox, all the page has, when the CropBox hides some of it (PF-59); `clip` draws
+     * what is out there too.
+     */
+    readonly mediaBox?: Rect;
   }[];
   readonly fingerprint: string;
   readonly flags: SourceFlags;
@@ -3111,6 +3116,8 @@ export interface OcrProgress {
 }
 
 export interface OcrRecognizeOptions extends EngineCallOptions {
+  /** Only the middle of the page, a tenth of it: enough to tell how it lies (PF-58). */
+  readonly middle?: boolean;
   readonly onProgress?: (progress: OcrProgress) => void;
 }
 

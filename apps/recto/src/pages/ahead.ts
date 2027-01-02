@@ -33,8 +33,8 @@ async function make(signal: AbortSignal): Promise<void> {
   const shown = Math.max(0, ...all.map(({ request }) => request.priority));
   const service = getEngineService();
   for (const { request } of all) {
-    const { sourceId, index, rotation, bucket, priority } = request;
-    if (priority < shown || service.peek(sourceId, index, rotation, bucket)) continue;
+    const { sourceId, index, rotation, bucket, priority, tile } = request;
+    if (priority < shown || service.peek(sourceId, index, rotation, bucket, tile)) continue;
     await service.renderPage({ ...request, priority: 0, signal });
     // The grid asks for its own once it is open.
     if (signal.aborted || reader() === null) return;

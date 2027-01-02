@@ -46,6 +46,11 @@ export function rotate(): void {
   rotatePages(targets(), 90);
 }
 
+/** Opens the crop dialog for the pages (DSN-195). */
+export function crop(): void {
+  pagesUi.set({ cropping: targets() });
+}
+
 /**
  * Deletes the pages, and for a moment offers the way back, this very step's undo (DSN-146). A
  * document keeps one page, and the line says so.

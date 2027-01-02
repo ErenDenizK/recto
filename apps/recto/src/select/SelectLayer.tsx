@@ -26,7 +26,7 @@ import {
   pageKey,
   visibleAnnotations,
 } from '@pdf-editor/app-core/annotations';
-import type { Box, PageFrame } from '@pdf-editor/app-core/viewer';
+import { type Box, isSeen, type PageFrame } from '@pdf-editor/app-core/viewer';
 import { activeDocument, workspaceStore } from '@pdf-editor/app-core/workspace';
 import type { Annotation } from '@pdf-editor/engine';
 import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from 'react';
@@ -98,7 +98,9 @@ export function PageMarks({
     sourceId === undefined || pageId === undefined
       ? null
       : { source: sourceId, index, pageIndex, pageId };
-  const marks = selectable(visibleAnnotations(entry)).filter((a) => tool.takes?.(a) ?? true);
+  const marks = selectable(visibleAnnotations(entry)).filter(
+    (a) => isSeen(frame, a.rect) && (tool.takes?.(a) ?? true),
+  );
 
   useEffect(() => {
     if (lasso) watchPointers();

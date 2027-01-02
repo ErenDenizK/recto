@@ -4,13 +4,14 @@
  * stand. It lies over the page and with it, and leaves the fingers their scrolling and zooming.
  */
 import { offsetAtPoint, toTextSpace } from '@pdf-editor/app-core/text-edit';
-import type { PageFrame } from '@pdf-editor/app-core/viewer';
+import { isSeen, type PageFrame } from '@pdf-editor/app-core/viewer';
 import type { SourceId } from '@pdf-editor/app-core/workspace';
 import {
   type MouseEvent,
   type RefObject,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -84,7 +85,11 @@ const beginOf = (editor: Editor) => {
 
 function Targets({ writing, page, source }: OnPage & { readonly source: SourceId }) {
   const { index, pageIndex, frame, box, dpr } = page;
-  const targets = useTargets(source, index) ?? NONE;
+  const found = useTargets(source, index) ?? NONE;
+  const targets = useMemo(
+    () => found.filter((target) => isSeen(frame, boxOf(target))),
+    [found, frame],
+  );
   const editor = useStore(editStore, (state) => state.editor);
   const coming = useSyncExternalStore(writing.subscribe, () => writing.coming);
   const here = (place: { readonly source: SourceId; readonly index: number }) =>

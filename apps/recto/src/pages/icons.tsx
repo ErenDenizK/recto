@@ -35,6 +35,14 @@ export const IconRotate = () => (
   </Svg>
 );
 
+/** The two corners of a frame, one over the other. */
+export const IconCrop = () => (
+  <Svg>
+    <path d="M7 2.5V15a2 2 0 0 0 2 2h12.5" />
+    <path d="M2.5 7H15a2 2 0 0 1 2 2v12.5" />
+  </Svg>
+);
+
 export const IconDuplicate = () => (
   <Svg>
     <rect width="12" height="12" x="9" y="9" rx="2" />

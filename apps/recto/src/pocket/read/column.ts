@@ -7,7 +7,13 @@
 import { getEngineService, RENDER_PRIORITY } from '@pdf-editor/app-core/engine';
 import { thumbnailRequest } from '@pdf-editor/app-core/pages';
 import { type DocumentHit, hitBounds } from '@pdf-editor/app-core/search';
-import { type PageFrame, pageFrame, textColumn, userRectToCss } from '@pdf-editor/app-core/viewer';
+import {
+  isSeen,
+  type PageFrame,
+  pageFrame,
+  textColumn,
+  userRectToCss,
+} from '@pdf-editor/app-core/viewer';
 import { activeDocument, pageGeometry, workspaceStore } from '@pdf-editor/app-core/workspace';
 
 /** A tap is not held longer than this for a page whose text is still being read. */
@@ -63,6 +69,7 @@ async function columnAt(index: number, x: number, y: number) {
   if (!text?.ok) return undefined;
   const { frame, w, h } = points;
   const lines = text.value
+    .filter((run) => isSeen(frame, run.rect))
     .filter((run) => run.text.trim() !== '')
     .map((run) => userRectToCss(frame, run.rect));
   const column = textColumn(lines, { width: w, height: h }, { x: x * w, y: y * h });
