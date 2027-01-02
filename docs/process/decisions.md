@@ -573,6 +573,7 @@ Full rows: [`decisions/process.md`](decisions/process.md).
 | [PF-55](decisions/product.md) | OCR by tesseract.js from our origin on first use; uneven light evened; a few misplaced words left out | In force | 2026-12-27 |
 | [PF-56](decisions/product.md) | A smaller copy: a save's bytes, pictures at 180 dpi and quality 75, a worker per job; the place is asked for last | In force | 2027-01-02 |
 | [PF-58](decisions/product.md) | A page photographed on its side is read at the other turns, and turned to the one read well, in one step | In force | 2027-01-02 |
+| [PF-60](decisions/product.md) | A photographed page is laid straight before it is read, and its columns are found | In force | 2027-01-02 |
 | [PRC-30](decisions/process.md) | The media clips record the Library's aura holding still, so a GIF's size no longer follows the capture's timing | In force | 2026-10-25 |
 | [PRC-31](decisions/process.md) | Deploys are the CEO's: dispatched whenever develop is green and ahead of live, result checked within the hour | In force | 2026-10-25 |
 | [PRC-32](decisions/process.md) | Pace x2 this week: up to 10 agents at once, a deep cycle hires 4 build and 2 research lanes | Superseded by PRC-39 for now; was: In force | 2026-10-25 |

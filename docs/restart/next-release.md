@@ -30,7 +30,7 @@ Known and left open:
 - WebKit, Firefox and the tablet ran it on 2027-01-02, with emulated touch: what failed was in the
   tests, not in the app. No real phone yet.
 - Recognition was measured on photos made for the test, not taken by a phone. Handwriting is not
-  read. On a page that lay on its head, the words of each line are copied from the last to the first.
+  read. A sheet on a table as light as itself is not cut out of it.
 - The phone's grid of pages has one row height, so a document of mixed page sizes has loose rows.
 - The pen's choices close without their movement when Text is chosen while they are open.
 - Another person's note that was deleted and brought back has the plain look of a note.

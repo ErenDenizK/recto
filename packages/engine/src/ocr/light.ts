@@ -11,7 +11,7 @@ const EVEN = 0.85;
 /** The paper's light is taken for at least this: a dark picture is not raised to paper. */
 const DARKEST = 40;
 /** What paper becomes. */
-const PAPER = 245;
+export const PAPER = 245;
 /** Cells along the longer side; a letter is smaller than the neighbourhood of `REACH` cells. */
 const CELLS = 250;
 const REACH = 4;
