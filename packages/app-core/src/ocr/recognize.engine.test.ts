@@ -51,6 +51,13 @@ function page(pageIndex: number, text: string | undefined): OcrPageResult {
   };
 }
 
+/** `word` five times, one under the other. */
+const fiveOf = (word: OcrPageResult['words'][number]) =>
+  [0, 1, 2, 3, 4].map((i) => {
+    const at = { x: 100, y: 300 + 40 * i };
+    return { ...word, origin: at, rect: { ...word.rect, ...at } };
+  });
+
 function reader(read: (index: number) => string | undefined): void {
   release = vi.fn();
   const recognizer = {
@@ -132,10 +139,7 @@ it('turns a page that lies on its side to how it is read, in the same step', asy
       const word = read.words[0];
       if (word === undefined || raster.width < raster.height)
         return Promise.resolve({ ...read, meanConfidence: 40 });
-      const words = [0, 1, 2, 3, 4].map((i) => {
-        const at = { x: 100, y: 300 + 40 * i };
-        return { ...word, origin: at, rect: { ...word.rect, ...at } };
-      });
+      const words = fiveOf(word);
       return Promise.resolve({ ...read, words });
     },
   } as unknown as OcrRecognizer;
@@ -147,4 +151,35 @@ it('turns a page that lies on its side to how it is read, in the same step', asy
   expect(model().history.past.length).toBe(steps + 1);
   model().undo();
   expect(shown()).toEqual(before);
+});
+
+it('tells from the middle of the page which way it lies, and reads it once', async () => {
+  const id = await open('scan-text.pdf');
+  const shown = () => model().workspace.documents[id]?.pages.map((one) => one.rotation);
+  const before = shown();
+  const calls: string[] = [];
+  release = vi.fn();
+  const recognizer = {
+    ensureLanguages: () => Promise.resolve(),
+    recognize: (
+      raster: { width: number; height: number },
+      index: number,
+      _codes: unknown,
+      { middle }: { middle?: boolean },
+    ) => {
+      const wide = raster.width > raster.height;
+      calls.push(`${middle === true ? 'middle' : 'whole'} ${wide ? 'turned' : 'as it is'}`);
+      const read = page(index, 'Pusula');
+      const words = read.words.flatMap(fiveOf);
+      // Its lines run down the page, and are read well: it was turned a quarter clockwise.
+      const baseline = wide ? { x0: 0, y0: 9, x1: 90, y1: 9 } : { x0: 9, y0: 0, x1: 9, y1: 90 };
+      return Promise.resolve({ ...read, words, lines: [{ baseline, angle: 0, fontSize: 12 }] });
+    },
+  } as unknown as OcrRecognizer;
+  vi.spyOn(getOcrRecognizers(), 'acquire').mockResolvedValue({ recognizer, release });
+
+  expect(await run(id)).toMatchObject({ kind: 'done' });
+  expect(new Set(calls)).toEqual(new Set(['middle as it is', 'whole turned']));
+  expect(calls.filter((call) => call === 'whole turned')).toHaveLength(before?.length ?? 0);
+  expect(shown()).toEqual(before?.map((one) => (one + 270) % 360));
 });
