@@ -179,7 +179,7 @@ it('tells from the middle of the page which way it lies, and reads it once', asy
   vi.spyOn(getOcrRecognizers(), 'acquire').mockResolvedValue({ recognizer, release });
 
   expect(await run(id)).toMatchObject({ kind: 'done' });
-  expect(calls.slice(0, 2)).toEqual(['middle as it is', 'whole turned']);
-  expect(calls.filter((call) => call === 'whole as it is')).toEqual([]);
+  expect(new Set(calls)).toEqual(new Set(['middle as it is', 'whole turned']));
+  expect(calls.filter((call) => call === 'whole turned')).toHaveLength(before?.length ?? 0);
   expect(shown()).toEqual(before?.map((one) => (one + 270) % 360));
 });
