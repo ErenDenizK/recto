@@ -24,9 +24,11 @@ export interface EngineConfig {
   readonly assemblerWorker?: () => Worker;
   /**
    * The self-hosted `qpdf.wasm` (`@pdf-editor/engine/qpdf.wasm`), which gives a saved file the
-   * password of its original (PF-51). Fetched by the first such save.
+   * password of its original (PF-51). Fetched by the first such save, and by a smaller copy.
    */
   readonly qpdfWasmUrl?: string;
+  /** A new compress worker (`@pdf-editor/engine/compress.worker`): smaller copies (PF-56). */
+  readonly compressWorker?: () => Worker;
   /** A new signature worker (`@pdf-editor/engine/signature.worker`, ADR-0013). */
   readonly signatureWorker?: () => Worker;
   /** A new analysis worker (`@pdf-editor/engine/analysis.worker`): compare and convert. */
@@ -41,6 +43,7 @@ export interface EngineConfig {
 export type OptionalEngineFactory =
   | 'assemblerWorker'
   | 'qpdfWasmUrl'
+  | 'compressWorker'
   | 'signatureWorker'
   | 'analysisWorker'
   | 'ocrBaseUrl';

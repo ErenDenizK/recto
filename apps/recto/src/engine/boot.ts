@@ -8,9 +8,10 @@
  * worker (`worker.format: 'es'`), which the CSP allows (`worker-src 'self'`); `?url` emits the
  * wasm as an asset of its own (never inlined: `assetsInlineLimit`). The assembly worker
  * (pdf-lib) builds every save and export of a changed document (`prepareExport`), and inspects
- * sources for the PDFium adapter; it too starts on first use. The recogniser's files
- * are served beside the app (`ocr/`) and asked for when text is first recognised (PF-55). The
- * signature and analysis factories are left out: nothing in the new app uses them yet.
+ * sources for the PDFium adapter; it too starts on first use. The compress worker lives for one
+ * smaller copy (PF-56). The recogniser's files are served beside the app (`ocr/`) and asked for
+ * when text is first recognised (PF-55). The signature and analysis factories are left out:
+ * nothing in the new app uses them yet.
  */
 import wasmUrl from '@embedpdf/pdfium/pdfium.wasm?url';
 import {
@@ -20,8 +21,10 @@ import {
 } from '@pdf-editor/app-core/engine';
 // Vite's `?worker` constructors: a worker script is fetched only when one is constructed.
 import AssemblerWorker from '@pdf-editor/engine/assembler.worker?worker';
+import CompressWorker from '@pdf-editor/engine/compress.worker?worker';
 import PdfiumWorker from '@pdf-editor/engine/pdfium.worker?worker';
-// Asked for by the first save of a file with a password (PF-51), and kept for offline use.
+// Asked for by the first save of a file with a password (PF-51) and by a smaller copy, and kept for
+// offline use.
 import qpdfWasmUrl from '@pdf-editor/engine/qpdf.wasm?url';
 // The same scripts' addresses, for the phone to have them before it needs them.
 import assemblerUrl from '@pdf-editor/engine/assembler.worker?worker&url';
@@ -41,6 +44,7 @@ export function bootEngine(): void {
   configureEngine({
     pdfiumWorker: () => new PdfiumWorker({ name: 'recto pdfium' }),
     assemblerWorker: () => new AssemblerWorker({ name: 'recto assembler' }),
+    compressWorker: () => new CompressWorker({ name: 'recto compress' }),
     pdfiumWasmUrl: wasmUrl,
     qpdfWasmUrl,
     ocrBaseUrl: `${import.meta.env.BASE_URL}ocr/`,

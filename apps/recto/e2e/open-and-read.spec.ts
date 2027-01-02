@@ -583,6 +583,7 @@ for (const size of ['pointer', 'touch'] as const) {
       await expect(page.getByRole('menuitem')).toHaveText([
         'Recognize text',
         'Save a copy',
+        'Save a smaller copy',
         'Print',
         'Türkçe',
         // The appearance follows the device, which is light: the menu offers night alone.
@@ -878,7 +879,7 @@ test.describe('in Turkish', () => {
 
     const copying = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Diğer' }).click();
-    await page.getByRole('menuitem', { name: 'Kopya kaydet' }).click();
+    await page.getByRole('menuitem', { name: 'Kopya kaydet', exact: true }).click();
     expect((await copying).suggestedFilename()).toBe('Recto örnek belge.pdf');
   });
 });

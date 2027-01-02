@@ -69,6 +69,8 @@ export type Notice =
   | { readonly kind: 'print'; readonly name: string }
   /** Why recognising text added none (PRD-49). */
   | { readonly kind: 'ocr'; readonly why: OcrNotice }
+  /** Nothing would be gained by a smaller copy, and none was saved (DSN-194). */
+  | { readonly kind: 'smaller' }
   /** Not a failure: how an iPad installs the app, asked for from the menu (DSN-167). */
   | { readonly kind: 'install' }
   /** The selected text could not be marked, or copied (DSN-164). */
@@ -104,6 +106,8 @@ export function noticeText(notice: Notice): string {
       return m.print_failed({ name: notice.name });
     case 'ocr':
       return OCR_WORDS[notice.why]();
+    case 'smaller':
+      return m.smaller_already();
     case 'mark':
       return m.textmarks_failed();
     case 'copy':

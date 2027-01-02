@@ -410,5 +410,10 @@
   "note_hint": "Not bırakmak için sayfaya dokunun.",
   "note_write": "Bir not yazın",
   "note_delete": "Sil",
-  "note_named": "Not: {text}"
+  "note_named": "Not: {text}",
+  "menu_smaller": "Küçük kopya kaydet",
+  "smaller_running": "Küçültülüyor…",
+  "smaller_saved": "Kaydedildi: {before} yerine {after}",
+  "smaller_already": "Bu dosya zaten olabildiğince küçük.",
+  "smaller_suffix": "(küçük)"
 }

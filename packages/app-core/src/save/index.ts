@@ -1,4 +1,5 @@
-// The public surface of @pdf-editor/app-core/save: Save, Save a copy, the saved mark and print's choice.
+// The public surface of @pdf-editor/app-core/save: Save, Save a copy, a smaller copy, the saved mark
+// and print's choice.
 export {
   defaultExportDependencies,
   type ExportDependencies,
@@ -49,6 +50,7 @@ export {
   type ShareOutcome,
   sharesWithoutPassword,
 } from './share';
+export { saveSmallerCopy, smallerLosses, type SmallerOutcome } from './smaller';
 export {
   adoptFileFacts,
   type FileFacts,
