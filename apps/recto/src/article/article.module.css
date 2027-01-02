@@ -153,6 +153,19 @@
   padding: 1.1em 0;
   color: var(--ink-2);
 }
+.scan {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 0 1.1em;
+}
+.scan > p {
+  margin: 0;
+}
+.scan > button {
+  flex: none;
+}
 .open {
   min-height: 44px;
   padding: 0 18px;

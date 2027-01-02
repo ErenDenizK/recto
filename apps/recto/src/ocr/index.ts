@@ -34,8 +34,14 @@ function offerBack(id: DocumentId, pages: number): void {
   });
 }
 
-/** Recognises the text of document `id`; resolves to what there is to say, if anything. */
-export async function recognize(id: DocumentId): Promise<OcrNotice | undefined> {
+/**
+ * Recognises the text of document `id`; resolves to what there is to say, if anything. `offer`: what
+ * was done is said with its way back; the phone has both in view (DSN-193).
+ */
+export async function recognize(
+  id: DocumentId,
+  { offer = true }: { readonly offer?: boolean } = {},
+): Promise<OcrNotice | undefined> {
   if (recognizing.getState().phase !== 'idle') return undefined;
   const signal = recognizing.begin();
   try {
@@ -47,7 +53,7 @@ export async function recognize(id: DocumentId): Promise<OcrNotice | undefined> 
     await recognizing.end();
     if (result.kind === 'cancelled') return undefined;
     if (result.kind !== 'done') return result.kind;
-    offerBack(id, result.pages);
+    if (offer) offerBack(id, result.pages);
     return undefined;
   } catch (error) {
     await recognizing.end();

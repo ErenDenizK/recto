@@ -53,7 +53,7 @@ export interface PicturePiece extends Piece {
   readonly kind: 'picture';
   /**
    * `table` and `code` are read letter by letter, so a view keeps their letters large enough;
-   * `whole` is the page itself, which is then the page's only piece.
+   * `whole` is the page itself: then only the words a recognition left on it follow.
    */
   readonly shows: 'figure' | 'table' | 'code' | 'whole';
   readonly box: PageBox;
@@ -72,6 +72,9 @@ export interface ArticlePage {
   readonly pieces: readonly ArticlePiece[];
   /** The size of the document's running text around this page, points. */
   readonly body: number;
-  /** The page has no letters of its own, or only hidden ones that a recognition left. */
+  /**
+   * The page has no letters of its own, or only hidden ones that a recognition left: those stand
+   * under its picture, as they may be wrong (DSN-193).
+   */
   readonly scan: boolean;
 }

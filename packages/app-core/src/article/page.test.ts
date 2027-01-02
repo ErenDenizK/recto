@@ -417,7 +417,12 @@ describe('when the page is one whole picture', () => {
     const scan = paint(...drawing(50, 50, 550, 400));
     expect(read([], scan)).toMatchObject({ scan: true, pieces: [{ shows: 'whole' }] });
     const hidden = block(60, 60, PROSE, { refusal: 'invisible' });
-    expect(read([hidden], scan)).toMatchObject({ scan: true, pieces: [{ shows: 'whole' }] });
+    expect(read([hidden], scan)).toMatchObject({
+      scan: true,
+      pieces: [{ shows: 'whole' }, { kind: 'paragraph', runs: [{ text: PROSE }] }],
+    });
+    const unread = block(60, 60, '\ue000'.repeat(40), { refusal: 'invisible' });
+    expect(read([unread], scan)).toMatchObject({ scan: true, pieces: [{ shows: 'whole' }] });
     expect(read([])).toMatchObject({ scan: false, pieces: [] });
   });
 

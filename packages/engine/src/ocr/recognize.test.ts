@@ -16,7 +16,9 @@ import {
   boxRect,
   createProxy,
   edgeDistance,
+  endDistance,
   fixtureBytes,
+  lineInk,
   OCR_BASE,
   overhang,
   percentile,
@@ -147,8 +149,8 @@ describe('recognition of the scan fixtures', () => {
         expect(deviations.filter((d) => d <= 2).length / deviations.length).toBeGreaterThan(0.85);
       }
       // Words carry their line and a consistent layer geometry: the layer box of every word
-      // is its ink box (geometry.ts `inkGeometry`), turned by its line's angle; only a flat
-      // mark (a dash, below the 1 pt minimum size) gets a slightly taller box.
+      // holds its ink, turned by its line's angle, as wide as the ink and as tall as the line
+      // (geometry.ts `onOneBaseline`).
       for (const word of result.words) {
         expect(word.line).toBeGreaterThanOrEqual(0);
         expect(word.line).toBeLessThan(result.lines.length);
@@ -157,9 +159,11 @@ describe('recognition of the scan fixtures', () => {
         expect(word.fontSize).toBeGreaterThanOrEqual(1);
         const layer = layerWordRect(word);
         expect(overhang(word.rect, layer), word.text).toBeLessThan(0.01);
-        expect(edgeDistance(layer, word.rect), word.text).toBeLessThan(
-          word.fontSize === 1 ? 1 : 0.01,
-        );
+        expect(word.fontSize).toBe(result.words.find((w) => w.line === word.line)?.fontSize);
+        if (page.skewDegrees === 0) {
+          expect(endDistance(layer, word.rect, word.angle), word.text).toBeLessThan(0.05);
+          expect(overhang(layer, lineInk(result.words, word)), word.text).toBeLessThan(1);
+        }
       }
     });
     numbers[`${file} @${dpi}`] = summary;

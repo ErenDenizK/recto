@@ -12,7 +12,7 @@ import {
   type TextRun,
 } from '@pdf-editor/app-core/article';
 import { reducedMotion } from '@pdf-editor/app-core/motion';
-import type { VirtualDocument, VirtualPage } from '@pdf-editor/app-core/workspace';
+import type { DocumentId, VirtualDocument, VirtualPage } from '@pdf-editor/app-core/workspace';
 import {
   Fragment,
   type ReactNode,
@@ -28,6 +28,7 @@ import styles from './article.module.css';
 import { Picture } from './Picture';
 import type { Place } from './place';
 import { Reading } from './reading';
+import { Scan } from './Scan';
 
 /** The pages give way to the text over this, and come back over it, ms. */
 const FADE_MS = 160;
@@ -140,7 +141,7 @@ export function ArticleView(props: ArticleViewProps) {
                 own={own}
                 before={i > 0 ? before : undefined}
                 after={i + 1 < document.pages.length ? after : undefined}
-                saysScan={scan === page.id}
+                scan={scan === page.id ? document.id : undefined}
                 onShowPage={(y) => onShowPage({ page: i, y })}
               />
             ) : known ? (
@@ -169,11 +170,12 @@ interface PageTextProps {
   /** The pages on either side, as far as they are read: a paragraph may go on over the turn. */
   readonly before: ArticlePage | undefined;
   readonly after: ArticlePage | undefined;
-  readonly saysScan: boolean;
+  /** The document, when this is the page that says it is a scan. */
+  readonly scan: DocumentId | undefined;
   readonly onShowPage: (y: number) => void;
 }
 
-function PageText({ page, number, own, before, after, saysScan, onShowPage }: PageTextProps) {
+function PageText({ page, number, own, before, after, scan, onShowPage }: PageTextProps) {
   const left = before === undefined ? own : joinPages(before, own)[1];
   const whole = after === undefined ? left : joinPages(left, after)[0];
   // A piece keeps its key when the page before it takes the first of them.
@@ -222,10 +224,13 @@ function PageText({ page, number, own, before, after, saysScan, onShowPage }: Pa
       </ul>,
     );
   }
+  if (scan === undefined) return out;
+  // Under the picture, which comes first, and over the words read off it.
   return (
     <>
-      {out}
-      {saysScan ? <p data-small="">{m.text_scan()}</p> : null}
+      {out.slice(0, 1)}
+      <Scan document={scan} isRead={own.pieces.length > 1} />
+      {out.slice(1)}
     </>
   );
 }

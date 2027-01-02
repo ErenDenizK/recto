@@ -347,3 +347,20 @@ test('a scan is its picture and says once that it is one', async ({ page }) => {
   await expect(text(page).getByRole('button', { name: /^Page 1 as it is/ })).toBeVisible();
   await expect(text(page).getByText('A scan, shown as it is.')).toHaveCount(1);
 });
+
+test('the words of a scan are read off it where it is read, and undo takes them back', async ({
+  page,
+}) => {
+  test.slow();
+  await open(page, 'scan-text.pdf');
+  await button(page, /^Page 1 of \d+, go to a page$/).tap();
+  await button(page, 'Text view').tap();
+  await button(page, 'Recognize text').tap();
+  await expect(text(page).getByText(/^Read off the picture above/)).toHaveCount(1, {
+    timeout: 60_000,
+  });
+  await expect(text(page).locator('[data-text-page="0"] p[data-piece]').first()).toBeVisible();
+  await button(page, 'Undo').tap();
+  await expect(text(page).getByText('A scan, shown as it is.')).toHaveCount(1);
+  await expect(button(page, 'Recognize text')).toBeVisible();
+});

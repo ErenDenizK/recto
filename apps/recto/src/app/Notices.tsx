@@ -47,6 +47,7 @@ import { fromOmega } from '../glass';
 import { m } from '../i18n';
 import { usePagesUi } from '../pages/ui';
 import type { OcrNotice } from '../ocr';
+import { OCR_WORDS } from '../ocr/words';
 import type { OpenFailure } from '../reader/open';
 import type { TextFailure } from '../reader/text/failed';
 import { useStore } from '../reader/use-store';
@@ -82,13 +83,6 @@ export type Notice =
   /** A change is not on the device, for another reason than its room. */
   | { readonly kind: 'session-unkept' }
   | OldDocumentsNotice;
-
-const OCR_WORDS = {
-  'nothing-to-read': m.ocr_nothing,
-  'no-words': m.ocr_no_words,
-  failed: m.ocr_failed,
-  offline: m.ocr_offline,
-} as const;
 
 export function noticeText(notice: Notice): string {
   switch (notice.kind) {

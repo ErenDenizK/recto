@@ -603,6 +603,8 @@ export interface ActionResult<T> {
   readonly coalesceKey?: string;
   /** Replaces the history's 800 ms coalescing window (a pen burst decides on joining itself). */
   readonly coalesceWindowMs?: number;
+  /** Changes the workspace beside the edits, in the same step. */
+  readonly also?: (ws: Workspace) => Workspace;
   readonly value: T;
 }
 
@@ -754,6 +756,7 @@ export function runAction<T>(
         ...(result.coalesceWindowMs === undefined
           ? {}
           : { coalesceWindowMs: result.coalesceWindowMs }),
+        also: result.also,
         merge: (previous, next) => {
           const merged = mergeUpdates(previous, next);
           if (merged) mergedFrom = previous;

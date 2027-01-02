@@ -49,6 +49,8 @@ export interface Settled {
   readonly set: ReadonlySet<PlacedBlock>;
   readonly pictures: readonly Picture[];
   readonly heads: ReadonlySet<PlacedBlock>;
+  /** What a recognition read on a scan, in its order; empty when it cannot be trusted as words. */
+  readonly read: readonly PlacedBlock[];
   /** Blocks whose bullet is drawn rather than written. */
   readonly bulleted: ReadonlySet<PlacedBlock>;
 }
@@ -96,7 +98,7 @@ export function settle({ page, around, pixels }: ArticleInput): Settled {
   const placed = placeBlocks(page);
   const others = around.map((o) => ({ blocks: placeBlocks(o), sheet: sheet(o.frame) }));
   const body = bodySize([placed, ...others.map((o) => o.blocks)]);
-  // Hidden letters are nobody's text; what they lie on is drawn, and that is found as ink.
+  // Hidden letters are no text to set; what they lie on is drawn, and that is found as ink.
   const blocks = placed.filter((b) => !isHidden(b));
   const visible = letters(blocks);
   const scan = visible === 0 || letters(placed) - visible > visible;
@@ -105,10 +107,19 @@ export function settle({ page, around, pixels }: ArticleInput): Settled {
     on.x1,
     blocks.map((b) => b.box),
   );
-  const base = { sheet: on, body, blocks, set: new Set<PlacedBlock>(), bulleted: new Set<never>() };
+  const base = {
+    sheet: on,
+    body,
+    blocks,
+    read: [] as readonly PlacedBlock[],
+    set: new Set<PlacedBlock>(),
+    bulleted: new Set<never>(),
+  };
+  const hidden = placed.filter(isHidden);
   const whole = (): Settled => ({
     ...base,
     scan,
+    read: scan && !isUnreadable(hidden) ? hidden : [],
     pictures: [{ shows: 'whole', box: on, drawn: true, holds: blocks }],
     heads: new Set(),
   });
